@@ -1,9 +1,15 @@
 ---------------------------------------------------------------------------------------------------
 Version: 8.0.9
 Date: 10.01.2025
+  Bugfixes:
+    - Expose one-way upgrade pairs at the data stage, including the pulse laser and radar. Handle multiple cannon deliveries and avoid appending duplicate technology effects. Preserve separate Space Age science pack lists.
+    - Fixed the RIFF length and malformed tails of the two cannon WAV files without changing any PCM samples.
   Changes:
+    - Stop reading an undeclared global for the pulse laser's non-light beam layers. Light layers are unchanged.
+    - Removed the commented-out modular turret damage technology, its icon and its unused translations.
     - Paranoidal packaging: moved the turret spreadsheet to the local source-assets collection; game resources are unchanged.
   Graphics:
+    - Paranoidal: Trim rows outside the heavy cannon turret’s 36 source rectangles without changing its animation descriptors.
     - thumbnail.png is redrawn at 144x144 after the old smaller picture: text and simple shapes are drawn again, the rest is resampled and sharpened.
   Fixes:
     - Restored 125% range modifier for Cannnon shells and Uranium cannon shells.
@@ -14,7 +20,6 @@ Date: 10.01.2025
     - Physical Projectile Damage 6: Heavy scattergun damage modifier: +40% -> +20% IF Space Age active
     - Physical Projectile Damage 7: Heavy scattergun damage modifier: +70% -> +20% IF Space Age active
   Compatibility:
-    - Paranoidal Space Age branch: no optional dependency on space-age, so with Space Age enabled the mod loads in the same order as without it; paranoidal-space-age-filter hides the expansion from it in any case.
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
     - Paranoidal port to Factorio 2.1: recipes use categories (RecipePrototype::category and additional_categories were merged into categories; the first entry keeps the meaning of the former main category, a changed main category keeps the other entries).
 ---------------------------------------------------------------------------------------------------

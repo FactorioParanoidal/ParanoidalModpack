@@ -21,7 +21,7 @@ function M.rebuild()
     if surface.valid then
       local index = surface.index
       local old = previous[index]
-      local api = old and old.added_by_api or nil
+      local api = old and old.surface == surface and old.added_by_api or nil
       local ok = allowed(surface, api)
       by_index[index] = { surface = surface, name = surface.name, rain = ok, added_by_api = api }
       if ok then rain[#rain + 1] = index end
@@ -38,19 +38,24 @@ end
 
 -- A surface enabled by another mod (remote start_phase) keeps rain whatever the setting says.
 function M.add(index)
+  local surface = game.surfaces[index]
+  if not surface or surface.platform then return false end
   local c = cache()
   local entry = c.by_index[index]
   if not entry then
-    local surface = game.surfaces[index]
-    if not surface then return false end
     entry = { surface = surface, name = surface.name }
     c.by_index[index] = entry
   end
   entry.added_by_api = true
   if not entry.rain then
     entry.rain = true
-    c.rain[#c.rain + 1] = index
-    table.sort(c.rain)
+    -- A phase listener can add a lower index in the middle of the weather tick.
+    -- Keep the list that tick is iterating stable, without copying it every tick.
+    local rain = {}
+    for i, current in ipairs(c.rain) do rain[i] = current end
+    rain[#rain + 1] = index
+    table.sort(rain)
+    c.rain = rain
   end
   return true
 end
@@ -61,7 +66,7 @@ end
 
 function M.is_rain(index)
   local entry = index and cache().by_index[index]
-  return entry ~= nil and entry.rain == true
+  return entry ~= nil and entry.rain == true and entry.surface.valid
 end
 
 function M.get(index)

@@ -167,7 +167,14 @@ shared.big_extra_legs = 2
 -- relics, the BnL start's distress beacon, the quality control post, Nanobots' roboport interface, Bio Industries'
 -- arboretum area, and Rampant's own buildings (which are the enemy's anyway).
 local excluded_patterns = {"^factory%-", "^space%-factory%-", "^pd%-relic%-", "^roboport%-interface%-", "%-rampant$"}
-local excluded_names = {["bnl-distress-beacon"] = true, ["ic-control-post"] = true, ["bi-arboretum-area"] = true}
+-- Memory units own a counter and a cold archive outside the native inventory. Only mining packs them;
+-- converting their physical body via script_raised_destroy would erase the rest of the stock.
+local excluded_names = {
+  ["bnl-distress-beacon"] = true, ["ic-control-post"] = true, ["bi-arboretum-area"] = true,
+  ["memory-unit"] = true, ["fluid-memory-unit"] = true,
+  ["logistic-memory-unit-passive-provider"] = true, ["logistic-memory-unit-storage"] = true,
+  ["logistic-memory-unit-buffer"] = true, ["logistic-memory-unit-requester"] = true
+}
 
 function shared.is_excluded(name)
   if excluded_names[name] then return true end

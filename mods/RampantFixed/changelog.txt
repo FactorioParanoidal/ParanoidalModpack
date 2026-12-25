@@ -1,5 +1,0 @@
----------------------------------------------------------------------------------------------------
-Version: 9.3.0
-Date: 2026.11.16
-  Major Features:
-    - The Rampant fork of the build is renamed to Paranoidal-Rampant. RampantFixed stays as a bridge without content for saves made before the rename: it keeps their Rampant state until Paranoidal-Rampant takes it over on the first load, then it is emptied. Earlier versions of RampantFixed are in the changelog of Paranoidal-Rampant.

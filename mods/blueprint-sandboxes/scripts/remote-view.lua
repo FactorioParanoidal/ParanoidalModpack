@@ -96,23 +96,32 @@ end
 ---@return number The number of chunks to generate in each direction
 local function CalculateChunkRadiusFromZoom(player)
     local resolution = player.display_resolution
-    local visibleTilesWidth = resolution.width / player.zoom / 32
-    local visibleTilesHeight = resolution.height / player.zoom / 32
-    local chunksWidth = math.ceil(visibleTilesWidth / 32)
-    local chunksHeight = math.ceil(visibleTilesHeight / 32)
-    return math.min(8, math.max(chunksWidth, chunksHeight) / 2)
+    local tilePixels = 32 * player.zoom * player.display_density_scale
+    if tilePixels <= 0 then return 8 end
+    local visibleTilesWidth = resolution.width / tilePixels
+    local visibleTilesHeight = resolution.height / tilePixels
+    -- The API takes an integer radius, from the chunk containing the view center.
+    return math.min(8, math.ceil(math.max(visibleTilesWidth, visibleTilesHeight) / 64))
 end
 
 -- Charts and generates chunks for all players in sandboxes
 function RemoteView.ChartAndGenerateOccupiedSandboxes()
-    local charted = {}
-    for _, player in pairs(game.players) do
-        local hash = player.force.name .. player.surface.name
-        if Sandbox.IsSandbox(player.surface) and not charted[hash] then
-            local chunkRadius = CalculateChunkRadiusFromZoom(player)
-            player.surface.request_to_generate_chunks(player.position, chunkRadius)
-            player.force.chart_all(player.surface)
-            charted[hash] = true
+    local requested, charted = {}, {}
+    for _, player in pairs(game.connected_players) do
+        local surface = player.surface
+        if Sandbox.IsSandbox(surface) then
+            local p, radius = player.position, CalculateChunkRadiusFromZoom(player)
+            local windows = requested[surface.index] or {}; requested[surface.index] = windows
+            local key = math.floor(p.x / 32) .. ":" .. math.floor(p.y / 32) .. ":" .. radius
+            if not windows[key] then
+                surface.request_to_generate_chunks(p, radius)
+                windows[key] = true
+            end
+            local forces = charted[surface.index] or {}; charted[surface.index] = forces
+            if not forces[player.force.index] then
+                player.force.chart_all(surface)
+                forces[player.force.index] = true
+            end
         end
     end
 end

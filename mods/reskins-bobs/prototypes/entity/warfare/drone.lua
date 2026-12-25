@@ -67,10 +67,10 @@ local function build_drone_animation(scale, tint)
 				animation_speed = animation_speed,
 				max_advance = 1,
 				stripes = {
-					{ filename = "__base__/graphics/entity/tank/tank-base-1.png", width_in_frames = 2, height_in_frames = 16 },
-					{ filename = "__base__/graphics/entity/tank/tank-base-2.png", width_in_frames = 2, height_in_frames = 16 },
-					{ filename = "__base__/graphics/entity/tank/tank-base-3.png", width_in_frames = 2, height_in_frames = 16 },
-					{ filename = "__base__/graphics/entity/tank/tank-base-4.png", width_in_frames = 2, height_in_frames = 16 },
+					{ filename = "__reskins-bobs__/graphics/entity/warfare/drone/drone-base-baked_01.png", width_in_frames = 2, height_in_frames = 16 },
+					{ filename = "__reskins-bobs__/graphics/entity/warfare/drone/drone-base-baked_02.png", width_in_frames = 2, height_in_frames = 16 },
+					{ filename = "__reskins-bobs__/graphics/entity/warfare/drone/drone-base-baked_03.png", width_in_frames = 2, height_in_frames = 16 },
+					{ filename = "__reskins-bobs__/graphics/entity/warfare/drone/drone-base-baked_04.png", width_in_frames = 2, height_in_frames = 16 },
 				},
 				scale = 0.5,
 			},
@@ -85,30 +85,12 @@ local function build_drone_animation(scale, tint)
 				max_advance = 1,
 				-- line_length = 2,
 				tint = tint,
+				blend_mode = "additive",
 				stripes = util.multiplystripes(2, {
 					{ filename = "__reskins-bobs__/graphics/entity/warfare/drone/drone-mask_01.png", width_in_frames = 1, height_in_frames = 16 },
 					{ filename = "__reskins-bobs__/graphics/entity/warfare/drone/drone-mask_02.png", width_in_frames = 1, height_in_frames = 16 },
 					{ filename = "__reskins-bobs__/graphics/entity/warfare/drone/drone-mask_03.png", width_in_frames = 1, height_in_frames = 16 },
 					{ filename = "__reskins-bobs__/graphics/entity/warfare/drone/drone-mask_04.png", width_in_frames = 1, height_in_frames = 16 },
-				}),
-				scale = 0.5,
-			},
-
-			-- Highlights
-			{
-				width = 270,
-				height = 212,
-				frame_count = 2,
-				direction_count = 64,
-				shift = util.by_pixel(0, -10),
-				max_advance = 1,
-				-- line_length = 2,
-				blend_mode = reskins.lib.settings.blend_mode,
-				stripes = util.multiplystripes(2, {
-					{ filename = "__reskins-bobs__/graphics/entity/warfare/drone/drone-highlights_01.png", width_in_frames = 1, height_in_frames = 16 },
-					{ filename = "__reskins-bobs__/graphics/entity/warfare/drone/drone-highlights_02.png", width_in_frames = 1, height_in_frames = 16 },
-					{ filename = "__reskins-bobs__/graphics/entity/warfare/drone/drone-highlights_03.png", width_in_frames = 1, height_in_frames = 16 },
-					{ filename = "__reskins-bobs__/graphics/entity/warfare/drone/drone-highlights_04.png", width_in_frames = 1, height_in_frames = 16 },
 				}),
 				scale = 0.5,
 			},
@@ -189,7 +171,7 @@ local function build_drone_remnants(scale, tint)
 	local animation = {
 		layers = {
 			{
-				filename = "__reskins-bobs__/graphics/entity/warfare/drone/remnants/drone-remnants.png",
+				filename = "__reskins-bobs__/graphics/entity/warfare/drone/remnants/drone-remnants-baked.png",
 				width = 414,
 				height = 380,
 				direction_count = 4,
@@ -200,22 +182,12 @@ local function build_drone_remnants(scale, tint)
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/warfare/drone/remnants/drone-remnants-mask.png",
+				blend_mode = "additive",
 				width = 414,
 				height = 380,
 				direction_count = 4,
 				shift = util.by_pixel(4, 0.5),
 				tint = tint,
-				scale = 0.5,
-			},
-
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/warfare/drone/remnants/drone-remnants-highlights.png",
-				width = 414,
-				height = 380,
-				direction_count = 4,
-				shift = util.by_pixel(4, 0.5),
-				blend_mode = reskins.lib.settings.blend_mode,
 				scale = 0.5,
 			},
 		},

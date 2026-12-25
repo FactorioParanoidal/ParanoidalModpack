@@ -1,9 +1,15 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026-10-31
+  Bugfixes:
+    - Paranoidal: allow closing the overlay over belts or with a blueprint, keep pending pins across setting changes and track the selected fluid storage when a system changes identity.
+    - Recheck the surface, force and chunk of queued entities. Update old neighbours after script teleports, respond to blueprint paste and retire drawings for deleted chunks.
+    - Coalesce remote classification changes, recognise Flow Control cursor fittings and level indicators and release disconnected players' drawings.
+    - Remove underground lines at either endpoint and rebuild open overlays for the viewer’s current force.
+    - Fix the formatting of the historical 2.4.4 entry in the in-game changelog.
   Locale:
-    - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
+    - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
   Major Features:
     - Paranoidal fork of Pipe Visualizer 2.0 2.4.4 under a new name; the runtime is rewritten for speed. Key bindings, shortcuts, setting names and the PipeVisualizer remote interface are kept.
     - The drawing follows building, removal, rotation and flipping of fluid entities: new entities join a shown network or the overlay, removed ones disappear, neighbours update their connections.
@@ -13,6 +19,13 @@ Date: 2026-10-31
     - Pumps and other entities whose fluidbox has no fluid segment of its own show arrows for the networks they connect, and Y on them shows those networks.
     - Toggling colour by fluid/system recolours the shown systems as well, not only the overlay.
   Optimizations:
+    - Share whole drawing steps across active viewers, rotate the remainder and limit the number of refresh seeds in a single batch. Collapse repeated scan requests and discard obsolete work after large jumps.
+    - Share identical fluid colour records within an overlay while retaining the first sample of every segment when panning.
+    - Avoid looking up players without an affected overlay and stop scanning viewers once all subscriptions are required.
+    - Limit both chunks and unit-list entries visited during overlay cleanup. Returning mid-cleanup rescans the chunk; panning does not discard its system colors. Clarified when fluid colors are sampled.
+    - Match refresh batches to overlay surfaces and forces before visiting their viewers. Keep linked-pipe expansion and draw order, and avoid requeuing a system entity already waiting to be drawn.
+    - When the overlay crosses a chunk boundary, queue only the newly exposed parts of the viewport rings, in the same nearest-first order.
+    - System viewers share one segment lookup per changed entity in a refresh batch. Clearing the last viewer's drawings uses one engine call; other viewers' drawings are never cleared with it.
     - Underground connections are two dashed lines per pair (world and map) instead of two sprites per tile.
     - Every render object is created once with its final sprite and colour; the hidden object pool is removed.
     - The overlay scans chunk by chunk within the per-tick budget, nearest chunks first; opening it is no longer one long tick. Chunks that leave the view are removed over the next ticks.
@@ -53,7 +66,7 @@ Date: 2025-11-15
       rendering system used in the mod. But seen with the overlay and pollution off it's easier to see.
     - Added player option to scale up the overlay view range.
       - This was added specifically to increase the utility via map view. Untested with large numbers
-        and so it might cause lag. I haven't yet seen any lag at 8x however.
+      and so it might cause lag. I haven't yet seen any lag at 8x however.
 ---------------------------------------------------------------------------------------------------
 Version: 2.4.3
 Date: 2025-09-28

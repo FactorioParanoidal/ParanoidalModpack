@@ -21,22 +21,4 @@ local petrochem_buildings = {
   ["angels-separator-4"] = "angels-petrochem-buildings-separator",
 }
 
-if settings.startup["extangels-adjust-ordering"].value then
-  for name, subgroup in pairs(petrochem_buildings) do
-    local item = data.raw.item[name]
-    local entity = data.raw["assembling-machine"][name]
-    local recipe = data.raw.recipe[name]
-
-    if item then
-      item.subgroup = subgroup
-    end
-
-    -- Clear entity/recipe subgroups for proper inheritance from item
-    if entity then
-      entity.subgroup = nil
-    end
-    if recipe then
-      recipe.subgroup = nil
-    end
-  end
-end
+extangels.sort_buildings(petrochem_buildings)

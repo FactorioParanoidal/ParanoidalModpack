@@ -1,15 +1,34 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.1.0
 Date: 05. 11. 2026
+  Bugfixes:
+    - Reject malformed target coordinates and non-numeric launch offsets in mirv.call_nuke before requesting chunks or creating the target. Keep both supported map position formats.
+  Locale:
+    - Name the targeting flare in English and Russian.
+    - Explain automatic targeting in Paranoidal and the optional targeting remote in the technology description.
+  Changes:
+    - Removed the unused legacy targeter binding. Strikes now retain the projectile result to handle a failed launch.
+    - Removed the unused English and Russian name and description of mirv-item. Kept the targeting remote, missile and arrow names.
+    - Bind the target to the synchronous launch order and original firing force and position. Ignore stale proxies and keep manual launches separate from earlier shots.
+    - Track the actual missile during ascent. Reconcile a missing firing proxy only for a ready silo, and retire duplicate hidden launchers after native cloning.
+    - Defer the empty check for five-shot legacy launchers until the engine has accounted for the shot. Use native per-surface pollution attribution.
+    - Suspend silo readiness checks without registered silos. Keep the 30-tick readiness cadence and subscribe to individual ticks only during flights or deferred cleanup.
+    - Isolate data helpers from the shared core util table and generate the original 54 independent explosion variants in order.
   Features:
     - Ballistic missile silo ported from MIRV 2.1.0 (Klonan), without its space platform part: a 3x3 building that builds one M.I.R.V at a time (fixed recipe, 60 s); when the missile is ready an invisible launcher with one shot stands on the silo, the targeting remote fires it, the missile rises out of the silo and the warheads fall on the target. Unlocked by the M.I.R.V technology; old saves with the technology researched get the recipe at the configuration change.
   Changes:
     - Locale (en, ru): the ballistic missile silo description says that a ready missile strikes an enemy nest or worm within 1000 tiles by itself (in Paranoidal the launcher fires automatically); the remote is optional.
     - The M.I.R.V recipe is made only in the ballistic missile silo (category ballistic-missile), one strike per missile. A M.I.R.V built earlier can still be sent up in a rocket and leaves a launcher with five shots as before.
     - Graphics helpers scale_vector and scale_graphics taken from the tf_util of MIRV 2.1.0.
+  Bugfixes:
+    - Read ordinary rocket payloads through the Factorio 2.1 attached cargo pod API, and ignore destruction notifications for non-entity objects with a matching ID.
+  Optimizations:
+    - Poll ballistic missile ascent only while at least one tracked missile is flying; restore the subscription on load.
   Locale:
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
     - en/ru: ballistic missile silo name and description; M.I.R.V and technology descriptions follow the silo.
+  Graphics:
+    - Paranoidal: Use the Core empty sprite for invisible graphics without changing its descriptor.
 ---------------------------------------------------------------------------------------------------
 Version: 1.0.0
 Date: 15. 10. 2026

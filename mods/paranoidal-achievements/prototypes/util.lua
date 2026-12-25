@@ -1,6 +1,7 @@
 -- Data-stage helpers: prototype lookup, availability, icons and texts of achievements.
 -- Every lookup tolerates missing prototypes: a missing target only skips the achievement.
 
+local selection = require("prototypes.entity-selection")
 local util = {}
 
 util.GRAPHICS = "__paranoidal-achievements__/graphics/"
@@ -37,7 +38,7 @@ end
 local index -- built lazily: everything is final in data-final-fixes
 
 local function build_index()
-  index = {item = {}, entity = {}, achievement = {}, producible = {}}
+  index = {item = {}, entity = {}, achievement = {}, producible = {item = {}, fluid = {}}}
   for _, type_name in ipairs(type_list("item", FALLBACK_ITEM_TYPES)) do
     for name, prototype in pairs(data.raw[type_name] or {}) do
       index.item[name] = index.item[name] or prototype
@@ -68,8 +69,14 @@ local function build_index()
     for _, result in pairs(results or {}) do
       if type(result) == "table" then
         local name = result.name or result[1]
-        local amount = result.amount or result.amount_max or result[2] or 1
-        if name and result.probability ~= 0 and amount > 0 then producible[name] = true end
+        local amount = result.amount or math.max(result.amount_min or 0, result.amount_max or result[2] or 1)
+        local positive = amount > 0 or (result.extra_count_fraction or 0) > 0
+        local independent = result.independent_probability or result.probability or 1
+        local shared = result.shared_probability
+        local family = producible[result.type or "item"]
+        if family and name and positive and independent > 0 and (not shared or shared.max > shared.min) then
+          family[name] = true
+        end
       end
     end
   end
@@ -88,27 +95,27 @@ local function build_index()
     -- Hidden fixed/service recipes are kept; merely disabled legacy recipes are not evidence.
     if recipe.enabled ~= false or unlocked[name] or fixed[name] then
       add_results(recipe.results)
-      if recipe.result then producible[recipe.result] = true end
+      if recipe.result then producible.item[recipe.result] = true end
     end
   end
   for _, prototype in pairs(index.entity) do
     local minable = prototype.minable
     if minable then
-      if minable.result then producible[minable.result] = true end
+      if minable.result then producible.item[minable.result] = true end
       add_results(minable.results)
     end
     if prototype.type == "boiler" then
       local box = prototype.output_fluid_box
-      if box and box.filter then producible[box.filter] = true end
+      if box and box.filter then producible.fluid[box.filter] = true end
     end
   end
   for _, prototype in pairs(index.item) do
-    if prototype.burnt_result then producible[prototype.burnt_result] = true end
-    if prototype.spoil_result then producible[prototype.spoil_result] = true end
+    if prototype.burnt_result then producible.item[prototype.burnt_result] = true end
+    if prototype.spoil_result then producible.item[prototype.spoil_result] = true end
     add_results(prototype.rocket_launch_products)
   end
   for _, tile in pairs(data.raw.tile or {}) do
-    if tile.fluid then producible[tile.fluid] = true end
+    if tile.fluid then producible.fluid[tile.fluid] = true end
   end
 
   -- Entities that a player can place: some item places them.
@@ -151,8 +158,9 @@ function util.available(prototype)
   return prototype ~= nil and not prototype.hidden
 end
 
-function util.producible(name)
-  return lookup("producible", name) == true
+function util.producible(name, family)
+  if not index then build_index() end
+  return index.producible[family][name] == true
 end
 
 function util.placeable(name)
@@ -163,47 +171,24 @@ end
 -- to `spec.types` when given. Hidden entities are skipped. Returns a sorted array.
 function util.entities(spec)
   if not index then build_index() end
-  local types
-  if spec.types then
-    types = {}
-    for _, type_name in ipairs(spec.types) do types[type_name] = true end
-  end
-  local found = {}
-  local function accept(name, prototype)
-    -- HeroTurretRedux ranks with built-in ammo are hidden only for the research tooltips
-    if prototype and (not prototype.hidden or name:find("^hero%-turret%-%d+%-for%-")) and (not types or types[prototype.type]) then
-      if not (spec.exclude and name:find(spec.exclude)) then found[name] = true end
-    end
-  end
-  for _, name in ipairs(spec.names or {}) do accept(name, index.entity[name]) end
-  if spec.patterns then
-    for name, prototype in pairs(index.entity) do
-      for _, pattern in ipairs(spec.patterns) do
-        if name:find(pattern) then accept(name, prototype) break end
-      end
-    end
-  end
-  local result = {}
-  for name in pairs(found) do table.insert(result, name) end
-  table.sort(result)
-  return result
+  return selection.names(index.entity, spec)
 end
 
--- First available name of a candidate list (a single name is a list of one).
 function util.product_quality_available(prototype, quality)
+  if prototype.type == "fluid" then return quality == nil end
   if type(quality) ~= "string" or not quality:match("^ic%-defect%-[1-5]$") then return true end
-  if prototype.type == "fluid" then return false end
   local classification = (data.raw["mod-data"] or {})["ic-defects-classification"]
   local model = classification and classification.data
   if not model or not model.finished or not model.no_defect then return true end
   return model.finished[prototype.name] == true and not model.no_defect[prototype.name]
 end
 
+-- First available name of a candidate list (a single name is a list of one).
 function util.first(candidates, find, need_producible, quality)
   if type(candidates) ~= "table" then candidates = {candidates} end
   for _, name in ipairs(candidates) do
     local prototype = find(name)
-    if util.available(prototype) and (not need_producible or util.producible(name))
+    if util.available(prototype) and (not need_producible or util.producible(name, prototype.type == "fluid" and "fluid" or "item"))
       and util.product_quality_available(prototype, quality) then
       return prototype
     end
@@ -303,11 +288,13 @@ function util.framed(tier, inner_layers)
 end
 
 function util.quality_badge(quality, shift)
-  local prototype = data.raw.quality[quality]
+  local prototype = util.quality(quality)
+  if not util.available(prototype) then return nil end
   local source = prototype.icons and prototype.icons[1] or prototype
   if type(source.icon) ~= "string" then return nil end
   local size = source.icon_size or prototype.icon_size or 64
-  return {icon = source.icon, icon_size = size, scale = 12 / size, shift = shift or {0, 26}}
+  return {icon = source.icon, icon_size = size, scale = 12 / size, shift = shift or {0, 26},
+    tint = source.tint and table.deepcopy(source.tint)}
 end
 
 return util

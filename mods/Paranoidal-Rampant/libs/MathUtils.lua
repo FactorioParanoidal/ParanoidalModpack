@@ -22,10 +22,6 @@ local mAbs = math.abs
 
 -- module code
 
-function mathUtils.roundToFloor(number, multiple)
-    return mFloor(number / multiple) * multiple
-end
-
 function mathUtils.roundToNearest(number, multiple)
     local num = number + (multiple * 0.5)
     return num - (num % multiple)
@@ -37,118 +33,41 @@ function mathUtils.randomTickEvent(tick, low, high)
     return tick + mathUtils.roundToNearest(TICKS_A_MINUTE * minutesToTick, 1)
 end
 
-function mathUtils.distort(xorRandom, num, stdDev, min, max)
-    local amin = min or num * 0.70
-    local amax = max or num * 1.30
-    local sd = stdDev or 0.17
-    if (num < 0) then
-        local t = amin
-        amin = amax
-        amax = t
-    end
-    return mathUtils.roundToNearest(mathUtils.gaussianRandomRangeRG(num, num * sd, amin, amax, xorRandom), 0.01)
-end
-
 function mathUtils.linearInterpolation(percent, min, max)
     return ((max - min) * percent) + min
 end
 
-function mathUtils.xorRandom(state)
-    local xor = bit32.bxor
-    local lshift = bit32.lshift
-    local rshift = bit32.rshift
-
-    state = state + 21594771
-
-    return function()
-        state = xor(state, lshift(state, 13))
-        state = xor(state, rshift(state, 17))
-        state = xor(state, lshift(state, 5))
-        state = state % 2147483647
-        return state * 4.65661287525e-10
+-- Keep Rampant's log10 spread and draw order. Bound both rejection loops:
+-- an old override can leave a vanishing interval, or a generator can repeat zero.
+local function gaussian(mean, deviation, low, high, random)
+    if low >= high then return low end
+    for _ = 1, 128 do
+        local x = 2 * random() - 1
+        local y = 2 * random() - 1
+        local q = x*x + y*y
+        if q > 0 and q < 1 then
+            local value = mean + (x * mSqrt((-2 * mLog10(q)) / q)) * deviation
+            if value >= low and value <= high then return value end
+            if deviation == 0 then break end
+        end
     end
+    return math.max(low, math.min(mean, high))
 end
 
-function mathUtils.linearInterpolation(percent, min, max)
-    return ((max - min) * percent) + min
-end
-
---[[
-    Used for gaussian random numbers
---]]
 function mathUtils.gaussianRandom(mean, std_dev)
-    -- marsagliaPolarMethod
-    local iid1
-    local iid2
-    local q
-    repeat
-        iid1 = 2 * mRandom() + -1
-        iid2 = 2 * mRandom() + -1
-        q = (iid1 * iid1) + (iid2 * iid2)
-    until (q ~= 0) and (q < 1)
-    local s = mSqrt((-2 * mLog10(q)) / q)
-    local v = iid1 * s
-
-    return mean + (v * std_dev)
+    return gaussian(mean, std_dev, -math.huge, math.huge, mRandom)
 end
 
 function mathUtils.gaussianRandomRange(mean, std_dev, min, max)
-    if (min >= max) then
-        return min
-    end
-    local r
-    repeat
-        local iid1
-        local iid2
-        local q
-        repeat
-            iid1 = 2 * mRandom() + -1
-            iid2 = 2 * mRandom() + -1
-            q = (iid1 * iid1) + (iid2 * iid2)
-        until (q ~= 0) and (q < 1)
-        local s = mSqrt((-2 * mLog10(q)) / q)
-        local v = iid1 * s
-
-        r = mean + (v * std_dev)
-    until (r >= min) and (r <= max)
-    return r
+    return gaussian(mean, std_dev, min, max, mRandom)
 end
 
 function mathUtils.gaussianRandomRG(mean, std_dev, rg)
-    -- marsagliaPolarMethod
-    local iid1
-    local iid2
-    local q
-    repeat
-        iid1 = 2 * rg() + -1
-        iid2 = 2 * rg() + -1
-        q = (iid1 * iid1) + (iid2 * iid2)
-    until (q ~= 0) and (q < 1)
-    local s = mSqrt((-2 * mLog10(q)) / q)
-    local v = iid1 * s
-
-    return mean + (v * std_dev)
+    return gaussian(mean, std_dev, -math.huge, math.huge, rg)
 end
 
 function mathUtils.gaussianRandomRangeRG(mean, std_dev, min, max, rg)
-    local r
-    if (min >= max) then
-        return min
-    end
-    repeat
-        local iid1
-        local iid2
-        local q
-        repeat
-            iid1 = 2 * rg() + -1
-            iid2 = 2 * rg() + -1
-            q = (iid1 * iid1) + (iid2 * iid2)
-        until (q ~= 0) and (q < 1)
-        local s = mSqrt((-2 * mLog10(q)) / q)
-        local v = iid1 * s
-        r = mean + (v * std_dev)
-    until (r >= min) and (r <= max)
-    return r
+    return gaussian(mean, std_dev, min, max, rg)
 end
 
 function mathUtils.euclideanDistanceNamed(p1, p2)
@@ -167,12 +86,6 @@ function mathUtils.mahattenDistancePoints(x1, y1, x2, y2)
     local xs = x1 - x2
     local ys = y1 - y2
     return mAbs(xs + ys)
-end
-
-function mathUtils.euclideanDistanceArray(p1, p2)
-    local xs = p1[1] - p2[1]
-    local ys = p1[2] - p2[2]
-    return ((xs * xs) + (ys * ys)) ^ 0.5
 end
 
 function mathUtils.distortPosition(position, size)
@@ -215,34 +128,18 @@ function mathUtils.calculateValuesForLevels(Values, Levels, precision)
 end
 -- - !КДА 2021.11
 
--- example: Tbl = {1, 2, 3, 4, 5, 6, 7}, k = 5
--- rolls: {5, 2, 3, 2, 2}
--- result: {5, 2, 3, 4, 6}
+-- Partial Fisher-Yates: one draw per key, no bias towards early neighbours.
 function mathUtils.getRandomElementIndexes(Tbl, k)
-	local result = {}
-	local tableAsArray = {}
-	for index, value in pairs(Tbl) do
-		tableAsArray[#tableAsArray+1] = {index = index}		--, value = value}
-	end
-	local tblSize = #tableAsArray
-	local rndRolls = {}
-	for i = 1, k do
-		local roll = mRandom(tblSize)
-		--game.print("roll "..roll.."/"..tblSize)	-- debug
-		tblSize = tblSize - 1 
-		while true do
-			if not rndRolls[roll] then
-				rndRolls[roll] = 1
-				break
-			else
-				rndRolls[roll] = rndRolls[roll] + 1
-				roll = roll + (rndRolls[roll] - 1)
-				--game.print("roll -->"..roll)	-- debug
-			end
-		end
-		result[#result+1] = tableAsArray[roll].index
-	end
-	return result
+    local keys, result = {}, {}
+    for key in pairs(Tbl) do keys[#keys+1] = key end
+    local remaining = #keys
+    for i = 1, math.min(k, remaining) do
+        local roll = mRandom(remaining)
+        result[i] = keys[roll]
+        keys[roll] = keys[remaining]
+        remaining = remaining - 1
+    end
+    return result
 end
 mathUtilsG = mathUtils
 return mathUtils

@@ -52,6 +52,20 @@ local patch = {
 			{ type = "item", name = "bob-beacon-3", amount = 5 },
 		},
 	},
+	["satellite-flight-computer"] = {
+		ingredients = {
+			{ type = "item", name = "bob-advanced-processing-unit", amount = 300 },
+			{ type = "item", name = "rocket-control-unit", amount = 100 },
+		},
+	},
+	["satellite-thruster"] = {
+		ingredients = {
+			{ type = "item", name = "low-density-structure", amount = 50 },
+			{ type = "item", name = "rocket-control-unit", amount = 10 },
+			{ type = "item", name = "rocket-fuel", amount = 200 },
+			{ type = "item", name = "bob-vehicle-motor-equipment", amount = 5 },
+		},
+	},
 	["satellite-radar"] = {
 		ingredients = {
 			{ type = "item", name = "electric-engine-unit", amount = 10 },
@@ -83,7 +97,20 @@ local patch = {
 		},
 	},
 }
+-- У ERP есть варианты без старшего робопорта, маяка или радара. Для них
+-- меняем только процессоры: полный список Beta 8 вернул бы отключённые машины.
+local items = data.raw.item
+local no_ports = settings.startup['bobmods-logistics-disableroboports']
+local alternative = {
+	['satellite-communications'] = (no_ports and no_ports.value) or not items['bob-roboport-4'] or not items['bob-beacon-3'],
+	['satellite-radar'] = not items['bob-radar-5'],
+}
+local bill = require("tweaks.recipe.fixed-bill")
 for name, fields in pairs(patch) do
 	local prototype = data.raw.recipe[name]
-	if prototype then for field, value in pairs(fields) do prototype[field] = value end end
+	if prototype and alternative[name] then
+		bill.replace_items(name, {['processing-unit'] = 'rocket-control-unit'})
+	elseif prototype then
+		bill.apply(name, fields)
+	end
 end

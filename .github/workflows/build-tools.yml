@@ -5,20 +5,34 @@ on:
       - master
     paths:
       - '.fallout/**'
-      - '.github/**'
+      - '!.fallout/tests/**'
+      - '!.fallout/*.md'
+      - '.github/workflows/build-tools.yml'
+      - 'global.json'
+
+permissions:
+  contents: read
 
 jobs:
   publish-build-tools:
     name: Publishing build tools
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     container: mcr.microsoft.com/dotnet/sdk:10.0
     steps:
-      - uses: actions/checkout@v4
-      - run: |
-         dotnet publish -r win-x64 -o artifacts
-         dotnet publish -r linux-x64 -o artifacts
-      - uses: actions/upload-artifact@v4
-        with: 
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .fallout
+      - name: Test before publishing
+        run: dotnet run --project .fallout/tests
+      - name: Publish for each runtime
+        run: |
+          dotnet publish .fallout/_build.csproj -c Release -r win-x64 -o artifacts/win-x64
+          dotnet publish .fallout/_build.csproj -c Release -r linux-x64 -o artifacts/linux-x64
+      - uses: actions/upload-artifact@v7
+        with:
+          if-no-files-found: error
           name: BuildTools
           path: artifacts
           retention-days: 90

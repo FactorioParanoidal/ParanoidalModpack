@@ -235,20 +235,11 @@ data:extend({
 })
 
 if mods["space-age"] then
-  bobmods.lib.recipe.set_category("bob-battery-2", "chemistry") -- Factorio 2.1: chemistry-or-cryogenics -> categories {"chemistry", "cryogenics"}
-  bobmods.lib.recipe.add_additional_category("bob-battery-2", "cryogenics")
-  bobmods.lib.recipe.set_category("bob-battery-3", "chemistry") -- Factorio 2.1: chemistry-or-cryogenics -> categories {"chemistry", "cryogenics"}
-  bobmods.lib.recipe.add_additional_category("bob-battery-3", "cryogenics")
-  data.raw.recipe["bob-battery-2"].ingredients = {
-    { type = "item", name = "bob-sodium-hydroxide", amount = 2 },
-    { type = "item", name = "bob-silver-oxide", amount = 1 },
-    { type = "item", name = "bob-zinc-plate", amount = 1 },
-    { type = "item", name = "plastic-bar", amount = 1 },
-  }
-  data.raw.recipe["bob-battery-3"].ingredients = {
-    { type = "item", name = "bob-lithium-perchlorate", amount = 2 },
-    { type = "item", name = "bob-lithium-cobalt-oxide", amount = 1 },
-    { type = "item", name = "carbon", amount = 1 },
-    { type = "item", name = "plastic-bar", amount = 1 },
-  }
+  -- The two independent bills above are the source of truth. Only the
+  -- chemistry changes tiers; the cell outputs, tints and times do not.
+  local second, third = data.raw.recipe["bob-battery-2"], data.raw.recipe["bob-battery-3"]
+  second.ingredients, third.ingredients = third.ingredients, second.ingredients
+  for _, recipe in ipairs({second, third}) do
+    bobmods.lib.recipe.add_additional_category(recipe.name, "cryogenics")
+  end
 end

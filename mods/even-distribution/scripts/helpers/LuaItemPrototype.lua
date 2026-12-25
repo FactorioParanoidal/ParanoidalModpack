@@ -1,5 +1,5 @@
 local this = {}
-local config = require("config")
+local protocache = require("scripts.protocache")
 local prototype = scripts.helpers
 local _ = scripts.helpers.on
 
@@ -7,7 +7,7 @@ local _ = scripts.helpers.on
 function prototype:calculateDamage()
     -- Paranoidal: the old or-chain in deliveryDamage always stopped at the first term, so almost
     -- every ammo got damage 0 and the upgrade order was arbitrary. See scripts/protocache.lua.
-    return require("scripts.protocache").ammoDamage(self)
+    return protocache.ammoDamage(self)
 end
 
 function prototype:calculateRadius()

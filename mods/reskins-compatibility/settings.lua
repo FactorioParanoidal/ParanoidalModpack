@@ -8,6 +8,7 @@ if mods["extendedangels"] then
 		{
 			type = "bool-setting",
 			name = "reskins-compatibility-extendedangels-warehouse-tiering",
+			hidden = not (mods["angelsaddons-storage"] and mods["reskins-angels"]),
 			setting_type = "startup",
 			default_value = true,
 		},

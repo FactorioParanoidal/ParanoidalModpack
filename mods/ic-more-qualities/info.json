@@ -9,6 +9,8 @@
 		"base >= 2.0",
 		"quality >= 2.0",
 		"? ic-tweaks >= 1.0.0",
+		"? aai-industry",
+		"? bobelectronics",
 		"? zzzparanoidal"
 	]
 }

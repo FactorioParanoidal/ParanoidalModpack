@@ -3,12 +3,15 @@
 ]]--
 
 function todo.on_edit_confirm_delete_click(player, id)
-    todo.delete_task(id)
-
     local dialog = todo.get_edit_dialog(player)
-    if (dialog) then
-        dialog.destroy()
+    if not dialog then return end
+    local base = dialog.tags
+    if base.task_id ~= id or base.revision ~= (storage.todo.revision or 0) then
+        todo.set_transfer_status(dialog, {"todo-action.delete-conflict"})
+        return
     end
+    todo.delete_task(id)
+    dialog.destroy()
 
     todo.update_export_dialog_button_state()
 
@@ -19,6 +22,7 @@ function todo.delete_task(id)
     for i, task in pairs(storage.todo.open) do
         if (task.id == id) then
             table.remove(storage.todo.open, i)
+            todo.forget_task_details({[id] = true})
             return
         end
     end
@@ -26,6 +30,7 @@ function todo.delete_task(id)
     for i, task in pairs(storage.todo.done) do
         if (task.id == id) then
             table.remove(storage.todo.done, i)
+            todo.forget_task_details({[id] = true})
             return
         end
     end

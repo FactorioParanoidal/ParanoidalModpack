@@ -1,13 +1,8 @@
 
-local function NtoZ_c(x, y)
-    return (x >= 0 and x or (-0.5 - x)), (y >= 0 and y or (-0.5 - y))
-end
-
-local function cantorPair_v7(pos)
-    local x, y = NtoZ_c(math.floor(pos.x), math.floor(pos.y))
-    local s = x + y
-    local h = s * (s + 0.5) + x
-    return h + h
+local function owner_key(entity)
+    if entity.unit_number then return entity.unit_number end
+    local p = entity.position
+    return entity.surface_index .. ':' .. entity.name .. ':' .. p.x .. ':' .. p.y
 end
 
 local Queue = {}
@@ -21,16 +16,17 @@ function Queue.new(t)
 end
 
 function Queue.set_hash(t, data)
-    local index = data.entity.unit_number or cantorPair_v7(data.entity.position)
+    local index = owner_key(data.entity)
     local hash = t._hash
     hash[index] = hash[index] or {}
-    hash[index][data.action] = data.action
+    local key = data.queue_key or data.action
+    hash[index][key] = key
     return index
 end
 
 --- Number of queued ticks, kept in `_n`. Counting walked the whole queue, and the roboport
 --- interface asks once per cell and signal, which grew quadratically with a large network.
-local function length(t)
+function Queue.length(t)
     local n = t._n
     if n == nil then
         n = 0
@@ -45,19 +41,23 @@ local function length(t)
 end
 
 function Queue.count(t)
-    return length(t), table_size(t._hash)
+    local jobs, keys = 0, 0
+    for tick, bucket in pairs(t) do
+        if type(tick) == 'number' then jobs = jobs + #bucket end
+    end
+    for _, hash in pairs(t._hash) do keys = keys + table_size(hash) end
+    return jobs, keys
 end
 
 function Queue.get_hash(t, entity)
-    local index = entity.unit_number or cantorPair_v7(entity.position)
-    return t._hash[index]
+    return t._hash[owner_key(entity)]
 end
 
 function Queue.insert(t, data, tick, count)
     data.hash = Queue.set_hash(t, data)
 
     if not t[tick] then
-        local n = length(t)
+        local n = Queue.length(t)
         t[tick] = {}
         t._n = n + 1
     end
@@ -85,24 +85,50 @@ function Queue.next(t, _next_tick, tick_spacing, dont_combine)
     return next_tick, queue_count
 end
 
---Tick handler, handles executing multiple data tables in a queue
-function Queue.execute(t, event)
-    if t[event.tick] then
-        for _, data in ipairs(t[event.tick]) do
-            local index = data.hash
-            if Queue[data.action] then
-                Queue[data.action](data)
+-- An error in an older save could strand a bucket at a tick that will never recur.
+function Queue.discard_elapsed(t, tick)
+    t._hash, t._n = {}, 0
+    for when, bucket in pairs(t) do
+        if type(when) == 'number' then
+            if when >= tick then
+                for i = #bucket, 1, -1 do
+                    local data = bucket[i]
+                    -- Old scan results do not identify their authorising interface.
+                    -- They can be rediscovered by a fresh sector scan.
+                    if data.port and data.port.valid and data.program and data.program.valid and data.entity and data.entity.valid then
+                        data.hash = Queue.set_hash(t, data)
+                    else table.remove(bucket, i) end
+                end
             end
-            t._hash[index][data.action] = nil
-            if table_size(t._hash[index]) <= 0 then
-                t._hash[index] = nil
+            if when < tick or not bucket[1] then t[when] = nil else t._n = t._n + 1 end
+        end
+    end
+end
+
+function Queue.execute(t, event, report_error)
+    local tick = event.tick
+    local bucket = t[tick]
+    if not bucket then return end
+    t._n = Queue.length(t) - 1
+    t[tick] = nil
+    local errors
+    for _, data in ipairs(bucket) do
+        local index = data.hash
+        local hash = t._hash[index]
+        if hash then
+            hash[data.queue_key or data.action] = nil
+            if next(hash) == nil then t._hash[index] = nil end
+        end
+        local run = Queue[data.action]
+        if run then
+            local ok, err = pcall(run, data)
+            if not ok then
+                errors = errors or {}
+                errors[#errors + 1] = tostring(err)
             end
         end
-        local n = length(t)
-        t[event.tick] = nil
-        t._n = n - 1
     end
-    return t
+    if errors then report_error(table.concat(errors, '\n')) end
 end
 
 Queue.mt = {__index = Queue, __call = nil}

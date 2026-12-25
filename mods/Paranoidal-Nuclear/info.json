@@ -1,0 +1,9 @@
+{
+  "name": "Paranoidal-Nuclear",
+  "version": "9.0.0",
+  "title": "Paranoidal-Nuclear · Active Zone",
+  "author": "Paranoidal",
+  "factorio_version": "2.1",
+  "dependencies": ["base >= 2.1.24", "Paranoidal-factorissimo-4 >= 9.20.0", "? bobpower", "? bobplates", "? reskins-bobs", "? angelspetrochem"],
+  "description": "Enter three working reactor pools, or build Helion with Angel's and Bob's deuterium chain. Shape a live plasma torus, tune its confinement and extract heat for the factory."
+}

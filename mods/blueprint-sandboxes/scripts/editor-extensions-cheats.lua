@@ -9,18 +9,16 @@ end
 -- Enables EE's Recipes for a Force
 ---@param force LuaForce
 function EditorExtensionsCheats.EnableTestingRecipes(force)
-    if not EditorExtensionsCheats.enabled() then
-        return false
-    end
+    local interface = remote.interfaces[EditorExtensionsCheats.name]
+    if not (interface and interface.enable_testing_recipes and force and force.valid) then return false end
     return remote.call(EditorExtensionsCheats.name, "enable_testing_recipes", force)
 end
 
 -- Disables EE's Recipes for a Force
 ---@param force LuaForce
 function EditorExtensionsCheats.DisableTestingRecipes(force)
-    if not EditorExtensionsCheats.enabled() then
-        return false
-    end
+    local interface = remote.interfaces[EditorExtensionsCheats.name]
+    if not (interface and interface.disable_testing_recipes and force and force.valid) then return false end
     return remote.call(EditorExtensionsCheats.name, "disable_testing_recipes", force)
 end
 

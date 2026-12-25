@@ -7,6 +7,7 @@ local mapUtils = {}
 
 local constants = require("Constants")
 local chunkPropertyUtils = require("ChunkPropertyUtils")
+local chunkQueue = require("ChunkQueue")
 
 -- constants
 
@@ -65,18 +66,25 @@ function mapUtils.getChunkListInRange(map, x, y, range)
 	return chunkList
 end
 
-function mapUtils.removeChunkFromMap(map, chunk)
-    local x = chunk.x
-    local y = chunk.y
-    if not map[x][y] then
-        return
-    end
-	local universe = map.universe
-    map[x][y] = nil
+local function removeDrawing(id)
+    local object = rendering.get_object_by_id(id)
+    if object and object.valid then object.destroy() end
+end
 
-	local chunkData = {chunk.x, chunk.y, map.surface.index}
-	local chunkIndex = "x"..chunkData[1].."y"..chunkData[2].."m"..chunkData[3]
-    universe.chunkToPassScan[chunkIndex] = nil
+function mapUtils.clearChunkDrawings(chunk)
+    if chunk.textId then removeDrawing(chunk.textId); chunk.textId = nil end
+    if chunk.textResourceId then removeDrawing(chunk.textResourceId); chunk.textResourceId = nil end
+    if chunk.rectangleId then removeDrawing(chunk.rectangleId); chunk.rectangleId = nil end
+end
+
+-- Clean state keyed by this chunk object; a replacement at the same coordinates is independent.
+function mapUtils.discardChunkState(map, chunk)
+    local universe = map.universe
+    if map.playerDirtyChunks then map.playerDirtyChunks[chunk] = nil end
+    if map.vengenceQueue then map.vengenceQueue[chunk] = nil end
+    if map.deployVengenceIterator == chunk then map.deployVengenceIterator = nil end
+    if universe.processActiveNest then universe.processActiveNest[chunk] = nil end
+    if universe.processActiveNestIterator == chunk then universe.processActiveNestIterator = nil end
 	
 	chunkPropertyUtils.setNestActiveTick(map, chunk, 0)
 	
@@ -97,9 +105,11 @@ function mapUtils.removeChunkFromMap(map, chunk)
     map.chunkToRetreats[chunk] = nil
     chunkPropertyUtils.removeSquadsFromChunk(map, chunk)	-- map.chunkToSquad[chunk] = nil
     chunkPropertyUtils.setTrapCount(map, chunk, 0)			-- map.chunkToTraps[chunk] = nil
-    chunkPropertyUtils.setNestCount(map, chunk, 0)			-- map.chunkToTurrets[chunk] = nil
+    chunkPropertyUtils.setTurretCount(map, chunk, 0)			-- map.chunkToTurrets[chunk] = nil
     chunkPropertyUtils.setUtilityCount(map, chunk, 0)		-- map.chunkToUtilities[chunk] = nil
+    if map.victoryScentIterator == chunk then map.victoryScentIterator = nil end
     map.chunkToVictory[chunk] = nil
+    mapUtils.clearChunkDrawings(chunk)
 	
 
     if map.processNestIterator == chunk then
@@ -114,6 +124,17 @@ function mapUtils.removeChunkFromMap(map, chunk)
     if map.processMigrationIterator == chunk then
         map.processMigrationIterator = nil
     end
+end
+
+function mapUtils.removeChunkFromMap(map, chunk)
+    if not chunkQueue.isLive(map, chunk) then return end
+    local column = map[chunk.x]
+    column[chunk.y] = nil
+    if not next(column) then map[chunk.x] = nil end
+    chunkQueue.invalidate(map, chunk)
+    local index = "x"..chunk.x.."y"..chunk.y.."m"..map.surface.index
+    map.universe.chunkToPassScan[index] = nil
+    mapUtils.discardChunkState(map, chunk)
 end
 
 --[[
@@ -173,35 +194,27 @@ end
     /|\
     6 7 8
 ]]--
+-- For each source passability, a direction accepts either the listed axis or
+-- a fully passable destination. Restricted sources still accept diagonals to open chunks.
+local movePassability = {
+    [CHUNK_ALL_DIRECTIONS] = {CHUNK_ALL_DIRECTIONS, CHUNK_NORTH_SOUTH, CHUNK_ALL_DIRECTIONS, CHUNK_EAST_WEST,
+        CHUNK_EAST_WEST, CHUNK_ALL_DIRECTIONS, CHUNK_NORTH_SOUTH, CHUNK_ALL_DIRECTIONS},
+    [CHUNK_NORTH_SOUTH] = {CHUNK_ALL_DIRECTIONS, CHUNK_NORTH_SOUTH, CHUNK_ALL_DIRECTIONS, nil,
+        nil, CHUNK_ALL_DIRECTIONS, CHUNK_NORTH_SOUTH, CHUNK_ALL_DIRECTIONS},
+    [CHUNK_EAST_WEST] = {CHUNK_ALL_DIRECTIONS, nil, CHUNK_ALL_DIRECTIONS, CHUNK_EAST_WEST,
+        CHUNK_EAST_WEST, CHUNK_ALL_DIRECTIONS, nil, CHUNK_ALL_DIRECTIONS},
+}
+
 function mapUtils.canMoveChunkDirection(map, direction, startChunk, endChunk)
-    local canMove = false
-    local startPassable = getPassable(map, startChunk)
-    local endPassable = getPassable(map, endChunk)
-    -- print(direction, startPassable, endPassable)
-    if (startPassable == CHUNK_ALL_DIRECTIONS) then
-        if ((direction == 1) or (direction == 3) or (direction == 6) or (direction == 8)) then
-            canMove = (endPassable == CHUNK_ALL_DIRECTIONS)
-        elseif (direction == 2) or (direction == 7) then
-            canMove = ((endPassable == CHUNK_NORTH_SOUTH) or (endPassable == CHUNK_ALL_DIRECTIONS))
-        elseif (direction == 4) or (direction == 5) then
-            canMove = ((endPassable == CHUNK_EAST_WEST) or (endPassable == CHUNK_ALL_DIRECTIONS))
-        end
-    elseif (startPassable == CHUNK_NORTH_SOUTH) then
-        if ((direction == 1) or (direction == 3) or (direction == 6) or (direction == 8)) then
-            canMove = (endPassable == CHUNK_ALL_DIRECTIONS)
-        elseif (direction == 2) or (direction == 7) then
-            canMove = ((endPassable == CHUNK_NORTH_SOUTH) or (endPassable == CHUNK_ALL_DIRECTIONS))
-        end
-    elseif (startPassable == CHUNK_EAST_WEST) then
-        if ((direction == 1) or (direction == 3) or (direction == 6) or (direction == 8)) then
-            canMove = (endPassable == CHUNK_ALL_DIRECTIONS)
-        elseif (direction == 4) or (direction == 5) then
-            canMove = ((endPassable == CHUNK_EAST_WEST) or (endPassable == CHUNK_ALL_DIRECTIONS))
-        end
-    else
-        canMove = (endPassable ~= CHUNK_IMPASSABLE)
+    local rules = movePassability[getPassable(map, startChunk)]
+    if not rules then
+        -- A group already on an impassable chunk may escape in any direction.
+        return getPassable(map, endChunk) ~= CHUNK_IMPASSABLE
     end
-    return canMove
+    local axis = rules[direction]
+    if not axis then return false end
+    local pass = getPassable(map, endChunk)
+    return pass == CHUNK_ALL_DIRECTIONS or pass == axis
 end
 
 function mapUtils.getCardinalChunks(map, x, y)

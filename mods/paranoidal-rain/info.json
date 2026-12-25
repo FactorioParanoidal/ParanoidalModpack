@@ -5,7 +5,7 @@
   "author": "FactorioParanoidal; Dynamic Rain by valertron; Real Rain by Squishy1870",
   "homepage": "https://github.com/FactorioParanoidal/ParanoidalModpack",
   "factorio_version": "2.1",
-  "description": "Weather for Nauvis: rain in stages from drizzle to monsoon with layered drops, splashes and puddles, a seamless rain sound, thunder that travels at the speed of sound and lightning strikes (scripted on 2.0 with the Space Age lightning graphics). Rain dims solar power, washes pollution out, slowly puts fires out, takes the bite out of enemy fire and acid, halves flamethrowers and slows burning fluids and ammunition cook-off down.",
+  "description": "Weather for Nauvis and other configured surfaces: drizzle through monsoons, layered drops, splashes, puddles, continuous rain sounds, delayed thunder and scripted lightning strikes. By default rain reduces solar power, washes out pollution, gradually extinguishes fires, neutralises enemy fire and acid damage, halves flamethrower fire damage and slows burning fluids and ammunition cook-off.",
   "dependencies": [
     "base >= 2.0.77",
     "? paranoidal-flammable-fluids",

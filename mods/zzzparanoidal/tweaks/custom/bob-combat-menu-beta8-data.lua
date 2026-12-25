@@ -232,7 +232,6 @@ return {
             {["name"] = "bob-distractor-artillery-shell", ["order"] = "06", ["icon"] = {["icon"] = "__zzzparanoidal__/graphics/bob-combat-menu-beta8/c1e9be398dc626d19d5d.png", ["icon_size"] = 64}},
         }},
         {group = "combat", subgroup = "paranoidal-split-combat-nuclear-artillery", order = "a-16", recipes = {
-            {["name"] = "atomic-artillery-shell", ["order"] = "01"},
             {["name"] = "bob-atomic-artillery-shell", ["order"] = "02", ["icon"] = {["icon"] = "__zzzparanoidal__/graphics/bob-combat-menu-beta8/7392f8d3474acb39eeb3.png", ["icon_size"] = 64}},
             {["name"] = "artillery-shell-nuclear", ["order"] = "03", ["icon"] = {["icons"] = {{["icon"] = "__zzzparanoidal__/graphics/bob-combat-menu-beta8/3212195a6346f80c08f1.png", ["icon_size"] = 64}, {["icon"] = "__zzzparanoidal__/graphics/bob-combat-menu-beta8/1da80f486ba7bff3866b.png", ["icon_size"] = 64, ["scale"] = 0.2, ["shift"] = {-10, -10}}}}},
             {["name"] = "artillery-shell-thermonuclear", ["order"] = "04", ["icon"] = {["icons"] = {{["icon"] = "__zzzparanoidal__/graphics/bob-combat-menu-beta8/3212195a6346f80c08f1.png", ["icon_size"] = 64}, {["icon"] = "__zzzparanoidal__/graphics/bob-combat-menu-beta8/d49c64f802e226040819.png", ["icon_size"] = 32, ["scale"] = 0.4, ["shift"] = {-10, -10}}}}},

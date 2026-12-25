@@ -42,7 +42,8 @@ local function should_place_based_on_neighbor_fluidbox_prototypes(entity, positi
     for i = 1, entity.fluids_count do
         for _, pipe_connection in pairs( entity.get_fluid_box_pipe_connections(i) or {} ) do
             -- floor operation rounds to nearest 0.5 to mimic pipe connection snapping behavior
-            if position[1] == math.floor( ( pipe_connection.target_position.x + 0.25 ) * 2 ) / 2 and
+            if pipe_connection.connection_type == "normal" and not pipe_connection.target and
+               position[1] == math.floor( ( pipe_connection.target_position.x + 0.25 ) * 2 ) / 2 and
                position[2] == math.floor( ( pipe_connection.target_position.y + 0.25 ) * 2 ) / 2 then
                 return true
             end
@@ -73,27 +74,29 @@ end
 ---@param neighbors_directions { pos: Vector, dir: defines.direction }[]
 ---@param underground_entity_name string
 ---@param pipe_position MapPosition
+---@param force LuaForce? Only connect endpoints of this force.
 ---@return boolean place Found something worth connecting to
 ---@return boolean neighbor_is_ghost What we found is a ghost, so our pipe has to be one too
 local function find_connection_neighbor(
-    surface, underground_position, neighbors_directions, underground_entity_name, pipe_position)
-    for _, neighbor_candidate in pairs(neighbors_directions) do
+    surface, underground_position, neighbors_directions, underground_entity_name, pipe_position, force)
+    if not neighbors_directions then return false, false end
+    for _, neighbor_candidate in ipairs(neighbors_directions) do
         local candidate_pos = {
             underground_position.x + neighbor_candidate.pos[1],
             underground_position.y + neighbor_candidate.pos[2],
         }
         -- priority at one location, as before: a matching underground, then a matching
         -- underground ghost, then a non-pipe entity with a fluidbox connection
-        local ghost_match, fluidbox_match = false, false
-        for _, candidate_entity in pairs(surface.find_entities( { candidate_pos, candidate_pos } )) do
+        local ghost_match, fluidbox_match, planned_port = false, false, false
+        for _, candidate_entity in pairs(surface.find_entities_filtered{area = {candidate_pos, candidate_pos}, force = force}) do
             local entity_type = candidate_entity.type
             if entity_type == "entity-ghost" then
                 if candidate_entity.ghost_name == underground_entity_name
                 and candidate_entity.direction == neighbor_candidate.dir then
                     ghost_match = true
-                elseif not ghost_match and not fluidbox_match
+                elseif not ghost_match and not fluidbox_match and not planned_port
                 and is_fluidbox_neighbor(candidate_entity, candidate_entity.ghost_type, pipe_position) then
-                    fluidbox_match = true
+                    planned_port = true
                 end
             elseif entity_type == "pipe-to-ground"
             and candidate_entity.name == underground_entity_name
@@ -106,6 +109,7 @@ local function find_connection_neighbor(
         end
         if ghost_match then return true, true end
         if fluidbox_match then return true, false end
+        if planned_port then return true, true end
     end
     return false, false
 end

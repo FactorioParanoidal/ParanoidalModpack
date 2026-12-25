@@ -17,7 +17,6 @@ local flib_math = require("__flib__.math")
 --- @class GuiUtil
 local gui_util = {}
 
--- TODO: Move these to root scope
 function gui_util.build_divisor_filters()
   --- @type EntityPrototypeFilter[]
   local materials = {}
@@ -34,7 +33,7 @@ function gui_util.build_divisor_filters()
   end
   for _, entity in pairs(prototypes.get_entity_filtered({ { filter = "type", type = "cargo-wagon" } })) do
     local stacks = entity.get_inventory_size(defines.inventory.cargo_wagon)
-    if stacks > 0 and entity.group.name ~= "other" and entity.group.name ~= "environment" then
+    if stacks and stacks > 0 and entity.group.name ~= "other" and entity.group.name ~= "environment" then
       materials[#materials + 1] = { filter = "name", name = entity.name }
     end
   end
@@ -44,7 +43,7 @@ function gui_util.build_divisor_filters()
       { filter = "type", type = "fluid-wagon" },
     }))
   do
-    local capacity = entity.fluid_capacity
+    local capacity = entity.get_fluid_capacity("normal")
     if capacity > 0 and entity.group.name ~= "other" and entity.group.name ~= "environment" then
       materials[#materials + 1] = { filter = "name", name = entity.name }
     end
@@ -77,81 +76,46 @@ function gui_util.calc_inserter_cycles_per_second(inserter, quality)
   local pickup_x, pickup_y, drop_x, drop_y = pickup_vector[1], pickup_vector[2], drop_vector[1], drop_vector[2]
   local pickup_length = math.sqrt(pickup_x * pickup_x + pickup_y * pickup_y)
   local drop_length = math.sqrt(drop_x * drop_x + drop_y * drop_y)
-  -- Get angle from the dot product
-  -- XXX: Imprecision can make this return slightly outside the allowed bounds for acos, so clamp it
-  local norm_dot = flib_math.clamp((pickup_x * drop_x + pickup_y * drop_y) / (pickup_length * drop_length), -1, 1)
-  local angle = math.acos(norm_dot)
-  -- Rotation speed is in full circles per tick
-  local rotation_speed = inserter.get_inserter_rotation_speed(quality)
-  local ticks_per_cycle = 2 * math.ceil(angle / (math.pi * 2) / rotation_speed)
-  local extension_speed = inserter.get_inserter_extension_speed(quality)
-  local extension_time = 2 * math.ceil(math.abs(pickup_length - drop_length) / extension_speed)
-  if ticks_per_cycle < extension_time then
-    ticks_per_cycle = extension_time
+  local turns = 0
+  if pickup_length > 0 and drop_length > 0 then
+    local cosine = (pickup_x * drop_x + pickup_y * drop_y) / (pickup_length * drop_length)
+    turns = math.acos(flib_math.clamp(cosine, -1, 1)) / (math.pi * 2)
   end
-  return 60 / ticks_per_cycle -- 60 = ticks per second
+  -- The arm extends while turning. A stationary axis does not impose a time cost.
+  local distance = math.abs(pickup_length - drop_length)
+  local rotation = inserter.get_inserter_rotation_speed(quality) or 0
+  local extension = inserter.get_inserter_extension_speed(quality) or 0
+  if (turns > 0 and rotation <= 0) or (distance > 0 and extension <= 0) then return 0 end
+  local ticks = math.ceil(math.max(1, turns > 0 and turns / rotation or 0, distance > 0 and distance / extension or 0))
+  return 60 / (2 * ticks)
 end
 
 --- @param self GuiData
 --- @return double|uint?, string?, boolean?, uint?
 function gui_util.get_divisor(self)
   local timescale_data = gui_util.timescale_data[self.selected_timescale]
-  local type_filter
-
-  --- @type double|uint?
-  local divisor
-  --- @type string?
-  local divisor_source = timescale_data.divisor_source
-  if not divisor_source then
-    return
-  end
-
-  --- @type {name: string, quality: string}?
-  local divisor_id = self[divisor_source]
-  if not divisor_id then
-    return
-  end
-  if timescale_data.divisor_required and not divisor_id then
-    local entities = prototypes.get_entity_filtered(storage.elem_filters[timescale_data.divisor_source])
-    -- LuaCustomTable does not work with next()
-    for name in pairs(entities) do
-      divisor_id = { name = name, quality = "normal" }
-      break
+  local selection = self[timescale_data.divisor_source]
+  if not selection then return end
+  local prototype = prototypes.entity[selection.name]
+  if not prototype then return end
+  local kind = prototype.type
+  local quality = selection.quality or "normal"
+  if kind == "container" or kind == "logistic-container" or kind == "cargo-wagon" then
+    local inventory = kind == "cargo-wagon" and defines.inventory.cargo_wagon or defines.inventory.chest
+    return prototype.get_inventory_size(inventory, quality), "item", true
+  elseif kind == "storage-tank" or kind == "fluid-wagon" then
+    return prototype.get_fluid_capacity(quality), "fluid"
+  elseif kind == "transport-belt" then
+    return prototype.belt_speed * 480, "item"
+  elseif kind == "inserter" then
+    local hand = 1 + (prototype.inserter_stack_size_bonus or 0)
+    if prototype.uses_inserter_stack_size_bonus ~= false then
+      local force = self.player.force
+      hand = hand + (prototype.bulk and force.bulk_inserter_capacity_bonus or force.inserter_stack_size_bonus)
     end
+    -- Cycles/s is shared by every row. Only the row knows min(item stack, hand size).
+    return gui_util.calc_inserter_cycles_per_second(prototype, quality), "item", false, hand
   end
-
-  local inserter_stack_size = 0
-  local divide_stacks = false
-  if divisor_id then
-    --- @type LuaEntityPrototype
-    local prototype = prototypes.entity[divisor_id.name]
-    if prototype.type == "container" or prototype.type == "logistic-container" then
-      divisor = prototype.get_inventory_size(defines.inventory.chest)
-      type_filter = "item"
-      divide_stacks = true
-    elseif prototype.type == "cargo-wagon" then
-      divisor = prototype.get_inventory_size(defines.inventory.cargo_wagon)
-      type_filter = "item"
-      divide_stacks = true
-    elseif prototype.type == "storage-tank" or prototype.type == "fluid-wagon" then
-      divisor = prototype.fluid_capacity
-      type_filter = "fluid"
-    elseif prototype.type == "transport-belt" then
-      divisor = prototype.belt_speed * 480
-      type_filter = "item"
-    elseif prototype.type == "inserter" then
-      local cycles_per_second = gui_util.calc_inserter_cycles_per_second(prototype, divisor_id.quality)
-      if prototype.bulk then
-        inserter_stack_size = 1 + prototype.inserter_stack_size_bonus + self.player.force.bulk_inserter_capacity_bonus
-      else
-        inserter_stack_size = 1 + prototype.inserter_stack_size_bonus + self.player.force.inserter_stack_size_bonus
-      end
-      divisor = cycles_per_second * inserter_stack_size
-      type_filter = "item"
-    end
-  end
-
-  return divisor, type_filter, divide_stacks, inserter_stack_size
 end
 
 --- @param filters EntityPrototypeFilter[]

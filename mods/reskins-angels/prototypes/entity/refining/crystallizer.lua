@@ -51,7 +51,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__angelsrefininggraphics__/graphics/entity/crystallizer/crystallizer.png",
+				filename = "__reskins-angels__/graphics/entity/refining/crystallizer/crystallizer-baked.png",
 				priority = "extra-high",
 				width = 390,
 				height = 326,
@@ -66,16 +66,7 @@ for name, map in pairs(tier_map) do
 				height = 326,
 				shift = util.by_pixel(16, 0),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-angels__/graphics/entity/refining/crystallizer/crystallizer-highlights.png",
-				priority = "extra-high",
-				width = 390,
-				height = 326,
-				shift = util.by_pixel(16, 0),
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Shadow

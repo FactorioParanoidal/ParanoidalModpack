@@ -26,7 +26,8 @@ repair.handle = {}
 --- @return Train?
 local function train_record(id)
 	local train = storage.trains[id]
-	if train and train.entity and train.entity.valid then return train end
+	if train and not train.removing and not train.dispatching and not train.se_is_being_teleported
+		and train.entity and train.entity.valid then return train end
 	return nil
 end
 
@@ -73,10 +74,7 @@ function repair.fail_delivery(train_id)
 	local depot = train.depot_id and storage.depots[train.depot_id]
 	local depot_stop = depot and depot.entity_stop
 	if not (depot_stop and depot_stop.valid) then return false, { "cybersyn-gui.action-no-depot" } end
-	local old_status = train.status
-	on_failed_delivery(storage, train_id, train, DIAG_FAIL_MANUAL)
-	set_depot_schedule(train.entity, depot_stop.backer_name)
-	send_train_to_depot(storage, train_id, train, old_status)
+	fail_delivery_and_return(storage, train_id, train, DIAG_FAIL_MANUAL)
 	return true
 end
 
@@ -261,7 +259,7 @@ function repair.handle.repair_fail_click(player, pd, refs, e)
 			return
 		end
 		actions.audit(ACTION_FAIL_DELIVERY, id, player, { "cybersyn-gui.action-fail-delivery" },
-			{ "cybersyn-messages.audit-fail-delivery", player.name, tag }, id, nil)
+			{ "cybersyn-messages.audit-fail-delivery", actions.actor_name(player), tag }, id, nil)
 	end)
 end
 
@@ -295,7 +293,7 @@ function repair.handle.repair_recount_click(player, pd, refs, e)
 		end
 		local tag = stop and stop.valid and entity_richtext(stop) or tostring(id)
 		actions.audit(ACTION_RECOUNT_DELIVERIES, id, player, { "cybersyn-gui.action-recount" },
-			{ "cybersyn-gui.action-recount-done", player.name, tag, tostring(before.total), tostring(after.total),
+			{ "cybersyn-gui.action-recount-done", actions.actor_name(player), tag, tostring(before.total), tostring(after.total),
 				deliveries_text(before.deliveries), deliveries_text(after.deliveries) }, nil, id)
 	end)
 end
@@ -348,9 +346,8 @@ function repair.allow_lists_command(command)
 		return
 	end
 	repair.start_allow_job(player)
-	local name = player and player.name or "server"
 	actions.audit(ACTION_REFRESH_ALLOW_LISTS, nil, player, "/" .. command.name,
-		{ "cybersyn-messages.audit-allow-lists", name, tostring(#storage.manager.repair_job.ids) })
+		{ "cybersyn-messages.audit-allow-lists", actions.actor_name(player), tostring(#storage.manager.repair_job.ids) })
 end
 
 commands.add_command("cybersyn-refresh-allow-lists", { "cybersyn-messages.refresh-allow-lists-command-help" },

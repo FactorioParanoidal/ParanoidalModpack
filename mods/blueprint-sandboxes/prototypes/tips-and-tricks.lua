@@ -1,3 +1,4 @@
+local lessons = require("prototypes.sandbox-lessons")
 local category = BPSB.pfx .. "intro"
 local pfxOrder = BPSB.pfx
 local pfxCategory = category .. "-"
@@ -20,7 +21,7 @@ data:extend({
             type = "time-elapsed",
             ticks = 60 * 5 -- 5 seconds
         },
-        image = BPSB.path .. "/graphics/sandbox.png",
+        simulation = lessons.introduction,
     },
     {
         type = "tips-and-tricks-item",
@@ -33,7 +34,7 @@ data:extend({
             type = "unlock-recipe",
             recipe = BPSB.pfx .. "electric-energy-interface",
         },
-        image = BPSB.path .. "/graphics/tips/isolation.png", -- Paranoidal: scheme
+        simulation = lessons.isolation,
     },
     {
         type = "tips-and-tricks-item",
@@ -46,7 +47,7 @@ data:extend({
             type = "unlock-recipe",
             recipe = BPSB.pfx .. "electric-energy-interface",
         },
-        image = BPSB.path .. "/graphics/choose-sandbox.png",
+        simulation = lessons.choice,
     },
     {
         type = "tips-and-tricks-item",
@@ -60,7 +61,7 @@ data:extend({
             type = "unlock-recipe",
             recipe = BPSB.pfx .. "electric-energy-interface",
         },
-        image = BPSB.path .. "/graphics/tips/reset.png", -- Paranoidal: scheme
+        simulation = lessons.reset,
     },
     {
         type = "tips-and-tricks-item",
@@ -74,7 +75,7 @@ data:extend({
             type = "unlock-recipe",
             recipe = BPSB.pfx .. "electric-energy-interface",
         },
-        image = BPSB.path .. "/graphics/surface-properties.png",
+        simulation = lessons.properties,
     },
     {
         type = "tips-and-tricks-item",
@@ -87,7 +88,7 @@ data:extend({
             type = "unlock-recipe",
             recipe = BPSB.pfx .. "electric-energy-interface",
         },
-        image = BPSB.path .. "/graphics/tips/sandbox-force.png", -- Paranoidal: scheme
+        simulation = lessons.force,
     },
     {
         type = "tips-and-tricks-item",
@@ -100,7 +101,7 @@ data:extend({
             type = "unlock-recipe",
             recipe = BPSB.pfx .. "electric-energy-interface",
         },
-        image = BPSB.path .. "/graphics/tips/new-recipes.png", -- Paranoidal: scheme
+        simulation = lessons.recipes,
     },
     {
         type = "tips-and-tricks-item",
@@ -113,7 +114,7 @@ data:extend({
             type = "unlock-recipe",
             recipe = BPSB.pfx .. "electric-energy-interface",
         },
-        image = BPSB.path .. "/graphics/tips/god-mode.png", -- Paranoidal: scheme
+        simulation = lessons.god,
     },
     {
         type = "tips-and-tricks-item",
@@ -140,17 +141,14 @@ data:extend({
                 }
 
                 script.on_nth_tick(30, function()
-                    local requestsHandled = 0
                     local requestedRevives = game.surfaces[1].find_entities_filtered({
                         type = "entity-ghost",
-                        limit = 1,
+                        limit = 2,
                     })
-                    for _, request in pairs(requestedRevives) do
-                        requestsHandled = requestsHandled + 1
-                        request.revive()
-                    end
-                    if requestsHandled == 0 then
-                        script.on_nth_tick(60, nil)
+                    local first = requestedRevives[1]
+                    if first then first.revive() end
+                    if not requestedRevives[2] and not (first and first.valid) then
+                        script.on_nth_tick(30, nil)
                     end
                 end)
             ]]
@@ -186,7 +184,7 @@ if mods["Paranoidal-factorissimo-4"] then
                     }
                 },
             },
-            image = BPSB.path .. "/graphics/tips/factorissimo.png", -- Paranoidal: scheme
+            simulation = lessons.factory,
         },
     })
 end

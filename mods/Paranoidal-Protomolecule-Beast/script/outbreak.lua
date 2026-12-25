@@ -292,7 +292,7 @@ end
 
 infection.type_filter = function(type)
   local state = data()
-  if not (state and state.phase) then return true end
+  if not outbreak.active() then return true end
   return (type_tier[type] or 0) <= state.tier
 end
 
@@ -353,7 +353,13 @@ end
 
 local function message(key, ...)
   local force = game.forces[target_force]
-  if force then force.print({key, ...}, {color = {r = 1, g = 0.2, b = 0.3}}) end
+  if not force then return end
+  local text = {key, ...}
+  force.print(text, {color = {r = 1, g = 0.2, b = 0.3}})
+  local sandbox = remote.interfaces["blueprint-sandboxes"]
+  if sandbox and sandbox.relay_base_alert then
+    remote.call("blueprint-sandboxes", "relay_base_alert", force.index, text)
+  end
 end
 outbreak.message = message
 
@@ -601,8 +607,8 @@ local function arm(state, entity, free)
     local ammo = outbreak.ammo_of(entity)
     local inventory = ammo and entity.get_inventory(defines.inventory.turret_ammo)
     if inventory and inventory.get_item_count() < ammo_per_load and (free or state.mass >= 1) then
-      if not free then state.mass = state.mass - 1 end
-      entity.insert{name = ammo, count = ammo_per_load}
+      local inserted = inventory.insert{name = ammo, count = ammo_per_load}
+      if not free and inserted > 0 then state.mass = state.mass - 1 end
     end
   elseif entity.type == "electric-turret" then
     local size = entity.electric_buffer_size
@@ -657,13 +663,13 @@ local function clone_at(state, surface, name, center, ring, free)
   local spot = surface.find_non_colliding_position(name, {x = center.x + math.cos(angle) * reach, y = center.y + math.sin(angle) * reach}, 8, 1)
   if not spot then return nil end
   local area = area_of(name)
+  if not free and (state.mass < area or state.energy < area * clone_energy_per_tile) then return nil end
+  local clone = surface.create_entity{name = name, position = spot, force = force_name, quality = quality_or_nil(state.catalogue[name].quality), create_build_effect_smoke = false}
+  if not (clone and clone.valid) then return nil end
   if not free then
-    if state.mass < area or state.energy < area * clone_energy_per_tile then return nil end
     state.mass = state.mass - area
     state.energy = state.energy - area * clone_energy_per_tile
   end
-  local clone = surface.create_entity{name = name, position = spot, force = force_name, quality = quality_or_nil(state.catalogue[name].quality), create_build_effect_smoke = false}
-  if not clone then return nil end
   surface.create_trivial_smoke{name = "beast-spores", position = spot}
   arm(state, clone, true)
   return clone
@@ -743,7 +749,7 @@ local function pick_site(surface, landing, away)
   for _, at in pairs(tries) do
     local spot = surface.find_non_colliding_position(core_name, at, 24, 1)
     if spot and surface.count_entities_filtered{position = spot, radius = 48, force = target_force, limit = 1} == 0 then
-      local ore = surface.count_entities_filtered{position = spot, radius = 40, type = "resource"}
+      local ore = surface.count_entities_filtered{position = spot, radius = 40, type = "resource", limit = site_ore}
       if not best or ore > best_ore then best, best_ore = spot, ore end
       if ore >= site_ore then break end
     end
@@ -893,8 +899,8 @@ local function research(state)
   local duration = config.get("research-minutes") * minute
   state.progress = state.progress + research_speed(state) * update_interval / duration
   if state.progress < 1 then return end
-  state.progress = 0
   state.tier = state.tier + 1
+  state.progress = state.tier == #outbreak.tiers and 0 or state.progress - 1
   state.effects = effects_of(state.tier)
   state.templates = nil
   if outbreak.on_tier then outbreak.on_tier() end
@@ -919,11 +925,12 @@ end
 
 -- How much it wants this, or nil if it can't take it. turret_forces: whose turrets guard it.
 local function score(state, surface, entity, turret_forces)
-  if not (takeable(entity) and infection.can_infect(entity, true)) then return nil end
-  local turrets = #turret_forces > 0 and surface.count_entities_filtered{position = entity.position, radius = turret_sight, type = turret_types, force = turret_forces} or 0
+  local info = shared.source_info(entity.name)
+  if not (info or entity.type == "spider-vehicle") or not infection.can_infect(entity, true) then return nil end
+  local turrets = #turret_forces > 0 and surface.count_entities_filtered{position = entity.position, radius = turret_sight,
+    type = turret_types, force = turret_forces, limit = not state.effects.fight and 1 or nil} or 0
   if turrets > 0 and not state.effects.fight then return nil end
   local value = 1 - turrets * 2
-  local info = shared.source_info(entity.name)
   if not state.catalogue[info and info.as or entity.name] then value = value + 10 end
   if shared.is_energy_type[entity.type] then value = value + (entity.type == "reactor" and reactor_score or energy_score) end
   if shared.is_assault_type[entity.type] then value = value + assault_score end
@@ -945,7 +952,9 @@ local function base_target(state, surface, home, types)
     local best, best_score
     for _, turn in ipairs{side, 0} do
       local center = {x = home.x + (dx - dy * turn) / length * reach, y = home.y + (dy + dx * turn) / length * reach}
-      for _, entity in pairs(surface.find_entities_filtered{position = center, radius = raid_search_radius, type = types, force = target_force, limit = 60}) do
+      if weighed >= raid_candidates then break end
+      local remaining = math.min(60, raid_candidates - weighed)
+      for _, entity in pairs(surface.find_entities_filtered{position = center, radius = raid_search_radius, type = types, force = target_force, limit = remaining}) do
         weighed = weighed + 1
         local value = score(state, surface, entity, {target_force})
         if value and (not best or value > best_score) then best, best_score = entity, value end
@@ -1079,6 +1088,10 @@ local function power_left(state, raid)
   return surface.count_entities_filtered{position = raid.position, radius = config.get("raid-radius"), type = shared.energy_types, force = force_name, limit = 1} > 0
 end
 
+local function within_bite(target, position)
+  return distance_squared(target.position, position) <= raid_bite_radius * raid_bite_radius
+end
+
 local function update_raid(state)
   local raid = state.raid
   -- Aboard a train on the way: nobody to count until they get out (lair_rails.lua).
@@ -1090,7 +1103,9 @@ local function update_raid(state)
   local alive = {}
   for _, unit_number in pairs(raid.members) do
     local record = units and units.by_unit_number[unit_number]
-    if record and record.entity.valid and record.raid == raid.id then alive[#alive + 1] = record end
+    if record and record.entity.valid and record.raid == raid.id and record.entity.surface.index == state.surface then
+      alive[#alive + 1] = record
+    end
   end
   if #alive == 0 then return end_raid(state) end
   local duration = config.get("raid-duration-minutes") * minute
@@ -1105,21 +1120,22 @@ local function update_raid(state)
     if distance_squared(record.entity.position, raid.position) <= reach * reach then
       local surface = record.entity.surface
       raid.arrived = game.tick
-      local hold = raid.energy and duration * energy_hold or duration
-      open_zone(state, surface, raid.position, config.get("raid-radius"), hold)
       -- The bite: what it came for, and a little of what's right by it, power first, then what it attacks with.
       local bitten = 0
-      if raid.target.valid and infection.infect(raid.target, true) then bitten = 1 end
+      if raid.target.valid and raid.target.surface == surface and within_bite(raid.target, raid.position) and infection.infect(raid.target, true) then bitten = 1 end
       local nearby = surface.find_entities_filtered{position = raid.position, radius = raid_bite_radius, type = liftable_types(), force = raid.forces, limit = 12}
       local function rank(entity) return shared.is_energy_type[entity.type] and 2 or shared.is_assault_type[entity.type] and 1 or 0 end
       table.sort(nearby, function(a, b) return rank(a) > rank(b) end)
-      for _, entity in pairs(nearby) do
+      for _, entity in ipairs(nearby) do
         if bitten >= raid_bite then break end
         if takeable(entity) and infection.infect(entity, true) then
           bitten = bitten + 1
           if shared.is_energy_type[entity.type] then raid.energy = true end
         end
       end
+      -- The bite can turn an ordinary raid into an energy raid.
+      local hold = raid.energy and duration * energy_hold or duration
+      open_zone(state, surface, raid.position, config.get("raid-radius"), hold)
       if raid.energy then recruit(state, raid) end
       if not raid.ruin and config.get("raid-clones") > 0 then clone_at_raid(state, raid, surface) end
       return
@@ -1147,8 +1163,7 @@ local function update()
   local state = data()
   if not outbreak.active() then return end
   if not game.get_surface(state.surface) then
-    state.phase = "over"
-    return
+    return end_outbreak(state, "the-beast.extinct")
   end
   if state.phase == "landing" and game.tick >= state.landing_until then state.phase = "founding" end
   -- Nothing of it is left before a core formed: no creature and no infected building (the player's turrets shot off every
@@ -1159,7 +1174,7 @@ local function update()
   if state.phase == "landing" or state.phase == "founding" then
     local alive = #creatures(state)
     if alive > 0 then state.had_creatures = true end
-    if alive == 0 and not infection.any() then
+    if alive == 0 and not infection.any(state.surface) then
       return end_outbreak(state, state.had_creatures and "the-beast.extinct" or "the-beast.repelled")
     end
   end
@@ -1232,10 +1247,12 @@ local function on_script_trigger_effect(event)
   local position = event.target_position or (event.target_entity and event.target_entity.valid and event.target_entity.position)
   if not (surface and position) then return end
   local state = data()
+  if surface.index ~= state.surface then return end
   open_zone(state, surface, position, spore_radius, spore_ticks)
   local infected = 0
-  local found_entities = surface.find_entities_filtered{position = position, radius = spore_radius / 2, type = infection.infectable_types, force = infection.target_forces(), limit = 12}
-  for _, entity in pairs(found_entities) do
+  local found_entities = surface.find_entities_filtered{position = position, radius = spore_radius / 2, type = infection.infectable_types, force = infection.target_forces()}
+  table.sort(found_entities, function(a, b) return distance_squared(a.position, position) < distance_squared(b.position, position) end)
+  for _, entity in ipairs(found_entities) do
     if infected >= spore_infections then break end
     if infection.infect(entity, true) then infected = infected + 1 end
   end
@@ -1279,7 +1296,8 @@ end
 function outbreak.set_tier(tier)
   local state = data()
   if not state then return end
-  state.tier = math.max(0, math.min(#outbreak.tiers, tier))
+  if type(tier) ~= "number" or tier ~= tier then return end
+  state.tier = math.max(0, math.min(#outbreak.tiers, math.floor(tier)))
   state.progress = 0
   state.effects = effects_of(state.tier)
   state.templates = nil
@@ -1294,7 +1312,7 @@ outbreak.hurry_hooks = {}
 -- libraries add theirs: "rails" and "ride" (lair_rails.lua), "fire" (lair_arms.lua).
 function outbreak.hurry(what)
   local state = data()
-  if not outbreak.active() then return false end
+  if not outbreak.active() or not game.get_surface(state.surface) then return false end
   if outbreak.hurry_hooks[what] then return outbreak.hurry_hooks[what](state) end
   if what == "landing" then state.landing_until = game.tick end
   if what == "found" and state.phase ~= "lair" then return found(state, state.site) end

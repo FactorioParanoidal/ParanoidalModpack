@@ -5,24 +5,37 @@
   - used in multiple places
 ]]--
 
-function todo.get_player_list(current_player)
-    local result = { { todo.translate(current_player, "unassigned") } }
+function todo.display_player_name(name)
+    if name == "" then return { "todo.local-player" } end
+    return name or { "todo.noone" }
+end
 
+function todo.get_player_list(current_player)
+    local items = { { todo.translate(current_player, "unassigned") } }
+    local names = { false } -- keep the array dense; index 1 remains unassigned
+    local lookup = {}
     local count = 0
     for _, player in pairs(game.players) do
-        table.insert(result, player.name)
+        local name = player.name
         count = count + 1
+        items[count + 1] = todo.display_player_name(name)
+        names[count + 1] = name
+        lookup[name] = count + 1
     end
 
-    local lookup = {}
-    for i, player in ipairs(result) do
-        lookup[player] = i
-    end
-
-    todo.log("Created Assignee list: " .. serpent.block(result))
+    todo.log(items, "Created Assignee list: ")
     todo.log("Players in the game : " .. count)
 
-    return result, lookup, count
+    return items, lookup, count, names
+end
+
+function todo.selected_assignee(dropdown)
+    local index = dropdown.selected_index
+    if index <= 1 then return nil end
+    local names = dropdown.tags.assignee_names
+    -- A dialog already open in an old save contains the raw names as items.
+    if not names then return dropdown.items[index] end
+    return names[index]
 end
 
 --[[
@@ -69,6 +82,7 @@ end
   @return false if subtask is open, true if completed
 ]]--
 function todo.get_subtask_by_id(task, id)
+    if not (task and task.subtasks) then return end
     for _, subtask in pairs(task.subtasks.open) do
         if (subtask.id == id) then
             return subtask, false
@@ -91,7 +105,19 @@ function todo.is_auto_assign(player)
 end
 
 function todo.get_window_height(player)
-    return settings.get_player_settings(player)["todolist-window-height"].value
+    local requested = settings.get_player_settings(player)["todolist-window-height"].value
+    local room = math.floor(player.display_resolution.height / player.display_scale) - 200
+    return math.max(96, math.min(requested, room))
+end
+
+function todo.resize_lists(player)
+    local frame, export = todo.get_main_frame(player), todo.get_export_dialog(player)
+    if not frame and not export then return end
+    local height = todo.get_window_height(player)
+    if frame and frame.todo_scroll_pane then frame.todo_scroll_pane.style.height = height end
+    if export and export.todo_export_dialog_scroll_pane then
+        export.todo_export_dialog_scroll_pane.style.height = math.floor(height / 2)
+    end
 end
 
 function todo.show_completed_tasks(player)

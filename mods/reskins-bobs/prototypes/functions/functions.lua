@@ -100,6 +100,9 @@ function reskins.bobs.make_robot_particle(prototype)
 	local animation_shift = { 0, 0 }
 
 	local particle_name = prototype.name .. "-dying-particle"
+	local native_name = prototype.type .. "-dying-particle"
+	local particles = data.raw["optimized-particle"]
+	local donor = particles[particle_name] or particles[native_name]
 
 	local animation = convert_rotated_animation_to_animation(prototype.in_motion, animation_shift)
 	local shadow_animation = convert_rotated_animation_to_animation(prototype.shadow_in_motion, shadow_shift)
@@ -142,45 +145,57 @@ function reskins.bobs.make_robot_particle(prototype)
 		},
 	}
 
+	if donor then
+		-- The native particle also plays an impact sound. Preserve its other
+		-- effects and detach the list before retargeting the corpse for a tier.
+		local copy = util.copy(donor)
+		copy.name, copy.pictures, copy.shadows = particle_name, particle.pictures, particle.shadows
+		local ground = copy.ended_on_ground_trigger_effect or {}
+		for _, effect in ipairs(ground.type and { ground } or ground) do
+			if effect.type == "create-entity" and effect.entity_name == prototype.type .. "-remnants" then
+				effect.entity_name = prototype.name .. "-remnants"
+			end
+		end
+		particle = copy
+	end
 	data:extend({ particle })
 
-	prototype.dying_trigger_effect = {
-		{
-			type = "create-particle",
-			particle_name = particle_name,
-			initial_height = 1.8,
-			initial_vertical_speed = 0,
-			frame_speed = 1,
-			frame_speed_deviation = 0.5,
-			speed_from_center = 0,
-			speed_from_center_deviation = 0.2,
-			offset_deviation = { { -0.01, -0.01 }, { 0.01, 0.01 } },
-			offsets = { { 0, 0.5 } },
-		},
-	}
-
-	if prototype.type == "construction-robot" or prototype.type == "logistic-robot" then
-		return
+	local function spiral(expired)
+		return {
+			type = "create-particle", particle_name = particle_name,
+			initial_height = 1.8, initial_vertical_speed = 0,
+			frame_speed = expired and 0.5 or 1, frame_speed_deviation = 0.5,
+			speed_from_center = 0, speed_from_center_deviation = expired and 0.1 or 0.2,
+			offset_deviation = { { -0.01, -0.01 }, { 0.01, 0.01 } }, offsets = { { 0, 0.5 } },
+		}
 	end
+	-- The base flying robots already have the spiral followed by two
+	-- play-sound effects. Bob tiers inherit that list by reference or copy.
+	local dying, found = prototype.dying_trigger_effect or {}, false
+	local effects = util.copy(dying.type and { dying } or dying)
+	for _, effect in ipairs(effects) do
+		if effect.type == "create-particle" and (effect.particle_name == native_name or effect.particle_name == particle_name) then
+			effect.particle_name, found = particle_name, true
+		end
+	end
+	if not found then effects[#effects + 1] = spiral(false) end
+	prototype.dying_trigger_effect = effects
+	if prototype.type ~= "combat-robot" then return end
 
-	prototype.destroy_action = {
-		type = "direct",
-		action_delivery = {
-			type = "instant",
-			source_effects = {
-				type = "create-particle",
-				particle_name = particle_name,
-				initial_height = 1.8,
-				initial_vertical_speed = 0,
-				frame_speed = 0.5,
-				frame_speed_deviation = 0.5,
-				speed_from_center = 0,
-				speed_from_center_deviation = 0.1,
-				offset_deviation = { { -0.01, -0.01 }, { 0.01, 0.01 } },
-				offsets = { { 0, 0.5 } },
-			},
-		},
-	}
+	-- The laser robot has a different action when its lifetime expires. Only
+	-- replace Bob's stock visual; preserve custom deliveries and targets.
+	local stock = { type = "direct", action_delivery = { type = "instant",
+		source_effects = { type = "create-entity", entity_name = "explosion" } } }
+	local expire = { type = "direct", action_delivery = { type = "instant", source_effects = spiral(true) } }
+	local original = prototype.destroy_action
+	if not original or table.compare(stock, original) then
+		prototype.destroy_action = expire
+	else
+		local actions = util.copy(original.type and { original } or original)
+		for _, action in ipairs(actions) do if table.compare(action, expire) then return end end
+		actions[#actions + 1] = expire
+		prototype.destroy_action = actions
+	end
 end
 
 -- PIPE-RELATED PICTURE AND COVER GENERATION
@@ -194,7 +209,7 @@ function reskins.bobs.assembly_pipe_pictures(tint)
 			layers = {
 				-- Base
 				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-N-base.png",
+					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-N-base-baked.png",
 					priority = "extra-high",
 					width = 71,
 					height = 38,
@@ -209,16 +224,7 @@ function reskins.bobs.assembly_pipe_pictures(tint)
 					height = 38,
 					shift = util.by_pixel(2.25, 13.5),
 					tint = tint,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-N-highlights.png",
-					priority = "extra-high",
-					width = 71,
-					height = 38,
-					shift = util.by_pixel(2.25, 13.5),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+					blend_mode = "additive",
 					scale = 0.5,
 				},
 			},
@@ -227,7 +233,7 @@ function reskins.bobs.assembly_pipe_pictures(tint)
 			layers = {
 				-- Base
 				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-E-base.png",
+					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-E-base-baked.png",
 					priority = "extra-high",
 					width = 42,
 					height = 76,
@@ -242,16 +248,7 @@ function reskins.bobs.assembly_pipe_pictures(tint)
 					height = 76,
 					shift = util.by_pixel(-24.5, 1),
 					tint = tint,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-E-highlights.png",
-					priority = "extra-high",
-					width = 42,
-					height = 76,
-					shift = util.by_pixel(-24.5, 1),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+					blend_mode = "additive",
 					scale = 0.5,
 				},
 			},
@@ -260,7 +257,7 @@ function reskins.bobs.assembly_pipe_pictures(tint)
 			layers = {
 				-- Base
 				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-S-base.png",
+					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-S-base-baked.png",
 					priority = "extra-high",
 					width = 88,
 					height = 61,
@@ -275,16 +272,7 @@ function reskins.bobs.assembly_pipe_pictures(tint)
 					height = 61,
 					shift = util.by_pixel(0, -31.25),
 					tint = tint,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-S-highlights.png",
-					priority = "extra-high",
-					width = 88,
-					height = 61,
-					shift = util.by_pixel(0, -31.25),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+					blend_mode = "additive",
 					scale = 0.5,
 				},
 			},
@@ -293,7 +281,7 @@ function reskins.bobs.assembly_pipe_pictures(tint)
 			layers = {
 				-- Base
 				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-W-base.png",
+					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-W-base-baked.png",
 					priority = "extra-high",
 					width = 39,
 					height = 73,
@@ -308,16 +296,7 @@ function reskins.bobs.assembly_pipe_pictures(tint)
 					height = 73,
 					shift = util.by_pixel(25.75, 1.25),
 					tint = tint,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-W-highlights.png",
-					priority = "extra-high",
-					width = 39,
-					height = 73,
-					shift = util.by_pixel(25.75, 1.25),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+					blend_mode = "additive",
 					scale = 0.5,
 				},
 			},
@@ -342,7 +321,7 @@ function reskins.bobs.furnace_pipe_pictures(tint)
 			layers = {
 				-- Base
 				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/pipes/electric-furnace-pipe-E-base.png",
+					filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/pipes/electric-furnace-pipe-E-base-baked.png",
 					priority = "extra-high",
 					width = 30,
 					height = 70,
@@ -357,16 +336,7 @@ function reskins.bobs.furnace_pipe_pictures(tint)
 					height = 70,
 					shift = util.by_pixel(-20.5, 3),
 					tint = tint,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/pipes/electric-furnace-pipe-E-highlights.png",
-					priority = "extra-high",
-					width = 30,
-					height = 70,
-					shift = util.by_pixel(-20.5, 3),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+					blend_mode = "additive",
 					scale = 0.5,
 				},
 			},
@@ -375,7 +345,7 @@ function reskins.bobs.furnace_pipe_pictures(tint)
 			layers = {
 				-- Base
 				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/pipes/electric-furnace-pipe-S-base.png",
+					filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/pipes/electric-furnace-pipe-S-base-baked.png",
 					priority = "extra-high",
 					width = 76,
 					height = 58,
@@ -390,16 +360,7 @@ function reskins.bobs.furnace_pipe_pictures(tint)
 					height = 58,
 					shift = util.by_pixel(0.5, -30.5),
 					tint = tint,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/pipes/electric-furnace-pipe-S-highlights.png",
-					priority = "extra-high",
-					width = 76,
-					height = 58,
-					shift = util.by_pixel(0.5, -30.5),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+					blend_mode = "additive",
 					scale = 0.5,
 				},
 			},
@@ -408,7 +369,7 @@ function reskins.bobs.furnace_pipe_pictures(tint)
 			layers = {
 				-- Base
 				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/pipes/electric-furnace-pipe-W-base.png",
+					filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/pipes/electric-furnace-pipe-W-base-baked.png",
 					priority = "extra-high",
 					width = 22,
 					height = 68,
@@ -423,16 +384,7 @@ function reskins.bobs.furnace_pipe_pictures(tint)
 					height = 68,
 					shift = util.by_pixel(21.5, 2),
 					tint = tint,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/pipes/electric-furnace-pipe-W-highlights.png",
-					priority = "extra-high",
-					width = 22,
-					height = 68,
-					shift = util.by_pixel(21.5, 2),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+					blend_mode = "additive",
 					scale = 0.5,
 				},
 			},

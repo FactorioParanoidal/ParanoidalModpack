@@ -45,21 +45,12 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__angelspetrochemgraphics__/graphics/entity/advanced-chemical-plant/advanced-chemical-plant.png",
+				filename = "__reskins-angels__/graphics/entity/petrochem/advanced-chemical-plant/advanced-chemical-plant-baked.png",
 				priority = "extra-high",
 				width = 224,
 				height = 224,
 				frame_count = 16,
 				line_length = 4,
-				animation_speed = 0.5,
-				shift = { 0, 0 },
-			},
-			{
-				filename = "__reskins-angels__/graphics/entity/petrochem/advanced-chemical-plant/advanced-chemical-plant-base-patch.png",
-				priority = "extra-high",
-				width = 224,
-				height = 224,
-				repeat_count = 16,
 				animation_speed = 0.5,
 				shift = { 0, 0 },
 			},
@@ -73,17 +64,7 @@ for name, map in pairs(tier_map) do
 				animation_speed = 0.5,
 				shift = { 0, 0 },
 				tint = inputs.tint,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-angels__/graphics/entity/petrochem/advanced-chemical-plant/advanced-chemical-plant-highlights.png",
-				priority = "extra-high",
-				width = 224,
-				height = 224,
-				repeat_count = 16,
-				animation_speed = 0.5,
-				shift = { 0, 0 },
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 			},
 		},
 	}

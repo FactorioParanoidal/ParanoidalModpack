@@ -13,10 +13,12 @@ local function fixed(value, digits)
   return string.format("%." .. digits .. "f", value)
 end
 
-local function lines_for(entity)
+local function lines_for(entity, snapshot)
   local cell = entity.logistic_cell
   local network = cell and cell.logistic_network
   if not network then return {{"pra.panel-no-network"}} end
+  local id = network.network_id
+  if snapshot and snapshot[id] then return snapshot[id] end
   local force, surface = entity.force, entity.surface
   local busy = network.all_logistic_robots - network.available_logistic_robots
   ctx.force, ctx.surface, ctx.network, ctx.busy = force, surface, network, busy
@@ -26,9 +28,10 @@ local function lines_for(entity)
     {"pra.panel-queue", tostring(ctx.waiting), tostring(shared.queue_weight / shared.busy_weight)},
   }
   local factor = settings.global[shared.setting].value
-  local dispatch, wind = model.dispatch_multiplier(force), model.wind_multiplier()
+  local dispatch = model.dispatch_multiplier(force)
+  local wind = snapshot and snapshot.wind or model.wind_multiplier()
   local surface_multiplier = model.surface_multiplier(surface.index)
-  if factor <= 0 or surface_multiplier <= 0 then
+  if factor <= 0 or surface_multiplier <= 0 or not model.force_enabled(force) then
     lines[#lines + 1] = {"pra.panel-off"}
   elseif busy <= shared.min_busy then
     lines[#lines + 1] = {"pra.panel-rate-none", tostring(shared.min_busy + 1)}
@@ -47,6 +50,7 @@ local function lines_for(entity)
   end
   lines[#lines + 1] = {"pra.panel-crashes", tostring(stats.last_hour(force.index)), tostring(stats.total(force.index))}
   ctx.force, ctx.surface, ctx.network = nil, nil, nil
+  if snapshot then snapshot[id], snapshot.wind = lines, wind end
   return lines
 end
 
@@ -59,16 +63,25 @@ function M.close(player_index)
   if stray then stray.destroy() end
 end
 
-function M.refresh(player_index)
+function M.refresh(player_index, snapshot)
   local panel = storage.panels[player_index]
   if not panel then return end
-  if not (panel.entity.valid and panel.frame.valid) then
+  local player, body = game.get_player(player_index), panel.body
+  if not (player and player.connected and panel.entity.valid and panel.frame.valid and body and body.valid
+      and player.opened_gui_type == defines.gui_type.entity and player.opened == panel.entity) then
     M.close(player_index)
     return
   end
-  local body = panel.body
+  local lines = lines_for(panel.entity, snapshot)
+  -- Only these labels and the fixed footer live in this private frame. Keep the
+  -- layout while the network state has the same row count; never cache the values.
+  local children = body.children
+  if #children == #lines + 1 then
+    for i, line in ipairs(lines) do children[i].caption = line end
+    return
+  end
   body.clear()
-  for _, line in ipairs(lines_for(panel.entity)) do
+  for _, line in ipairs(lines) do
     local label = body.add{type = "label", caption = line}
     label.style.single_line = false
     label.style.maximal_width = 300
@@ -97,7 +110,10 @@ function M.open(player, entity)
 end
 
 function M.refresh_all()
-  for player_index in pairs(storage.panels) do M.refresh(player_index) end
+  -- Multiple observers of one network share its queue traversal for this
+  -- refresh only. A crash or configuration event can change the next snapshot.
+  local snapshot = {}
+  for player_index in pairs(storage.panels) do M.refresh(player_index, snapshot) end
 end
 
 return M

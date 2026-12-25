@@ -1,13 +1,26 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.1
 Date: 06. 06. 2026
+  Changes:
+    - Recognise space science as an item for tier 6 vehicle shields when the alien science family is unavailable.
+    - Remove migrations for saves from before the Factorio 2.1 port.
+    - Paranoidal: resolve each optional vehicle and grid individually; refresh equipment recycling by family only when Recycler is installed.
+    - Use one equipment catalog for component substitutions, module tiers and reverse recipes. Separate modular-only roboports, independent solar panel tiers, armour alloys, artifact pairs and fission cell alternatives.
+    - Keep uranium until an alternative fuel exists, require both module families for the extended path, and keep each technology's pack list private.
+    - Share the research and ingredient paths of portable roboports with Personal Equipment while retaining vehicle-specific quantities.
+    - Generate vehicle ports and parts with the shared equipment constructors. Reuse existing laser beams and the plasma damage type when another provider has registered them.
   Graphics:
+    - Removed 29 unused vehicle equipment images. Kept the fission variants and all four plasma turret graphics, including the higher-numbered sheets for tiers 1 and 2.
+    - Paranoidal: Recompress seven PNGs losslessly.
+    - Paranoidal: Trim the unused rows of the plasma projectile texture atlas without moving its source rectangles.
     - Paranoidal: replaced 2 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
   Bugfixes:
     - Fixed Vehicle fission cell/reactor MK1 using Carbon (with Space Age, without Bob's MCI mod) #597
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
     - Paranoidal port to Factorio 2.1: recipes use categories (RecipePrototype::category and additional_categories were merged into categories; the first entry keeps the meaning of the former main category, a changed main category keeps the other entries).
+  Locale:
+    - Removed the unused vehicle solar panel MK6 label. All five existing panel tiers retain their names.
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.0
 Date: 01. 06. 2026

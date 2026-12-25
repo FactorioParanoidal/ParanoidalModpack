@@ -1,17 +1,14 @@
-local constants = require("constants")
+require("constants")
 
 local data_util = require("__flib__.data-util")
 local M = require("scripts.gui.metrics")
 
 local util = {}
 
-for key, value in pairs(require("__core__.lualib.util")) do
-	util[key] = value
-end
+require("__core__.lualib.util")
 
 util.paths = {
 	nav_icons = "__cybersyn__/graphics/gui/frame-action-icons.png",
-	shortcut_icons = "__cybersyn__/graphics/shortcut/ltn-manager-shortcut.png",
 }
 
 util.empty_checkmark = {

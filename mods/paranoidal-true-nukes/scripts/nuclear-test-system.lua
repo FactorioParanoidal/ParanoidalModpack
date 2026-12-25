@@ -13,9 +13,10 @@ end
 local function reevaluate(force)
   local done = counts(force)
   for tech_name, detonations in pairs(tests) do
+    if not force.valid then return end -- scripted research raises synchronous events
     local tech = force.technologies[tech_name]
     local trigger = tech and tech.prototype.research_trigger
-    if tech and not tech.researched and trigger and trigger.type == "scripted" then
+    if tech and tech.enabled and not tech.researched and trigger and trigger.type == "scripted" then
       local ready = true
       for _, d in pairs(detonations) do
         if (done[d] or 0) < 1 then ready = false break end
@@ -43,6 +44,32 @@ end
 
 script.on_event(defines.events.on_research_finished, function(event)
   reevaluate(event.research.force)
+end)
+
+script.on_event(defines.events.on_forces_merging, function(event)
+  local index = event.source.index
+  -- Damage ownership is independent of test-site history. Directly fired
+  -- charges can have pending work even when their force has no test record.
+  local function transfer(record)
+    if record and record.force == event.source then record.force = event.destination end
+  end
+  for _, wave in pairs(storage.blastWaves or {}) do transfer(wave) end
+  for _, heat in pairs(storage.thermalBlasts or {}) do transfer(heat) end
+  for _, job in pairs(storage.detonationJobs or {}) do transfer(job) end
+  for _, job in pairs(storage.chunkJobs or {}) do transfer(job.data) end
+  for _, lazy in pairs(storage.optimisedNukes or {}) do transfer(lazy) end
+  local source = storage.nuclearTests and storage.nuclearTests[index]
+  if not source then return end
+  local destination = counts(event.destination)
+  for detonation, n in pairs(source) do
+    destination[detonation] = (destination[detonation] or 0) + n
+  end
+  storage.nuclearTests[index] = nil
+end)
+
+script.on_event(defines.events.on_forces_merged, function(event)
+  -- The game retains the destination's technology state. Check its prerequisites, not the source's.
+  reevaluate(event.destination)
 end)
 
 return {testDetonation = testDetonation, reevaluate = reevaluate, count = count}

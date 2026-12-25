@@ -1,180 +1,68 @@
---- Config module
--- @module Config
-
-require 'stdlib/core'
-require 'stdlib/string'
-require 'stdlib/table'
-
------------------------------------------------------------------------
---Setup repeated code for use in sub functions here
------------------------------------------------------------------------
-local reservedCharacters = '`~!@#$%^&*+=|;:/\\\'",?()[]{}<>'
-local testReservedCharacters = function(path)
-    local reservedCharacters = reservedCharacters
-    for c in reservedCharacters:gmatch('.') do
-        if path:find(c, 1, true) then
-            return c
-        end
-    end
-    return nil
-end
-
+require '__mferrari_lib__/stdlib/string'
+require '__mferrari_lib__/stdlib/table'
 Config = {}
 
---- Creates a new Config object
--- to ease the management of a config table.
--- @param config_table [required] The table to be managed.
--- @return the Config instance for managing config_table
---
--- @usage --[Use a global table for config that persists across game save/loads]
---CONFIG = Config.new(storage.testtable)
---
--- @usage --[You can also create a temporary scratch pad config]
---CONFIG = Config.new({}) -- Temporary scratch pad
---
--- @usage --[Setting data in Config]
---CONFIG = Config.new(storage.testtable)
---CONFIG.set("your.path.here", "myvalue")
---
--- @usage --[Getting data out of Config]
---CONFIG = Config.new(storage.testtable)
---my_data = CONFIG.get("your.path.here")
---
--- @usage --[Getting data out of Config with a default to use if path is not found in Config]
---CONFIG = Config.new(storage.testtable)
---my_data = CONFIG.get("your.path.here", "Your Default here")
---
--- @usage --[Deleting a path from Config]
---CONFIG = Config.new(storage.testtable)
---CONFIG.delete("your.path.here")
---
--- @usage --[Checking if a path exists in Config]
---CONFIG = Config.new(storage.testtable)
---CONFIG.is_set("your.path.here")
+local reserved = {}
+for char in ([=[`~!@#$%^&*+=|;:/\'",?()[]{}<>]=]):gmatch('.') do reserved[char] = true end
+
+local function parts(path)
+    if type(path) ~= 'string' or not path:find('[^.]') then error('путь недопустим', 3) end
+    for char in path:gmatch('.') do
+        if reserved[char] then error("путь '"..path.."' содержит зарезервированный символ '"..char.."'", 3) end
+    end
+    return path:split('.')
+end
+
+--- Returns a local view of the existing table. Store only the underlying
+-- table in storage, never the closure-bearing view.
 function Config.new(config_table)
-    if not config_table then
-        error("Параметр config_table обязателен.", 2)
-    elseif type(config_table) ~= "table" then
-        error("config_table должен быть таблицей. Передан тип [" .. type(options) .. "]", 2)
-    elseif type(config_table.get) == "function" then
-        error("Объект Config не может управлять другим объектом Config", 2)
+    if config_table == nil then error('Параметр config_table обязателен.', 2) end
+    if type(config_table) ~= 'table' then
+        error('config_table должен быть таблицей. Передан тип ['..type(config_table)..']', 2)
     end
-
-    -----------------------------------------------------------------------
-    --Setup the Config object
-    -----------------------------------------------------------------------
-    local Config = {}
-
-    --- Get a stored config value.
-    -- @param path [required] a string representing the variable to retrieve
-    -- @param default (optional) value to be used if path is nil
-    -- @return value at path or nil if not found and no default given
-    function Config.get(path, default)
-        if type(path) ~= "string" or path:is_empty() then error("путь недопустим", 2) end
-
-        local config = config_table
-
-        local c = testReservedCharacters(path)
-        if c ~= nil then error("путь '" .. path .. "' содержит зарезервированный символ '" .. c .. "'", 2) end
-
-        local pathParts = path:split('.')
-        local part = config;
-        local value = nil;
-
-        for key = 1, #pathParts, 1 do
-            local partKey = pathParts[key]
-            if (type(part) ~= "table") then
-                value = nil;
-                break;
+    if type(config_table.get) == 'function' then error('Объект Config не может управлять другим объектом Config', 2) end
+    local view = {}
+    local function locate(path, create)
+        local keys = parts(path)
+        local node = config_table
+        for i = 1, #keys - 1 do
+            local key = keys[i]
+            local child = node[key]
+            if type(child) ~= 'table' then
+                if not create then return end
+                child = {}
+                node[key] = child
             end
-
-            value = part[partKey];
-            part = part[partKey];
+            node = child
         end
-
-        if (type(value) == "table") then
-            --Force break references.
-            return table.deepcopy(value);
-        elseif (value ~= nil) then
-            return value;
-        else
-            return default;
-        end
+        return node, keys[#keys]
     end
 
-    --- Set a stored config value.
-    -- @param path [required] a string, config path to set
-    -- @param data (optional) Value to set path to. If nil it behaves identical to Config.delete()
-    -- @return number 0 on failure; number of affected paths on success
-    function Config.set(path, data)
-        if type(path) ~= "string" or path:is_empty() then error("путь недопустим", 2) end
-
-        local config = config_table
-
-        local c = testReservedCharacters(path)
-        if c ~= nil then error("путь содержит зарезервированный символ '" .. c .. "'", 2) end
-
-        local pathParts = path:split('.')
-        local part = config;
-        local value = nil;
-
-        for key = 1, #pathParts - 1, 1 do
-            local partKey = pathParts[key]
-            if (type(part[partKey]) ~= "table") then
-                part[partKey] = {};
-            end
-
-            value = part[partKey];
-            part = part[partKey];
+    function view.get(path, default)
+        local node, key = locate(path, false)
+        if node then
+            local value = node[key]
+            if type(value) == 'table' then return table.deepcopy(value) end
+            if value ~= nil then return value end
         end
-
-        part[pathParts[#pathParts]] = data;
-
-        return 1;
+        return default
     end
 
-    --- Delete a stored config value.
-    -- @param path a string, config path to delete
-    -- @return number 0 on failure; number of affected paths on success
-    function Config.delete(path)
-        if type(path) ~= "string" or path:is_empty() then error("путь недопустим", 2) end
-
-        local config = config_table
-
-        local c = testReservedCharacters(path)
-        if c ~= nil then error("путь содержит зарезервированный символ '" .. c .. "'", 2) end
-
-        local pathParts = path:split('.')
-        local part = config
-        local value = nil
-
-        for key = 1, #pathParts - 1, 1 do
-            local partKey = pathParts[key]
-            if (type(part[partKey]) ~= "table") then
-                return 0
-            end
-
-            part = part[partKey]
-        end
-
-        if part[pathParts[#pathParts]] == nil then
-            return 0
-        else
-            part[pathParts[#pathParts]] = nil
-            return 1
-        end
+    function view.set(path, value)
+        local node, key = locate(path, value ~= nil)
+        if not node or (value == nil and node[key] == nil) then return 0 end
+        node[key] = value
+        return 1
     end
 
-    --- Test the existence of a stored config value.
-    -- @param path a string, config path to test
-    -- @return boolean, true on success, false otherwise
-    function Config.is_set(path)
-        if type(path) ~= "string" or path:is_empty() then error("путь недопустим", 2) end
+    function view.delete(path) return view.set(path, nil) end
 
-        return Config.get(path) ~= nil
+    function view.is_set(path)
+        local node, key = locate(path, false)
+        return node ~= nil and node[key] ~= nil
     end
 
-    return Config
+    return view
 end
 
 return Config

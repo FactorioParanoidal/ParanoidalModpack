@@ -6,7 +6,7 @@
  * See LICENSE.MD in the project directory for license information.
 --]]
 
---selector
+local myModName = "__Picks-Inserter__"
 	--item
 		local mySelItem=
 		{
@@ -21,27 +21,18 @@
 			{
 				border_color = {0, 1, 0},
 				mode = {"any-entity", "same-force"},
+				entity_type_filters = {"inserter"},
 				cursor_box_type = "copy",
 			},
 			alt_select =
 			{
 				border_color = {0, 0.5, 1},
 				mode = {"any-entity", "same-force"},
+				entity_type_filters = {"inserter"},
 				cursor_box_type = "not-allowed",
 			}
 		}
 
-	--recipe
-		local mySelRecipe=
-		{
-				type = "recipe", 
-				name = "PI_inserter_selector", 
-				energy_required = 0.1,
-				enabled = false,
-				ingredients = {}, 
-				results = {{type="item", name="PI_inserter_selector", amount=1}} -- ab V2.0
-		}
-		
 	--hotkey
 		local mySelHotkey=
 		{
@@ -62,7 +53,7 @@
 				action = "lua",
 				item_to_spawn="PI_inserter_selector", -- ab V1.1
 				localised_name = {"PicksInserter.PI_inserter_selector_ui_sc"},
-				toggleable = true,
+				toggleable = false,
 				icon = myModName.."/graphics/icons/shortcut-toolbar/mip/pi_selector_x56.png",
 				icon_size = 56,
 				small_icon = myModName.."/graphics/icons/shortcut-toolbar/mip/pi_selector_x56.png",
@@ -73,5 +64,5 @@
 				disabled_small_icon_size = 56,
 		}
 	
-	data:extend({mySelItem, mySelRecipe, mySelHotkey, mySelShortcut})
+	data:extend({mySelItem, mySelHotkey, mySelShortcut})
 

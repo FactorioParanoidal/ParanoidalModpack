@@ -1,4 +1,4 @@
-local BioInd = require('common')('Bio_Industries_2')
+require('common')('Bio_Industries_2')
 
 -- Merges table2's contents into table1.
 function thxbob.lib.table_merge(table1, table2)
@@ -22,17 +22,15 @@ function thxbob.lib.minable_result_check(object)
     end
 
     if object.result then
-      local item = thxbob.lib.item.ingredient({ type = "item", name = object.result, amount = 1 })
-      if object.count then
-        item.amount = object.count
-        object.count = nil
+      local item = { type = "item", name = object.result, amount = object.count or 1 }
+      for _, row in ipairs(object.results) do
+        if row.name == item.name and row.type ~= "fluid" then item = nil; break end
       end
-      thxbob.lib.item.add_new(object.results, item)
-
-      object.result = nil
+      if item then table.insert(object.results, item) end
+      object.result, object.count = nil, nil
     end
   else
-    log(object .. " does not exist.")
+    log("Cannot change results: resource has no minable definition.")
   end
 end
 
@@ -42,19 +40,10 @@ end
 
 --Inserts the new item into the table only if it doesn't already exist. (Index optional. Designed to insert strings only.)
 function thxbob.lib.safe_insert(array, new_item, index)
-  local addit = true
-  for i, item in pairs(array) do
-    if item == new_item then
-      addit = false
-    end
+  for _, item in pairs(array) do
+    if item == new_item then return end
   end
-  if addit then
-    if index then
-      table.insert(array, index, new_item)
-    else
-      table.insert(array, new_item)
-    end
-  end
+  table.insert(array, index and math.min(index, #array + 1) or #array + 1, new_item)
 end
 
 --takes an item/fluid/entity(maybe even recipe) and returns a complete icons array.
@@ -64,13 +53,13 @@ function thxbob.lib.icons_from_item(item)
   if item and type(item) == "table" then
     local icons = {}
     if item.icons then
-      icons = item.icons
+      icons = table.deepcopy(item.icons)
     elseif item.icon then
       icons = { { icon = item.icon, icon_size = item.icon_size or 64 } }
     else
       icons = nil
       log(debug.traceback())
-      log(item.name .. " has no valid icons.")
+      log(tostring(item.name) .. " has no valid icons.")
     end
     return icons
   end

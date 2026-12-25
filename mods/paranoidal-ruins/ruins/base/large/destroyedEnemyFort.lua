@@ -71,7 +71,6 @@ return
     {"transport-belt", {x = -8.5, y = -11.5}, {dir = "east", }},
     {"transport-belt", {x = -9.5, y = -11.5}, {dir = "east", }},
     {"transport-belt-remnants", {x = -6.5, y = -11.5}, {dir = "east", }},
-    {"transport-belt-remnants", {x = -7.5, y = -11.5}, {dir = "east", }},
     {"transport-belt", {x = -7.5, y = -11.5}, {dir = "east", }},
     {"transport-belt", {x = -4.5, y = -11.5}, {dir = "east", }},
     {"transport-belt", {x = -5.5, y = -11.5}, {dir = "east", }},

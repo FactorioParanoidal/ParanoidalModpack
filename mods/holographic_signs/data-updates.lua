@@ -1,6 +1,11 @@
-
-if data.raw.technology['lamp'] then 
-	table.insert (data.raw.technology['lamp'].effects,{type = "unlock-recipe", recipe = "hs_holo_sign"})
-	data.raw.recipe["hs_holo_sign"].enabled = false
-	end
-
+local lamp, sign = data.raw.technology.lamp, data.raw.recipe.hs_holo_sign
+if lamp and sign then
+    sign.enabled = false
+    for _, effect in ipairs(lamp.effects or {}) do
+        if effect.type == "unlock-recipe" and effect.recipe == sign.name then return end
+    end
+    local effects = {}
+    for i, effect in ipairs(lamp.effects or {}) do effects[i] = effect end
+    effects[#effects + 1] = {type = "unlock-recipe", recipe = sign.name}
+    lamp.effects = effects
+end

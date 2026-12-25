@@ -1,6 +1,5 @@
 local BioInd = require('common')('Bio_Industries_2')
 
-local ICONPATH = BioInd.modRoot .. "/graphics/icons/"
 local ICONPATH_E = BioInd.modRoot .. "/graphics/icons/entity/"
 local ENTITYPATH = "__base__/graphics/entity/boiler/"
 local ENTITYPATH_BIO = BioInd.modRoot .. "/graphics/entities/"

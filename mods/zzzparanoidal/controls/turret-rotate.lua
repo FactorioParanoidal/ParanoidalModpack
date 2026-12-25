@@ -12,6 +12,7 @@
 -- поворачиваются на 1/8; правило остаётся для других таких турелей.
 -- Нагрузка: только нажатия R; кэш по имени прототипа (одинаков у всех участников мультиплеера).
 local M = {}
+local deploy = require("controls.turret-deploy")
 
 local TYPES = {["ammo-turret"] = true, ["electric-turret"] = true}
 
@@ -46,12 +47,11 @@ local function rotate(entity, reverse)
 	entity.direction = target
 	if entity.direction == target then return entity end
 	if not remote.interfaces["HeroTurretRedux"] then return nil end
-	local health, energy = entity.health, entity.type == "electric-turret" and entity.energy or nil
-	local turned = remote.call("HeroTurretRedux", "turn", entity, target)
-	if not (turned and turned.valid) then return nil end
-	turned.health = health
-	if energy then turned.energy = energy end
-	return turned
+	-- Hero restores health and charge before publishing the replacement.
+	-- Do not overwrite damage or power changes made by build listeners.
+	return deploy.turn(entity, target, function(source, direction)
+		return remote.call("HeroTurretRedux", "turn", source, direction)
+	end)
 end
 
 local function on_rotate(event, reverse)
@@ -64,11 +64,19 @@ local function on_rotate(event, reverse)
 	if (cursor and cursor.valid_for_read) or player.cursor_ghost then return end
 	if entity.force ~= player.force or not player.can_reach_entity(entity) then return end
 	local opened = player.opened == entity
+	local force, surface = player.force, player.surface
 	local turned = rotate(entity, reverse)
-	if turned then
-		if opened and player.opened ~= turned then player.opened = turned end
-		player.play_sound({path = "utility/rotated_medium", position = turned.position})
+	local function still_here()
+		return turned and turned.valid and player.valid and player.connected and force.valid and surface.valid
+			and player.force == force and turned.force == force and player.surface == surface and turned.surface == surface
 	end
+	if not still_here() then return end
+	-- Both the replacement and reopening a window publish synchronous events.
+	if opened and not player.opened and turned.operable and player.can_reach_entity(turned) then
+		player.opened = turned
+		if not still_here() then return end
+	end
+	player.play_sound({path = "utility/rotated_medium", position = turned.position})
 end
 
 function M.install()

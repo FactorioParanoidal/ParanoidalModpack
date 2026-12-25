@@ -1,5 +1,5 @@
 -- Approved layout only: retain every recipe and all current icons/gameplay.
-return { rows = {
+local layout = { rows = {
     {group = "production", subgroup = "paranoidal-organized-production-repair", order = "a-01", recipes = {
         {["name"] = "repair-pack", ["order"] = "01"},
         {["name"] = "bob-repair-pack-2", ["order"] = "02"},
@@ -132,7 +132,6 @@ return { rows = {
         {["name"] = "texugo-wind-turbine", ["order"] = "01"},
         {["name"] = "texugo-wind-turbine2", ["order"] = "02"},
         {["name"] = "texugo-wind-turbine3", ["order"] = "03"},
-        {["name"] = "wind-turbine-2", ["order"] = "04"},
     }},
     {group = "production", subgroup = "paranoidal-organized-production-solar-1", order = "a-21", recipes = {
         {["name"] = "bob-solar-panel-small", ["order"] = "01"},
@@ -176,6 +175,7 @@ return { rows = {
         {["name"] = "nuclear-reactor", ["order"] = "01"},
         {["name"] = "bob-nuclear-reactor-2", ["order"] = "02"},
         {["name"] = "bob-nuclear-reactor-3", ["order"] = "03"},
+        data.raw.recipe["pnuc-helion"] and {["name"] = "pnuc-helion", ["order"] = "04"},
     }},
     {group = "production", subgroup = "paranoidal-organized-production-angels-reactor", order = "a-30", recipes = {
         {["name"] = "angels-burner-reactor", ["order"] = "01"},
@@ -411,31 +411,12 @@ return { rows = {
     {group = "space-exploration", subgroup = "paranoidal-organized-space-exploration-probe-data", order = "a-17", recipes = {
         {["name"] = "probe-data-processing", ["order"] = "01"},
     }},
-    {group = "space-exploration", subgroup = "paranoidal-organized-space-exploration-ship-construction", order = "a-18", recipes = {
-        {["name"] = "spacex-combinator", ["order"] = "01"},
-        {["name"] = "assembly-robot", ["order"] = "02"},
-        {["name"] = "drydock-assembly", ["order"] = "03"},
-        {["name"] = "drydock-structural", ["order"] = "04"},
-    }},
-    {group = "space-exploration", subgroup = "paranoidal-organized-space-exploration-ship-hull", order = "a-19", recipes = {
-        {["name"] = "hull-component", ["order"] = "01"},
-        {["name"] = "protection-field", ["order"] = "02"},
-        {["name"] = "protection-field-goopless", ["order"] = "03"},
-    }},
-    {group = "space-exploration", subgroup = "paranoidal-organized-space-exploration-ship-power", order = "a-20", recipes = {
-        {["name"] = "fusion-reactor", ["order"] = "01"},
-        {["name"] = "space-thruster", ["order"] = "02"},
-        {["name"] = "fuel-cell", ["order"] = "03"},
-    }},
-    {group = "space-exploration", subgroup = "paranoidal-organized-space-exploration-ship-life", order = "a-21", recipes = {
-        {["name"] = "habitation", ["order"] = "01"},
-        {["name"] = "life-support", ["order"] = "02"},
-    }},
-    {group = "space-exploration", subgroup = "paranoidal-organized-space-exploration-ship-command", order = "a-22", recipes = {
-        {["name"] = "command", ["order"] = "01"},
-        {["name"] = "astrometrics", ["order"] = "02"},
-    }},
-    {group = "space-exploration", subgroup = "paranoidal-organized-space-exploration-ship-ftl", order = "a-23", recipes = {
-        {["name"] = "ftl-drive", ["order"] = "01"},
-    }},
 }}
+
+-- Keep the existing Space Age reactor placement, without the SpaceX ship rows.
+if mods["space-age"] or mods["paranoidal-space-age-filter"] then
+    layout.rows[#layout.rows + 1] = {group = "space-exploration", subgroup = "paranoidal-organized-space-exploration-ship-power", order = "a-20", recipes = {
+        {["name"] = "fusion-reactor", ["order"] = "01"},
+    }}
+end
+return layout

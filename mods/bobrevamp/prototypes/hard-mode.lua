@@ -149,28 +149,6 @@ if bobmods.plates and settings.startup["bobmods-revamp-hardmode"].value == true 
     },
     {
       type = "recipe",
-      name = "bob-lithium-perchlorate",
-      icon = "__bobplates__/graphics/icons/lithium-perchlorate.png",
-      icon_size = 32,
-      subgroup = "bob-fluid-electrolysis",
-      order = "b[fluid-chemistry]-b[bob-lithium-perchlorate]",
-      categories = {"bob-electrolysis"},
-      enabled = false,
-      auto_recycle = false,
-      energy_required = 1,
-      ingredients = {
-        { type = "item", name = "bob-lithium-chloride", amount = 1 },
-        { type = "item", name = "bob-sodium-perchlorate", amount = 1 },
-      },
-      results = {
-        { type = "item", name = "bob-lithium-perchlorate", amount = 1 },
-        { type = "item", name = "bob-salt", amount = 1 },
-      },
-      main_product = "bob-lithium-perchlorate",
-      allow_decomposition = false,
-    },
-    {
-      type = "recipe",
       name = "bob-carbon-dioxide",
       categories = {"chemistry"},
       subgroup = "fluid-recipes",
@@ -209,11 +187,29 @@ if bobmods.plates and settings.startup["bobmods-revamp-hardmode"].value == true 
     },
   })
 
-  if bobmods.plates.make_void_fluid_recipe then
-    bobmods.plates.make_void_fluid_recipe("bob-carbon-dioxide", 25, 10)
+  -- The hard route replaces the water/hydrogen pair with a sodium salt
+  -- loop. Keep the existing lithium yield, recipe category and flags.
+  local api, routes = bobmods.lib.recipe, require("prototypes.routes")
+  local cell = data.raw.recipe["bob-lithium-perchlorate"]
+  if cell and routes.contains(cell.ingredients, "fluid", "water") and routes.contains(cell.results, "fluid", "bob-hydrogen")
+      and routes.contains(cell.ingredients, "item", "bob-lithium-chloride") and routes.produces(cell.name, "item")
+      and data.raw.item["bob-salt"] then
+    local bill = api.prepare_changes(cell, {{"remove", "water", "fluid"},
+      {"new", {type = "item", name = "bob-sodium-perchlorate", amount = 1}}})
+    if bill then
+      local results = {}
+      for _, row in ipairs(cell.results) do
+        if row.type ~= "fluid" or row.name ~= "bob-hydrogen" then results[#results + 1] = row end
+      end
+      bobmods.lib.item.add_new(results, {type = "item", name = "bob-salt", amount = 1})
+      cell.ingredients, cell.results = bill, results
+    end
   end
-
-  bobmods.lib.recipe.replace_ingredient("concrete", "iron-ore", "bob-quartz")
-  bobmods.lib.recipe.replace_ingredient("concrete", "stone-brick", "bob-limestone")
-  bobmods.lib.tech.add_prerequisite("concrete", "bob-chemical-processing-2")
+  if bobmods.plates.make_void_fluid_recipe then bobmods.plates.make_void_fluid_recipe("bob-carbon-dioxide", 25, 10) end
+  if data.raw.recipe.concrete then
+    if data.raw.item["bob-quartz"] then api.replace_ingredient("concrete", "iron-ore", "bob-quartz", "item") end
+    if api.replace_ingredient("concrete", "stone-brick", "bob-limestone", "item") then
+      bobmods.lib.tech.add_prerequisite("concrete", "bob-chemical-processing-2")
+    end
+  end
 end

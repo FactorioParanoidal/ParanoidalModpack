@@ -1,6 +1,8 @@
 --By Mami
-combinator_entity = flib.copy_prototype(data.raw["arithmetic-combinator"]["arithmetic-combinator"], COMBINATOR_NAME)
+combinator_entity = flib.copy_prototype(data.raw["arithmetic-combinator"]["arithmetic-combinator"], COMBINATOR_NAME, true, "item")
 combinator_entity.icon = "__cybersyn__/graphics/icons/cybernetic-combinator.png"
+combinator_entity.icon_size = 64
+combinator_entity.next_upgrade = nil
 combinator_entity.radius_visualisation_specification = {
 	sprite = {
 		filename = "__cybersyn__/graphics/icons/area-of-effect.png",
@@ -13,7 +15,10 @@ combinator_entity.radius_visualisation_specification = {
 }
 combinator_entity.active_energy_usage = "10kW"
 combinator_entity.fast_replaceable_group = COMBINATOR_NAME
-table.insert(combinator_entity.flags, "get-by-unit-number")
+local flags, indexed = combinator_entity.flags or {}, false
+for _, flag in ipairs(flags) do if flag == "get-by-unit-number" then indexed = true; break end end
+if not indexed then flags[#flags + 1] = "get-by-unit-number" end
+combinator_entity.flags = flags
 
 if mods["nullius"] then
 	combinator_entity.localised_name = { "entity-name.cybersyn-combinator" }
@@ -57,11 +62,9 @@ combinator_entity.left_shift_symbol_sprites = create_combinator_display(FACTORIO
 combinator_entity.right_shift_symbol_sprites = create_combinator_display(CYBERSYN_DISPLAYS, 2, 1)
 combinator_entity.and_symbol_sprites = create_combinator_display(CYBERSYN_DISPLAYS, 3, 1)
 combinator_entity.or_symbol_sprites = create_combinator_display(CYBERSYN_DISPLAYS, 0, 2)
-combinator_entity.multiply_symbol_sprites = combinator_entity.divide_symbol_sprites
+combinator_entity.multiply_symbol_sprites = table.deepcopy(combinator_entity.divide_symbol_sprites)
 
-combinator_out_entity = flib.copy_prototype(data.raw["constant-combinator"]["constant-combinator"], COMBINATOR_OUT_NAME) --[[@as ConstantCombinatorPrototype]]
-combinator_out_entity.icon = nil
-combinator_out_entity.icon_size = nil
+combinator_out_entity = flib.copy_prototype(data.raw["constant-combinator"]["constant-combinator"], COMBINATOR_OUT_NAME, true) --[[@as ConstantCombinatorPrototype]]
 combinator_out_entity.next_upgrade = nil
 combinator_out_entity.minable = nil
 combinator_out_entity.selection_box = nil
@@ -72,7 +75,7 @@ combinator_out_entity.flags = { "not-blueprintable", "not-deconstructable", "pla
 combinator_out_entity.hidden_in_factoriopedia = true
 
 local origin = { 0.0, 0.0 }
-local invisible_sprite = { filename = "__cybersyn__/graphics/invisible.png", width = 1, height = 1 }
+local invisible_sprite = { filename = "__core__/graphics/empty.png", width = 1, height = 1 }
 local wire_con1 = {
 	red = origin,
 	green = origin,

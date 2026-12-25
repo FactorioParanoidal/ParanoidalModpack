@@ -10,7 +10,7 @@ local events = {}
 local registry = {}
 local mod_name = script.mod_name
 
-local function report(err)
+function events.report_error(err)
     local msg = tostring(err)
     if game and #game.connected_players > 0 then
         log(mod_name .. ':' .. msg)
@@ -25,7 +25,7 @@ local function run(list, event)
     for i = 1, #list do
         local ok, err = pcall(list[i], event)
         if not ok then
-            report(err)
+            events.report_error(err)
         end
     end
 end
@@ -92,8 +92,9 @@ events.build_events = {
 }
 
 events.mined_events = {
-    defines.events.on_pre_player_mined_item,
-    defines.events.on_robot_pre_mined,
+    -- Failed mining can fire the pre-event while leaving the main body intact.
+    defines.events.on_player_mined_entity,
+    defines.events.on_robot_mined_entity,
     defines.events.script_raised_destroy
 }
 

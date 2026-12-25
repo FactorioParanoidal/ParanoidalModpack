@@ -1,5 +1,10 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.0.1
+  Locale:
+    - Explain the charge signal and the role of early energy storage.
+  Bugfixes:
+    - Isolate the circuit connector definition. Do not add a duplicate, disabled or hidden Bob electricity prerequisite.
+    - Paranoidal: use Factorio 2.1's accumulator circuit connector while preserving the charge signal.
   Graphics:
     - thumbnail.png is redrawn at 144x144 after the old smaller picture: text and simple shapes are drawn again, the rest is resampled and sharpened.
   Compatibility:

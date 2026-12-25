@@ -233,7 +233,8 @@ log_tab.station_view = station_view
 --- @return string?
 local function player_name(index)
 	local p = index and index > 0 and game.get_player(index)
-	return p and p.name or nil
+	local name = p and p.name
+	return name and name ~= "" and name or nil
 end
 
 --- @type LogTextContext

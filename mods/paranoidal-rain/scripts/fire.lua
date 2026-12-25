@@ -1,219 +1,271 @@
--- Rain puts ordinary fires out slowly, the fire shrinking from its edges.
--- Fire creation raises a custom event (data-final-fixes.lua); while it rains on the surface the new flame is
--- registered, and when the rain starts all flames of the surface are registered once.
---   * Flames are grouped in 8x8-tile cells. 5 s after the first flame of a cell the fire is sized up: a big fire
---     (20+ flames) lasts prain-fire-quench-seconds (30 s), a smaller one proportionally less, at least 10 s. It goes out
---     in waves 5-10 s apart (about 6 s for a big one); every wave puts out the outer part (farthest from the centre)
---     with a puff of steam and a hiss, so the fire visibly shrinks. The last flame leaves a steam cloud.
---   * Enemy acid on the ground is washed away within 0.5-2 s.
---   * Not put out: lightning fires and burning flammable fluids of paranoidal-flammable-fluids (mod-data
---     fire_exempt); fire safety turrets deal with those, rain only slows the hazards down.
--- When the rain ends the remaining flames burn on as usual.
+-- Ordinary fire is sized five seconds after the first flame in an 8x8 cell, then quenched
+-- in waves from the outside. Acid has a separate short timer. Lightning and burning fluids
+-- are exempt. A new wet period must never inherit a timer from a previous one.
 local R = require("scripts.registry")
-
 local M = {}
 R.fire = M
 
 local random, floor, ceil, min, max = math.random, math.floor, math.ceil, math.min, math.max
-
-local CELL = 8
-local BIG_FIRE = 20
-local LOOK = 300                    -- ticks between the first flame of a cell and sizing the fire up
-local WAVE_MIN, WAVE_MAX = 300, 600 -- ticks between waves
-local WAVE_MEAN = 450
+local CELL, BIG_FIRE, LOOK = 8, 20, 300
+local WAVE_MIN, WAVE_MAX, WAVE_MEAN = 300, 600, 450
 local MAX_STEAM = 14
 
-local classes -- mod-data cache: exempt and acid fire names
+local classes
 local function class_of(name)
   if not classes then
-    classes = { exempt = {}, acid = {} }
+    classes = {}
     local proto = prototypes.mod_data["paranoidal-rain"]
-    local d = proto and proto.data or {}
-    for _, n in ipairs(d.fire_exempt or {}) do classes.exempt[n] = true end
-    for _, n in ipairs(d.fire_acid or {}) do classes.acid[n] = true end
+    local data = proto and proto.data or {}
+    for _, n in ipairs(data.fire_acid or {}) do classes[n] = "acid" end
+    for _, n in ipairs(data.fire_exempt or {}) do classes[n] = "exempt" end
   end
-  if classes.exempt[name] then return "exempt" end
-  if classes.acid[name] then return "acid" end
-  return "fire"
+  return classes[name]
 end
 
 local function st()
   local s = storage.fire
-  if not s then
-    s = { cells = {} }
-    storage.fire = s
-  end
+  if not s then s = {cells = {}}; storage.fire = s end
+  s.washes = s.washes or {}
+  s.active = s.active or {}
   return s
 end
 
-local function quench_enabled(index)
+function M.can_quench(index)
+  if not storage.cfg.enabled or not R.surfaces.is_rain(index) then return false end
   local option = R.weather.option(index, "fire_quench")
-  if option ~= nil then return option ~= false end
+  if option ~= nil then return option end
   return storage.cfg.fire_quench
 end
 
-function M.register(fire)
-  if not (fire and fire.valid) or fire.type ~= "fire" then return end
-  local index = fire.surface_index
-  if not R.weather.is_raining(index) or not quench_enabled(index) then return end
-  local class = class_of(fire.name)
-  if class == "exempt" then return end
-  if class == "acid" then
-    R.jobs.after(random(30, 120), { kind = "wash", entity = fire, surface_index = index })
-    return
+local function wet(index)
+  return M.can_quench(index) and R.weather.is_raining(index)
+end
+
+-- FireFlame has no unit_number. Use small tile buckets and actual entity equality,
+-- not a position as identity: several different flames can occupy the same tile.
+local function schedule_wash(s, index, fire, p)
+  local washes = s.washes[index]
+  if not washes then washes = {}; s.washes[index] = washes end
+  local key = floor(p.x) .. ":" .. floor(p.y)
+  local bucket = washes[key]
+  if bucket then
+    for _, job in ipairs(bucket) do if job.entity == fire then return end end
+  else
+    bucket = {}
+    washes[key] = bucket
   end
-  local p = fire.position
-  local cx, cy = floor(p.x / CELL), floor(p.y / CELL)
-  local key = cx .. ":" .. cy
-  local cells = st().cells
-  local by_surface = cells[index]
-  if not by_surface then
-    by_surface = {}
-    cells[index] = by_surface
-  end
-  local cell = by_surface[key]
-  if not cell then
-    cell = { fires = {}, total = 0 }
-    by_surface[key] = cell
-    R.jobs.after(LOOK, { kind = "quench", surface_index = index, key = key })
-  end
-  cell.fires[#cell.fires + 1] = fire
-  cell.total = cell.total + 1
+  local job = {kind = "wash", entity = fire, surface_index = index, key = key}
+  bucket[#bucket + 1] = job
+  R.jobs.after(random(30, 120), job)
 end
 
 R.jobs.handler("wash", function(job)
-  local fire = job.entity
-  if fire.valid and R.weather.is_raining(job.surface_index) then fire.destroy { raise_destroy = true } end
+  local index, fire = job.surface_index, job.entity
+  if job.key then
+    local washes = st().washes[index]
+    local bucket = washes and washes[job.key]
+    if not bucket then return end
+    local slot
+    for i, current in ipairs(bucket) do if current == job then slot = i; break end end
+    if not slot then return end
+    bucket[slot] = bucket[#bucket]
+    bucket[#bucket] = nil
+    if not bucket[1] then washes[job.key] = nil end
+  end
+  if fire and fire.valid and fire.surface_index == index and wet(index) then fire.destroy{raise_destroy = true} end
 end)
 
-local function steam(surface, position, count, name)
-  for _ = 1, count do
-    surface.create_trivial_smoke { name = name,
-      position = { position.x + random() * 1.2 - 0.6, position.y + random() * 1.2 - 0.6 } }
+-- Keep insertion order in fires for equal-distance waves. at/previous contain only
+-- numeric indices and are rebuilt with the array, including for a pre-index save.
+local function append(cell, fire, p)
+  local tile = floor(p.x) % CELL + CELL * (floor(p.y) % CELL)
+  local head = cell.at[tile]
+  local i = head
+  while i do
+    if cell.fires[i] == fire then return false end
+    i = cell.previous[i]
+  end
+  local n = #cell.fires + 1
+  cell.fires[n], cell.at[tile], cell.previous[n] = fire, n, head
+  return true
+end
+
+local function reset_members(cell)
+  cell.fires, cell.at, cell.previous = {}, {}, {}
+end
+
+local function adopt(cell, index)
+  if cell.at then return end
+  local old = cell.fires
+  reset_members(cell)
+  for _, fire in ipairs(old) do
+    if fire.valid and fire.surface_index == index and not append(cell, fire, fire.position) then
+      cell.total = cell.total - 1
+    end
   end
 end
 
-local function drop_cell(index, key)
-  local by_surface = st().cells[index]
-  if not by_surface then return end
-  by_surface[key] = nil
-  if next(by_surface) == nil then st().cells[index] = nil end
+local function register(s, index, fire)
+  local class = class_of(fire.name)
+  if class == "exempt" then return end
+  local p = fire.position
+  if class == "acid" then return schedule_wash(s, index, fire, p) end
+  local key = floor(p.x / CELL) .. ":" .. floor(p.y / CELL)
+  local cells = s.cells[index]
+  if not cells then cells = {}; s.cells[index] = cells end
+  local cell = cells[key]
+  if not cell then
+    cell = {total = 0}
+    reset_members(cell)
+    cells[key] = cell
+    R.jobs.after(LOOK, {kind = "quench", surface_index = index, key = key, cell = cell})
+  else
+    adopt(cell, index)
+  end
+  if append(cell, fire, p) then cell.total = cell.total + 1 end
+end
+
+function M.register(fire)
+  if not (fire and fire.valid and fire.type == "fire") then return end
+  local index = fire.surface_index
+  if wet(index) then register(st(), index, fire) end
+end
+
+local function steam(surface, position, count, name)
+  for _ = 1, count do
+    surface.create_trivial_smoke{name = name,
+      position = {position.x + random() * 1.2 - 0.6, position.y + random() * 1.2 - 0.6}}
+  end
+end
+
+local function drop_cell(index, key, cell)
+  local cells = st().cells[index]
+  if not cells or cells[key] ~= cell then return end
+  cells[key] = nil
+  if next(cells) == nil then storage.fire.cells[index] = nil end
+end
+
+local function size_up(cell, job)
+  local index = job.surface_index
+  local old = cell.fires
+  reset_members(cell)
+  for _, fire in ipairs(old) do
+    if fire.valid and fire.surface_index == index then append(cell, fire, fire.position) end
+  end
+  if not cell.fires[1] then return drop_cell(index, job.key, cell) end
+  local duration = max(LOOK + WAVE_MIN, storage.cfg.fire_quench_ticks * min(1, cell.total / BIG_FIRE))
+  cell.waves = max(1, floor((duration - LOOK) / WAVE_MEAN + 0.5))
+  cell.interval = max(WAVE_MIN, min(WAVE_MAX, floor((duration - LOOK) / cell.waves)))
+  R.jobs.after(cell.interval, job)
+end
+
+local function wave(surface, cell, job)
+  local index, key = job.surface_index, job.key
+  local fires, order, positions = cell.fires, {}, {}
+  local sx, sy = 0, 0
+  for i, fire in ipairs(fires) do
+    if fire.valid and fire.surface_index == index then
+      local p = fire.position
+      order[#order + 1], positions[i] = i, p
+      sx, sy = sx + p.x, sy + p.y
+    end
+  end
+  local n = #order
+  if n == 0 then return drop_cell(index, key, cell) end
+  local centre = {x = sx / n, y = sy / n}
+  local distances = {}
+  for _, i in ipairs(order) do
+    local p = positions[i]
+    local dx, dy = p.x - centre.x, p.y - centre.y
+    distances[i] = dx * dx + dy * dy
+  end
+  table.sort(order, function(a, b) return distances[a] > distances[b] end)
+
+  -- A raised destroy event can remove another flame or add a new one immediately.
+  -- Publish the survivors first and never overwrite additions made by callbacks.
+  local k = ceil(n / cell.waves)
+  reset_members(cell)
+  for rank = k + 1, n do
+    local i = order[rank]
+    append(cell, fires[i], positions[i])
+  end
+  local quenched = 0
+  for rank = 1, k do
+    local i = order[rank]
+    local fire = fires[i]
+    if fire.valid and fire.surface_index == index then
+      if quenched * 2 < MAX_STEAM then steam(surface, positions[i], 2, "prain-steam-small") end
+      if fire.destroy{raise_destroy = true} then quenched = quenched + 1
+      elseif fire.valid then append(cell, fire, fire.position) end
+    end
+    local cells = storage.fire.cells[index]
+    if not cells or cells[key] ~= cell then return end
+  end
+  if quenched > 0 then
+    R.lightning.stat("fires_quenched", quenched)
+    surface.play_sound{path = "prain-hiss", position = centre, volume_modifier = 0.45}
+  end
+  if not cell.fires[1] then
+    steam(surface, centre, min(MAX_STEAM, 2 + floor(cell.total / 3)), "prain-steam")
+    return drop_cell(index, key, cell)
+  end
+  cell.waves = max(1, cell.waves - 1)
+  R.jobs.after(cell.interval, job)
 end
 
 R.jobs.handler("quench", function(job)
   local index, key = job.surface_index, job.key
-  local by_surface = st().cells[index]
-  local cell = by_surface and by_surface[key]
-  if not cell then return end
+  local cells = st().cells[index]
+  local cell = cells and cells[key]
+  if not cell or job.cell and job.cell ~= cell then return end
   local surface = R.surfaces.get(index)
-  if not surface or not R.weather.is_raining(index) or not quench_enabled(index) then
-    drop_cell(index, key) -- the rain stopped: the fire burns on
-    return
-  end
-
-  -- The sizing pass only needs a count. Waves read each position once and reuse their sorted array.
-  local fires = cell.waves and {} or nil
-  local positions = cell.waves and {} or nil
-  local n, sx, sy = 0, 0, 0
-  for _, fire in ipairs(cell.fires) do
-    if fire.valid then
-      n = n + 1
-      if fires then
-        fires[n] = fire
-        local p = fire.position
-        sx, sy = sx + p.x, sy + p.y
-        positions[n * 2 - 1], positions[n * 2] = p.x, p.y
-      end
-    end
-  end
-  if n == 0 then
-    drop_cell(index, key)
-    return
-  end
-
-  if not cell.waves then
-    -- size the fire up: total time from the first flame, number of waves and the pause between them
-    local duration = max(LOOK + WAVE_MIN, storage.cfg.fire_quench_ticks * min(1, cell.total / BIG_FIRE))
-    cell.waves = max(1, floor((duration - LOOK) / WAVE_MEAN + 0.5))
-    cell.interval = max(WAVE_MIN, min(WAVE_MAX, floor((duration - LOOK) / cell.waves)))
-    R.jobs.after(cell.interval, job)
-    return
-  end
-  local centre = { x = sx / n, y = sy / n }
-  local k = ceil(n / cell.waves)
-  -- outer flames first; keep the same sort and tie behavior as existing saves.
-  local d2 = {}
-  for i = 1, n do
-    local dx, dy = positions[i * 2 - 1] - centre.x, positions[i * 2] - centre.y
-    d2[fires[i]] = dx * dx + dy * dy
-  end
-  table.sort(fires, function(a, b) return d2[a] > d2[b] end)
-
-  local puffs = 0
-  for i = 1, k do
-    local fire = fires[i]
-    if puffs < MAX_STEAM then
-      steam(surface, fire.position, 2, "prain-steam-small")
-      puffs = puffs + 2
-    end
-    fire.destroy { raise_destroy = true }
-  end
-  R.lightning.stat("fires_quenched", k)
-  surface.play_sound { path = "prain-hiss", position = centre, volume_modifier = 0.45 }
-
-  local remaining = n - k
-  if remaining == 0 then
-    steam(surface, centre, min(MAX_STEAM, 2 + floor(cell.total / 3)), "prain-steam")
-    drop_cell(index, key)
-    return
-  end
-  for i = 1, remaining do fires[i] = fires[i + k] end
-  for i = remaining + 1, n do fires[i] = nil end
-  cell.fires = fires
-  cell.waves = max(1, cell.waves - 1) -- flames that joined late go out with the last wave
-  R.jobs.after(cell.interval, { kind = "quench", surface_index = index, key = key })
+  if not surface or not wet(index) then return drop_cell(index, key, cell) end
+  job.cell = cell
+  adopt(cell, index)
+  if not cell.waves then return size_up(cell, job) end
+  wave(surface, cell, job)
 end)
 
--- The rain started: register every flame burning on the surface now.
-function M.on_rain_start(index)
-  local surface = R.surfaces.get(index)
-  if not surface or not quench_enabled(index) then return end
-  for _, fire in pairs(surface.find_entities_filtered { type = "fire" }) do M.register(fire) end
-end
-
 function M.forget(index)
-  if storage.fire then storage.fire.cells[index] = nil end
+  local s = storage.fire
+  if not s then return end
+  s.cells[index] = nil
+  if s.washes then s.washes[index] = nil end
+  if s.active then s.active[index] = nil end
 end
 
--- Direct trigger: no temporary entity for every new flame (including dry weather).
-function M.on_created(event)
-  local index = event.surface_index
-  if not storage.cfg.enabled or not R.weather.is_raining(index) or not quench_enabled(index) then return end
-  local fire = event.source_entity
-  if not (fire and fire.valid and fire.type == "fire") then fire = event.target_entity end
+-- One scan per transition into active quenching, including an option turned on mid-rain.
+function M.reconcile(index)
+  if not wet(index) then return M.forget(index) end
+  local s = st()
+  if s.active[index] then return end
+  local surface = R.surfaces.get(index)
+  if not surface then return end
+  s.active[index] = true
+  for _, fire in ipairs(surface.find_entities_filtered{type = "fire"}) do register(s, index, fire) end
+end
+
+local function register_at(index, source, target, position)
+  if not wet(index) then return end
+  local fire = source
+  if not (fire and fire.valid and fire.type == "fire") then fire = target end
   if not (fire and fire.valid and fire.type == "fire") then
     local surface = R.surfaces.get(index)
-    local position = event.source_position or event.target_position
-    if surface and position then
-      fire = surface.find_entities_filtered { position = position, radius = 0.5, type = "fire", limit = 1 }[1]
-    end
+    if not (surface and position) then return end
+    fire = surface.find_entities_filtered{position = position, radius = 0.5, type = "fire", limit = 1}[1]
   end
-  M.register(fire)
+  if fire and fire.surface_index == index then register(st(), index, fire) end
 end
 
--- Compatibility with fire prototypes that still explicitly create the old marker.
+function M.on_created(event)
+  register_at(event.surface_index, event.source_entity, event.target_entity, event.source_position or event.target_position)
+end
+
+-- Compatibility with prototypes that create the legacy marker explicitly.
 function M.on_marker(event)
   local marker = event.entity
-  if not (marker and marker.valid) or marker.name ~= "prain-fire-marker" then return end
-  local fire = event.source
-  if storage.cfg.enabled and R.weather.is_raining(marker.surface_index) and quench_enabled(marker.surface_index) then
-    if not (fire and fire.valid and fire.type == "fire") then
-      -- not confirmed for 2.0 that source is the fire (Dynamic Rain relied on it in 2.1): look at the marker spot
-      fire = marker.surface.find_entities_filtered { position = marker.position, radius = 0.5, type = "fire",
-        limit = 1 }[1]
-    end
-    M.register(fire)
-  end
+  if not (marker and marker.valid and marker.name == "prain-fire-marker") then return end
+  register_at(marker.surface_index, event.source, nil, marker.position)
   marker.destroy()
 end
 

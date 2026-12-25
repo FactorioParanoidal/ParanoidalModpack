@@ -541,7 +541,7 @@ data:extend({
     localised_name = { "", { "technology-name.personal-laser-defense-equipment" }, " 2" },
     localised_description = { "technology-description.laser-defense-equipment" },
     icons = bobmods.lib.tech.technology_icon_constant({
-      icon = "__bobequipment__/graphics/icons/technology/personal-laser-defense-equipment-2.png",
+      icon = "__base__/graphics/equipment/personal-laser-defense-equipment.png",
       icon_size = 128,
     }, "__core__/graphics/icons/technology/constants/constant-equipment.png"),
     prerequisites = {

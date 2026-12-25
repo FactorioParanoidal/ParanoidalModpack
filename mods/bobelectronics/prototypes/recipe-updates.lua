@@ -1,156 +1,59 @@
-for _, recipe_name in pairs({
-  "offshore-pump",
-  "inserter",
-  "electric-mining-drill",
-  "lab",
-  "radar",
-  "repair-pack",
-  "assembling-machine-1",
-  "splitter",
-  "small-lamp",
-}) do
-  if data.raw.recipe[recipe_name] then
-    bobmods.lib.recipe.replace_ingredient(recipe_name, "electronic-circuit", "bob-basic-circuit-board")
+local api, raw = bobmods.lib.recipe, data.raw
+local items = raw.item
+local function add(recipe, material, amount)
+  if raw.recipe[recipe] then return api.add_ingredient(recipe, {type = "item", name = material, amount = amount}) end
+end
+local function replace(recipes, original, material)
+  if not items[material] then return end
+  for _, name in ipairs(recipes) do
+    if raw.recipe[name] then api.replace_ingredient(name, original, material, "item") end
   end
 end
 
-if data.raw.fluid["bob-hydrogen-chloride"] then
-  bobmods.lib.recipe.replace_ingredient("bob-ferric-chloride-solution", "water", "bob-hydrogen-chloride")
+replace({"offshore-pump", "inserter", "electric-mining-drill", "lab", "radar", "repair-pack",
+  "assembling-machine-1", "splitter", "small-lamp"}, "electronic-circuit", "bob-basic-circuit-board")
+if raw.fluid["bob-hydrogen-chloride"] and raw.recipe["bob-ferric-chloride-solution"] then
+  api.replace_ingredient("bob-ferric-chloride-solution", "water", "bob-hydrogen-chloride", "fluid")
 end
 
-if data.raw.item["bob-tinned-copper-cable"] then
-  bobmods.lib.recipe.replace_ingredient("bob-insulated-cable", "copper-cable", "bob-tinned-copper-cable")
-  bobmods.lib.recipe.replace_ingredient("bob-basic-electronic-components", "copper-cable", "bob-tinned-copper-cable")
-  bobmods.lib.recipe.replace_ingredient("bob-electronic-components", "copper-cable", "bob-tinned-copper-cable")
-  bobmods.lib.recipe.replace_ingredient("bob-integrated-electronics", "copper-cable", "bob-tinned-copper-cable")
-end
+local tinned = "bob-tinned-copper-cable"
+replace({"bob-insulated-cable", "bob-basic-electronic-components", "bob-electronic-components",
+  "bob-integrated-electronics"}, "copper-cable", tinned)
+if mods.bobplates then replace({"bob-basic-electronic-components"}, "coal", "carbon") end
 
-if mods["bobplates"] and data.raw.item["carbon"] then
-  bobmods.lib.recipe.replace_ingredient("bob-basic-electronic-components", "coal", "carbon")
+-- The three grades consume 2/4/6 wafers, or half as many plates. Pick one
+-- provider once; the copper fallback is not an extra cost on top of silicon.
+local silicon, multiplier = "copper-plate", 1
+if items["bob-silicon-wafer"] then silicon, multiplier = "bob-silicon-wafer", 2
+elseif items["bob-silicon-plate"] then silicon = "bob-silicon-plate" end
+for grade, name in ipairs({"bob-electronic-components", "bob-integrated-electronics", "bob-processing-electronics"}) do
+  add(name, silicon, grade * multiplier)
 end
+replace({"bob-processing-electronics"}, "copper-cable", items["bob-gilded-copper-cable"] and "bob-gilded-copper-cable" or tinned)
+replace({"bob-processing-electronics"}, "plastic-bar", "bob-silicon-nitride")
 
-if data.raw.item["bob-silicon-wafer"] then
-  bobmods.lib.recipe.add_ingredient(
-    "bob-electronic-components",
-    { type = "item", name = "bob-silicon-wafer", amount = 2 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-integrated-electronics",
-    { type = "item", name = "bob-silicon-wafer", amount = 4 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-processing-electronics",
-    { type = "item", name = "bob-silicon-wafer", amount = 6 }
-  )
+local conductor = items["bob-tin-plate"] and "bob-tin-plate" or "copper-plate"
+add("bob-fibreglass-board", items["bob-glass"] and "bob-glass" or "plastic-bar", 1)
+add("bob-circuit-board", conductor, 1)
+if items["bob-silver-plate"] then add("bob-superior-circuit-board", "bob-silver-plate", 1) end
+if items["bob-gold-plate"] then
+  add("bob-multi-layer-circuit-board", "bob-gold-plate", 2)
 else
-  if data.raw.item["bob-silicon-plate"] then
-    bobmods.lib.recipe.add_ingredient(
-      "bob-electronic-components",
-      { type = "item", name = "bob-silicon-plate", amount = 1 }
-    )
-    bobmods.lib.recipe.add_ingredient(
-      "bob-integrated-electronics",
-      { type = "item", name = "bob-silicon-plate", amount = 2 }
-    )
-    bobmods.lib.recipe.add_ingredient(
-      "bob-processing-electronics",
-      { type = "item", name = "bob-silicon-plate", amount = 3 }
-    )
-  else
-    bobmods.lib.recipe.add_ingredient("bob-electronic-components", { type = "item", name = "copper-plate", amount = 1 })
-    bobmods.lib.recipe.add_ingredient(
-      "bob-integrated-electronics",
-      { type = "item", name = "copper-plate", amount = 2 }
-    )
-    bobmods.lib.recipe.add_ingredient(
-      "bob-processing-electronics",
-      { type = "item", name = "copper-plate", amount = 3 }
-    )
+  -- A provider can supply silver without supplying gold. Keep both costs.
+  add("bob-superior-circuit-board", conductor, 1)
+  add("bob-multi-layer-circuit-board", conductor, 2)
+end
+
+if items["bob-solder"] then
+  local amounts = {1, 2, 4, 6}
+  for i, recipe in ipairs({"electronic-circuit", "advanced-circuit", "processing-unit", "bob-advanced-processing-unit"}) do
+    add(recipe, "bob-solder", amounts[i])
   end
 end
-
-if data.raw.item["bob-gilded-copper-cable"] then
-  bobmods.lib.recipe.replace_ingredient("bob-processing-electronics", "copper-cable", "bob-gilded-copper-cable")
-else
-  if data.raw.item["bob-tinned-copper-cable"] then
-    bobmods.lib.recipe.replace_ingredient("bob-processing-electronics", "copper-cable", "bob-tinned-copper-cable")
-  end
-end
-
-if data.raw.item["bob-silicon-nitride"] then
-  bobmods.lib.recipe.replace_ingredient("bob-processing-electronics", "plastic-bar", "bob-silicon-nitride")
-end
-
-if data.raw.item["bob-glass"] then
-  bobmods.lib.recipe.add_ingredient("bob-fibreglass-board", { type = "item", name = "bob-glass", amount = 1 })
-else
-  bobmods.lib.recipe.add_ingredient("bob-fibreglass-board", { type = "item", name = "plastic-bar", amount = 1 })
-end
-
-if data.raw.item["bob-tin-plate"] then
-  bobmods.lib.recipe.add_ingredient("bob-circuit-board", { type = "item", name = "bob-tin-plate", amount = 1 })
-else
-  bobmods.lib.recipe.add_ingredient("bob-circuit-board", { type = "item", name = "copper-plate", amount = 1 })
-end
-
-if data.raw.item["bob-silver-plate"] then
-  bobmods.lib.recipe.add_ingredient(
-    "bob-superior-circuit-board",
-    { type = "item", name = "bob-silver-plate", amount = 1 }
-  )
-end
-
-if data.raw.item["bob-gold-plate"] then
-  bobmods.lib.recipe.add_ingredient(
-    "bob-multi-layer-circuit-board",
-    { type = "item", name = "bob-gold-plate", amount = 2 }
-  )
-else
-  if data.raw.item["bob-tin-plate"] then
-    bobmods.lib.recipe.add_ingredient(
-      "bob-superior-circuit-board",
-      { type = "item", name = "bob-tin-plate", amount = 1 }
-    )
-    bobmods.lib.recipe.add_ingredient(
-      "bob-multi-layer-circuit-board",
-      { type = "item", name = "bob-tin-plate", amount = 2 }
-    )
-  else
-    bobmods.lib.recipe.add_ingredient(
-      "bob-superior-circuit-board",
-      { type = "item", name = "copper-plate", amount = 1 }
-    )
-    bobmods.lib.recipe.add_ingredient(
-      "bob-multi-layer-circuit-board",
-      { type = "item", name = "copper-plate", amount = 2 }
-    )
-  end
-end
-
---Use this standard when adding solder: basic-electronic-components = 1/6 solder, electronic-components = 1/5 solder, integrated-electronics = 1/4 solder, processing-electronics = 1/3 solder
-if data.raw.item["bob-solder"] then
-  bobmods.lib.recipe.add_ingredient("electronic-circuit", { type = "item", name = "bob-solder", amount = 1 })
-  bobmods.lib.recipe.add_ingredient("advanced-circuit", { type = "item", name = "bob-solder", amount = 2 })
-  bobmods.lib.recipe.add_ingredient("processing-unit", { type = "item", name = "bob-solder", amount = 4 })
-  bobmods.lib.recipe.add_ingredient("bob-advanced-processing-unit", { type = "item", name = "bob-solder", amount = 6 })
-end
-
-bobmods.lib.recipe.replace_ingredient("arithmetic-combinator", "copper-cable", "bob-insulated-cable")
-bobmods.lib.recipe.replace_ingredient("decider-combinator", "copper-cable", "bob-insulated-cable")
-bobmods.lib.recipe.replace_ingredient("constant-combinator", "copper-cable", "bob-insulated-cable")
-
--- Base game updates
+replace({"arithmetic-combinator", "decider-combinator", "constant-combinator"}, "copper-cable", "bob-insulated-cable")
 if not mods["space-age"] then
-  bobmods.lib.recipe.replace_ingredient("rocket-silo", "processing-unit", "bob-advanced-processing-unit")
-  bobmods.lib.recipe.replace_ingredient("rocket-part", "processing-unit", "bob-advanced-processing-unit")
-  bobmods.lib.recipe.replace_ingredient("cargo-landing-pad", "processing-unit", "bob-advanced-processing-unit")
-  bobmods.lib.recipe.replace_ingredient("satellite", "processing-unit", "bob-advanced-processing-unit")
+  replace({"rocket-silo", "rocket-part", "cargo-landing-pad", "satellite"}, "processing-unit", "bob-advanced-processing-unit")
 end
-
-bobmods.lib.recipe.replace_ingredient("speed-module-3", "advanced-circuit", "bob-advanced-processing-unit")
-bobmods.lib.recipe.replace_ingredient("efficiency-module-3", "advanced-circuit", "bob-advanced-processing-unit")
-bobmods.lib.recipe.replace_ingredient("productivity-module-3", "advanced-circuit", "bob-advanced-processing-unit")
-
-if mods["quality"] then
-  bobmods.lib.recipe.replace_ingredient("quality-module-3", "advanced-circuit", "bob-advanced-processing-unit")
-end
+local modules = {"speed-module-3", "efficiency-module-3", "productivity-module-3"}
+if mods.quality then modules[#modules + 1] = "quality-module-3" end
+replace(modules, "advanced-circuit", "bob-advanced-processing-unit")

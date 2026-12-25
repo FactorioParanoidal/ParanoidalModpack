@@ -104,17 +104,22 @@ local definitions = {
 }
 local template = data.raw.armor["heavy-armor"]
 if not template then return end
-for name, definition in pairs(definitions) do
+-- Register the predecessor before the recipe which consumes it. A reskin
+-- can have given the donor a layered icon; a grid on the donor is not part
+-- of the two ordinary armour tiers (ПР-045).
+for _, name in ipairs({"heavy-armor-2", "heavy-armor-3"}) do
+	local definition = definitions[name]
 	if not data.raw.armor[name] then
 		local armor = table.deepcopy(template)
-		armor.name = name
+		armor.name, armor.icons, armor.equipment_grid = name, nil, nil
 		armor.icon = "__reskins-angels__/graphics/icons/smelting/armor/" .. name .. ".png"
 		armor.icon_size = 64
 		armor.localised_name = { "item-name." .. name }
 		armor.order = definition.order
 		armor.resistances = definition.resistances
-		if armor.factoriopedia_simulation then
-			armor.factoriopedia_simulation.init = armor.factoriopedia_simulation.init:gsub('"heavy%-armor"', '"' .. name .. '"')
+		local preview = armor.factoriopedia_simulation
+		if preview and type(preview.init) == "string" then
+			preview.init = preview.init:gsub('(["\'])heavy%-armor%1', '%1' .. name .. '%1')
 		end
 		data:extend({ armor, definition.recipe, definition.technology })
 	end

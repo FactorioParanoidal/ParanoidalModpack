@@ -1,9 +1,12 @@
 local util = require("data-util")
 
-data.raw.wall["stone-wall"].icon = "__aai-industry__/graphics/icons/stone-wall.png"
-data.raw.wall["stone-wall"].icon_size = 64
-util.replace_filenames_recursive(data.raw.wall["stone-wall"].pictures, "__base__", "__aai-industry__")
-util.replace_filenames_recursive(data.raw.wall["stone-wall"].pictures, "entity/wall", "entity/stone-wall")
+local derive = require("prototypes.derived-entity")
+local stone = data.raw.wall["stone-wall"]
+stone.icons = nil
+stone.icon = "__aai-industry__/graphics/icons/stone-wall.png"
+stone.icon_size = 64
+stone.pictures = table.deepcopy(stone.pictures)
+util.replace_filenames_recursive(stone.pictures, "__base__/graphics/entity/wall/", "__aai-industry__/graphics/entity/stone-wall/")
 data.raw.wall["stone-wall"].fast_replaceable_group = data.raw.wall["stone-wall"].fast_replaceable_group or "wall"
 data.raw.wall["stone-wall"].max_health = 350
 data.raw.wall["stone-wall"].next_upgrade = "concrete-wall"
@@ -40,12 +43,8 @@ data.raw.wall["stone-wall"].resistances = {
  }
 }
 
-local concrete = table.deepcopy(data.raw.wall["stone-wall"])
-concrete.name = "concrete-wall"
-concrete.minable.result = "concrete-wall"
-concrete.icon = data.raw.item["concrete-wall"].icon
-concrete.icon_size = data.raw.item["concrete-wall"].icon_size
-util.replace_filenames_recursive(concrete.pictures, "stone-wall", "concrete-wall")
+local concrete = derive(stone, "concrete-wall")
+util.replace_filenames_recursive(concrete.pictures, "__aai-industry__/graphics/entity/stone-wall/", "__aai-industry__/graphics/entity/concrete-wall/")
 concrete.max_health = 800
 concrete.next_upgrade = "steel-wall"
 concrete.resistances = {
@@ -81,16 +80,19 @@ concrete.resistances = {
 }
 data:extend({concrete})
 
-local steel = table.deepcopy(data.raw.wall["concrete-wall"])
-steel.name = "steel-wall"
-steel.minable.result = "steel-wall"
-steel.icon = data.raw.item["steel-wall"].icon
-steel.icon_size = data.raw.item["steel-wall"].icon_size
-util.replace_filenames_recursive(steel.pictures, "concrete-wall", "steel-wall")
-steel.pictures.corner_right_down.layers[1].shift[2] = steel.pictures.corner_right_down.layers[1].shift[2] - 2/32
-steel.pictures.straight_horizontal.layers[1].shift[2] = steel.pictures.straight_horizontal.layers[1].shift[2] - 2/32
-steel.pictures.ending_left.layers[1].shift[2] = steel.pictures.ending_left.layers[1].shift[2] - 1/32
-steel.pictures.ending_right.layers[1].shift[2] = steel.pictures.ending_right.layers[1].shift[2] - 1/32
+local steel = derive(concrete, "steel-wall")
+local steel_path = "__aai-industry__/graphics/entity/steel-wall/"
+util.replace_filenames_recursive(steel.pictures, "__aai-industry__/graphics/entity/concrete-wall/", steel_path)
+-- Only these AAI sheets need the pixel correction. Some wall providers share
+-- shift tables between segments; never move their shadows or other variants.
+for key, pixels in pairs({corner_right_down = 2, straight_horizontal = 2, ending_left = 1, ending_right = 1}) do
+  local picture = steel.pictures[key]
+  local layer = picture and (picture.layers and picture.layers[1] or picture)
+  if layer and layer.filename and layer.filename:sub(1, #steel_path) == steel_path then
+    local shift = layer.shift or {0, 0}
+    layer.shift = {shift.x or shift[1], (shift.y or shift[2]) - pixels / 32}
+  end
+end
 steel.max_health = 1000
 steel.next_upgrade = nil
 steel.resistances = {

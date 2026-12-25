@@ -6,14 +6,20 @@ local DELETION_DELAY = 15 * 60 * 60  -- Ticks to deletion after factory trashing
 ---@param metadata DeleteFactoryForGoodMetadata
 local function delete_factory_for_good(metadata)
     local player = game.get_player(metadata.player_index)  ---@cast player -nil
-    local factory = OBJECT_INDEX[metadata.factory_id]  ---@as Factory
+    local factory = OBJECT_INDEX[metadata.factory_id]  ---@as Factory?
+    if not player or not factory or not factory.archived or not factory.parent
+            or factory.tick_of_deletion ~= game.tick or factory.parent.parent ~= lib.globals.player_table(player).realm then return end
+    factory.tick_of_deletion = nil
     local adjacent_factory = lib.context.remove(player, factory)
 
     local selected_factory = lib.context.get(player, "Factory")  ---@as Factory?
     if selected_factory and selected_factory.id == factory.id then
-        lib.context.set(player, adjacent_factory or factory.parent)
+        -- Do not let the fallback select the factory that is about to be removed.
+        lib.context.set(player, adjacent_factory or factory.parent, true)
     end
-    factory.parent:remove(factory)
+    local ui = lib.globals.ui_state(player)
+    if ui.held_object_id == factory.id then ui.held_object_id = nil end
+    factory.parent:delete(factory)
 
     if not main_dialog.is_in_focus(player) then return end
     -- Refresh all if the archive is currently open
@@ -103,8 +109,11 @@ local function place_factory(player, tags, _)
     local held_factory = OBJECT_INDEX[ui_state.held_object_id]  ---@as Factory
     local relative_factory = OBJECT_INDEX[tags.factory_id]  ---@as Factory
 
+    ui_state.held_object_id = nil
+    if not held_factory or not relative_factory or not relative_factory.parent
+            or relative_factory.parent.parent ~= lib.globals.player_table(player).realm
+            or held_factory.archived ~= relative_factory.archived then return end
     relative_factory.parent:move(held_factory, relative_factory, tags.direction)
-    ui_state.held_object_id = nil  -- consume the held object
 
     lib.gui.run_refresh(player, "factory_list")
 end
@@ -114,6 +123,8 @@ end
 ---@param action string
 local function handle_factory_click(player, tags, action)
     local selected_factory = OBJECT_INDEX[tags.factory_id]  ---@as Factory
+    if not selected_factory or not selected_factory.parent
+            or selected_factory.parent.parent ~= lib.globals.player_table(player).realm then return end
 
     if action == "select" then
         main_dialog.toggle_districts_view(player, true)
@@ -408,7 +419,7 @@ function factory_list.delete_factory(player)
     if factory.archived then
         local adjacent_factory = lib.context.remove(player, factory)
         local district = factory.parent
-        factory.parent:remove(factory)
+        district:delete(factory)
 
         lib.context.set(player, adjacent_factory or district)
         lib.gui.run_refresh(player, "all")

@@ -14,24 +14,17 @@ end
 
 local battery_capacity = 4000000
 
-local ingr_advc = {type = "item", name = "advanced-circuit",      amount = 1}
-local ingr_proc = {type = "item", name = "processing-unit",       amount = 1}
-local ingr_lowd = {type = "item", name = "low-density-structure", amount = 1}
-local ingr_effm = {type = "item", name = "efficiency-module-3",   amount = 1}
+local packs = require("prototypes.pack-tiers")
 
-local function MakeBatteryRecipe(name)
-	local level = tonumber(name:sub(-1))
+local function MakeBatteryRecipe(name, level)
 	local item_name = name.."-empty"
 
 	local ingr = {
-		{type = "item", name = "battery",     amount = math.floor(get_fuel_value(name) / battery_capacity + 0.9)},
+		{type = "item", name = "battery",     amount = math.max(1, math.floor(get_fuel_value(name) / battery_capacity + 0.9))},
 		{type = "item", name = "steel-plate", amount = 2 * level},
-		ingr_advc,
 	}
-
-	if level >= 2 then ingr[4] = ingr_proc end
-	if level >= 3 then ingr[5] = ingr_lowd end
-	if level >= 4 then ingr[6] = ingr_effm end
+	-- Recipe patches must not mutate ingredients shared with a different tier.
+	for i = 1, level do ingr[#ingr + 1] = {type = "item", name = packs[i].part, amount = 1} end
 
 	return {
 		type = "recipe",
@@ -56,7 +49,7 @@ local function MakeChargingRecipe(name)
 		name = item_name,
 		categories = {name_cat_recipe_chg},
 		enabled = false,
-		energy_required = math.floor(get_fuel_value(name) / charging_power / settings.startup[setting_charging_efficiency].value + 0.99),
+		energy_required = math.max(1, math.ceil(get_fuel_value(name) / charging_power / settings.startup[setting_charging_efficiency].value)),
 		ingredients = {{type = "item", name = name.."-empty", amount = 1}},
 		results = {{type = "item", name = item_name, amount = 1}},
 		allow_decomposition = false,
@@ -139,19 +132,18 @@ data:extend({
 	MakeTertiaryChargerRecipe(name_chg1, name_chg1t),
 	MakeTertiaryChargerRecipe(name_chg2, name_chg2t),
 	MakeTertiaryChargerRecipe(name_chg3, name_chg3t),
-	MakeBatteryRecipe(name_fuel1),
-	MakeBatteryRecipe(name_fuel2),
-	MakeBatteryRecipe(name_fuel3),
-	MakeBatteryRecipe(name_fuel4),
-	MakeChargingRecipe(name_fuel1),
-	MakeChargingRecipe(name_fuel2),
-	MakeChargingRecipe(name_fuel3),
-	MakeChargingRecipe(name_fuel4),
 })
 
+local function register_packs(build)
+	local recipes = {}
+	for tier, pack in ipairs(packs) do recipes[tier] = build(pack.name, tier) end
+	data:extend(recipes)
+end
+register_packs(MakeBatteryRecipe)
+register_packs(MakeChargingRecipe)
+
 if settings.startup[setting_recycling].value then
-	local function MakeRecyclingRecipe(name)
-		local level = tonumber(name:sub(-1))
+	local function MakeRecyclingRecipe(name, level)
 
 		return {
 			type = "recipe",
@@ -174,10 +166,5 @@ if settings.startup[setting_recycling].value then
 		}
 	end
 
-	data:extend({
-		MakeRecyclingRecipe(name_fuel1),
-		MakeRecyclingRecipe(name_fuel2),
-		MakeRecyclingRecipe(name_fuel3),
-		MakeRecyclingRecipe(name_fuel4),
-	})
+	register_packs(MakeRecyclingRecipe)
 end

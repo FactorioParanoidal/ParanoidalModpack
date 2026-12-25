@@ -79,13 +79,13 @@ OV.patch_recipes({
         scale = 32 / 64,
       },
       {
-        icon = "__angelspetrochemgraphics__/graphics/icons/used-up-uranium-fuel-cell.png",
+        icon = "__base__/graphics/icons/depleted-uranium-fuel-cell.png",
         icon_size = 64,
         scale = 32 / 64 * 45 / 64,
         shift = { -7, -5 },
       },
       {
-        icon = "__angelspetrochemgraphics__/graphics/icons/uranium-238.png",
+        icon = "__base__/graphics/icons/uranium-238.png",
         icon_size = 64,
         scale = 32 / 64 * 2 / 3,
         shift = { 5, 7 },
@@ -328,7 +328,6 @@ if mods["bobplates"] then
   OV.global_replace_technology("bob-plutonium-fuel-cell", "kovarex-enrichment-process")
   OV.disable_technology("bob-plutonium-fuel-cell")
 
-  OV.disable_recipe("bob-thorium-fuel-cell")
   if data.raw.reactor["bob-nuclear-reactor-2"] then
     data.raw.item["angels-thorium-fuel-cell"].fuel_categories = {"bob-thorium"}
     OV.add_unlock("angels-thorium-power", "bob-nuclear-reactor-2")

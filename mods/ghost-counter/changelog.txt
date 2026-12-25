@@ -1,9 +1,23 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.2
+  Bugfixes:
+    - Count all requested inventory stacks and grid equipment in the selected blueprint, including book and library selections. Keep tile and entity placing items separate.
+    - Include held items when fulfilling requests, refresh counts after controller changes, and reorder rows once per batch of changes. Refresh the combined request display once after Request all.
+    - Suspend requests left on a parked character instead of dropping them or using another body's inventory. Recheck private sections after synchronous slot changes and resume pending cleanup on reconnect even after the last request is gone.
+    - Track the destruction of selected ghosts, upgrade targets and request proxies while their owners are offline. Ignore destruction notifications for non-entities and stop listening when no selected objects remain.
   Locale:
     - Russian hardcoded player-facing text: 1 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-06-24
+  Optimizations:
+    - Share effective demand and section reads while polling unchanged one-time requests. Recheck ownership per claim and discard both snapshots before any write attempt.
+    - Check connected users once when retiring inventory and logistics listeners. Reuse matching recipes from the crafting queue check within the same request.
+    - Skip unrelated destruction and upgrade notices without walking every player's selection; rebuild the derived set on load and keep shared and offline selections tracked.
+    - Check for a nonempty selection request map without recounting its keys before opening the window.
   Bugfixes:
+    - Count marked upgrade targets and qualities, including changed and cancelled orders, and export 2.1 combinator sections.
+    - Sum expected yields by item across queued crafts and skip zero-yield recipes.
+    - Keep one-time requests separate from manual slots, verify admission, and resume monitoring across reconnect and section changes.
+    - Ghost counts default to normal when quality is absent; auto-trash range rules are not counted, replaced or cleared as one-time requests.
     - Fixed crash encountered when quality is not specified in blueprints [Thanks jim-hart]
     - Fixed shift-selecting an area not including tile ghosts in count
     - Fixed character inventories not being accounted for when in remote view [Thanks EvilPLa]
@@ -11,6 +25,8 @@ Date: 2026-06-24
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
     - Paranoidal port to Factorio 2.1: product chances are read from independent_probability and the shared_probability range (Product::probability was removed in 2.1).
+  Changes:
+    - Removed a redundant prefix variable and an unused routine for deleting empty rows. The display toggle and one-time requests are unchanged.
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.1
 Date: 2024-11-04

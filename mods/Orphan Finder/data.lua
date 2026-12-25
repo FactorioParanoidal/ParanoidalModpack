@@ -15,6 +15,6 @@ data:extend({
   {
     type = "custom-input",
     name = "find-orphans",
-    key_sequence = "SHIFT + O"
+    key_sequence = "CONTROL + SHIFT + O"
   }
 })

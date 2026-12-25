@@ -27,7 +27,7 @@ if settings.startup["ick-tags"].value == "tags" then
 	train = tag
 elseif settings.startup["ick-tags"].value == "icons" then
 	driver_is_gunner = "[img=item/submachine-gun] "
-	logistics = "[img=item/logistics-robot] "
+	logistics = "[img=item/logistic-robot] "
 	spidertron = "[img=item/spidertron] "
 	train = "[img=item/locomotive] "
 else

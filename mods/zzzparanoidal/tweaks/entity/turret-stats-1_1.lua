@@ -8,6 +8,7 @@ local function apply_stats(prototype_type, name, health, attack)
 	if health then
 		turret.max_health = health
 	end
+	turret.attack_parameters = table.deepcopy(turret.attack_parameters)
 	for field, value in pairs(attack) do
 		turret.attack_parameters[field] = value
 	end
@@ -46,8 +47,12 @@ for tier, stats in ipairs({
 	})
 end
 
--- Финальная 1.1: расход огнемёта 0.2, дальность W93 Gatling 25/30.
-apply_stats("fluid-turret", "flamethrower-turret", nil, { fluid_consumption = 0.2 })
+-- Без ребаланса Rampant сохраняется обычный расход сборки.
+local rampantFlameSetting = settings.startup["rampantFixed--flamethrowerTurretsRebalance"]
+local rampantFlame = rampantFlameSetting and rampantFlameSetting.value
+if not rampantFlame then
+    apply_stats("fluid-turret", "flamethrower-turret", nil, { fluid_consumption = 0.2 })
+end
 apply_stats("ammo-turret", "w93-gatling-turret", nil, { range = 25 })
 apply_stats("ammo-turret", "w93-gatling-turret2", nil, { range = 30 })
 
@@ -111,7 +116,7 @@ local base_stats = {
 	{"artillery-turret", "mirv-launcher", {entity = {inventory_size = 1, automated_ammo_count = 1, ammo_stack_limit = 5, manual_range_modifier = 1000000, turret_rotation_speed = 1, disable_automatic_firing = false}, attack = {type = "projectile", ammo_category = "mirv-launcher", cooldown = 900, range = 1000, movement_slow_down_factor = 0, range_mode = "center-to-center"}}},
 }
 
-local function apply_full_stats(prototype_type, name, stats)
+local function apply_full_stats(prototype_type, name, stats, gun_writes)
 	local prototype = data.raw[prototype_type] and data.raw[prototype_type][name]
 	if not prototype then
 		return
@@ -121,6 +126,21 @@ local function apply_full_stats(prototype_type, name, stats)
 	if not attack then
 		return
 	end
+	-- Артиллерия адресуется по конкретной пушке, а не по общему Lua-объекту
+	-- attack_parameters двух прототипов. Повторный вызов для той же пушки его сохраняет.
+	local owner = gun or prototype
+	if not gun or not gun_writes[owner] then
+		attack = table.deepcopy(attack)
+		owner.attack_parameters = attack
+	end
+    local rampant
+    if rampantFlame and name == "flamethrower-turret" then
+        local delivery = attack.ammo_type and attack.ammo_type.action and attack.ammo_type.action.action_delivery
+        if delivery and delivery.stream == "flamethrower-fire-stream2" then
+            rampant = {stream = delivery.stream, cooldown = attack.cooldown,
+                fluid_consumption = attack.fluid_consumption, gun_barrel_length = attack.gun_barrel_length}
+        end
+    end
 	for _, field in ipairs(entity_fields) do
 		prototype[field] = nil
 	end
@@ -132,12 +152,27 @@ local function apply_full_stats(prototype_type, name, stats)
 			prototype[field] = table.deepcopy(value)
 		end
 	end
+	-- Башня и вагон могут писать в одну и ту же пушку. Внутри этого прохода
+	-- сравниваем исходные параметры, но не разделяем копии между разными пушками.
+	local previous = gun_writes[owner]
+	if gun and not stats.attack.fluids and not rampant then
+		if previous and table.compare(previous, stats.attack) then return end
+		gun_writes[owner] = stats.attack
+	elseif previous then
+		gun_writes[owner] = nil
+	end
 	for _, field in ipairs(attack_fields) do
 		attack[field] = nil
 	end
 	for field, value in pairs(stats.attack) do
 		attack[field] = table.deepcopy(value)
 	end
+    if rampant then
+        attack.ammo_type.action.action_delivery.stream = rampant.stream
+        attack.cooldown = rampant.cooldown
+        attack.fluid_consumption = rampant.fluid_consumption
+        attack.gun_barrel_length = rampant.gun_barrel_length
+    end
 	-- Bob/Angel переименовали горючие жидкости; множители финальной 1.1 сохраняются.
 	for index = #(attack.fluids or {}), 1, -1 do
 		local fluid = attack.fluids[index]
@@ -154,19 +189,21 @@ local function apply_full_stats(prototype_type, name, stats)
 end
 
 return function()
+	local gun_writes = {}
 	for _, record in ipairs(base_stats) do
-		apply_full_stats(record[1], record[2], record[3])
+		apply_full_stats(record[1], record[2], record[3], gun_writes)
 	end
 	-- W93 scattergun 1.1: первые два исследования давали основанию по +10%.
 	if data.raw["ammo-turret"]["w93-scattergun-turret"] then
 		for level = 1, 2 do
 			local technology = data.raw.technology["physical-projectile-damage-" .. level]
 			if technology then
-				technology.effects = technology.effects or {}
+				technology.effects = table.deepcopy(technology.effects or {})
 				local present = false
-				for _, effect in ipairs(technology.effects) do
+				for i = #technology.effects, 1, -1 do
+					local effect = technology.effects[i]
 					if effect.type == "turret-attack" and effect.turret_id == "w93-scattergun-turret" then
-						effect.modifier = 0.1
+						if present then table.remove(technology.effects, i) else effect.modifier = 0.1 end
 						present = true
 					end
 				end

@@ -1,458 +1,161 @@
-minime.entered_file()
-
 mod_gui = require("mod-gui")
-
-local minime_gui = {}
-
-------------------------------------------------------------------------------------
-------------------------------------------------------------------------------------
---                              Names of GUI elements                             --
-------------------------------------------------------------------------------------
-------------------------------------------------------------------------------------
-
 minime_gui_names = require("gui_stuff.gui_element_names")
-minime_gui.available = require("gui_stuff.gui_available_chars")
-minime_gui.selector = require("gui_stuff.gui_char_selector")
+local gui = {characters_per_page = 5}
+gui.available = require("gui_stuff.gui_available_chars")
+gui.selector = require("gui_stuff.gui_char_selector")
+local roots = {[minime_gui_names.available.frames.main] = true, [minime_gui_names.selector.frames.main] = true}
 
-
--- Number of characters displayed on each page of the character selector
-minime_gui.characters_per_page       = 5
-
-
-------------------------------------------------------------------------------------
-------------------------------------------------------------------------------------
---                                 Local functions                                --
-------------------------------------------------------------------------------------
-------------------------------------------------------------------------------------
-
-
-------------------------------------------------------------------------------------
-------------------------------------------------------------------------------------
---                                Shared functions                                --
-------------------------------------------------------------------------------------
-------------------------------------------------------------------------------------
-
-------------------------------------------------------------------------------------
---                               Create a GUI spacer                              --
-------------------------------------------------------------------------------------
-minime_gui.make_spacer = function(parent, name, width)
-  minime.entered_function({parent, name, width})
-
-  local ret = parent.add({
-    type = "empty-widget",
-    name = name,
-    direction = "horizontal",
-  })
-  ret.style.minimal_width = 5
-  ret.style.maximal_width = width or 200
-  ret.style.natural_width = ret.style.maximal_width
-  ret.style.horizontally_squashable = true
-
-  minime.entered_function("leave")
-  return ret
+function gui.make_spacer(parent, name, width)
+  local spacer = parent.add{type = "empty-widget", name = name}
+  local style = spacer.style
+  style.minimal_width = 5
+  style.maximal_width = width or 200
+  style.natural_width = style.maximal_width
+  style.horizontally_squashable = true
+  return spacer
 end
 
-
-------------------------------------------------------------------------------------
---                            Create a GUI flow element                           --
-------------------------------------------------------------------------------------
---~ local function make_flow(parent, name, caption, direction)
-minime_gui.make_flow = function(flow_data)
-  minime.entered_function({flow_data})
-
-  if type(flow_data) ~= "table" then
-    minime.entered_function("leave", "Отсутствует аргумент!")
-    return
+function gui.make_flow(spec)
+  local flow = spec.parent.add{type = "flow", name = spec.name, direction = spec.direction or "vertical"}
+  if spec.caption then
+    flow.add{type = "label", name = "title", caption = spec.caption, style = "frame_title", ignored_by_interaction = true}
   end
-
-  -- Create flow
-  local ret = flow_data.parent.add({
-    type = "flow",
-    name = flow_data.name,
-    direction = flow_data.direction or "vertical",
-    visible = true,
-  })
-
-  -- Add title?
-  if flow_data.caption then
-    ret.add({
-      type = "label",
-      name = "title",
-      caption = flow_data.caption,
-      style = "frame_title",
-      ignored_by_interaction = true,
-    })
-  end
-
-  minime.entered_function("leave")
-  return ret
+  return flow
 end
 
-
-------------------------------------------------------------------------------------
---         Make list of characters that will go together on one GUI page!         --
-------------------------------------------------------------------------------------
-minime_gui.make_gui_character_pages = function(player)
-  minime.entered_function({player})
-
-  player = minime.ascertain_player(player)
-  if not player and player.valid then
-    minime.arg_err(player, "обозначение игрока")
-  end
-
-minime.show("mod.player_data", mod.player_data)
-  -- Get or initialize player data!
-  local p_data = mod.player_data[player.index]
-  if not p_data then
-    minime.writeDebug("Необходимо инициализировать mod.player_data[%s]!", {player.index})
-    minime_player.init_player({player_index = player.index})
-    p_data = mod.player_data[player.index]
-  end
-
-  p_data.gui_character_pages = {}
-  p_data.gui_character_pages_lookup = {}
-
-  -- Make the list of characters available to the player
-  minime_gui.available.init_player_character_list(player)
-
-  local chars = p_data.available_characters
-  local pages = p_data.gui_character_pages
-  local lookup = p_data.gui_character_pages_lookup
-
-  local cnt = 1
-  local page = 1
-
-  for char, c_state in pairs(chars) do
-minime.show(char, c_state)
-    -- Characters are enabled (true) or disabled (false)
-    if c_state then
-      if cnt > minime_gui.characters_per_page then
-        page = page + 1
-        cnt = 1
-      end
-
-      pages[page] = pages[page] or {}
-      pages[page][cnt] = char
-
-      lookup[char] = page
-
-      cnt = cnt + 1
-    end
-  end
-
-  minime.entered_function("leave")
+function gui.owned_window(player, name)
+  local frame = player and player.gui.screen[name]
+  if frame and frame.valid and frame.get_mod() == script.mod_name and frame.type == "frame" then return frame end
 end
 
-
-------------------------------------------------------------------------------------
---               Reinitialize GUI when runtime settings are changed!              --
-------------------------------------------------------------------------------------
-minime_gui.init_guis = function(player)
-  minime.entered_function({player})
-
-  -- Make sure we have a valid player!
-  player = minime.ascertain_player(player)
-  if not (player and player.valid) then
-    minime.arg_err(player, "player specification")
-  end
-
-  -- We don't initialize GUIs of disconnected players!
-  if not player.connected then
-    minime.entered_function({player}, "leave", "не подключён")
-    return
-  end
-
-  -- Init GUIs of the player!
-  for g, gui in pairs({"available", "selector"}) do
-    minime_gui[gui].init_gui(player)
-  end
-
-  minime.entered_function("leave")
-end
-
-------------------------------------------------------------------------------------
---                                   REMOVE GUI!                                  --
-------------------------------------------------------------------------------------
-minime_gui.remove_gui = function(player)
-  minime.entered_function({player})
-
-  for g, gui in pairs({"available", "selector"}) do
-    minime_gui[gui].remove_gui(player)
-  end
-
-  minime.entered_function("leave")
-end
-
-
-------------------------------------------------------------------------------------
---                            TEMPORARILY DISABLE GUI!                            --
-------------------------------------------------------------------------------------
-minime_gui.disable_guis = function(player)
-  minime.entered_function({player})
-
-  for g, gui in pairs({"available", "selector"}) do
-    minime_gui[gui].hide_gui(player)
-  end
-
-  minime.entered_function("leave")
-end
-
-
-------------------------------------------------------------------------------------
---                                 RE-ENABLE GUI!                                 --
-------------------------------------------------------------------------------------
-minime_gui.enable_guis = function(player)
-  minime.entered_function({player})
-
-  for g, gui in pairs({"available", "selector"}) do
-    minime_gui[gui].unhide_gui(player)
-  end
-
-  minime.entered_function("leave")
-end
-
-
---~ ------------------------------------------------------------------------------------
---~ --    Respond to click on character selection button/preview or removal button!   --
---~ ------------------------------------------------------------------------------------
---~ minime_gui.character_button_click = function(player, clicked_button)
-  --~ minime.entered_function({player, clicked_button})
-
-  --~ minime_gui.select_character(player, clicked_button)
-  --~ minime_character.switch_characters(player)
-
-  --~ minime.entered_function("leave")
---~ end
-
-
-------------------------------------------------------------------------------------
---                                SELECT CHARACTER!                               --
-------------------------------------------------------------------------------------
-minime_gui.select_character = function(player, clicked)
-  minime.entered_function({player, clicked})
-
-  player = minime.ascertain_player(player)
-  if not (player and player.valid) then
-    minime.arg_err(player, "player specification")
-  end
-  minime.assert(clicked, "string", "имя кнопки")
-
-  local names = minime_gui_names.selector
-  local frames = names.frames
-  local flows = names.flows
-
-  local page = names.character_page_prefix..mod.player_data[player.index].character_gui_page
-  local gui = player.gui.screen
-  local frame = gui and gui[frames.main]
-
-  -- Character buttons
-  local char_page = frame and frame[frames.characters] and
-                              frame[frames.characters][page]
-
-  -- Character removal buttons (God/editor mode)
-  local removal = frame and frame[flows.bottom] and
-                            frame[flows.bottom][flows.removal] and
-                            frame[flows.bottom][flows.removal][flows.removal_buttons]
-
-  minime.writeDebug("%s нажал кнопку \"%s\"", {player.name, clicked}, "line")
-
-  -- Toggle the buttons
-  if (char_page and char_page[clicked]) or (removal and removal[clicked]) then
-
-    --~ local p_data = global.player_data[player.index]
-    local p_data = mod.player_data[player.index]
-    p_data.last_character = clicked:gsub("^"..minime.character_button_prefix, "")
-
-    -- Player selected god mode
-    if p_data.last_character == minime.godmode_button_name then
-minime.writeDebug("Выбран режим бога!\nlast_character: %s\tgod_mode: %s\teditor_mode: %s",
-                  {p_data.last_character, p_data.god_mode or "nil", p_data.editor_mode or "nil"})
-
-      p_data.last_character = ""
-      p_data.god_mode = true
-      p_data.editor_mode = nil
-minime.writeDebug("last_character: %s\tgod_mode: %s\teditor_mode: %s",
-                  {p_data.last_character, p_data.god_mode or "nil", p_data.editor_mode or "nil"})
-
-    -- Player selected editor mode
-    elseif p_data.last_character == minime.editor_button_name then
-minime.writeDebug("Выбран режим редактора!\nlast_character: %s\tgod_mode: %s\teditor_mode: %s",
-                  {p_data.last_character, p_data.god_mode or "nil", p_data.editor_mode or "nil"})
-
-      -- SE doesn't allow players to enter editor mode if remote view mode is active
-      if p_data.SE_nav_view then
-        minime_player.stop_SE_remote_view(player, {keep_detached_character = true})
-      end
-
-      p_data.last_character = ""
-      p_data.editor_mode = true
-      p_data.god_mode = nil
-minime.writeDebug("last_character: %s\tgod_mode: %s\teditor_mode: %s",
-                  {p_data.last_character, p_data.god_mode or "nil", p_data.editor_mode or "nil"})
-
-    -- Player selected character
-    else
-minime.writeDebug("Выбран персонаж!\nlast_character: %s\tgod_mode: %s\teditor_mode: %s",
-                  {p_data.last_character, p_data.god_mode or "nil", p_data.editor_mode or "nil"})
-
-      -- If the player is in SE's remote view mode, turn it off!
-      minime.writeDebug("Игрок включил удалённый обзор SE?")
-      if p_data.SE_nav_view then
-        minime.writeDebug("Нужно отключить режим удалённого обзора!")
-        -- Stopping remote view will cause SE to immediately raise its event. We
-        -- don't want to overwrite p_data.last_character in this case, because we'd
-        -- be stuck with the old character SE has returned us to instead of getting
-        -- the new character selected by the player.
-        local flags = {keep_last_character = true}
-        minime_player.stop_SE_remote_view(player, flags)
-      else
-        minime.writeDebug("Режим удалённого обзора не активен!")
-      end
-
-    end
-    minime.writeDebug("Для игрока %s изменено значение last_character на \"%s\"",
-                      --~ {player.name, global.player_data[player.index].last_character})
-                      {player.name, mod.player_data[player.index].last_character})
-
-    --~ -- --Update GUI
-    --~ -- minime.writeDebug("Must update GUI!")
-    --~ -- minime_gui.gui_update(player)
-
-    -- Close GUI if setting "minime_close_gui_on_selection" is enabled
-    if p_data.settings.close_gui_on_selection then
-      minime_gui.selector.gui_toggle(player)
-      minime.writeDebug("GUI закрыто!")
-    end
-  end
-
-  minime.entered_function("leave")
-end
-
-
-
-------------------------------------------------------------------------------------
---                              GUI-ACTION DETECTED!                              --
-------------------------------------------------------------------------------------
-minime_gui.on_gui_click = function(event)
-  minime.entered_function({event})
-
-  local element = event.element.name
-
-  local element_string = minime.argprint(element)
-
-
-  -- Return if clicked element doesn't belong to us!
-  do
-    local mod_name = event.element.get_mod()
-    if mod_name ~= minime.modName then
-      local reason = string.format("%s принадлежит %s",
-                                    element_string, mod_name or "скрипт сценария")
-      minime.entered_function({}, "leave", reason)
-      return
-    end
-  end
-
-
-  ----------------------------------------------------------------------------------
-  -- Element of available-characters list was clicked
-  if minime.prefixed(element, minime.available_chars_prefix) then
-    minime.writeDebug("Переход к списку доступных персонажей (%s)!",
-                      --~ minime.argprint(element))
-                      {element_string})
-    minime_gui.available.on_gui_click(event)
-
-
-  -- Element character selector was clicked
-  elseif minime.prefixed(element, minime.character_selector_prefix) then
-    minime.writeDebug("Переход к выбору персонажа (%s)!",
-                      --~ minime.argprint(element))
-                      {element_string})
-    minime_gui.selector.on_gui_click(event)
-
-  -- Something else from our GUI has been clicked
+-- Keep an existing draggable frame and its position. Only replace the contents
+-- when the underlying set of choices changed, not on every toggle or click.
+function gui.window(player, names, title, visible)
+  local screen = player.gui.screen
+  local frame = gui.owned_window(player, names.frames.main)
+  if not frame and screen[names.frames.main] then return end
+  if frame then frame.clear()
   else
-    minime.writeDebug("Игрок %s нажал %s!",
-                      --~ {event.player_index, minime.argprint(element)})
-                      {event.player_index, element_string})
+    frame = screen.add{type = "frame", name = names.frames.main, direction = "vertical", visible = false}
+    frame.auto_center = true
   end
+  frame.visible = visible == true
+  local header = gui.make_flow{parent = frame, name = "header", caption = {title}, direction = "horizontal"}
+  header.style.vertically_stretchable = false
+  header.title.drag_target = frame
+  local space = header.add{type = "empty-widget", name = "dragspace", style = "draggable_space_header"}
+  space.drag_target = frame
+  space.style.horizontally_stretchable = true
+  space.style.vertically_stretchable = true
+  header.add{type = "sprite-button", name = names.buttons.main_frame_close, style = "frame_action_button",
+    sprite = "utility/close", mouse_button_filter = {"left"}}
+  return frame
+end
 
-
-  -- Move the clicked GUI to the foreground!
-  do
-    local gui_top_names = {
-      [minime_gui_names.available.frames.main] = true,
-      [minime_gui_names.selector.frames.main] = true,
-    }
-    local e = event.element
-minime.show("event.element", e)
-    minime.writeDebugNewBlock("Поиск корневого элемента интерфейса!")
-
-    -- GUI could have been destroyed if changes have been applied on the GUI for
-    -- turning characters on or off, enforcing a rebuild of the GUI.
-    while e and e.valid and not gui_top_names[e.name] do
-minime.show("Проверка элемента", e)
-      e = e.parent
+function gui.make_gui_character_pages(value)
+  local player = minime.ascertain_player(value)
+  local data = player and mod.player_data and mod.player_data[player.index]
+  if not data then return end
+  local available, order = gui.available.init_player_character_list(player)
+  local pages, lookup, page = {}, {}, nil
+  for _, name in ipairs(order) do
+    if available[name] then
+      if not page or #page == gui.characters_per_page then
+        page = {}
+        pages[#pages + 1] = page
+      end
+      page[#page + 1] = name
+      lookup[name] = #pages
     end
-    if e and e.valid then
-      minime.writeDebugNewBlock("Bringing %s to front!", {minime.argprint(e)})
-      e.bring_to_front()
-    else
-      minime.writeDebugNewBlock("%s does not belong to any of our GUIs!")
+  end
+  data.gui_character_pages, data.gui_character_pages_lookup = pages, lookup
+  if not pages[data.character_gui_page] then data.character_gui_page = gui.selector.get_character_gui_page(player) end
+end
+
+function gui.init_guis(value)
+  local player = minime.ascertain_player(value)
+  if not player or not player.connected then return end
+  gui.available.init_gui(player)
+  gui.selector.init_gui(player)
+end
+
+function gui.remove_gui(player)
+  gui.available.remove_gui(player)
+  gui.selector.remove_gui(player)
+end
+
+function gui.disable_guis(player)
+  gui.available.hide_gui(player)
+  gui.selector.hide_gui(player)
+end
+
+function gui.enable_guis(player)
+  gui.available.unhide_gui(player)
+  gui.selector.unhide_gui(player)
+end
+
+function gui.select_character(player, clicked, removal)
+  local data = mod.player_data[player.index]
+  if not data or data.suspended or not minime.prefixed(clicked, minime.character_button_prefix) then return false end
+  -- Native remote view, spectator and cutscene controllers can't accept a
+  -- switch. Leave the selected tile alone. SE has its own exit protocol.
+  if not (data.SE_nav_view or minime_character.can_switch(player)) then return false end
+  local name = clicked:sub(#minime.character_button_prefix + 1)
+  local previous, god, editor_mode = data.last_character, data.god_mode, data.editor_mode
+  if removal then
+    if not player.admin or not mod.map_settings.show_removal_buttons then return false end
+    local editor = name == minime.editor_button_name
+    if not editor and name ~= minime.godmode_button_name then return false end
+    if editor and data.SE_nav_view and not minime_player.stop_SE_remote_view(player, {keep_detached_character = true}) then
+      return false
+    end
+    data.last_character = ""
+    data.god_mode = not editor or nil
+    data.editor_mode = editor or nil
+  else
+    if not mod.minime_characters[name] or not data.available_characters[name] or
+        data.gui_character_pages_lookup[name] ~= data.character_gui_page then return false end
+    data.last_character = name
+    if data.SE_nav_view and not minime_player.stop_SE_remote_view(player, {keep_last_character = true}) then
+      data.last_character = previous
+      return false
     end
   end
-
-  minime.entered_function("leave")
+  if not minime_character.can_switch(player) then
+    data.last_character, data.god_mode, data.editor_mode = previous, god, editor_mode
+    return false
+  end
+  if not minime_character.switch_characters(player) then return false end
+  if data.settings.close_gui_on_selection and data.show_character_list then gui.selector.gui_toggle(player) end
+  return true
 end
 
-
-------------------------------------------------------------------------------------
---                          GUI-ACTION (DROP-DOWN LIST)!                          --
-------------------------------------------------------------------------------------
-minime_gui.on_gui_selection_state_changed = function(event)
-  minime.entered_function({event})
-
+local function owned(event, prefix)
   local element = event.element
-
-  -- Return if this is not an element of our mod
-  if not minime.prefixed(element.name, minime.mod_elements_prefix) then
-    minime.entered_function({},"leave", "Нечего делать!")
-    return
-  end
-
-  -- Page selection in character selector was changed via drop-down list
-  if minime.prefixed(element.name, minime.character_selector_prefix) then
-    minime.writeDebug("Переход к выбору персонажа (%s)!", minime.argprint(element))
-    minime_gui.selector.on_gui_selection_state_changed(event)
-  end
-
-  minime.entered_function("leave")
+  if not (element and element.valid and element.enabled and minime.prefixed(element.name, prefix)) then return end
+  if element.get_mod() ~= script.mod_name then return end
+  local data = mod.player_data and mod.player_data[event.player_index]
+  if data and not data.suspended then return element end
 end
 
-
-
-------------------------------------------------------------------------------------
---                              GUI-ACTION (CHECKBOX)                             --
-------------------------------------------------------------------------------------
-minime_gui.on_gui_checked_state_changed = function(event)
-  minime.entered_function({event})
-
-  local element = event.element
-
-  if not minime.prefixed(element.name, minime.mod_elements_prefix) then
-    minime.entered_function({}, "leave", "Нечего делать для %s \""..minime.argprint(element).."\"!")
-    return
-  end
-
-  ------------------------------------------------------------------------------------
-  -- Divert to available characters!
-  if minime.prefixed(element.name, minime.available_chars_prefix) then
-    minime.writeDebug("Переход к списку доступных персонажей (%s)!", minime.argprint(element))
-    minime_gui.available.on_gui_checked_state_changed(event)
-  end
-
-  minime.entered_function("leave")
+function gui.on_gui_click(event)
+  local element = owned(event, minime.mod_elements_prefix)
+  if not element then return end
+  if minime.prefixed(element.name, minime.available_chars_prefix) then gui.available.on_gui_click(event)
+  elseif minime.prefixed(element.name, minime.character_selector_prefix) then gui.selector.on_gui_click(event)
+  else return end
+  -- A handler may have rebuilt or closed its own frame.
+  while element and element.valid and not roots[element.name] do element = element.parent end
+  if element and element.valid and element.visible then element.bring_to_front() end
 end
 
-------------------------------------------------------------------------------------
-minime.entered_file("leave")
-return minime_gui
+function gui.on_gui_selection_state_changed(event)
+  local element = owned(event, minime.character_page_button_prefix)
+  if element and element.name == minime_gui_names.selector.dropdown_list then gui.selector.on_gui_selection_state_changed(event) end
+end
+
+function gui.on_gui_checked_state_changed(event)
+  if owned(event, minime_gui_names.available.prefixes.checkboxes) then gui.available.on_gui_checked_state_changed(event) end
+end
+
+return gui

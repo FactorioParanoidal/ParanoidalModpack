@@ -66,21 +66,14 @@ if settings.startup["bobmods-logistics-inserteroverhaul"].value == true then
   data.raw.item["bob-steam-inserter"].subgroup = "bob-logistic-tier-0"
   data.raw.item["inserter"].subgroup = "bob-logistic-tier-1"
 
+  -- Retain the original item's flags, quality hints and other integrations.
+  local red = data.raw.item["long-handed-inserter"]
+  red.icon, red.icons, red.icon_size = "__boblogistics__/graphics/icons/inserter/red-inserter.png", nil, 32
+  red.subgroup, red.place_result = "bob-logistic-tier-2", "bob-red-inserter"
+  red.stack_size, red.weight = 50, 10000
+  red.drop_sound, red.inventory_move_sound, red.pick_sound = inserter_drop_move, inserter_drop_move, inserter_pick
+
   data:extend({
-    {
-      type = "item",
-      name = "long-handed-inserter",
-      icon = "__boblogistics__/graphics/icons/inserter/red-inserter.png",
-      icon_size = 32,
-      subgroup = "bob-logistic-tier-2",
-      order = "e[inserter]-c[fast]",
-      place_result = "bob-red-inserter",
-      stack_size = 50,
-      drop_sound = inserter_drop_move,
-      inventory_move_sound = inserter_drop_move,
-      pick_sound = inserter_pick,
-      weight = 10000,
-    },
     {
       type = "item",
       name = "bob-red-bulk-inserter",

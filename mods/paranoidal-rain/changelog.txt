@@ -2,9 +2,19 @@
 Version: 9.0.0
 Date: 2026-11-02
   Locale:
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
   Compatibility:
+    - Expose the undiscounted solar surface property to permanent consumers such as Factorissimo greenhouses.
     - The optional dependency follows the rename of RampantFixed to Paranoidal-Rampant, so the rain still loads after its enemies.
+  Bugfixes:
+    - Apply phase effects before notifying listeners and keep the tick's surface order stable during callbacks. Respect independent writes to solar power, restore enemy bonuses after force resets, and cancel queued rolls when layering is disabled.
+    - Refresh per-player settings even without a player index. Clarify shared rain visuals in multiplayer.
+    - Retire deleted chunks from thunder and pollution cleaning, without duplicating regenerated chunks.
+    - Cancel stale fire and lightning effects when their weather context is removed or disabled, leaving outage releases intact.
+    - Anchor darkness and flashes to the current view instead of the remote viewer's physical character.
+    - Lightning has no harmful effects in native No Enemies; queued discharges stop if the map becomes harmless, while existing outages still expire.
+    - Overlapping lightning and BnL magnetic storms keep radars off until both outages end, in either order; a radar already disabled before lightning stays disabled.
   Major Features:
     - New mod of the build: a fork of Dynamic Rain 1.2.0 (valertron, MIT) for Factorio 2.0 with parts of Real Rain 1.2.15 (Squishy1870): storm stages drizzle - rain - heavy - storm - monsoon, three drop layers with wind buckets and gusts, splashes and water ripples, puddles after the rain, rolling thunder and its Mixkit sounds.
     - Lightning strikes on 2.0 without Space Age: the engine lightning needs the Space Age feature flag, so a strike is scripted (target priorities of Dynamic Rain, effects on poles, radars, robots, creatures, trees, fish and flammable things, a discharge chain) and drawn with the Space Age impact flash, ground streamers and sounds copied into the mod. The engine variant of Dynamic Rain is kept commented out for 2.1.
@@ -19,13 +29,16 @@ Date: 2026-11-02
     - Connection point for lightning attractors of other mods: mod-data "paranoidal-rain-attractors" (range, priority, mode attract/absorb, self_damage, energy_share for the planned rod tiers) and the event on_lightning_strike (remote get_events).
     - Splashes by ground: water ripples, light splashes on paved tiles, small dark splashes on soil; the ground is read from a 10x6 grid of the view refreshed every 1.5 s, not per drop.
   Graphics:
+    - Графика вспышки и четырёх разрядов молнии берётся из Space Age, когда DLC доступен в mods; без него сохранены местные листы. Звуки и игровая логика не меняются.
     - New thumbnail "RAIN · PARANOIDAL" and the icon of the weather forecast technology, made from the base game radar and drawn storm clouds.
   Changes:
+    - A missing-radar forecast is announced once per force and surface until a working radar permits a normal forecast again; the message names the surface. The outage memo survives reload. No extra radar scans, recovery chat, weather changes or forecast-reliability changes.
     - Peaceful map: on a map whose Nauvis is in peaceful mode (the map creation checkbox, a script or a command) or was generated without enemy bases (enemy-base size "none", e.g. the preset "Paranoidal: no enemies") lightning is only the flash and the thunder: no damage, kills, fire, brownout, radar outage, drained buffers, discharge chain, cook-off or lightning rod charge.
     - Settings renamed with the prefix "prain-"; solar power in the rain 75 % by default; weather only on Nauvis by default; no rain during the first 30-60 minutes of a map.
     - Removed: the weather statistics window and its hidden force (a desync risk on save load in multiplayer, and force switching of players), the debug overlay, Jetpack and Space Age planet support, the test hooks. Counters are shown by /prain status.
     - A radar struck by lightning is disabled by script for 20 s instead of being moved to the neutral force.
   Optimizations:
+    - Reuse the current rectangle and position lookups when replacing rain darkness overlays. Movement and opacity thresholds are unchanged.
     - Fire creation uses a direct custom event instead of creating and deleting a temporary marker for every flame, including dry weather; legacy marker prototypes and handling are retained
     - Quench sizing avoids position reads; waves read each position once and reuse their sorted array without changing outer-first order, steam, random draws or deadlines
     - Player/sound listener groups are cached between lifecycle events rather than rebuilt every tick; sound source validity is still checked every tick

@@ -13,6 +13,8 @@ local blueprint = require("script.blueprint")
 
 local TRAINS_PER_TICK = 5
 local CLEANUP_PERIOD = 3600
+local PENDING_PERIOD = 300
+local PENDING_LIMIT = 12
 local CYBERSYN_DEPOT = 0 -- STATUS_D of Cybersyn: the train waits in its depot without a delivery
 
 -- Train states in which a standing train may be rebuilt.
@@ -63,9 +65,17 @@ end
 -- Safety
 
 local function cybersyn_busy(train)
-  if not remote.interfaces["cybersyn"] then return false end
-  local status = remote.call("cybersyn", "read_global", "trains", train.id, "status")
-  return status ~= nil and status ~= CYBERSYN_DEPOT
+  local interface = remote.interfaces["cybersyn"]
+  if not interface then return false end
+  if interface.can_swap_locomotives then
+    return remote.call("cybersyn", "can_swap_locomotives", train) ~= true
+  end
+  -- Older Cybersyn versions. A missing train (depth 2) is not dispatched. A known train without a
+  -- status (depth 3) is not proof of a depot stop.
+  if not interface.read_global then return true end
+  local status, depth = remote.call("cybersyn", "read_global", "trains", train.id, "status")
+  if status == nil then return depth ~= 2 end
+  return status ~= CYBERSYN_DEPOT
 end
 
 local function ambiguous_layer(entity)
@@ -74,13 +84,29 @@ local function ambiguous_layer(entity)
      and surface.count_entities_filtered({type = UPPER_RAILS, position = position, radius = LAYER_RADIUS, limit = 1}) > 0
 end
 
+local function clear_to_swap(entry)
+  local entity = entry.entity
+  return entity.valid and not entity.to_be_deconstructed() and not entity.to_be_upgraded()
+    and not ambiguous_layer(entity) and replace.compatible(entity, entry.name)
+end
+
+local function idle(train)
+  if not (train.valid and train.speed == 0 and SAFE_STATES[train.state]) or cybersyn_busy(train) then return false end
+  return train.valid and train.speed == 0 and SAFE_STATES[train.state]
+end
+
 local function can_replace(train, list)
-  if train.speed ~= 0 or not SAFE_STATES[train.state] then return false end
+  if not idle(train) then return false end
   for _, entry in ipairs(list) do
-    local entity = entry.entity
-    if entity.to_be_deconstructed() or entity.to_be_upgraded() or ambiguous_layer(entity) then return false end
+    if not clear_to_swap(entry) then return false end
   end
-  return not cybersyn_busy(train)
+  return true
+end
+
+-- A replacement creates a new train ID. A listener may have taken that train
+-- over, changed the mode or placed a mark on the next locomotive.
+local function continue_batch(train, entry, mode)
+  return idle(train) and clear_to_swap(entry) and mode_of(entry.entity.force) == mode
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -88,21 +114,36 @@ end
 
 local function process(train)
   if not (train and train.valid) then return end
-  local mode = mode_of(train.carriages[1].force)
-  local plan = planner.plan(train, mode)
+  local carriages = train.carriages
+  if not carriages[1] then return end
+  local mode = mode_of(carriages[1].force)
+  local plan = planner.plan(train, mode, carriages)
   if #plan.replace > 0 then
-    if not can_replace(train, plan.replace) then
+    if can_replace(train, plan.replace) then
+      local result, complete, deferred = replace.batch(train, plan.replace, continue_batch, mode, cybersyn_busy)
+      if not (result and result.valid) then return end
+      train = result
+      carriages = train.carriages
+      if not carriages[1] then return end
+      plan = planner.plan(train, mode_of(carriages[1].force), carriages)
+      -- A self-raised train-created event may already have queued the fallback.
+      -- Do not destroy/rebuild it every tick when the target is impossible.
+      if #plan.replace > 0 or not complete then
+        local id = train.id
+        storage.queue[id], storage.pending[id] = nil, train
+        storage.hold = storage.hold or {}
+        -- A fresh dispatch or setting change is not a failed rebuild.
+        -- Pending polling can wake this train even if its state never changes.
+        storage.hold[id] = not deferred or nil
+      end
+    elseif train.valid then
       storage.pending[train.id] = train
+    else
       return
     end
-    -- Trains created meanwhile (the result too) are queued by on_train_created: intermediate ones are
-    -- invalid by then, a neighbour that a new carriage touched gets its own pass, the result a cheap one.
-    local result = replace.batch(train, plan.replace)
-    if not (result and result.valid) then return end
-    train = result
-    plan = planner.plan(train, mode)
   end
-  labels.apply(train, plan.labels)
+  -- Pending trains can still lose their last installed pair (e.g. mode change).
+  labels.apply(train, plan.labels, carriages)
   if plan.linked then fuel.link(train) else fuel.unlink(train.id) end
 end
 
@@ -117,19 +158,27 @@ local function sync_ticking()
 end
 
 on_tick = function()
+  -- Take a snapshot before the first destroy/build event. Events raised by a
+  -- replacement may schedule neighbours but cannot re-enter this tick's batch.
+  local batch = {}
   for _ = 1, TRAINS_PER_TICK do
     local id, train = next(storage.queue)
     if not id then break end
     storage.queue[id] = nil
-    process(train)
+    batch[#batch + 1] = train
   end
+  for _, train in ipairs(batch) do process(train) end
   sync_ticking()
 end
 
 local function enqueue(train)
   if train and train.valid then
     storage.queue[train.id] = train
+    if storage.pending_cursor == train.id and storage.pending[train.id] then
+      storage.pending_cursor = next(storage.pending, train.id)
+    end
     storage.pending[train.id] = nil
+    if storage.hold then storage.hold[train.id] = nil end
   end
 end
 
@@ -141,7 +190,9 @@ end
 local function forget(id)
   if not id then return end
   storage.queue[id] = nil
+  if storage.pending_cursor == id and storage.pending[id] then storage.pending_cursor = next(storage.pending, id) end
   storage.pending[id] = nil
+  if storage.hold then storage.hold[id] = nil end
   fuel.unlink(id)
 end
 
@@ -162,8 +213,10 @@ local function fuel_tick()
 end
 
 local function register_dynamic()
-  ticking = false
-  sync_ticking()
+  -- Settings changes can arrive during an active batch. Mirror both edges
+  -- explicitly instead of forgetting that a handler is already registered.
+  ticking = next(storage.queue) ~= nil
+  script.on_event(defines.events.on_tick, ticking and on_tick or nil)
   script.on_nth_tick(fuel.PERIOD, settings.global[shared.setting_fuel].value and fuel_tick or nil)
 end
 
@@ -172,6 +225,9 @@ local function init_storage()
   storage.pending = storage.pending or {}  -- train id -> LuaTrain, waits for a safe state
   storage.linked = storage.linked or {}    -- train id -> LuaTrain with an MU pair (shared fuel)
   storage.labels = storage.labels or {}    -- locomotive unit_number -> render object id
+  storage.linked_count = table_size(storage.linked)
+  storage.hold = {}                        -- failed rebuilds: explicit wake only
+  storage.pending_cursor = nil
 end
 
 script.on_init(function()
@@ -188,6 +244,7 @@ script.on_configuration_changed(function()
   update_technologies()
   register_dynamic()
   enqueue_all()
+  labels.refresh_audience()
 end)
 
 script.on_event(defines.events.on_train_created, function(event)
@@ -197,13 +254,61 @@ script.on_event(defines.events.on_train_created, function(event)
   sync_ticking()
 end)
 
-script.on_event(defines.events.on_train_changed_state, function(event)
-  local train = event.train
-  if storage.pending[train.id] and train.speed == 0 and SAFE_STATES[train.state] then
+local function wake_pending(train)
+  if train and train.valid and storage.pending[train.id] and train.speed == 0 and SAFE_STATES[train.state] then
     enqueue(train)
     sync_ticking()
   end
+end
+
+script.on_event(defines.events.on_train_changed_state, function(event) wake_pending(event.train) end)
+-- A parked train can lose the interrupt or obsolete rail that made the
+-- schedule unsafe without moving. Schedule events never perform a swap.
+script.on_event(defines.events.on_train_schedule_changed, function(event)
+  local train = event.train
+  if train and train.valid and (event.player_index or not (storage.hold and storage.hold[train.id])) then
+    wake_pending(train)
+  end
 end)
+
+-- A dispatcher can release a stationary train, or a nearby ramp disappear,
+-- without any train state event. Inspect a bounded slice, not all trains.
+local function pending_tick()
+  local pending, hold = storage.pending, storage.hold
+  local id = storage.pending_cursor
+  if not id or not pending[id] then id = next(pending) end
+  if not id then storage.pending_cursor = nil; return end
+  local first = id
+  local deferred = {}
+  for _ = 1, PENDING_LIMIT do
+    local train = pending[id]
+    if not train.valid or not (hold and hold[id]) and train.speed == 0 and SAFE_STATES[train.state] then
+      deferred[#deferred + 1] = id
+    end
+    id = next(pending, id) or next(pending)
+    if id == first then break end
+  end
+  -- Save the next *surviving* request. If the cursor itself is about to be
+  -- woken, a fallback to next(pending) can starve the tail under churn.
+  storage.pending_cursor = id
+  for _, key in ipairs(deferred) do
+    local train = pending[key]
+    if key == storage.pending_cursor then storage.pending_cursor = next(pending, key) end
+    if train.valid then enqueue(train) else forget(key) end
+  end
+  sync_ticking()
+end
+script.on_nth_tick(PENDING_PERIOD, pending_tick)
+
+-- A stationary train need not change state when its last planner mark is removed.
+-- Only enqueue here; process() rechecks every safety condition before touching stock.
+local function mark_cancelled(event)
+  local entity = event.entity
+  if entity and entity.valid then wake_pending(entity.train) end
+end
+local locomotive_filter = {{filter = "type", type = "locomotive"}}
+script.on_event(defines.events.on_cancelled_deconstruction, mark_cancelled, locomotive_filter)
+script.on_event(defines.events.on_cancelled_upgrade, mark_cancelled, locomotive_filter)
 
 local function on_research(event)
   local name = event.research.name
@@ -211,6 +316,9 @@ local function on_research(event)
 end
 script.on_event(defines.events.on_research_finished, on_research)
 script.on_event(defines.events.on_research_reversed, on_research)
+script.on_event(defines.events.on_technology_effects_reset, function(event)
+  if settings.global[shared.setting_mode].value == "research" then enqueue_all(event.force) end
+end)
 
 script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
   if event.setting == shared.setting_mode then
@@ -219,11 +327,18 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
   elseif event.setting == shared.setting_fuel then
     register_dynamic()
   elseif event.setting == shared.setting_labels then
-    labels.refresh_audience()
+    labels.refresh_audience(event)
   end
 end)
 
 script.on_event(defines.events.on_force_created, function(event) update_technologies(event.force) end)
+script.on_event({defines.events.on_forces_merged, defines.events.on_force_reset}, function(event)
+  local force = event.destination or event.force
+  update_technologies(force)
+  enqueue_all(force)
+  labels.refresh_audience()
+end)
+script.on_event(defines.events.on_player_removed, labels.refresh_audience)
 script.on_event(defines.events.on_player_joined_game, labels.refresh_audience)
 script.on_event(defines.events.on_player_changed_force, labels.refresh_audience)
 

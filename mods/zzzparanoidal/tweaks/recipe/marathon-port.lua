@@ -1,380 +1,137 @@
--- Marathon-port: restores 1.1 in-game recipe state in 2.0. Target = recipe
--- after the full 1.1 mod chain (marathon + bobpower-updates + angelsrefining
--- OV.patch + KaoExtended), not raw marathon source.
-
+-- Final 1.1 prices after marathon, bobpower, Angels OV and KaoExtended.
+-- Full bills and adjustments to a single input have different semantics.
 require("__zzzparanoidal__.paralib")
+local recipes, api = data.raw.recipe, bobmods.lib.recipe
+local function item(name, amount) return {type = "item", name = name, amount = amount} end
+local function bill(name, ingredients, seconds)
+	local recipe = recipes[name]
+	if not recipe or not paralib.bobmods.lib.recipe.set_ingredients(name, ingredients) then return end
+	if seconds then recipe.energy_required = seconds end
+	return recipe
+end
+local function adjust(name, part, amount, seconds)
+	local recipe = recipes[name]
+	if recipe and api.set_ingredient(name, item(part, amount)) and seconds then recipe.energy_required = seconds end
+end
+local function time(name, seconds)
+	if recipes[name] then recipes[name].energy_required = seconds end
+end
 
+-- Ammo and armor. Keep foreign additions to light armor (e.g. a respirator).
+bill("firearm-magazine", {item("iron-plate", 5)}, 2)
+bill("rocket", {item("electronic-circuit", 1), item("explosives", 2), item("angels-rocket-booster", 1)}, 8)
+adjust("light-armor", "iron-plate", 100, 5)
+bill("heavy-armor", {item("copper-plate", 500), item("steel-plate", 50), item("light-armor", 1)}, 10)
 
--- Ammo
+-- Ordinary pipe price, then pipe and plate quantities per underground pair.
+for _, row in ipairs({
+	{"copper", "copper-plate", 4, 10, 15},
+	{"steel", "steel-plate", 4, 15, 15},
+	{"plastic", "plastic-bar", 4, 100, 200},
+	{"bronze", "bob-bronze-alloy", 4, 15, 15},
+	{"brass", "bob-brass-alloy", 4, 20, 15},
+	{"ceramic", "bob-silicon-nitride", 4, 25, 15},
+	{"titanium", "bob-titanium-plate", 4, 25, 10},
+	{"tungsten", "tungsten-plate", 2, 25, 10},
+	{"copper-tungsten", "bob-copper-tungsten-alloy", 2, 250, 100},
+}) do
+	local pipe = "bob-" .. row[1] .. "-pipe"
+	adjust(pipe, row[2], row[3])
+	bill(pipe .. "-to-ground", {item(pipe, row[4]), item(row[2], row[5])})
+end
+bill("bob-small-inline-storage-tank", {item("iron-plate", 25), item("pipe", 4)})
+for index, row in ipairs({
+	{"pump", "bob-aluminium-plate", "bob-bronze-pipe"},
+	{"bob-pump-2", "bob-titanium-plate", "bob-brass-pipe"},
+	{"bob-pump-3", "bob-nitinol-alloy", "bob-copper-tungsten-pipe"},
+}) do
+	bill("bob-pump-" .. (index + 1), {item(row[1], 2), item(row[2], 10), item(row[3], 6)}, 5)
+end
 
-paralib.bobmods.lib.recipe.set_ingredients("firearm-magazine", {
-	{ type = "item", name = "iron-plate", amount = 5 },
+-- Steam engines. Angels downgrades the third tier's cobalt-steel gear and bearing.
+bill("bob-steam-engine-2", {
+	item("steel-plate", 75), item("bob-steel-pipe", 25), item("bob-steel-gear-wheel", 25),
+	item("bob-steel-bearing", 20), item("basic-structure-components", 1), item("steam-engine", 2),
+}, 50)
+bill("bob-steam-engine-3", {
+	item("bob-brass-pipe", 25), item("bob-brass-alloy", 45), item("bob-brass-gear-wheel", 25),
+	item("bob-steel-bearing", 20), item("intermediate-structure-components", 1), item("bob-steam-engine-2", 2),
+}, 40)
+bill("bob-steam-engine-4", {
+	item("bob-titanium-pipe", 25), item("bob-titanium-plate", 40), item("bob-titanium-gear-wheel", 25),
+	item("bob-titanium-bearing", 25), item("bob-steam-engine-3", 2),
+}, 30)
+bill("bob-steam-engine-5", {
+	item("bob-copper-tungsten-pipe", 25), item("bob-nitinol-alloy", 40), item("bob-nitinol-gear-wheel", 25),
+	item("bob-nitinol-bearing", 25), item("bob-steam-engine-4", 2),
+}, 20)
+
+-- Circuits and intermediates
+adjust("copper-cable", "copper-plate", 5, 2)
+local function etchant(amount)
+	return {type = "fluid", name = "angels-liquid-ferric-chloride-solution", amount = amount}
+end
+bill("bob-circuit-board", {
+	item("bob-phenolic-board", 2), item("copper-plate", 4), etchant(10), item("bob-tin-plate", 3),
 })
-data.raw.recipe["firearm-magazine"].energy_required = 2
-
-paralib.bobmods.lib.recipe.set_ingredients("rocket", {
-	{ type = "item", name = "electronic-circuit", amount = 1 },
-	{ type = "item", name = "explosives", amount = 2 },
-	{ type = "item", name = "angels-rocket-booster", amount = 1 },
+bill("bob-superior-circuit-board", {
+	item("bob-fibreglass-board", 2), item("copper-plate", 5), etchant(15), item("bob-silver-plate", 1),
 })
-data.raw.recipe["rocket"].energy_required = 8
-
-
--- Armor
-
--- light-armor: just bump iron-plate so other mods can still add their ingredients
--- (e.g., toxicPollution restoring respirator × 1).
-paralib.bobmods.lib.recipe.set_ingredient("light-armor", { type = "item", name = "iron-plate", amount = 100 })
-data.raw.recipe["light-armor"].energy_required = 5
-
-paralib.bobmods.lib.recipe.set_ingredients("heavy-armor", {
-	{ type = "item", name = "copper-plate", amount = 500 },
-	{ type = "item", name = "steel-plate", amount = 50 },
-	{ type = "item", name = "light-armor", amount = 1 },
-})
-data.raw.recipe["heavy-armor"].energy_required = 10
-
-
--- Bob pipes
-
-paralib.bobmods.lib.recipe.set_ingredient("bob-copper-pipe", { type = "item", name = "copper-plate", amount = 4 })
-
-paralib.bobmods.lib.recipe.set_ingredients("bob-copper-pipe-to-ground", {
-	{ type = "item", name = "bob-copper-pipe", amount = 10 },
-	{ type = "item", name = "copper-plate", amount = 15 },
-})
-
-paralib.bobmods.lib.recipe.set_ingredient("bob-steel-pipe", { type = "item", name = "steel-plate", amount = 4 })
-
-paralib.bobmods.lib.recipe.set_ingredients("bob-steel-pipe-to-ground", {
-	{ type = "item", name = "bob-steel-pipe", amount = 15 },
-	{ type = "item", name = "steel-plate", amount = 15 },
-})
-
-paralib.bobmods.lib.recipe.set_ingredient("bob-plastic-pipe", { type = "item", name = "plastic-bar", amount = 4 })
-
-paralib.bobmods.lib.recipe.set_ingredients("bob-plastic-pipe-to-ground", {
-	{ type = "item", name = "bob-plastic-pipe", amount = 100 },
-	{ type = "item", name = "plastic-bar", amount = 200 },
-})
-
-paralib.bobmods.lib.recipe.set_ingredient("bob-bronze-pipe", { type = "item", name = "bob-bronze-alloy", amount = 4 })
-
-paralib.bobmods.lib.recipe.set_ingredients("bob-bronze-pipe-to-ground", {
-	{ type = "item", name = "bob-bronze-pipe", amount = 15 },
-	{ type = "item", name = "bob-bronze-alloy", amount = 15 },
-})
-
-paralib.bobmods.lib.recipe.set_ingredient("bob-brass-pipe", { type = "item", name = "bob-brass-alloy", amount = 4 })
-
-paralib.bobmods.lib.recipe.set_ingredients("bob-brass-pipe-to-ground", {
-	{ type = "item", name = "bob-brass-pipe", amount = 20 },
-	{ type = "item", name = "bob-brass-alloy", amount = 15 },
-})
-
-paralib.bobmods.lib.recipe.set_ingredient("bob-ceramic-pipe", { type = "item", name = "bob-silicon-nitride", amount = 4 })
-
-paralib.bobmods.lib.recipe.set_ingredients("bob-ceramic-pipe-to-ground", {
-	{ type = "item", name = "bob-ceramic-pipe", amount = 25 },
-	{ type = "item", name = "bob-silicon-nitride", amount = 15 },
-})
-
-paralib.bobmods.lib.recipe.set_ingredient("bob-titanium-pipe", { type = "item", name = "bob-titanium-plate", amount = 2 })
-
-paralib.bobmods.lib.recipe.set_ingredients("bob-titanium-pipe-to-ground", {
-	{ type = "item", name = "bob-titanium-pipe", amount = 25 },
-	{ type = "item", name = "bob-titanium-plate", amount = 10 },
-})
-
-paralib.bobmods.lib.recipe.set_ingredient("bob-tungsten-pipe", { type = "item", name = "tungsten-plate", amount = 2 })
-
-paralib.bobmods.lib.recipe.set_ingredients("bob-tungsten-pipe-to-ground", {
-	{ type = "item", name = "bob-tungsten-pipe", amount = 25 },
-	{ type = "item", name = "tungsten-plate", amount = 10 },
-})
-
-paralib.bobmods.lib.recipe.set_ingredient("bob-copper-tungsten-pipe", { type = "item", name = "bob-copper-tungsten-alloy", amount = 2 })
-
-paralib.bobmods.lib.recipe.set_ingredients("bob-copper-tungsten-pipe-to-ground", {
-	{ type = "item", name = "bob-copper-tungsten-pipe", amount = 250 },
-	{ type = "item", name = "bob-copper-tungsten-alloy", amount = 100 },
-})
-
-paralib.bobmods.lib.recipe.set_ingredients("bob-small-inline-storage-tank", {
-	{ type = "item", name = "iron-plate", amount = 25 },
-	{ type = "item", name = "pipe", amount = 4 },
-})
-
-
--- Bob pumps
-
-paralib.bobmods.lib.recipe.set_ingredients("bob-pump-2", {
-	{ type = "item", name = "pump", amount = 2 },
-	{ type = "item", name = "bob-aluminium-plate", amount = 10 },
-	{ type = "item", name = "bob-bronze-pipe", amount = 6 },
-})
-data.raw.recipe["bob-pump-2"].energy_required = 5
-
-paralib.bobmods.lib.recipe.set_ingredients("bob-pump-3", {
-	{ type = "item", name = "bob-pump-2", amount = 2 },
-	{ type = "item", name = "bob-titanium-plate", amount = 10 },
-	{ type = "item", name = "bob-brass-pipe", amount = 6 },
-})
-data.raw.recipe["bob-pump-3"].energy_required = 5
-
-paralib.bobmods.lib.recipe.set_ingredients("bob-pump-4", {
-	{ type = "item", name = "bob-pump-3", amount = 2 },
-	{ type = "item", name = "bob-nitinol-alloy", amount = 10 },
-	{ type = "item", name = "bob-copper-tungsten-pipe", amount = 6 },
-})
-data.raw.recipe["bob-pump-4"].energy_required = 5
-
-
--- Steam-engine 2..5 — moved here from final-fixes/recipies.lua (was PR #236).
--- bob-steam-engine-3: brass-gear-wheel + steel-bearing 20 — Angels OV.patch downgrades
--- the cobalt-steel-* variants to brass+steel in both 1.1 and 2.0.
-
-paralib.bobmods.lib.recipe.set_ingredients("bob-steam-engine-2", {
-	{ type = "item", name = "steel-plate", amount = 75 },
-	{ type = "item", name = "bob-steel-pipe", amount = 25 },
-	{ type = "item", name = "bob-steel-gear-wheel", amount = 25 },
-	{ type = "item", name = "bob-steel-bearing", amount = 20 },
-	{ type = "item", name = "basic-structure-components", amount = 1 },
-	{ type = "item", name = "steam-engine", amount = 2 },
-})
-data.raw.recipe["bob-steam-engine-2"].energy_required = 50
-
-paralib.bobmods.lib.recipe.set_ingredients("bob-steam-engine-3", {
-	{ type = "item", name = "bob-brass-pipe", amount = 25 },
-	{ type = "item", name = "bob-brass-alloy", amount = 45 },
-	{ type = "item", name = "bob-brass-gear-wheel", amount = 25 },
-	{ type = "item", name = "bob-steel-bearing", amount = 20 },
-	{ type = "item", name = "intermediate-structure-components", amount = 1 },
-	{ type = "item", name = "bob-steam-engine-2", amount = 2 },
-})
-data.raw.recipe["bob-steam-engine-3"].energy_required = 40
-
-paralib.bobmods.lib.recipe.set_ingredients("bob-steam-engine-4", {
-	{ type = "item", name = "bob-titanium-pipe", amount = 25 },
-	{ type = "item", name = "bob-titanium-plate", amount = 40 },
-	{ type = "item", name = "bob-titanium-gear-wheel", amount = 25 },
-	{ type = "item", name = "bob-titanium-bearing", amount = 25 },
-	{ type = "item", name = "bob-steam-engine-3", amount = 2 },
-})
-data.raw.recipe["bob-steam-engine-4"].energy_required = 30
-
-paralib.bobmods.lib.recipe.set_ingredients("bob-steam-engine-5", {
-	{ type = "item", name = "bob-copper-tungsten-pipe", amount = 25 },
-	{ type = "item", name = "bob-nitinol-alloy", amount = 40 },
-	{ type = "item", name = "bob-nitinol-gear-wheel", amount = 25 },
-	{ type = "item", name = "bob-nitinol-bearing", amount = 25 },
-	{ type = "item", name = "bob-steam-engine-4", amount = 2 },
-})
-data.raw.recipe["bob-steam-engine-5"].energy_required = 20
-
-
--- Circuit
-
-paralib.bobmods.lib.recipe.set_ingredient("copper-cable", { type = "item", name = "copper-plate", amount = 5 })
-data.raw.recipe["copper-cable"].energy_required = 2
-
--- electronic-circuit (stone-tablet path): hidden, electronic-circuit-wood takes over (see below).
-paralib.bobmods.lib.recipe.hide("electronic-circuit")
-
-paralib.bobmods.lib.recipe.set_ingredients("bob-circuit-board", {
-	{ type = "item", name = "bob-phenolic-board", amount = 2 },
-	{ type = "item", name = "copper-plate", amount = 4 },
-	{ type = "fluid", name = "angels-liquid-ferric-chloride-solution", amount = 10 },
-	{ type = "item", name = "bob-tin-plate", amount = 3 },
-})
-
-paralib.bobmods.lib.recipe.set_ingredients("bob-superior-circuit-board", {
-	{ type = "item", name = "bob-fibreglass-board", amount = 2 },
-	{ type = "item", name = "copper-plate", amount = 5 },
-	{ type = "fluid", name = "angels-liquid-ferric-chloride-solution", amount = 15 },
-	{ type = "item", name = "bob-silver-plate", amount = 1 },
-})
-
-
--- Intermediates
-
-data.raw.recipe["iron-gear-wheel"].energy_required = 1.5
-
-paralib.bobmods.lib.recipe.set_ingredients("low-density-structure", {
-	{ type = "item", name = "plastic-bar", amount = 15 },
-	{ type = "item", name = "bob-titanium-plate", amount = 15 },
-	{ type = "item", name = "bob-aluminium-plate", amount = 30 },
-})
-data.raw.recipe["low-density-structure"].energy_required = 45
-
+time("iron-gear-wheel", 1.5)
+bill("low-density-structure", {
+	item("plastic-bar", 15), item("bob-titanium-plate", 15), item("bob-aluminium-plate", 30),
+}, 45)
 
 -- Logistics
+adjust("iron-chest", "iron-plate", 20)
+bill("steel-chest", {item("steel-plate", 32), item("iron-chest", 2)})
+bill("bob-brass-chest", {item("bob-brass-alloy", 16), item("steel-chest", 2)})
+bill("bob-titanium-chest", {item("bob-titanium-plate", 16), item("bob-brass-chest", 2)})
+adjust("wooden-chest", "wood", 16)
+adjust("pipe", "iron-plate", 4)
+bill("pipe-to-ground", {item("pipe", 10), item("iron-plate", 10)})
+bill("rail", {item("iron-stick", 2), item("steel-plate", 2), item("angels-stone-crushed", 10), item("concrete", 6)})
+bill("small-lamp", {item("iron-stick", 4), item("iron-plate", 2), item("bob-basic-circuit-board", 2)})
+bill("gun-turret", {
+	item("iron-plate", 25), item("bob-basic-circuit-board", 8), item("iron-gear-wheel", 16), item("motor", 4),
+}, 10)
+bill("landfill", {item("stone", 200)}, 2)
 
-paralib.bobmods.lib.recipe.set_ingredient("iron-chest", { type = "item", name = "iron-plate", amount = 20 })
-
-paralib.bobmods.lib.recipe.set_ingredients("steel-chest", {
-	{ type = "item", name = "steel-plate", amount = 32 },
-	{ type = "item", name = "iron-chest", amount = 2 },
-})
-
-paralib.bobmods.lib.recipe.set_ingredients("bob-brass-chest", {
-	{ type = "item", name = "bob-brass-alloy", amount = 16 },
-	{ type = "item", name = "steel-chest", amount = 2 },
-})
-
-paralib.bobmods.lib.recipe.set_ingredients("bob-titanium-chest", {
-	{ type = "item", name = "bob-titanium-plate", amount = 16 },
-	{ type = "item", name = "bob-brass-chest", amount = 2 },
-})
-
-paralib.bobmods.lib.recipe.set_ingredient("wooden-chest", { type = "item", name = "wood", amount = 16 })
-
-paralib.bobmods.lib.recipe.set_ingredient("pipe", { type = "item", name = "iron-plate", amount = 4 })
-
-paralib.bobmods.lib.recipe.set_ingredients("pipe-to-ground", {
-	{ type = "item", name = "pipe", amount = 10 },
-	{ type = "item", name = "iron-plate", amount = 10 },
-})
-
-paralib.bobmods.lib.recipe.set_ingredients("rail", {
-	{ type = "item", name = "iron-stick", amount = 2 },
-	{ type = "item", name = "steel-plate", amount = 2 },
-	{ type = "item", name = "angels-stone-crushed", amount = 10 },
-	{ type = "item", name = "concrete", amount = 6 },
-})
-
-
--- Other
-
-paralib.bobmods.lib.recipe.set_ingredients("small-lamp", {
-	{ type = "item", name = "iron-stick", amount = 4 },
-	{ type = "item", name = "iron-plate", amount = 2 },
-	{ type = "item", name = "bob-basic-circuit-board", amount = 2 },
-})
-
-paralib.bobmods.lib.recipe.set_ingredients("gun-turret", {
-	{ type = "item", name = "iron-plate", amount = 25 },
-	{ type = "item", name = "bob-basic-circuit-board", amount = 8 },
-	{ type = "item", name = "iron-gear-wheel", amount = 16 },
-	{ type = "item", name = "motor", amount = 4 },
-})
-data.raw.recipe["gun-turret"].energy_required = 10
-
-data.raw.recipe["landfill"].energy_required = 2
--- Решение пользователя 2026-10-12: отсыпка дешевле — 20 камня вместо 50.
-data.raw.recipe["landfill"].ingredients = { { type = "item", name = "stone", amount = 20 } }
-
-
--- Production / machines
-
-paralib.bobmods.lib.recipe.set_ingredients("electric-mining-drill", {
-	{ type = "item", name = "iron-plate", amount = 100 },
-	{ type = "item", name = "iron-gear-wheel", amount = 10 },
-	{ type = "item", name = "electric-motor", amount = 4 },
-	{ type = "item", name = "burner-mining-drill", amount = 1 },
-	{ type = "item", name = "mining-drill-bit-mk1", amount = 1 },
-})
-data.raw.recipe["electric-mining-drill"].energy_required = 10
-
-paralib.bobmods.lib.recipe.set_ingredients("steel-furnace", {
-	{ type = "item", name = "steel-plate", amount = 25 },
-	{ type = "item", name = "stone-brick", amount = 10 },
-	{ type = "item", name = "stone-furnace", amount = 2 },
-})
-data.raw.recipe["steel-furnace"].energy_required = 10
-
-data.raw.recipe["assembling-machine-1"].energy_required = 5
-
-paralib.bobmods.lib.recipe.set_ingredients("assembling-machine-2", {
-	{ type = "item", name = "electronic-circuit", amount = 25 },
-	{ type = "item", name = "assembling-machine-1", amount = 2 },
-	{ type = "item", name = "electric-motor", amount = 4 },
-	{ type = "item", name = "basic-structure-components", amount = 1 },
-})
-data.raw.recipe["assembling-machine-2"].energy_required = 10
-
-paralib.bobmods.lib.recipe.set_ingredients("boiler", {
-	{ type = "item", name = "iron-plate", amount = 20 },
-	{ type = "item", name = "stone-furnace", amount = 2 },
-	{ type = "item", name = "pipe", amount = 15 },
-})
-
-data.raw.recipe["steam-engine"].energy_required = 60
-
-paralib.bobmods.lib.recipe.set_ingredients("accumulator", {
-	{ type = "item", name = "iron-plate", amount = 10 },
-	{ type = "item", name = "battery", amount = 10 },
-	{ type = "item", name = "electronic-circuit", amount = 3 },
-})
-data.raw.recipe["accumulator"].energy_required = 20
-
-
--- Science packs
-
-paralib.bobmods.lib.recipe.set_ingredients("lab", {
-	{ type = "item", name = "electronic-circuit", amount = 25 },
-	{ type = "item", name = "electric-motor", amount = 10 },
-	{ type = "item", name = "burner-lab", amount = 2 },
-})
-data.raw.recipe["lab"].energy_required = 20
-
-data.raw.recipe["automation-science-pack"].energy_required = 10
-data.raw.recipe["logistic-science-pack"].energy_required = 15
-
+-- Production and science
+bill("electric-mining-drill", {
+	item("iron-plate", 100), item("iron-gear-wheel", 10), item("electric-motor", 4),
+	item("burner-mining-drill", 1), item("mining-drill-bit-mk1", 1),
+}, 10)
+bill("steel-furnace", {item("steel-plate", 25), item("stone-brick", 10), item("stone-furnace", 2)}, 10)
+time("assembling-machine-1", 5)
+bill("assembling-machine-2", {
+	item("electronic-circuit", 25), item("assembling-machine-1", 2), item("electric-motor", 4),
+	item("basic-structure-components", 1),
+}, 10)
+bill("boiler", {item("iron-plate", 20), item("stone-furnace", 2), item("pipe", 15)})
+time("steam-engine", 60)
+bill("accumulator", {item("iron-plate", 10), item("battery", 10), item("electronic-circuit", 3)}, 20)
+bill("lab", {item("electronic-circuit", 25), item("electric-motor", 10), item("burner-lab", 2)}, 20)
+time("automation-science-pack", 10)
+time("logistic-science-pack", 15)
 
 -- Weapons
+bill("pistol", {item("copper-plate", 25), item("iron-plate", 25)}, 1)
+bill("submachine-gun", {item("iron-gear-wheel", 25), item("copper-plate", 25), item("iron-plate", 25)}, 3)
+bill("shotgun", {item("iron-plate", 25), item("iron-gear-wheel", 10), item("copper-plate", 50), item("wood", 5)}, 4)
+bill("combat-shotgun", {item("steel-plate", 15), item("iron-gear-wheel", 10), item("copper-plate", 50), item("wood", 10)}, 8)
 
-paralib.bobmods.lib.recipe.set_ingredients("pistol", {
-	{ type = "item", name = "copper-plate", amount = 25 },
-	{ type = "item", name = "iron-plate", amount = 25 },
-})
-data.raw.recipe["pistol"].energy_required = 1
-
-paralib.bobmods.lib.recipe.set_ingredients("submachine-gun", {
-	{ type = "item", name = "iron-gear-wheel", amount = 25 },
-	{ type = "item", name = "copper-plate", amount = 25 },
-	{ type = "item", name = "iron-plate", amount = 25 },
-})
-data.raw.recipe["submachine-gun"].energy_required = 3
-
-paralib.bobmods.lib.recipe.set_ingredients("shotgun", {
-	{ type = "item", name = "iron-plate", amount = 25 },
-	{ type = "item", name = "iron-gear-wheel", amount = 10 },
-	{ type = "item", name = "copper-plate", amount = 50 },
-	{ type = "item", name = "wood", amount = 5 },
-})
-data.raw.recipe["shotgun"].energy_required = 4
-
-paralib.bobmods.lib.recipe.set_ingredients("combat-shotgun", {
-	{ type = "item", name = "steel-plate", amount = 15 },
-	{ type = "item", name = "iron-gear-wheel", amount = 10 },
-	{ type = "item", name = "copper-plate", amount = 50 },
-	{ type = "item", name = "wood", amount = 10 },
-})
-data.raw.recipe["combat-shotgun"].energy_required = 8
-
-
--- electronic-circuit-wood: replaces the hidden electronic-circuit (stone-tablet path).
--- Icon dropped to single-layer; recipe order matches the electronic-circuit item so
--- bob-basic-circuit-board sorts to the left of it.
-
-paralib.bobmods.lib.recipe.set_ingredients("electronic-circuit-wood", {
-	{ type = "item", name = "bob-basic-electronic-components", amount = 16 },
-	{ type = "item", name = "bob-basic-circuit-board", amount = 1 },
-	{ type = "item", name = "copper-cable", amount = 4 },
-	{ type = "item", name = "bob-solder", amount = 1 },
-})
-data.raw.recipe["electronic-circuit-wood"].energy_required = 6
-do
-	local r = data.raw.recipe["electronic-circuit-wood"]
-	r.icons = nil
-	r.icon = "__bobelectronics__/graphics/icons/basic-electronic-circuit-board.png"
-	r.icon_size = 64
+-- AAI's alternate recipe takes over only if it exists and the complete
+-- replacement succeeded. Keep the Base ID for the tutorial and Tight Spot.
+local wood = recipes["electronic-circuit-wood"]
+if wood and not wood.hidden and data.raw.technology.electronics and bill(wood.name, {
+	item("bob-basic-electronic-components", 16), item("bob-basic-circuit-board", 1),
+	item("copper-cable", 4), item("bob-solder", 1),
+}, 6) then
+	wood.icons = nil
+	wood.icon = "__bobelectronics__/graphics/icons/basic-electronic-circuit-board.png"
+	wood.icon_size, wood.order = 64, "y[vanilla]-a"
+	if recipes["electronic-circuit"] then api.hide("electronic-circuit") end
+	if recipes["stone-tablet"] then api.hide("stone-tablet") end
+	if data.raw.item["stone-tablet"] then bobmods.lib.item.hide("stone-tablet") end
 end
-data.raw.recipe["electronic-circuit-wood"].order = "y[vanilla]-a"
-
-
--- stone-tablet: orphan after electronic-circuit hidden (it was the only consumer).
-
-paralib.bobmods.lib.recipe.hide("stone-tablet")
-bobmods.lib.item.hide("stone-tablet")

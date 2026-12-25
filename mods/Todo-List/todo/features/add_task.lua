@@ -25,17 +25,14 @@ function todo.get_task_from_add_dialog(dialog)
     local title = dialog.todo_add_task_table["todo_new_task_title"].text
 
     local assignees = dialog.todo_add_task_table["todo_add_assignee_drop_down"]
-    local assignee
-    if (assignees.selected_index > 1) then
-        assignee = assignees.items[assignees.selected_index]
-    end
+    local assignee = todo.selected_assignee(assignees)
 
     local add_top_checkbox = dialog.todo_add_task_table["todo_add_top"]
     local should_add_to_top = add_top_checkbox.state
 
     local task = { ["title"] = title, ["task"] = text, ["assignee"] = assignee }
 
-    todo.log("Reading task: " .. serpent.block(task))
+    todo.log(task, "Reading task: ")
     if should_add_to_top then
         todo.log("Adding it at the top.")
     end
@@ -63,8 +60,8 @@ function todo.next_task_id()
     return storage.todo.next_id - 1
 end
 
-function todo.save_task_to_open_list(task, should_add_to_top)
-    todo.log("Saving task: " .. serpent.block(task))
+function todo.save_task_to_open_list(task, should_add_to_top, defer_refresh)
+    todo.log(task, "Saving task: ")
 
     local add_index = 1
     if not should_add_to_top then
@@ -73,7 +70,7 @@ function todo.save_task_to_open_list(task, should_add_to_top)
 
     table.insert(storage.todo.open, add_index, task)
 
-    todo.update_export_dialog_button_state()
+    if not defer_refresh then todo.update_export_dialog_button_state() end
 
     return task
 end

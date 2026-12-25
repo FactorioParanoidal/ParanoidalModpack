@@ -11,6 +11,7 @@ data:extend{
         name = "nanobots-manual-speed",
         setting_type = "startup",
         default_value = 15,
+        minimum_value = 1,
         order = "nanobots-aba[cooldown-manual]"
     },
     {
@@ -18,6 +19,7 @@ data:extend{
         name = "nanobots-auto-speed",
         setting_type = "startup",
         default_value = 25,
+        minimum_value = 1,
         order = "nanobots-abb[cooldown-auto]"
     },
     {

@@ -2,8 +2,8 @@
 
 The six PNG files are unchanged copies from the supplied Paranoidal Beta 8
 `mods/BigLab/graphics/` (BigLab 9.1.1; author field: DellAquila touched by DrD_AVEL).
-`sound/lab.ogg` is the original Factorio 1.1.107 base lab sound used by that mod.
-These are existing assets, not newly generated artwork.
+The working sound uses `__base__/sound/lab.ogg` from the installed game;
+no sound copy is bundled. The sprites are existing assets, not newly generated artwork.
 
 The new `paranoidal-beta8-big-lab` and `paranoidal-beta8-hyper-lab` prototypes
 use these assets. BigLabFork's existing `big-lab` remains separate.

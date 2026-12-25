@@ -16,9 +16,27 @@ local removals = {
     { "glass-from-ore4", "angels-ore-crushing" },
 }
 
-local function unlocks(technology, recipe)
-    for _, effect in ipairs(technology and technology.effects or {}) do
-        if effect.type == "unlock-recipe" and effect.recipe == recipe then return true end
+local function active(technology)
+    return technology and not technology.hidden and technology.enabled ~= false
+end
+
+-- Only an actual, usable ancestor guarantees the same access. A duplicate
+-- in an independent branch (or a research retired by another port) does not.
+local function inherits(technology, retained)
+    local seen, stack = {[technology.name] = true}, {technology}
+    while #stack > 0 do
+        local node = stack[#stack]
+        stack[#stack] = nil
+        for _, name in ipairs(node.prerequisites or {}) do
+            if not seen[name] then
+                seen[name] = true
+                local parent = data.raw.technology[name]
+                if active(parent) then
+                    if name == retained then return true end
+                    stack[#stack + 1] = parent
+                end
+            end
+        end
     end
     return false
 end
@@ -26,15 +44,11 @@ end
 for _, entry in ipairs(removals) do
     local recipe = data.raw.recipe[entry[1]]
     local technology = data.raw.technology[entry[2]]
-    -- Не удалять доступ, если в другой конфигурации сохраняемый источник отсутствует.
-    local retained = entry[3] and unlocks(data.raw.technology[entry[3]], entry[1])
-        or (not entry[3] and recipe and recipe.enabled ~= false)
-    if recipe and technology and retained then
-        for index = #(technology.effects or {}), 1, -1 do
-            local effect = technology.effects[index]
-            if effect.type == "unlock-recipe" and effect.recipe == entry[1] then
-                table.remove(technology.effects, index)
-            end
+    local retained = entry[3]
+    if recipe and active(technology) and bobmods.lib.tech.has_recipe_unlock(entry[2], entry[1]) then
+        if (not retained and recipe.enabled ~= false) or (retained and inherits(technology, retained)
+            and bobmods.lib.tech.has_recipe_unlock(retained, entry[1])) then
+            bobmods.lib.tech.remove_recipe_unlock(entry[2], entry[1])
         end
     end
 end

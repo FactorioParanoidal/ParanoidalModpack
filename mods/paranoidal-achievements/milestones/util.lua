@@ -20,8 +20,16 @@ end
 
 function convert_and_validate_imported_json(import_string)
     if type(import_string) ~= "string" then return nil, {"milestones.message_invalid_import_json"} end
-    local decoded_ok, decoded = pcall(helpers.decode_string, import_string)
-    if decoded_ok and decoded then import_string = decoded end
+    -- Raw JSON is the usual editor format, not a compressed payload. Accept the old
+    -- representation of an empty Lua array ({}) but no other JSON object as a list.
+    if not import_string:find("^%s*[%[{]") then
+        local decoded_ok, decoded = pcall(helpers.decode_string, import_string)
+        if not decoded_ok or not decoded then return nil, {"milestones.message_invalid_import_json"} end
+        import_string = decoded
+    end
+    if not import_string:find("^%s*%[") and not import_string:find("^%s*{%s*}%s*$") then
+        return nil, {"milestones.message_invalid_import_json"}
+    end
     local ok, imported = pcall(helpers.json_to_table, import_string)
     if not ok or type(imported) ~= "table" then
         return nil, {"milestones.message_invalid_import_json"}
@@ -42,8 +50,4 @@ end
 
 function print_delayed_red(message)
     table.insert(storage.delayed_chat_messages, ({"", "[color=red]", message, "[/color]"}))
-end
-
-function approximately_equal(a, b)
-    return math.abs(a - b) < 0.00001
 end

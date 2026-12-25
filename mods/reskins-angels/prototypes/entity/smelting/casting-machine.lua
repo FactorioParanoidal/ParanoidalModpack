@@ -28,8 +28,16 @@ local tier_map = {
 
 ---@param is_flipped boolean?
 ---@return data.WorkingVisualisation
-local function get_color_mask_working_visualisation(is_flipped)
+local function apply_baked_graphics(graphics_set, is_flipped)
 	local flipped = is_flipped == true and "-flipped" or ""
+	local source = "__angelssmeltinggraphics__/graphics/entity/casting-machine/casting-machine-animation" .. flipped .. ".png"
+	local baked = is_flipped and "__reskins-angels__/graphics/entity/smelting/casting-machine/casting-machine-animation-flipped-baked.png"
+		or (mods["zzzparanoidal"] and "__reskins-angels__/graphics/entity/smelting/casting-machine/casting-machine-animation-baked.png" or "__reskins-angels__/graphics/entity/smelting/casting-machine/casting-machine-animation-standalone-baked.png")
+	for _, layer in ipairs(graphics_set.animation and graphics_set.animation.layers or {}) do
+		if layer.filename == source then
+			layer.filename = baked
+		end
+	end
 
 	local working_vis = {
 		always_draw = true,
@@ -40,20 +48,14 @@ local function get_color_mask_working_visualisation(is_flipped)
 					frame_count = 49,
 					animation_speed = 0.5,
 					tint = inputs.tint,
-					scale = 0.5,
-				}),
-				util.sprite_load("__reskins-angels__/graphics/entity/smelting/casting-machine/casting-machine-highlights" .. flipped, {
-					priority = "high",
-					frame_count = 49,
-					animation_speed = 0.5,
-					blend_mode = reskins.lib.settings.blend_mode,
+					blend_mode = "additive",
 					scale = 0.5,
 				}),
 			},
 		},
 	}
 
-	return working_vis
+	table.insert(graphics_set.working_visualisations, working_vis)
 end
 
 -- Reskin entities, create and assign extra details
@@ -70,11 +72,11 @@ for name, map in pairs(tier_map) do
 	reskins.lib.setup_standard_entity(name, tier, inputs)
 
 	if entity.graphics_set and entity.graphics_set.working_visualisations then
-		table.insert(entity.graphics_set.working_visualisations, get_color_mask_working_visualisation())
+		apply_baked_graphics(entity.graphics_set, false)
 	end
 
 	if entity.graphics_set_flipped and entity.graphics_set_flipped.working_visualisations then
-		table.insert(entity.graphics_set_flipped.working_visualisations, get_color_mask_working_visualisation(true))
+		apply_baked_graphics(entity.graphics_set_flipped, true)
 	end
 
 	::continue::

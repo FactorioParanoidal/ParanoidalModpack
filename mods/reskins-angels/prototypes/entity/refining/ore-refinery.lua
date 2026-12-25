@@ -45,7 +45,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__angelsrefininggraphics__/graphics/entity/ore-refinery/ore-refinery-base.png",
+				filename = "__reskins-angels__/graphics/entity/refining/ore-refinery/ore-refinery-baked.png",
 				priority = "extra-high",
 				width = 440,
 				height = 509,
@@ -60,16 +60,7 @@ for name, map in pairs(tier_map) do
 				height = 509,
 				shift = util.by_pixel(0.5, -16),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-angels__/graphics/entity/refining/ore-refinery/ore-refinery-highlights.png",
-				priority = "extra-high",
-				width = 440,
-				height = 509,
-				shift = util.by_pixel(0.5, -16),
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Shadow

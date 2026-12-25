@@ -1,4 +1,4 @@
---Has two recipes it can craft to produce science mimicking a satellite in orbit preforming that role.
+-- Retain both uplink recipes for scenarios which enable the telescope branch.
 
 data:extend({
   {
@@ -7,7 +7,7 @@ data:extend({
     icon = "__expanded-rocket-payloads-continued__/graphic/ground-telescope-32.png",
     icon_size = 32,
     flags = { "player-creation", "placeable-neutral", "not-rotatable" },
-    minable = { hardness = 1.0, mining_time = 5, result = "space-telescope-uplink-station" },
+    minable = { mining_time = 5, result = "space-telescope-uplink-station" },
     max_health = 500,
     corpse = "big-remnants",
     dying_explosion = "medium-explosion",

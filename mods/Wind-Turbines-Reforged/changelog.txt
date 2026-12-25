@@ -3,7 +3,16 @@ Version: 1.0.0
   Locale:
     - Russian hardcoded player-facing text: 2 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-10-14
+  Optimizations:
+    - Paranoidal: share the sampled output between turbines and skip building turbine status when none are registered, without changing the wind clock or season sampling.
+    - Update the output ceiling and season text only when their values change.
+  Bugfixes:
+    - Shut down rather than destroy turbines moved inside a factory. Relocate helpers and refresh the indoor rule even after a silent teleport. Do not refund a turbine to a player if none was consumed.
+    - Reapply the indoor rule after configuration changes. Register platform construction and repair missing foundation registrations.
+    - Expose the start tick of uninterrupted full wind alongside the unmodified share, including dips between achievement polls.
+    - Adopt cloned turbines and their helpers together at the next wind step. Restore a missing foundation independently of the pole, without scanning the map during wind updates.
   Graphics:
+    - Paranoidal: Trim the unused final rows of the windmill animation sheets and declare the exact final stripe heights.
     - Paranoidal: replaced 9 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
   Features:
     - Quality raises the power by 1/12 per quality level (x2 at the quality "Rare V" / "Редкое", rare-t5) instead of the engine's +30% per level (x4.6 there, x40.9 at the highest quality); standard and defects unchanged. Turbines already built get the new power at the next wind update. The descriptions name the quality multipliers.
@@ -20,6 +29,7 @@ Date: 2026-10-14
     - Collision boxes as in Beta 8 (4.2, 8 and 14 tiles): turbines need free space around them.
     - Turbines cannot be built inside Factorissimo buildings (no wind indoors); the item goes back to the builder.
   Bugfixes:
+    - Kept wired companions of graded turbines during configuration and same-tier replacement, while removing genuine orphans.
     - A save with the turbine window open, made before the seasons, no longer crashes on load ("attempt to index field 'season'"): the missing season line is added to that window.
     - Turbines placed by scripts (ruins) and turbines from older saves now follow the wind and get their base.
     - Removed the damage handler that ran for every simple-entity-with-owner in the game; the base is indestructible, vehicles cannot destroy turbines (as in Beta 8).

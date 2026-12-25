@@ -13,7 +13,8 @@ local opening = {-0.19, -0.68}
 
 -- Row of the artillery base image at the bottom edge of the opening, everything below it is drawn over the missile
 local opening_bottom_row = 88
-local opening_bottom = (opening_bottom_row - artillery_base[1].height / 2) * artillery_base[1].scale / 32
+local base_scale = artillery_base[1].scale or 1
+local opening_bottom = (opening_bottom_row - artillery_base[1].height / 2) * base_scale / 32
 
 -- The missile is a cargo pod on its own, it is about 2.7 tiles tall
 local pod_height = 172 * 0.5 / 32
@@ -125,7 +126,7 @@ rocket.rocket_flame_animation = util.sprite_load("__base__/graphics/entity/cargo
 local silo = util.copy(data.raw["rocket-silo"]["rocket-silo"])
 silo.name = shared.silo
 silo.icon = nil
-silo.icons = silo_icons
+silo.icons = util.copy(silo_icons)
 silo.minable = {mining_time = 1, result = shared.silo}
 silo.fast_replaceable_group = nil
 silo.factoriopedia_simulation = nil
@@ -178,12 +179,12 @@ silo.base_night_sprite = nil
 local base_layer = artillery_base[1]
 local front_height = base_layer.height - opening_bottom_row
 silo.base_front_sprite = util.copy(base_layer)
-silo.base_front_sprite.y = opening_bottom_row
+silo.base_front_sprite.y = (base_layer.y or 0) + opening_bottom_row
 silo.base_front_sprite.height = front_height
 silo.base_front_sprite.shift =
 {
   0,
-  (opening_bottom_row + front_height / 2 - base_layer.height / 2) * base_layer.scale / 32
+  (opening_bottom_row + front_height / 2 - base_layer.height / 2) * base_scale / 32
 }
 silo.hole_sprite = nil
 silo.hole_light_sprite = nil

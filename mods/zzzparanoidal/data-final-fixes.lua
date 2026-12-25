@@ -153,9 +153,6 @@ require("tweaks.recipe.belt-tier-cost")
 -- Oberhaul petrochem-port (petrochemchange, 1.1)
 require("tweaks.recipe.oberhaul-petrochem-port")
 
--- Баланс стоимости резины из дерева (resin/bob-resin)
-require("tweaks.recipe.resin-balance")
-
 -- Oberhaul gems-port (gems2 огранка + gems ликвефакция, 1.1)
 require("tweaks.recipe.oberhaul-gems-port")
 
@@ -164,11 +161,6 @@ require("tweaks.recipe.oberhaul-solar-port")
 
 -- Oberhaul module-port (эффекты + слоты модулей, 1.1; цена — отдельно)
 require("tweaks.recipe.oberhaul-module-port")
-require("tweaks.technology.spacemod-port")
-require("tweaks.technology.spacemod-components-beta8")
-require("tweaks.recipe.spacemod-god-module-beta8")
-require("tweaks.recipe.spacemod-components-beta8")
-require("removals.spacemod-beta8")
 require("removals.erp-without-spacex") -- без SpaceX: от ERP остаются шаттлы, капсулы и фабрикатор
 require("tweaks.technology.science-foundation-beta8")
 require("tweaks.recipe.science-foundation-beta8")
@@ -181,7 +173,6 @@ require("tweaks.technology.red-green-infrastructure-beta8")
 require("tweaks.recipe.red-green-infrastructure-beta8")
 require("tweaks.technology.angels-early-beta8")
 require("tweaks.recipe.angels-early-beta8")
-require("tweaks.technology.gems-beta8")
 require("tweaks.recipe.gems-beta8")
 require("tweaks.entity.early-fluid-compatibility-beta8")
 require("tweaks.technology.bio-growing-beta8")
@@ -252,7 +243,9 @@ require("tweaks.recipe.frame-metallurgy-beta8")
 require("tweaks.technology.frame-metallurgy-beta8")
 
 -- Capture category membership here, before later recipe/prototype replacements; do not change stacks.
-require("__paranoidal-stack-sizes__/selection").capture(data.raw)
+if mods["paranoidal-stack-sizes"] then
+    require("__paranoidal-stack-sizes__/selection").capture(data.raw)
+end
 require("tweaks.custom.barrel-port") -- Capacity, recipes and fuel only; stack sizes are finalized by the service mod.
 -- Модульный порт ниже уже содержит итоговые партии Beta 8.
 require("prototypes.modules-beta8")
@@ -283,8 +276,23 @@ require("tweaks.technology.heat-pipe-1-beta8")
 require("tweaks.technology.scattergun-prerequisite-beta8")
 require("tweaks.technology.boiler-inserter-prerequisites-beta8")
 require("prototypes.seafloor-pumps.integration")
-require("removals.angels-sea-pump")
-require("removals.angels-ground-water-pump") -- выведенная из игры скважина: скрыть предмет и здание
+-- Hide both legacy pumps before retiring their unlocks in one pass. Keep
+-- shared effect lists intact for any earlier holders of those lists.
+do
+    local retired = {
+        [require("removals.angels-sea-pump")] = true,
+        [require("removals.angels-ground-water-pump")] = true,
+    }
+    for _, technology in pairs(data.raw.technology) do
+        local effects = technology.effects
+        if effects then
+            for i = #effects, 1, -1 do
+                local effect = effects[i]
+                if effect.type == "unlock-recipe" and retired[effect.recipe] then table.remove(effects, i) end
+            end
+        end
+    end
+end
 -- После всех копий насосов и скрытия морского насоса Angels.
 require("tweaks.entity.landfill-pumps")
 require("tweaks.recipe.nickel-ammo-beta8-port")
@@ -379,6 +387,7 @@ require("tweaks.entity.machinery-stats-1_1")
 require("tweaks.entity.pumpjack-colors-1_1")
 require("removals.area-mining-drill")
 require("removals.uranium-mining") -- «Продвинутая добыча» убрана: mining-with-fluid даёт burner-mechanics
+require("tweaks.technology.gems-beta8") -- Разделение ранних и поздних самоцветов перед оформлением технологий.
 require("tweaks.technology.icon-markers") -- Уровни и значки веток на иконках технологий, после всех правок иконок.
 -- Цена исследований Beta 8 (циклы, наука, время) после всех правок дерева; эффект эволюции считается ниже.
 require("tweaks.technology.research-beta8")
@@ -400,6 +409,10 @@ require("tweaks.custom.elevated-rail-supports")
 require("tweaks.recipe.batch01-blue-beta8")
 require("tweaks.recipe.batch02-blue-beta8")
 require("tweaks.recipe.batch03-rest-beta8")
+require("tweaks.recipe.casting-batches")
+-- Биопереработка: ранние фрукты, затем усилитель и отдельные линии цветных артефактов.
+require("tweaks.recipe.bio-progression")
+require("tweaks.technology.bio-progression")
 -- После синхронизаторов меню: иконка конвертации не заменяет иконку средней опоры.
 require("tweaks.recipe.iron-pole-upgrade")
 -- Ветка Space Age (ПР-079): Мулуна — ворота системы, звёздные карты, детали других планет в пакетах и домашние цепочки в
@@ -407,6 +420,7 @@ require("tweaks.recipe.iron-pole-upgrade")
 require("tweaks.custom.space-age-weaving")
 require("tweaks.recipe.space-age-prices") -- ветка Space Age: цены планет и космоса по правилам Paranoidal (ПР-078), до переработки
 require("tweaks.custom.locale-overrides")
+require("tweaks.technology.research-descriptions")
 -- Зенитные турели 1–3: копии снайперских после всех правок характеристик, рецептов и дерева; до переработки.
 require("prototypes.anti-air-turret")
 -- Пожарная турель (вода, защита от пожаров; код и прототипы — paranoidal-flammable-fluids): до пересборки переработки.
@@ -415,6 +429,8 @@ if mods["paranoidal-flammable-fluids"] then
 end
 -- Ветка качества: ранний модуль качества и тиры из двух предыдущих (до пересборки переработки).
 require("tweaks.recipe.quality-modules")
+require("tweaks.technology.gem-consumer-prerequisites") -- После переноса открытий схем качества.
+require("tweaks.technology.repeated-prerequisites") -- Проверенные повторы после сборки веток науки и качества.
 -- Пластина из слитка в печи (лестница качества): до anti-exploit и пересборки переработки.
 require("tweaks.recipe.ingot-plate-smelting")
 -- Слоты модулей АМ7–9 и электронных сборщиков 4–5 (лестница качества).
@@ -426,7 +442,7 @@ require("tweaks.custom.anti-exploit")
 require("removals.nuclear-duplicates")
 require("tweaks.technology.true-nukes")
 require("tweaks.item.true-nukes-carriers") -- Носители мода: ускорение ракет, артснаряды и мины как у исходных после Beta 8.
--- После всех правок рецептов: полная пересборка переработки Quality (один рецепт на предмет, без мусора).
+-- После всех правок рецептов: удалить закрытые ветки, объединить песок AAI/Angels и пересобрать переработку Quality.
 require("tweaks.custom.quality-recycling-refresh")
 -- Генерация рыбы: только Луч Санты, в 5 раз реже.
 require("tweaks.custom.fish-santa-only")
@@ -435,8 +451,6 @@ require("tweaks.custom.fuel-emissions-beta8")
 -- Compatibility fixes kept outside the original Bob/utility mod packages.
 require("tweaks.custom.upstream-prototype-fixes")
 require("tweaks.custom.hero-shortcut")
--- Единый песок: aai sand → angels-solid-sand (до очистки Факториопедии).
-require("tweaks.recipe.sand-merge")
 -- Очистка Факториопедии: после всех правок, создающих и копирующих прототипы.
 require("removals.factoriopedia-cleanup")
 -- Все видимые получаемые жидкости — тематическими рядами во вкладку «Жидкости»; после скрытий очистки.
@@ -450,10 +464,6 @@ require("tweaks.custom.crafting-menu-compaction")
 require("prototypes.tips-and-tricks.railway.railway")
 -- Из «Советов и подсказок» остаются только перечисленные категории (своё и сверенное с модами).
 require("removals.tips-and-tricks")
--- Иконки и цвет в трубах расплавов олова и хрома как в Beta 8.
-require("tweaks.custom.molten-tin-chrome-beta8")
--- Локальные иконки Reskins Library, включая слои рецептов и копии прототипов.
-require("tweaks.custom.reskins-library-icons")
 -- Картинка на конвейере/земле = итоговая иконка у согласованных сплавов и деталей; после всех замен иконок.
 require("tweaks.item.pictures-follow-icon")
 -- Factorio 2.1: отражение (F/V) всех машин с трубами, как в 2.0 (решение D30 «А»).
@@ -464,19 +474,31 @@ require("tweaks.entity.spawners-2-0")
 require("tweaks.entity.wagon-max-speed-2-1")
 -- Ветка Space Age: иконки утилизации жидкостей Мараксиса = итоговые иконки жидкостей; до атласа.
 require("tweaks.custom.maraxsis-void-icons")
--- Оптимизация атласов графики: после всех правок, создающих и копирующих прототипы и иконки.
+-- Атласы, локальные иконки Reskins и освобождение эффектов снятых с игры машин.
 require("tweaks.custom.graphics-atlas")
 -- Собственные изображения поверх оригинальных пакетов Reskins; после сравнения путей атласа.
 require("tweaks.custom.reskins-overrides")
+-- Метки сырья только на рецептах: после синхронизаций предметов, energy-port и замен графики.
+require("tweaks.custom.recipe-source-marks").apply(data.raw)
 require("tweaks.technology.inserter-capacity-cost") -- цена бонуса грузоподъёмности II–IV
 -- Рецепты не показываются в окне выбора сигнала (настройка paranoidal-recipe-signals-visible); после всех созданий рецептов.
+require("tweaks.custom.recipe-signal-labels")
 require("tweaks.custom.recipe-signals-hidden")
 -- Карточки элементов C2: окончательный владелец после Reskins, атласа и прежних замен.
 require("tweaks.technology.chemical-elements")
+-- The Beast copies the original machine graphics before applying the indicator style.
+if not mods["Paranoidal-Protomolecule-Beast"] then
+    require("tweaks.entity.bottleneck-indicators")
+end
 -- With IC installed, its final pass also covers the workshop, silhouettes and mode twins.
 if not mods["ic-more-qualities"] then
     require("tweaks.custom.graphics-static-animation").apply(data.raw, log)
 end
+-- Копируем уже настроенный и перекрашенный бак, оставляя старый прототип для сохранений.
+require("features.gas-reservoir.data")
+if mods["paranoidal-sound"] then require("tweaks.custom.vehicle-impacts") end
+require("tweaks.custom.ambient-fluid-temperatures") -- After the fluid and barrel recipe overrides.
+require("tweaks.custom.production-tooltips") -- Descriptions use the final recipes.
 -- Этот require ВСЕГДА ПОСЛЕДНИЙ: не переносить и не добавлять код ниже.
 -- Все новые правки размещать выше: здесь фиксируются иконка и последнее место эффекта эволюции.
 require("tweaks.technology.research-evolution-icon")

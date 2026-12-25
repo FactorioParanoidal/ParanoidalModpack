@@ -4,77 +4,78 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text.Json;
-using FactorioParanoidal.FactorioMods.Mods;
-using Fallout.Common.IO;
 
 namespace ModDescriptions;
 
-public sealed class ModDescriptionsChecker(AbsolutePath rootDirectory)
+// Physical inventory, not the user's enablement settings or a list derived from the catalogue.
+internal static class ModDescriptionsChecker
 {
-    const string MetadataFolder = "mods-metadata";
-    const string DescriptionsFile = "!descriptions.json";
-
-    public void Check(IReadOnlyList<FolderFactorioMod> mods)
+    public static HashSet<string> Check(string root, bool requireComplete = false)
     {
-        var descriptionsPath = rootDirectory / MetadataFolder / DescriptionsFile;
-        if (!File.Exists(descriptionsPath))
-            throw new FileNotFoundException($"Mod descriptions file not found: {descriptionsPath}", descriptionsPath);
-
-        var descriptionsText = File.ReadAllText(descriptionsPath);
-        var descriptions = JsonSerializer.Deserialize<Dictionary<string, string>>(descriptionsText)
-                           ?? throw new InvalidOperationException($"Mod descriptions file must contain a JSON object: {descriptionsPath}");
-
-        // Every mod in mods/ counts, enabled or not: mods disabled in the local mod-list.json still show
-        // their description in the game's mod list.
-        var modNames = mods
-            .Select(x => x.Info.Name)
-            .Concat(ReadAllModNames(rootDirectory / "mods"))
-            .ToHashSet(StringComparer.Ordinal);
+        var names = Inventory(Path.Combine(root, "mods"));
+        using var catalog = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "mods-metadata", "!descriptions.json")));
+        var described = new HashSet<string>(StringComparer.Ordinal);
         var failures = new List<string>();
-        foreach (var (modName, description) in descriptions)
+        foreach (var item in catalog.RootElement.EnumerateObject())
         {
-            if (!modNames.Contains(modName))
+            if (!described.Add(item.Name)) failures.Add($"{item.Name}: duplicate description");
+            if (!names.Contains(item.Name)) failures.Add($"{item.Name}: mod does not exist in mods/");
+            if (item.Value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(item.Value.GetString()))
+                failures.Add($"{item.Name}: description must be a non-empty string");
+        }
+        if (requireComplete)
+            foreach (var absent in names.Except(described).Order(StringComparer.Ordinal))
+                failures.Add($"{absent}: missing description");
+        if (failures.Count != 0)
+            throw new InvalidDataException("Mod descriptions check failed:\n- " + string.Join("\n- ", failures));
+        return names;
+    }
+
+    // The portal checker works on folders only. A ZIP or a disabled folder must never
+    // look like a removed mod to a maintenance run that can delete declarations.
+    public static void RequireFullFolderSet(HashSet<string> inventory, IEnumerable<string> folders)
+    {
+        if (!inventory.SetEquals(folders))
+            throw new InvalidDataException("Incomplete folder set; refusing provenance maintenance. Use a clean folder-only checkout.");
+    }
+
+    public static HashSet<string> Inventory(string directory)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        void Add(string json, string source)
+        {
+            try
             {
-                failures.Add($"{modName}: mod does not exist in mods/");
+                using var info = JsonDocument.Parse(json.TrimStart('\uFEFF'));
+                if (info.RootElement.ValueKind != JsonValueKind.Object || !info.RootElement.TryGetProperty("name", out var key) ||
+                    key.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(key.GetString()))
+                    throw new InvalidDataException($"Missing mod name in {source}");
+                var name = key.GetString()!;
+                if (!names.Add(name)) throw new InvalidDataException($"Duplicate mod name '{name}' in {source}");
+            }
+            catch (JsonException ex) { throw new InvalidDataException($"Invalid info.json in {source}", ex); }
+        }
+
+        foreach (var entry in new DirectoryInfo(directory).EnumerateFileSystemInfos())
+        {
+            var path = entry.FullName;
+            if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new IOException($"Linked mod source refused: {path}");
+            if (entry is DirectoryInfo)
+            {
+                var info = Path.Combine(path, "info.json");
+                if (File.Exists(info)) Add(File.ReadAllText(info), info);
                 continue;
             }
-
-            if (string.IsNullOrWhiteSpace(description))
-                failures.Add($"{modName}: description must be a non-empty string");
+            if (!entry.Extension.Equals(".zip", StringComparison.OrdinalIgnoreCase)) continue;
+            using var archive = ZipFile.OpenRead(path);
+            var entries = archive.Entries.Where(x => x.FullName.EndsWith("/info.json", StringComparison.Ordinal) &&
+                x.FullName.Count(c => c == '/') == 1).Take(2).ToArray();
+            if (entries.Length != 1) throw new InvalidDataException($"Expected one mod root in {path}");
+            using var reader = new StreamReader(entries[0].Open());
+            Add(reader.ReadToEnd(), path);
         }
-
-        if (failures.Count > 0)
-            throw new InvalidOperationException("Mod descriptions check failed:\n" +
-                                                string.Join("\n", failures.Select(x => $"- {x}")));
-    }
-
-    static IEnumerable<string> ReadAllModNames(string modsDirectory)
-    {
-        if (!Directory.Exists(modsDirectory))
-            yield break;
-        foreach (var directory in Directory.EnumerateDirectories(modsDirectory))
-        {
-            var infoPath = Path.Combine(directory, "info.json");
-            if (File.Exists(infoPath) && ReadName(File.ReadAllText(infoPath)) is { } name)
-                yield return name;
-        }
-
-        foreach (var archivePath in Directory.EnumerateFiles(modsDirectory, "*.zip"))
-        {
-            using var archive = ZipFile.OpenRead(archivePath);
-            var entry = archive.Entries.FirstOrDefault(x =>
-                x.FullName.Count(c => c == '/') == 1 && x.FullName.EndsWith("/info.json", StringComparison.Ordinal));
-            if (entry is null)
-                continue;
-            using var reader = new StreamReader(entry.Open());
-            if (ReadName(reader.ReadToEnd()) is { } name)
-                yield return name;
-        }
-    }
-
-    static string? ReadName(string infoJson)
-    {
-        using var document = JsonDocument.Parse(infoJson.TrimStart('﻿'));
-        return document.RootElement.TryGetProperty("name", out var name) ? name.GetString() : null;
+        if (names.Count == 0) throw new InvalidDataException("No mods found in " + directory);
+        return names;
     }
 }

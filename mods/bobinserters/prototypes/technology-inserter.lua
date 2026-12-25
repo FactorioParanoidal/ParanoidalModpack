@@ -5,47 +5,29 @@ if
     and settings.startup["bobmods-logistics-inserteroverhaul"].value == true
   )
 then
+  -- Logistics or another provider may already own the tier-1 unlocks.
   if not data.raw.technology["bob-long-inserters-1"] then
-    data:extend({
-      {
-        type = "technology",
-        name = "bob-long-inserters-1",
-        icon = "__bobinserters__/graphics/icons/technology/long-inserters.png",
-        icon_size = 128,
-        effects = {},
-        prerequisites = {
-          "logistics",
-        },
-        unit = {
-          count = 20,
-          ingredients = {
-            { "automation-science-pack", 1 },
-          },
-          time = 15,
-        },
+    data:extend({{
+      type = "technology",
+      name = "bob-long-inserters-1",
+      icon = "__bobinserters__/graphics/icons/technology/long-inserters.png",
+      icon_size = 128,
+      effects = {},
+      prerequisites = {
+        "logistics",
       },
-    })
+      unit = {
+        count = 20,
+        ingredients = {
+          { "automation-science-pack", 1 },
+        },
+        time = 15,
+      },
+    }})
   end
 
   if settings.startup["bobmods-inserters-long2"].value == true and not data.raw.technology["bob-long-inserters-2"] then
     data:extend({
-      {
-        type = "technology",
-        name = "bob-long-inserters-1",
-        icon = "__bobinserters__/graphics/icons/technology/long-inserters.png",
-        icon_size = 128,
-        effects = {},
-        prerequisites = {
-          "logistics",
-        },
-        unit = {
-          count = 20,
-          ingredients = {
-            { "automation-science-pack", 1 },
-          },
-          time = 15,
-        },
-      },
       {
         type = "technology",
         name = "bob-long-inserters-2",

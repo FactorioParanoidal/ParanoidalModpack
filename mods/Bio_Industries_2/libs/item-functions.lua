@@ -1,376 +1,172 @@
-local BioInd = require('common')('Bio_Industries_2')
+-- Embedded Bob helpers. Bio Industries also works without boblibrary.
+thxbob.lib.item = thxbob.lib.item or {}
+local item = thxbob.lib.item
 
-
-if not thxbob.lib.item then
-  thxbob.lib.item = {}
-end
-
-function thxbob.lib.item.get_type(name) --returns actual item type
-  local item_type = nil
-  if type(name) == "string" then
-    for type_name, _ in pairs(defines.prototypes["item"]) do
-      if data.raw[type_name] and data.raw[type_name][name] then
-        item_type = type_name
-      end
-    end
-    if data.raw.fluid and data.raw.fluid[name] then
-      item_type = "fluid"
-    end
-  else
-    log("Item name is not a string")
+function item.find_item(name)
+  if data.raw.item and data.raw.item[name] then return data.raw.item[name], "item" end
+  for kind in pairs(defines.prototypes.item) do
+    if data.raw[kind] and data.raw[kind][name] then return data.raw[kind][name], kind end
   end
-  return item_type
 end
 
-function thxbob.lib.item.get_basic_type(name) --returns fluid for fluid, item for all other types.
-  local item_type = thxbob.lib.item.get_type(name)
-  if not (item_type == "fluid" or item_type == nil) then
-    item_type = "item"
-  end
-  return item_type
+function item.exists(kind, name)
+  if kind == "fluid" then return data.raw.fluid ~= nil and data.raw.fluid[name] ~= nil end
+  return kind == "item" and item.find_item(name) ~= nil
 end
 
-function thxbob.lib.item.get_basic_type_simple(name) --assumes type is item, even if the item doesn't exist
-  local item_type = "item"
-  if data.raw.fluid[name] then
-    item_type = "fluid"
-  end
-  return item_type
+function item.get_type(name)
+  if type(name) ~= "string" then log("Item name is not a string"); return nil end
+  if item.exists("fluid", name) then return "fluid" end
+  local _, kind = item.find_item(name)
+  return kind
 end
 
-function thxbob.lib.item.ingredient_simple(inputs) --doesn't care if the item actually exists or not, returns if a valid ingredient structure can be determined.
-  local item = {}
+function item.get_basic_type(name)
+  local kind = item.get_type(name)
+  if not kind or kind == "fluid" then return kind end
+  return "item"
+end
 
-  if type(inputs) == "table" then
-    if inputs.name and type(inputs.name) == "string" then
-      item.name = inputs.name
-    else
-      log(debug.traceback())
-      log("Unable to determine an ingredient name")
-      return nil
-    end
+function item.get_basic_type_simple(name)
+  return item.exists("fluid", name) and "fluid" or "item"
+end
 
-    if inputs.amount and type(inputs.amount) == "number" then
-      item.amount = inputs.amount
-    else
-      log(debug.traceback())
-      log("Unable to determine an ingredient amount")
-      return nil
-    end
+function item.ingredient_shape(row)
+  return type(row) == "table" and type(row.name) == "string" and type(row.amount) == "number"
+    and (row.type == "item" or row.type == "fluid")
+end
 
-    if inputs.type then
-      item.type = inputs.type
-    else
-      log(debug.traceback())
-      log("Unable to determine an ingredient type")
-      return nil
-    end
-
-    if item.type == "item" then
-      if type(item.amount) ~= "number" or item.amount < 1 then
-        item.amount = 1
-      else
-        item.amount = math.floor(item.amount)
-      end
-    end
-    if item.type == "fluid" then
-      item.temperature = inputs.temperature
-      item.minimum_temperature = inputs.minimum_temperature
-      item.maximum_temperature = inputs.maximum_temperature
-      item.fluidbox_index = inputs.fluidbox_index
-      item.fluidbox_multiplier = inputs.fluidbox_multiplier
-    end
-
-    item.ignored_by_stats = inputs.ignored_by_stats
-
-    return item
-  else
+function item.ingredient_simple(row)
+  if not item.ingredient_shape(row) then
     log(debug.traceback())
-    thxbob.lib.error.ingredient(item)
+    thxbob.lib.error.ingredient(row)
     return nil
   end
+  local copy = table.deepcopy(row)
+  if copy.type == "item" then copy.amount = math.max(1, math.floor(copy.amount)) end
+  return copy
 end
 
-function thxbob.lib.item.ingredient(inputs) --returns a valid ingredient only if the item exists.
-  local item = thxbob.lib.item.ingredient_simple(inputs)
-  if item then
-    return item
-  else
-    if inputs and inputs.name then
-      log(inputs.name)
-    end
-    log(debug.traceback())
-    thxbob.lib.error.ingredient(inputs)
+function item.ingredient(row)
+  local copy = item.ingredient_simple(row)
+  if not copy then return nil end
+  if item.exists(copy.type, copy.name) then return copy end
+  thxbob.lib.error.ingredient(copy)
+  return nil
+end
+
+function item.result_simple(row)
+  if type(row) ~= "table" or type(row.name) ~= "string" then
+    thxbob.lib.error.result(row)
     return nil
   end
+  local copy = table.deepcopy(row)
+  copy.type = copy.type or item.get_basic_type_simple(copy.name)
+  if copy.independent_probability == nil then copy.independent_probability = copy.probability end
+  copy.probability = nil
+  if (copy.type ~= "item" and copy.type ~= "fluid")
+      or (copy.independent_probability ~= nil and type(copy.independent_probability) ~= "number") then
+    thxbob.lib.error.result(copy)
+    return nil
+  end
+  if type(copy.amount) == "number" then
+    copy.amount_min, copy.amount_max = nil, nil
+    if copy.type == "item" then copy.amount = copy.amount < 0 and 1 or math.floor(copy.amount) end
+  elseif type(copy.amount_min) == "number" and type(copy.amount_max) == "number" then
+    copy.amount = nil
+    if copy.type == "item" then
+      copy.amount_min = math.max(0, math.floor(copy.amount_min))
+      copy.amount_max = math.max(0, math.ceil(copy.amount_max))
+    end
+  else
+    thxbob.lib.error.result(copy)
+    return nil
+  end
+  return copy
 end
 
---Same as ingredient, but has support for amount_min, amount_max and probability
-function thxbob.lib.item.result_simple(inputs)
-  local item = {}
+function item.result(row)
+  local copy = item.result_simple(row)
+  if not copy then return nil end
+  if item.exists(copy.type, copy.name) then return copy end
+  thxbob.lib.error.result(copy)
+  return nil
+end
 
-  if type(inputs) == "table" then
-    if inputs.name and type(inputs.name) == "string" then
-      item.name = inputs.name
-    else
-      log(debug.traceback())
-      log("Unable to determine a result name")
-      return nil
-    end
+local function matches(a, b)
+  return type(a) == "table" and a.name == b.name and (a.type or item.get_basic_type_simple(a.name)) == b.type
+end
 
-    if inputs.amount and type(inputs.amount) == "number" then
-      item.amount = inputs.amount
-    elseif inputs.amount_min and inputs.amount_max then
-      item.amount_min = inputs.amount_min
-      item.amount_max = inputs.amount_max
-    else
-      log(debug.traceback())
-      log("Unable to determine a result amount")
-      return nil
-    end
+local function fixed(row)
+  return row and row.amount and not row.independent_probability and not row.shared_probability and not row.extra_count_fraction
+end
 
-    -- Factorio 2.1: product probability was renamed to independent_probability (2.0 name still accepted
-    -- as input), shared_probability added.
-    if inputs.independent_probability or inputs.probability then
-      item.independent_probability = inputs.independent_probability or inputs.probability
-    end
-    item.shared_probability = inputs.shared_probability
+function item.combine(first, second)
+  local left, right = item.result(first), item.result(second)
+  if not fixed(left) or not fixed(right) or not matches(left, right) then return nil end
+  local amount = left.amount + right.amount
+  if left.type == "item" and amount > 65535 then return nil end
+  local stats, productivity = left.ignored_by_stats, left.ignored_by_productivity
+  if right.ignored_by_stats then stats = (stats or 0) + right.ignored_by_stats end
+  if right.ignored_by_productivity then productivity = (productivity or 0) + right.ignored_by_productivity end
+  left.amount, left.ignored_by_stats, left.ignored_by_productivity = nil, nil, nil
+  right.amount, right.ignored_by_stats, right.ignored_by_productivity = nil, nil, nil
+  if not table.compare(left, right) then return nil end
+  left.amount, left.ignored_by_stats, left.ignored_by_productivity = amount, stats, productivity
+  return left
+end
 
-    if inputs.type then
-      item.type = inputs.type
-    else
-      item.type = thxbob.lib.item.get_basic_type_simple(item.name)
-    end
-
-    if item.type == "item" then
-      if item.amount then
-        if type(item.amount) ~= "number" or item.amount < 1 then
-          item.amount = 1
-        else
-          item.amount = math.floor(item.amount)
+local function put(list, input, operation)
+  local product = item.result(input)
+  if not product or type(list) ~= "table" then return end
+  for i, current in ipairs(list) do
+    if matches(current, product) then
+      if operation == "new" then return end
+      if operation == "set" then
+        list[i] = product
+        for j = #list, i + 1, -1 do
+          if matches(list[j], product) then table.remove(list, j) end
         end
+        return
       end
-      if item.amount_min then
-        if type(item.amount_min) ~= "number" or item.amount_min < 1 then
-          item.amount_min = 0
-        else
-          item.amount_min = math.floor(item.amount_min)
-        end
-      end
-      if item.amount_max then
-        if type(item.amount_max) ~= "number" or item.amount_max < 1 then
-          item.amount_max = 1
-        else
-          item.amount_max = math.ceil(item.amount_max)
-        end
-      end
+      local combined = fixed(product) and item.combine(current, product)
+      if combined then list[i] = combined; return end
     end
-    if item.type == "fluid" then
-      item.fluidbox_index = inputs.fluidbox_index
-      item.temperature = inputs.temperature
-      item.fluidbox_multiplier = inputs.fluidbox_multiplier
-      item.optional_fluidbox_indexes = inputs.optional_fluidbox_indexes
-    else
-      item.extra_count_fraction = inputs.extra_count_fraction
-      item.percent_spoiled = inputs.percent_spoiled
-      -- Factorio 2.1 item product fields
-      item.always_fresh = inputs.always_fresh
-      item.reset_freshness_on_craft = inputs.reset_freshness_on_craft
-      item.affected_by_quality = inputs.affected_by_quality
-      item.quality_change = inputs.quality_change
-      item.quality_min = inputs.quality_min
-      item.quality_max = inputs.quality_max
-    end
-
-    item.ignored_by_stats = inputs.ignored_by_stats
-    item.ignored_by_productivity = inputs.ignored_by_productivity
-    item.show_details_in_recipe_tooltip = inputs.show_details_in_recipe_tooltip
   end
+  -- Separate rows preserve independent rolls, shared rolls and amount ranges.
+  list[#list + 1] = product
+end
 
-  if
-    type(item.name) == "string"
-    and (type(item.amount) == "number" or (type(item.amount_min) == "number" and type(item.amount_max) == "number"))
-    and (item.independent_probability == nil or type(item.independent_probability) == "number")
-    and (item.type == "item" or item.type == "fluid")
-  then
-    return item
-  else
-    log(debug.traceback())
-    thxbob.lib.error.result(item)
-    return nil
+function item.add(list, input) put(list, input, "add") end
+function item.add_new(list, input) put(list, input, "new") end
+function item.set(list, input) put(list, input, "set") end
+
+function item.remove(list, name)
+  if type(list) ~= "table" or type(name) ~= "string" then
+    thxbob.lib.error.item(name)
+    return
+  end
+  for i = #list, 1, -1 do
+    if type(list[i]) == "table" and list[i].name == name then table.remove(list, i) end
   end
 end
 
-function thxbob.lib.item.result(inputs) --returns a valid result only if the item exists.
-  local item = thxbob.lib.item.result_simple(inputs)
-  if item then
-    return item
-  else
-    if inputs and inputs.name then
-      log(inputs.name)
-    end
-    log(debug.traceback())
-    thxbob.lib.error.result(inputs)
-    return nil
-  end
+local function item_or_fluid(name)
+  if type(name) ~= "string" then thxbob.lib.error.item(name); return nil end
+  return item.find_item(name) or (data.raw.fluid and data.raw.fluid[name])
 end
 
-function thxbob.lib.item.combine(item1_in, item2_in)
-  local item = {}
-  local item1 = thxbob.lib.item.result(item1_in)
-  local item2 = thxbob.lib.item.result(item2_in)
-
-  if item1 and item2 then
-    item.name = item1.name
-    item.type = item1.type
-
-    if item1.amount and item2.amount then
-      item.amount = item1.amount + item2.amount
-    elseif item1.amount_min and item1.amount_max and item2.amount_min and item2.amount_max then
-      item.amount_min = item1.amount_min + item2.amount_min
-      item.amount_max = item1.amount_max + item2.amount_max
-    elseif item1.amount_min and item1.amount_max and item2.amount then
-      item.amount_min = item1.amount_min + item2.amount
-      item.amount_max = item1.amount_max + item2.amount
-    elseif item1.amount and item2.amount_min and item2.amount_max then
-      item.amount_min = item1.amount + item2.amount_min
-      item.amount_max = item1.amount + item2.amount_max
-    end
-
-    local p1, p2 = item1.independent_probability, item2.independent_probability
-    if p1 and p2 then
-      item.independent_probability = (p1 + p2) / 2
-    elseif p1 then
-      item.independent_probability = (p1 + 1) / 2
-    elseif p2 then
-      item.independent_probability = (p2 + 1) / 2
-    end
-
-    if item1.ignored_by_productivity and item2.ignored_by_productivity then
-      item.ignored_by_productivity = item1.ignored_by_productivity + item2.ignored_by_productivity
-    elseif item1.ignored_by_productivity then
-      item.ignored_by_productivity = item1.ignored_by_productivity
-    elseif item2.ignored_by_productivity then
-      item.ignored_by_productivity = item2.ignored_by_productivity
-    end
-
-    if item1.ignored_by_stats and item2.ignored_by_stats then
-      item.ignored_by_stats = item1.ignored_by_stats + item2.ignored_by_stats
-    elseif item1.ignored_by_stats then
-      item.ignored_by_stats = item1.ignored_by_stats
-    elseif item2.ignored_by_stats then
-      item.ignored_by_stats = item2.ignored_by_stats
-    end
-
-    item.fluidbox_index = item1.fluidbox_index or item2.fluidbox_index
-
-    return item
-  else
-    return nil
-  end
+function item.hide(name)
+  local prototype = item_or_fluid(name)
+  if prototype then prototype.hidden = true end
 end
 
-function thxbob.lib.item.add(list, item_in) --increments amount if exists
-  local item = thxbob.lib.item.result(item_in)
-  if type(list) == "table" and item then
-    local addit = true
-    for i, object in pairs(list) do
-      if object.name == item.name then
-        addit = false
-        list[i] = thxbob.lib.item.combine(object, item)
-      end
-    end
-    if addit then
-      table.insert(list, item)
-    end
-  end
+function item.hide_entity(kind, name)
+  local group = data.raw[kind]
+  if group and group[name] then group[name].hidden = true end
 end
 
-function thxbob.lib.item.add_new(list, item_in) --ignores if exists
-  local item = thxbob.lib.item.result(item_in)
-  if type(list) == "table" and item then
-    local addit = true
-    for i, object in pairs(list) do
-      local basic_object = thxbob.lib.item.result(object)
-      if basic_object and item.name == basic_object.name then
-        addit = false
-      end
-    end
-    if addit then
-      table.insert(list, item)
-    end
-  end
-end
-
-function thxbob.lib.item.remove(list, item)
-  if type(list) == "table" and type(item) == "string" then
-    for i, object in ipairs(list) do
-      if object.name == item then
-        table.remove(list, i)
-      end
-    end
-  else
-    log(debug.traceback())
-    thxbob.lib.error.item(item)
-  end
-end
-
-function thxbob.lib.item.set(list, item_in)
-  local item = thxbob.lib.item.result(item_in)
-  if type(list) == "table" and item then
-    local addit = true
-    for i, object in pairs(list) do
-      if object.name == item.name then
-        list[i] = item
-        addit = false
-      end
-    end
-    if addit then
-      table.insert(list, item)
-    end
-  end
-end
-
-function thxbob.lib.item.hide(item_name)
-  if type(item_name) == "string" then
-    local item = data.raw.item[item_name] or data.raw.fluid[item_name]
-    if item then
-      item.hidden = true
-    end
-  else
-    log(debug.traceback())
-    thxbob.lib.error.item(item_name)
-  end
-end
-
-function thxbob.lib.item.hide_entity(type_name, entity_name)
-  if type(type_name) == "string" and type(entity_name) == "string" then
-    local entities = data.raw[type_name]
-    if entities then
-      local entity = entities[entity_name]
-      if entity then
-        entity.hidden = true
-      end
-    end
-  else
-    log(debug.traceback())
-    thxbob.lib.error.item(entity_name)
-  end
-end
-
-function thxbob.lib.item.set_subgroup(item_name, subgroup)
-  if type(item_name) == "string" and type(subgroup) == "string" then
-    local item = data.raw.item[item_name]
-    if item then
-      item.subgroup = subgroup
-    else
-      item = data.raw.fluid[item_name]
-      if item then
-        item.subgroup = subgroup
-      end
-    end
-  else
-    log(debug.traceback())
-    thxbob.lib.error.item(item_name)
-  end
+function item.set_subgroup(name, subgroup)
+  local prototype = item_or_fluid(name)
+  if prototype and type(subgroup) == "string" then prototype.subgroup = subgroup end
 end

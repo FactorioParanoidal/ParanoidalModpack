@@ -292,13 +292,14 @@ data:extend({
 			shift = { 1.00, -0.75 },
 		},
 		vertical_animation = {
-			filename = "__Yuoki__/engines/graphics/entity/energy2/hgen_o_sheet.png",
-			width = 288,
-			height = 288,
-			frame_count = 36,
-			line_length = 6,
-			animation_speed = 1.0,
-			shift = { 1.00, -0.75 },
+			layers = {
+				{filename = "__Yuoki__/engines/graphics/entity/energy2/hgen_o_sheet-gfx-static.png",
+				 width = 288, height = 288, frame_count = 1, line_length = 1, repeat_count = 36,
+				 animation_speed = 1.0, shift = {1, -0.75}},
+				{filename = "__Yuoki__/engines/graphics/entity/energy2/hgen_o_sheet-gfx-animation.png",
+				 width = 61, height = 218, frame_count = 36, line_length = 6,
+				 animation_speed = 1.0, shift = {1 - 30.5/32, -0.75 - 33/32}},
+			},
 		},
 	},
 

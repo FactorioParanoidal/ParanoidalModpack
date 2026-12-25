@@ -1,41 +1,6 @@
 local unitUtils = {}
 require("__base__.prototypes.entity.biter-animations")
 
-local function sprite_load(path, table)
-  local original_shift = table.shift or {0, 0}
-  local multiply_shift = table.multiply_shift or 1
-  local sprite_data = require(path)
-  table.width       = sprite_data.width
-  table.height      = sprite_data.height
-  table.shift       = {sprite_data.shift[1] * multiply_shift + original_shift[1], sprite_data.shift[2] * multiply_shift + original_shift[2]}
-  table.line_length = sprite_data.line_length
-  table.frames      = sprite_data.frames
-
-  if table.frame_index then
-    local column_index = table.frame_index % sprite_data.line_length
-    local row_index = (table.frame_index - column_index) / sprite_data.line_length
-    table.x = column_index * sprite_data.width
-    table.y = row_index * sprite_data.height
-    table.frame_index = nil
-  end
-
-  if sprite_data.filenames then
-    local t = {}
-    for k, v in pairs(sprite_data.filenames) do
-      t[k] = path .. v
-    end
-    table.filenames = t
-    table.lines_per_file = sprite_data.lines_per_file
-  else
-    table.filename = path .. '.png'
-  end
-
-  table.multiply_shift = nil
-
-  return table
-end
-
-
 function unitUtils.spitter_water_reflection(scale)
   return
   {

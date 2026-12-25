@@ -74,27 +74,7 @@ data:extend{
 		type="shortcut",
 		name="mining-patch-planner-shortcut",
 		icon = graphics.."drill-icon-toolbar-white.png",
-		-- icon={
-		-- 	filename=graphics.."drill-icon-toolbar-white.png",
-		-- 	priority = "extra-high-no-scale",
-		-- 	size=32,
-		-- 	flags={"gui-icon"}
-		-- },
 		small_icon = graphics.."drill-icon-toolbar-white.png",
-		-- small_icon={
-		-- 	filename=graphics.."drill-icon-toolbar-white.png",
-		-- 	priority = "extra-high-no-scale",
-		-- 	size=32,
-		-- 	scale=1,
-		-- 	flags={"gui-icon"}
-		-- },
-		-- disabled_small_icon={
-		-- 	filename=graphics.."drill-icon-toolbar-disabled.png",
-		-- 	priority = "extra-high-no-scale",
-		-- 	size=32,
-		-- 	scale=1,
-		-- 	flags={"gui-icon"}
-		-- },
 		order="b[blueprints]-i[miner-planner]",
 		action = "spawn-item",
 		icon_size = 32,

@@ -3,7 +3,6 @@ local SelectionPlanner = {}
 
 SelectionPlanner.name = BPSB.pfx .. "selection-planner"
 SelectionPlanner.pfx = BPSB.pfx .. "sp-"
-local pfxLength = string.len(SelectionPlanner.pfx)
 
 SelectionPlanner.forTiles = SelectionPlanner.pfx .. "tile"
 SelectionPlanner.forEntities = SelectionPlanner.pfx .. "entity"
@@ -16,7 +15,7 @@ SelectionPlanner.forEntities = SelectionPlanner.pfx .. "entity"
 ---@param name string
 ---@return boolean
 function SelectionPlanner.IsSelectionPlanner(name)
-    return string.sub(name, 1, pfxLength) == SelectionPlanner.pfx
+    return name == SelectionPlanner.forTiles or name == SelectionPlanner.forEntities
 end
 
 ---@param player LuaPlayer
@@ -49,14 +48,23 @@ local function SetTilesInArea(surface, area, name)
         SetLabTilesInArea(surface, area)
         return
     end
-    local tiles = {} --[[@as (Tile)[] ]]
-    for x = math.floor(area.left_top.x), math.floor(area.right_bottom.x) do
-        for y = math.floor(area.left_top.y), math.floor(area.right_bottom.y) do
-            table.insert(tiles, { name = name, position = { x, y }})
+    local tiles = {}
+    local x0, y0 = math.floor(area.left_top.x), math.floor(area.left_top.y)
+    local x1, y1 = math.max(x0, math.ceil(area.right_bottom.x) - 1), math.max(y0, math.ceil(area.right_bottom.y) - 1)
+    for x = x0, x1 do
+        for y = y0, y1 do
+            tiles[#tiles + 1] = {name = name, position = {x, y}}
         end
     end
     surface.destroy_decoratives({ area = area })
     surface.set_tiles(tiles, true, true, true, true)
+end
+
+-- MapGenSize accepts numeric values and the named map-generator presets.
+local richness = {none = 0, normal = 1, medium = 1, regular = 1}
+for _, names in ipairs({{"low", "high"}, {"small", "big"}, {"poor", "good"}}) do
+    richness[names[1]], richness[names[2]] = 1 / math.sqrt(2), math.sqrt(2)
+    richness["very-" .. names[1]], richness["very-" .. names[2]] = 0.5, 2
 end
 
 -- Determine how many entities to spawn at each point
@@ -66,35 +74,28 @@ end
 local function GetEntityDensity(prototype, dense)
     local density = 1
     if prototype.type == "resource" then
-        local multiplier = 1
-        if dense then multiplier = 2 end
-        density = multiplier * math.max(
+        local placement = prototype.autoplace_specification
+        density = (dense and 2 or 1) * math.max(
             5000,
-            (prototype.autoplace_specification and prototype.autoplace_specification.placement_density) or 0,
+            placement and placement.placement_density or 0,
             prototype.minimum_resource_amount or 0,
             prototype.normal_resource_amount or 0
         )
         local max_richness = 0
-        for _, planet in pairs(game.planets) do
-            if planet.prototype.map_gen_settings then
-                local autoplace_controls = planet.prototype.map_gen_settings.autoplace_controls
-                if autoplace_controls and autoplace_controls[prototype.name] then
-                    max_richness = math.max(max_richness, autoplace_controls[prototype.name].richness)
-                end
-            end
+        local name, control = prototype.name, placement and placement.control
+        local function consider(map)
+            local controls = map and map.autoplace_controls
+            local entry = controls and (controls[control] or controls[name])
+            if not entry then return end
+            local value = entry.richness
+            max_richness = math.max(max_richness, tonumber(value) or richness[value] or 0)
         end
-        for _, surface in pairs(game.surfaces) do
-            if surface.map_gen_settings then
-                local autoplace_controls = surface.map_gen_settings.autoplace_controls
-                if autoplace_controls and autoplace_controls[prototype.name] then
-                    max_richness = math.max(max_richness, autoplace_controls[prototype.name].richness)
-                end
-            end
-        end
+        for _, planet in pairs(game.planets) do consider(planet.prototype.map_gen_settings) end
+        for _, surface in pairs(game.surfaces) do consider(surface.map_gen_settings) end
         if max_richness <= 0 then max_richness = 1 end
         density = density * max_richness
     end
-    return math.max(1, density)
+    return math.max(1, math.min(4294967295, math.floor(density)))
 end
 
 -- Determine how often to spawn entities
@@ -117,13 +118,18 @@ end
 ---@param area BoundingBox
 ---@param thing ThingWithQuality
 ---@param dense boolean
-local function AddEntitiesInArea(surface, area, thing, dense)
+local function AddEntitiesInArea(surface, area, thing, dense, allowed)
     local prototype = prototypes.entity[thing.name]
     if not prototype then return end
     local density = GetEntityDensity(prototype, dense)
     local spacing = GetEntitySpacing(prototype, dense)
-    for x = area.left_top.x, area.right_bottom.x, spacing.x do
-        for y = area.left_top.y, area.right_bottom.y, spacing.y do
+    local left, top = area.left_top.x, area.left_top.y
+    local width, height = area.right_bottom.x - left, area.right_bottom.y - top
+    for i = 0, math.max(0, math.ceil(width / spacing.x) - 1) do
+        local x = left + i * spacing.x
+        for j = 0, math.max(0, math.ceil(height / spacing.y) - 1) do
+            if not allowed() then return end
+            local y = top + j * spacing.y
             surface.create_entity({
                 name = thing.name,
                 position = { x = x, y = y },
@@ -138,17 +144,18 @@ end
 -- Remove all Entities of a certain type in a certain area
 ---@param surface LuaSurface
 ---@param area BoundingBox
----@param name string
+---@param selection ThingWithQuality
 ---@param more boolean
-local function RemoveEntitiesInArea(surface, area, name, more)
-    local prototype = prototypes.entity[name]
-    if not prototype then return end
-    surface.destroy_decoratives({ area = area })
-    local filters = { area = area }
-    if not more then filters["name"] = name end
-    local entities = surface.find_entities_filtered(filters)
-    for _, entity in pairs(entities) do
-        entity.destroy({ raise_destroy = true })
+local function RemoveEntitiesInArea(surface, area, selection, more, allowed)
+    if not prototypes.entity[selection.name] then return end
+    local filters = {area = area}
+    if more then surface.destroy_decoratives({area = area})
+    else filters.name, filters.quality = selection.name, selection.quality end
+    for _, entity in pairs(surface.find_entities_filtered(filters)) do
+        if not allowed() then return end
+        if entity.valid and entity.surface == surface and God.PrepareRemoval(entity) and allowed() then
+            entity.destroy{raise_destroy = true}
+        end
     end
 end
 
@@ -156,14 +163,18 @@ end
 ---@param element LuaGuiElement
 ---@param player LuaPlayer
 local function GiveSelectionPlannerToPlayer(element, player)
-    if element.type ~= "choose-elem-button" then return false end
+    if element.type ~= "choose-elem-button" or not Lab.GetActorRole(player, player.surface) then return false end
+    if ToggleGUI.FindByName(player, element.name) ~= element then return false end
     if element.elem_value == nil then return false end
-    player.clear_cursor()
+    local tool
     if element.elem_type == "tile" then
-        return player.cursor_stack.set_stack({ name = SelectionPlanner.forTiles })
+        tool = SelectionPlanner.forTiles
     elseif element.elem_type == "entity" or element.elem_type == "entity-with-quality" then
-        return player.cursor_stack.set_stack({ name = SelectionPlanner.forEntities })
+        tool = SelectionPlanner.forEntities
     end
+    if not tool or not player.clear_cursor() then return false end
+    local cursor = player.cursor_stack
+    return cursor ~= nil and cursor.set_stack({ name = tool })
 end
 
 -- Create a Selection Planner when something is chosen from the GUI
@@ -181,6 +192,7 @@ end
 -- Create a Selection Planner when middle-clicking the element
 ---@param event EventData.on_gui_click
 function SelectionPlanner.OnGuiClick(event)
+    if event.button ~= defines.mouse_button_type.middle then return false end
     local element = event.element
     local player = game.players[event.player_index]
     if element.valid and (element.name == ToggleGUI.entitySelectionPlannerGenerator
@@ -194,8 +206,17 @@ end
 ---@param event EventData.on_player_selected_area | EventData.on_player_alt_selected_area | EventData.on_player_reverse_selected_area | EventData.on_player_alt_reverse_selected_area
 function SelectionPlanner.OnAreaSelected(event)
     if not SelectionPlanner.IsSelectionPlanner(event.item) then return false end
-    if not Sandbox.IsSandbox(event.surface) then return false end
     local player = game.players[event.player_index]
+    local surface = event.surface
+    local owner = Lab.Registered(surface)
+    local epoch = owner and owner.orderEpoch
+    -- Building and erasing can synchronously hand control to other mods.
+    -- Never finish a selection for a new owner or for a player who left.
+    local function allowed()
+        return player and player.valid and player.surface == surface and owner and owner.orderEpoch == epoch
+            and Lab.Registered(surface) == owner and Lab.GetActorRole(player, surface)
+    end
+    if not allowed() then return false end
     local alt = event.name == defines.events.on_player_alt_selected_area or event.name == defines.events.on_player_alt_reverse_selected_area
     local reverse = event.name == defines.events.on_player_reverse_selected_area or event.name == defines.events.on_player_alt_reverse_selected_area
     if event.item == SelectionPlanner.forTiles then
@@ -211,9 +232,9 @@ function SelectionPlanner.OnAreaSelected(event)
         local selection = GetSelectedPrototypeNameAndQuality(player, ToggleGUI.entitySelectionPlannerGenerator)
         if not selection then return false end
         if reverse then
-            RemoveEntitiesInArea(event.surface, event.area, selection.name, alt)
+            RemoveEntitiesInArea(surface, event.area, selection, alt, allowed)
         else
-            AddEntitiesInArea(event.surface, event.area, selection, alt)
+            AddEntitiesInArea(surface, event.area, selection, alt, allowed)
         end
         return true
     end

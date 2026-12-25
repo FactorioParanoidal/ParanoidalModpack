@@ -1,4 +1,3 @@
-local tnt = angelsmods.functions.TNT
 local description = { "", { "tips-and-tricks-description.angels-water-processing" } }
 if angelsmods.functions.is_special_vanilla() then
   table.insert(description, { "tips-and-tricks-description.angels-water-processing-vanilla" })

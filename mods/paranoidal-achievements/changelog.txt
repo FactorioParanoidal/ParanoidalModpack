@@ -2,10 +2,36 @@
 Version: 9.0.0
 Date: 2026-11-01
   Compatibility:
+    - The two droid goals also activate with paranoidal-my-droids. Their IDs and owner-fact requirements are unchanged.
     - The four Factorissimo achievements (tardis, factory-in-factory, no-emissions, factory-24-7) and the Milestones preset require Paranoidal-factorissimo-4, the renamed factorissimo-2-notnotmelon.
   Locale:
+    - Clarify that Guard Breaker counts cleared sites, using the existing 56-tile radius around the deposit center.
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - ru: the mod description names the renamed Paranoidal Rampant.
+  Changes:
+    - Removed an unused Milestones comparison helper. Progress thresholds and validation are unchanged.
+    - Page the Milestones editor without limiting export or selection to the visible page. Preserve unavailable targets and handle changes between single and repeatable research.
+    - Advance repeated goals by configured row, compact pending lists in one pass and share historical samples across thresholds. Keep inactive chains while their preset revision is unchanged.
+    - Cache Atlas catalogues, translate names for active searches, and refresh only open views. Invalidate merged-force snapshots and distinguish consumption and exact quality in the chronicle.
   Bugfixes:
+    - Rebind custom trackers once after configuration changes. Isolate invalid owner event IDs, preserve static handlers and ignore malformed deletion counts.
+    - Leave early force, player and surface changes to the initial Milestones sweep until its preset is ready.
+    - Track the uninterrupted turbine observation window separately for each force. Restart unowned legacy windows and merged-force streaks.
+    - Credit World Eraser only for confirmed manual eraser requests when the tool supplies that count. Retain the former trim exclusion for older tool versions.
+    - Restore missing preset rows on force merge and refresh open milestone views after a scripted setting change without a player.
+    - Preserve repeated milestone histories, reject stale time edits, apply typed aliases and sandbox renames before counting, advance manual completions, and compose ordered preset addons consistently.
+    - Count possible fractional products, retain quality badge tint, time full wind from an observed interval and replay an earned personal award for its offline recipient.
+    - Distinguish item and fluid producers when validating achievement targets with the same name.
+    - Keep Atlas record requests, in-flight statistics and translation responses consistent when a player joins; allow the first row in an empty Milestones editor and update its arrow buttons from one list of rows.
+    - Producer checks honor both independent and shared product probability without changing recipes.
+    - Jumper counts only completed Teleporters events when the provider is available, including short and cross-surface jumps.
+    - Quiet Sky tracks the same network across qualifying samples and resets on crashes or an observation gap.
+    - Legendary collection achievements require every available kind in the relevant tier, not a fixed count that may include disabled encounters or be met by old finds of unavailable kinds.
+    - Short Circuit keeps its ID and 1000 threshold, but now tracks hostile units, spawners and worms killed by electric damage regardless of faction. Owner-attributed events reject neutral/friendly targets and sandbox activity; force counters merge and replay normally. The prototype is script-unlocked, so native electric-faction progress is not imported; previously earned client IDs are not deliberately revoked.
+    - Death safety facts and player lifecycle continue while scripted awards are paused; positive death achievements count only enabled intervals. Unverifiable legacy zero-death history cannot earn Immortal; existing counters and earned IDs remain intact.
+    - Restorer consumes committed successful refinement events from ic-more-qualities instead of generic products_finished. Verified repairs have a separate force counter, summed on force merge; the old production counter is retained but not treated as repair evidence.
+    - Rocket trackers reject MIRV ballistic launches and never import the surface-agnostic native rocket total into the ordinary launch counter.
+    - A failing tracker preparation or filter callback discards only that family's staged registrations; other trackers and core lifecycle remain active. Status includes static preparation failures without writes during on_load.
     - The unstuck achievement follows TimedSpawnControl-reforged: both the availability guard and GUI owner check use the renamed mod.
     - Milestone imports and remote presets are normalised before use; malformed entries, non-finite numbers, non-plain tables and non-growing next formulas are rejected. Research levels and their steps must be whole numbers. Provider failures are isolated and removed providers leave no stale local presets.
     - Infinite milestones have a bounded completion budget; deferred backfill continues in later cycles. Research milestones now create subsequent levels too, without duplicate next stages after a manual reset.
@@ -26,22 +52,28 @@ Date: 2026-11-01
     - The "Crane Operator" achievement speaks of loading cranes (ru: погрузочных кранов), as the cranes and their technologies are now named.
     - ru: the "Old-School Dispatcher" achievement names the station controller instead of the Cybersyn combinator.
   Major Features:
+    - Adds the read-only Mastery Atlas: 44 curated families in seven themes, grouped stages, the original Milestones chronicle, page-bounded unbounded production records through the shared statistics cycle, and explicit legacy/native-status limits. Personal search/translations, filters, paging, close/reopen and display changes do not alter shared progression. No old IDs, medals or histories are removed.
+    - Adds six distinct owner-confirmed goals: forecast discovery, a measured working energy district, a useful M-O service cycle, NAN-E memory confirmation, normalization of a defective item and a delivered control-post order. Old IDs and earned maps remain; no retrospective unknown counters are invented.
     - One mod instead of MxlChievements-Reforged 9.1.0 (achievements: MxlChievements by Mxlppxl, More Achievements by LuziferSenpai and the Paranoidal content) and Milestones 9.4.8 (Paranoidal fork of Milestones 1.4.7 by Wiwiweb). Achievement, setting, hotkey, shortcut, sprite, style, command and locale key names are unchanged; the remote interface "milestones" keeps its name.
   Optimizations:
+    - Reuse overlapping entity counts and lab surface classification within one force's count-achievement poll, dropping the snapshot before a possible unlock. Poll order and lab exclusions are unchanged.
+    - Build the milestone file name and JSON only when a recipient has enabled file logging.
+    - Build milestone row wrappers only for the displayed page. The Atlas reuses unfiltered rows and normalizes a search term once per draw; translations still cover the whole result set.
+    - Filter entity type before matching declaration patterns.
+    - Refresh milestone checkboxes from one child list per selection, without counting every selected row to enable buttons. Shift ranges, order and individual player selections are unchanged.
     - Thirteen production achievement series share their existing tier-1 PNG across all three tiers; electric-furnace tiers 2 and 3 share the tier-2 PNG while tier 1 keeps its distinct picture. Removed 27 byte-identical PNG duplicates. Achievement IDs, conditions and appearance are unchanged.
     - Every event is registered once for the milestones and the achievements together; one on_tick handler replaces the on_tick of Milestones, the on_nth_tick(60) of the achievement polls and the on_nth_tick(240) of the delayed milestone messages.
     - The production statistics are read only by the milestones cycle. The "Chemist" achievement (every Angels gas) asks that cycle for the gases it has not seen yet, at most once per 10 minutes, instead of reading every surface itself.
+    - Build the "Chemist" gas catalog with a native recipe product filter instead of reading products from every recipe. The required gases and poll schedule are unchanged.
     - One Blueprint Sandboxes check (sandbox forces and lab surfaces) for both parts.
     - Graphics recompressed: 131 of 134 PNG pixel-identical and smaller, the thumbnail, the spidertron picture and the milestone type icons lossy (1.49 -> 1.30 MB).
   Changes:
+    - Remove the old SpaceX ship milestones; keep the rocket silo and ERP cargo milestones.
     - Atomic Artillery and Tsar Bomba follow paranoidal-true-nukes (2026-11-15): the AtomicArtillery2/Bob/Clowns atomic artillery shells and the Clowns thermonuclear bomb were removed from the build. Atomic Artillery: produce 10 True Nukes atomic artillery shells of any yield (new tracker produced-sum over the shared production statistics). Tsar Bomba: set off a 50 Mt charge in a fusion test site (new tracker test-detonation, remote getDetonationCount of True Nukes, checked every minute). Descriptions in en/ru.
     - The setting "Ticks between each check" (milestones_check_frequency) also sets how often the statistics are read for the achievements; its description says so.
     - The Milestones version migrations are removed: the storage of the new mod name is always created by on_init.
     - Locales: English and Russian only (the other Milestones translations covered only the milestone window).
     - Saves: the storage of the two old mods cannot move to a new mod name and is lost (agreed). Scripted achievement counters start again; milestones are found again on the first load (items already made get an estimated time from the production graphs, research times are unknown, manual edits of the milestone list and times are lost).
   Compatibility:
-    - Paranoidal Space Age branch: two achievements of the true ending (paranoidal-true-ending, 2026-11-11), unlocked for the force by its custom event: "Chapter One" (a platform reaches the solar system edge) and "True Ending" (a platform brings the Ark to the shattered planet). Without the mod they do not exist.
-    - Paranoidal Space Age branch: with paranoidal-space-age-filter and Space Age the milestone presets and addons treat Space Age and Spidertron Patrols as absent, so the milestone window is the same as in the build without Space Age (the Quality group is there, no Space Age preset, no Spidertron Patrols group).
-    - Paranoidal Space Age branch: no optional dependency on space-age, so with Space Age enabled the mod loads in the same order as without it; paranoidal-space-age-filter hides the expansion from it in any case.
     - flib 0.17 no longer copies the Lua table functions into flib_table: the flib table module is required as flib_table, so table.insert, table.remove, table.sort and table.concat are the standard Lua functions.
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.

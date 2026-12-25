@@ -1,46 +1,20 @@
--- odebere nadbytecny vyzkumy, protoze nove kvality upravi cely system kvalit
-
--- Paranoidal: effects of type "nothing" (e.g. the research evolution note) do not keep a research
--- useful. Such researches are hidden instead of deleted: other mods may still reference them.
-local function only_notes(effects)
-  for _, effect in pairs(effects or {}) do
-    if effect.type ~= "nothing" then return false end
-  end
-  return true
-end
-local function hide_if_useless(name)
+-- The shared pass in data-final-fixes removes unlock-quality effects without
+-- mutating arrays owned by other technologies. A legacy tier with no unlocks
+-- left at entry can already be empty or contain just an evolution note.
+-- Hide it rather than deleting an ID that a prerequisite or save can reference.
+for _, name in ipairs({"legendary-quality", "epic-quality"}) do
   local technology = data.raw.technology[name]
-  if technology and only_notes(technology.effects) then
-    technology.hidden = true
-    technology.enabled = false
-  end
-end
-
-if data.raw.technology["legendary-quality"] then
-  for i = #data.raw.technology["legendary-quality"].effects, 1, -1 do
-    effect = data.raw.technology["legendary-quality"].effects[i]
-    if effect.type == "unlock-quality" then
-      table.remove(data.raw.technology["legendary-quality"].effects, i)
+  if technology then
+    local useful = false
+    for _, effect in ipairs(technology.effects or {}) do
+      if effect.type ~= "nothing" and effect.type ~= "unlock-quality" then
+        useful = true
+        break
+      end
+    end
+    if not useful then
+      technology.hidden = true
+      technology.enabled = false
     end
   end
-
-  if next(data.raw.technology["legendary-quality"].effects) == nil then
-    data.raw.technology["legendary-quality"] = nil
-  end
 end
-
-if data.raw.technology["epic-quality"] then
-  for i = #data.raw.technology["epic-quality"].effects, 1, -1 do
-    effect = data.raw.technology["epic-quality"].effects[i]
-    if effect.type == "unlock-quality" and effect.quality == "epic" then
-      table.remove(data.raw.technology["epic-quality"].effects, i)
-    end
-  end
-
-  if next(data.raw.technology["epic-quality"].effects) == nil and not data.raw.technology["legendary"] then
-    data.raw.technology["epic-quality"] = nil
-  end
-end
-
-hide_if_useless("legendary-quality")
-hide_if_useless("epic-quality")

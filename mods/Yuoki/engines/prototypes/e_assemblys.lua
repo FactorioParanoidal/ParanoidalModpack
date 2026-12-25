@@ -38,8 +38,7 @@ if mods["space-age"] then
 	}
 end
 
--- Lets make sure C1 Factory is next replace after Assembling Machine 3
-data.raw["assembling-machine"]["assembling-machine-3"].next_upgrade = "ye_fassembly1"
+-- C1 starts the separate yuoki-fabricator upgrade chain (paranoidal/fabrication).
 
 data:extend({
 
@@ -321,7 +320,6 @@ data:extend({
 		},
 		energy_usage = "700kW",
 		ingredient_count = 6,
-		--module_specification = { module_slots = 0,},
 		--allowed_effects = {"consumption", "speed", "productivity", "pollution"},
 		order = "a0",
 		subgroup = "y_ultimate_products",

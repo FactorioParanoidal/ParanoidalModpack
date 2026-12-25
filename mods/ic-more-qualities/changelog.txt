@@ -1,20 +1,72 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.1.5
-  Locale:
-    - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
-    - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
-    - Russian hardcoded player-facing text: 15 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026. 10. 14
   Changes:
+    - Report refused mode changes and incomplete fluid restoration to the player pasting settings or placing a machine, as in the mode panel. Never retry an already applied change.
+    - Reconcile mode fluids only after accounting for previously empty or unexpectedly fuller storages. Transfer the running craft and mode before reopening viewers, without displacing a newly opened window.
+    - Keep a partially completed craft's decision through a pause. Carry a matching clone's decision against its own product counter. Wake newly opened machines and retire merged forces' cached warnings and levels.
+    - Exclude dormant hidden recipes from the starting set while retaining fixed production routes. Attach drill penalties only to classified items without sharing their tooltip lists.
+    - Derive blocking ingredients from live product rows without rebuilding whole bills. Apply the recycling time floor only to short cycles.
+    - Define both construction bills before recycling and add the workshop and control post unlocks at Burner mechanics, with a fallback for games without that technology.
+    - Keep unrelated research effects and their shared lists intact when retiring quality unlocks. Separate recycling from normal production in the ingredient rules.
+  Optimizations:
+    - Index entity names once per silhouette build and reuse direction comparisons. Restrict placement lists to crafting machines and parse base power once per twin pair.
+    - Share circuit layouts and sample connector availability once per workshop or post visit. Reuse readings within an idle workshop check.
+    - Read force indices directly and skip crafting-state queries for unwatched recipes without outstanding decisions outside recyclers.
+    - Removed unused local GUI helpers for stretching widgets and sorting qualities.
+    - Build panel pages on first access, share each team's sorted machine lists during a refresh and resize the panel and cost breakdown with the display. Discard old force views on team change.
+    - Track connected viewers between window changes for the 10/60 tick refreshes. Ignore hidden or foreign roots and retire the expansion windows and their input handlers when defects are disabled.
+    - Bound the reusable timer bucket pool and skip the automation context for stale deadlines.
+    - Reuse open frames during quality panel refreshes and read the viewer's force once when listing control post orders.
+    - Select the highest eligible batch during the post's existing inventory walk. Page long lists of workshops and orders; keep a viewer's unconfirmed quantity separate from the shared order.
+    - Keep earlier machine deadlines when waking crafters after research loss; share chunk discovery with defect silhouettes.
+    - Propagate science gates through technology children and payloads. Skip category scans on fixed machines and the white recipe pass when quality is unrestricted.
+  Bugfixes:
+    - Retry protected mode reversions, reject ambiguous fluid segment mappings and keep an in-flight craft's weaker origin across mode changes.
+    - Handle zero-chance placeholders and fractional item returns consistently. Account for ordinary recipes on mixed recyclers and blocked furnaces.
+    - Keep category filters separate from allowed effects and preserve machine-specific defect energy multipliers.
+    - Close a finished post to new input immediately. Rebind cloned helpers, keep partial refund wear with its lot and drain partly used repair packs first.
+    - Follow platform construction, force merges and blueprint fallback stacks. Refresh open controls when another viewer changes the order.
+    - Skip mode twin and beacon surface searches when no such entities exist; still migrate and rebuild the scheduler on configuration changes.
+    - Rebuild defect silhouettes in one search per surface instead of one per grade, retaining grade and smoke order.
+  Graphics:
+    - Paranoidal: use a compact motion sheet for the refining workshop, retaining its intact preview.
+    - Paranoidal: use the intact frame of a split Angel machine body for one defect silhouette instead of collecting the two animation layers separately.
+    - Paranoidal: Recompress one PNG losslessly.
+  Locale:
+    - Each quality-control technology lists its own change to random defects and distinguishes them from defects inherited from ingredients.
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
+    - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
+    - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
+    - Russian hardcoded player-facing text: 15 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
+  Changes:
+    - Paranoidal: drop the retired KS Power turbine's defect exception; all three Wind Turbines Reforged tiers remain exempt.
     - Flow Control cursor fittings (elbows, T-junctions and straight pipes chosen with R, mod-data "flow-control-cursor") are materials like the ordinary pipe they alias: no defect rolls and no defect-look silhouettes for them. The public pipe-straight, pipe-elbow and pipe-junction items stay exempt finished products.
     - Reused the identical base PNGs of quality-control research 7 and 9 for levels 8 and 10; removed two duplicate files, preserving separate technologies and their level-marker layers.
     - Paranoidal packaging: moved standalone regression fixtures and their mocks out of the distributed mod into the local test collection.
     - Clarified precise production-mode tooltips: the mode prevents new defects but does not repair defective ingredients; the refinement workshop does that.
   Bugfixes:
+    - Supply the actual workshop and post bills before Recycler runs. Link construction before defect classification and leave Paranoidal's rebuilt reverse recipes in place.
+    - Use exact recycling categories for the research gate, refinement costs and recycler exclusion. Isolate shared technology effects when removing quality unlocks.
+    - Keep the source position, force, surface and fast-replace group when a production-mode twin is replaced. Expose the exact replacement of a newly built burner to Autofill. Flush completed workshop jobs before platform mining.
+    - QueueToFrontLimited can move a craft to the front with defects switched off; a conflicting active accounting transaction still refuses the reorder.
+    - A negative dynamic upgrade bonus can reduce a tier's chance to zero, but never below zero; the first-roll multiplier is unchanged.
+    - Respect the individual minimum yield when draining infinite tiles. Read fluid-powered drill emissions for the existing defect pollution surcharge.
+    - Ordinary crafting cancellations apply defects to the actual return before the engine merges or spills it. When a return splits into several grades, the extra stacks are delivered from a private receipt; no same-name stock is searched. Queue re-admission retains its separate surplus accounting.
+    - Control posts keep a blocked quality roll for the next attempt. An unnumbered full stack can pay for its own same-grade result. A partially consumed stack with an item number is not reconstructed; if no other slot can take the result, the post waits without consuming inputs or material.
+    - Public get_refinement_completed_event reports a completed successful improvement from a defect quality, with item, source/target quality, amount, force and surface. Furnace and partly-used-item paths report only committed results, never pass/reset/failure or an unfinished roll; native mining/death flush a finished furnace attempt before removal. Existing repair costs, outcomes and timing are unchanged.
+    - Workshop resource warnings refresh during sustained starvation through the existing scheduler, honor personal opt-out, and remove only the workshop-resource icon on recovery. Refinement, item quality, resource costs and timing are unchanged.
     - Preserve fluid amount and temperature when changing production modes in Factorio 2.1, including connected fluid networks; restore each shared segment once without duplicating fluid left in pipes.
     - Reject production-mode changes on script-protected unminable machines before fast replacement and show an explanatory message, keeping their protection and mode record intact.
-    - QueueToFrontLimited integration: exclude reconsumed cancellation returns from deferred defect rolls, without damaging spare items; actual leftovers and ordinary cancellations retain their rolls. Added same-tick begin/end_queue_reorder remote functions.
+    - QueueToFrontLimited integration: ordinary limit rejections roll on the actual return. A genuine reorder rolls at most its confirmed normal-surplus count from matching stock; fully re-admitted crafts cause no extra roll. Split results are backed by a private inventory before the source count changes.
+    - Loads the workshop's split animation and intact reference frame without the optional pack.
+    - Checks active quality clamps after speed changes and evaluates new machine crafts against their live force.
+    - Restores the 20-tick defective-building smoke cadence even in small registries.
+    - Settles scripted workshop work at the preceding power sample, and holds paid output attempts while paused.
+    - Reanchors workshop and post helpers on accepted moves; only a compatible replacement can claim temporary settings.
+    - Rechecks moving output targets and excludes the processing fee itself from selectable orders.
   Features:
+    - Publishes get_order_completed_event only after the final accepted copies of a specific-quality control-post order reach its output. State advances before callbacks; cancelled, empty and blocked orders do not qualify. Costs, timing and quality are unchanged.
     - Look of defective buildings: a defective building is always darker than a standard one, brightness 75% / 65% / 55% / 45% / 35% at -1 ... -5, with a warm rust cast growing with the grade (luminance kept), and dark smoke while working: buildings with their own smoke (furnaces, burner drills, boilers, steam engines) add it at their chimney, other machines, labs and generators puff from the top with a chance of grade/5; the smoke is blended from the base smoke into the train smoke (50 / 70 / 85 / 94%), -5 is an exact copy of train-smoke; 1-3 smokes per look, one look per building every 20 ticks. Standard and positive quality are unchanged.
     - Look of defective buildings: no soot stains (they stayed as a static dark spot next to an idle building, user observation 2026-11-04). A save with the stains redraws its defective buildings once without them.
     - At data load every building whose item can be defective gets a sprite per direction from the first frame of its body graphics (no shadows, lights, glows, masks, ground integration); control draws it over the building with a premultiplied tint (render objects attached to the building, destroyed with it; drawn on build, robot build, script build/revive, clone, rotation, flip and production mode switch; all redrawn at a configuration change). Buildings whose layers overlap use only the layers of prototypes/defect-look-layers.lua, generated from the layer pixels outside the mod, so that no pixel is darkened twice. Radars, walls, gates, rocket silos, vehicles and units have no silhouette. 110 buildings, 179 sprites in the Paranoidal build. Temporary map setting "Defect look: darkening layer" (building layer / above buildings) for the visual check. Engine check test-runs/ic-look-smoke3-20261104: silhouettes per direction, mode twin, brightness and rust cast per grade, smoke prototypes (-5 equals train-smoke), no look for standard and positive quality, objects destroyed with the building, working defective furnace and burner drill with the smoke list.
@@ -83,6 +135,8 @@ Date: 2026. 10. 14
     - Drills, pumpjacks and their items show "Deposit drain (by quality)" with the actual percent per quality (tooltip; Factoriopedia on the item), since the engine line shows only the standard part.
     - info.json: the English description no longer mentions production losses or says that the extension is not verified in the engine.
   Optimizations:
+    - Propagate ingredient exclusions through recipes waiting on newly excluded products, rather than rescanning every recipe.
+    - Paranoidal: use the same eligibility check for explicit machine wakes and initial scheduling, without querying the entity twice.
     - A machine in a production mode needs no scheduler looks after quality control 10 and one per operation before it (was a look every few ticks to rewind its progress, about 110 per flawless operation), plus one beacon check every 1.5 s.
     - Refinement workshop: looked at every 30 ticks while an attempt runs (more often while its progress is slowed by a mode or low power, so the furnace bar runs at most 3% ahead), one tick before the engine can complete an attempt and every 30 ticks while idle (was every 3 and 6 ticks); its inventories and full power are kept on the record. An item put into an idle workshop waits up to half a second before the workshop takes it; circuit commands and returning power are seen within half a second.
     - Control post: an idle, paused or finished post without circuit control and without items is not looked at until start, pause, cancel, a new order or new settings wake it; an active empty post looks every 10 ticks (was 5).
@@ -108,7 +162,7 @@ Date: 2026. 10. 14
     - Refinement workshop modes: I. Normal (as before), II. Precise (5 times the attempt time, the same repair packs and power, +2 grades for sure), III. Flawless (20 times the time, the same packs, standard quality for sure); never above standard. Selected in the "Refinement" panel with a table like the production mode window; applies from the next attempt; copied with the other workshop settings (copy-paste, blueprints, replacement, rebuilt ghosts). Older workshops get mode I. Mode attempts are counted separately in the refinement statistics and do not enter the 90% success check.
     - The production mode and refinement panels can be collapsed with a close button in their title into a blue square button with the icon of the selected mode (standard quality icon, hourglass, crosshair); clicking it expands the panel. Expanded by default; the state is kept per player, separately for machines and for the workshop.
   Bugfixes:
-    - Green-science gate: rocket launch products belong to the era of the launched item, so a space science pack from a satellite (and satellite data from an observation satellite) made only after logistic-science-pack stays without defects even when no ordinary recipe makes it. Before, such packs were standard only while some other after-gate recipe produced them (Space Age branch: the build without SpaceX hides the telescope recipes).
+    - Green-science gate: rocket launch products belong to the era of the launched item, so a space science pack from a satellite (and satellite data from an observation satellite) made only after logistic-science-pack stays without defects even when no ordinary recipe makes it. Before, such packs were standard only while some other after-gate recipe produced them (the build without SpaceX hides the telescope recipes).
     - Refinement recipes of the workshop (ic-refine-item-<item>) are named "<item> (refinement)" instead of "Unknown key: recipe-name.ic-refine-item-...": the engine did not take the name from main_product. The item name follows the engine order: own localised_name, item-name, then the placed entity, equipment or tile.
     - Production mode window: the third column (III) was cut off on the right: the window was capped at 420 pixels, and the real time and power values ("28.6 sec", "9.62 MW") with the Russian row names no longer fit. The window has no width cap now and follows its table; the columns I-III are at least 64 pixels wide with right-aligned values, so the numbers stand under each other and the columns do not jump when the values change. The refinement workshop and control post windows keep the cap.
     - Paranoidal: the drill item tooltip showed the defect resource drain line twice: the item tooltip also shows the fields of its drill. The item copy is now shown only in Factoriopedia, the drill copy only in tooltips.
@@ -201,13 +255,13 @@ Date: 2026. 10. 10
 Version: 1.0.5
 Date: 2024. 12. 20
   Changes:
-	- Added RU translation
+    - Added RU translation
 ---------------------------------------------------------------------------------------------------
 Version: 1.0.4
 Date: 2024. 12. 05
   Changes:
     - Added optional mod for Tweaks (contains additional module quality options)
-	- New configuration where it is possible to unlock the first qualities earlier than in the oil phase
+    - New configuration where it is possible to unlock the first qualities earlier than in the oil phase
 ---------------------------------------------------------------------------------------------------
 Version: 1.0.3
 Date: 2024. 11. 30

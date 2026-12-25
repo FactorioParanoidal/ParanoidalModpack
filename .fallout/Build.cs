@@ -9,18 +9,13 @@ using FactorioParanoidal.FactorioMods.Mods;
 using FactorioParanoidal.ModSettingsDat;
 using Fallout.Common;
 using Fallout.Common.Git;
-using Fallout.Common.IO;
+using ModDescriptions;
 using Serilog;
 using JsonSerializer = System.Text.Json.JsonSerializer;
 
 [SuppressMessage("ReSharper", "AllUnderscoreLocalParameterName")]
 partial class Build : FalloutBuild
 {
-    /// Support plugins are available for:
-    ///   - JetBrains ReSharper        https://nuke.build/resharper
-    ///   - JetBrains Rider            https://nuke.build/rider
-    ///   - Microsoft VisualStudio     https://nuke.build/visualstudio
-    ///   - Microsoft VSCode           https://nuke.build/vscode
     public static int Main() => Execute<Build>(x => x.PrintInfo);
 
     [GitRepository] GitRepository GitRepo = null!;
@@ -50,8 +45,8 @@ partial class Build : FalloutBuild
             Log.Information("{Path} successfully parsed", modSettingsDatPath);
 
             Log.Information("Opening {Path} file to write JSON", modSettingsJsonPath);
-            await using var jsonFileStream = File.Open(modSettingsJsonPath, FileMode.Create, FileAccess.Write);
-            await JsonSerializer.SerializeAsync(jsonFileStream, modSettings, SerializerOptions);
+            await OutputFiles.ReplaceFileAsync(modSettingsJsonPath,
+                stream => JsonSerializer.SerializeAsync(stream, modSettings, SerializerOptions));
             Log.Information("{Path} successfully written", modSettingsJsonPath);
         });
 
@@ -68,12 +63,16 @@ partial class Build : FalloutBuild
 
             Log.Information("Starting reading {Path}", modSettingsJsonPath);
             await using var jsonFileStream = File.OpenRead(modSettingsJsonPath);
-            var modSettings = await JsonSerializer.DeserializeAsync<ModSettings>(jsonFileStream, SerializerOptions);
+            var modSettings = await JsonSerializer.DeserializeAsync<ModSettings>(jsonFileStream, SerializerOptions)
+                              ?? throw new InvalidDataException("Mod settings JSON cannot be null");
             Log.Information("{Path} successfully parsed", modSettingsJsonPath);
 
-            Log.Information("Opening {Path} file to write JSON", modSettingsDatPath);
-            await using var datFileStream = File.Open(modSettingsDatPath, FileMode.Create, FileAccess.Write);
-            ModSettingsConverter.Serialize(modSettings!, datFileStream);
+            Log.Information("Writing binary settings to {Path}", modSettingsDatPath);
+            await OutputFiles.ReplaceFileAsync(modSettingsDatPath, stream =>
+            {
+                ModSettingsConverter.Serialize(modSettings, stream);
+                return Task.CompletedTask;
+            });
             Log.Information("{Path} successfully written", modSettingsDatPath);
         });
 
@@ -81,66 +80,67 @@ partial class Build : FalloutBuild
         .Executes(async () =>
         {
             var targetDirectory = RootDirectory / "zipped-mods";
-            targetDirectory.CreateOrCleanDirectory();
-
             var modsDirectory = RootDirectory / "mods";
-            Log.Information("Discovering mods in {TargetDirectory}", targetDirectory);
+            Log.Information("Discovering mods in {ModsDirectory}", modsDirectory);
             var modpack = await FactorioModpack.LoadFromDirectory(modsDirectory);
-            Log.Information("Discovered {Count} mods", modpack.Mods.Count);
-
-            Log.Information("Zipping mods to {TargetDirectory}", targetDirectory);
-            Parallel.ForEach(modpack.Mods.OfType<FolderFactorioMod>(), (mod, _) =>
+            var archives = modpack.Mods.OfType<FolderFactorioMod>().ToDictionary(
+                mod => $"{OutputFiles.ModName(mod.Info.Name)}_{mod.Info.Version}.zip", StringComparer.OrdinalIgnoreCase);
+            if (archives.Count == 0) throw new InvalidOperationException("No folder mods to package");
+            Log.Information("Zipping {Count} mods to {TargetDirectory}", archives.Count, targetDirectory);
+            OutputFiles.BuildDirectory(targetDirectory, staging =>
             {
-                var modZipPath = targetDirectory / $"{mod.Info.Name}_{mod.Info.Version}.zip";
-                Log.Information("Started zipping {ModName} to {ModZipPath}", mod.Info.Name, modZipPath);
-                Zip(modZipPath, mod.Directory);
+                Parallel.ForEach(archives, archive =>
+                    ModFiles.Zip(Path.Combine(staging, archive.Key), archive.Value.Directory));
             });
+        });
+
+    Target CheckModDescriptions => _ => _
+        .Description("Checks the complete inventory against the description catalogue without a portal request")
+        .Executes(() =>
+        {
+            var mods = ModDescriptionsChecker.Check(RootDirectory, requireComplete: true);
+            Log.Information("Verified descriptions for {Count} mods", mods.Count);
         });
 
     Target PrepareHeadless => _ => _
         .Unlisted()
-        .Executes(async () =>
-        {
-            if (!OperatingSystem.IsLinux())
-            {
-                Log.Warning("Seems like you are running on non-linux os");
-                Log.Warning("Factorio headless server will only available for linux!");
-            }
-
-            var paranoidalMod = await FolderFactorioMod.LoadFromDirectory(RootDirectory / "mods" / "zzzparanoidal");
-            var requiredFactorioVersion = paranoidalMod.GetBaseGameRequiredVersion();
-
-            await FactorioLauncher.DownloadFactorioIfRequired(AbsolutePath.Create("factorio_headless"),
-                requiredFactorioVersion, "headless", "linux64");
-
-            Log.Information("Factorio {RequiredVersion} server downloaded!", requiredFactorioVersion);
-        });
+        .Executes((Func<Task>)(() => RunFactorioAsync(withMods: false)));
 
     Target EnsureLaunchability => _ => _
-        .Unlisted()
-        .DependsOn(PrepareHeadless)
-        .Executes(async () =>
+        .Description("Checks headless Factorio, then verifies InGame, owned UDP and the loaded mod set")
+        .Executes((Func<Task>)(() => RunFactorioAsync(withMods: true)));
+
+    private async Task RunFactorioAsync(bool withMods)
+    {
+        var mods = RootDirectory / "mods";
+        var core = await FolderFactorioMod.LoadFromDirectory(mods / "zzzparanoidal");
+        var engine = core.GetBaseGameRequiredVersion().ToString(3);
+        var cache = RootDirectory / "factorio_headless";
+        if (!withMods)
         {
-            var paranoidalMod = await FolderFactorioMod.LoadFromDirectory(RootDirectory / "mods" / "zzzparanoidal");
-            var requiredFactorioVersion = paranoidalMod.GetBaseGameRequiredVersion();
-            var factorioServerLocation = AbsolutePath.Create("factorio_headless") / requiredFactorioVersion.ToString(3);
+            await FactorioLauncher.PrepareAsync(cache, engine);
+            return;
+        }
 
-            var disabledMods = paranoidalMod.Info.Dependencies?
-                .Where(dependency => dependency.IsIncompatible)
-                .Select(dependency => new FactorioModListItem { Name = dependency.Name, Enabled = false })
-                .ToArray() ?? [];
-            var factorioModList = new FactorioModList { Mods = disabledMods };
-            var modListContent = JsonSerializer.Serialize(factorioModList);
-            Log.Information("Generating mod-list.json that exclude unsupported mods {UnsupportedMods}",
-                disabledMods.Select(m => m.Name));
-            File.WriteAllText(RootDirectory / "mods" / "mod-list.json", modListContent);
-
-            Log.Information("Testing PARANOIDAL launchability");
-            if (!await FactorioLauncher.EnsureFactorioServerCanLaunch(factorioServerLocation, RootDirectory / "mods"))
-            {
-                throw new Exception("Factorio launchability check failed. Check log for details.");
-            }
-        });
+        // Reject a contradictory profile before a download or a subprocess.
+        var ci = Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true";
+        var names = ci ? ModDescriptionsChecker.Check(RootDirectory, requireComplete: true)
+            : ModDescriptionsChecker.Inventory(mods);
+        var branch = Environment.GetEnvironmentVariable("GITHUB_HEAD_REF");
+        if (string.IsNullOrEmpty(branch)) branch = Environment.GetEnvironmentVariable("GITHUB_REF_NAME");
+        var spaceAge = SmokeEvidence.ExpectSpaceAge(branch, names);
+        var disabled = core.Info.Dependencies?.Where(d => d.IsIncompatible)
+            .Select(d => new FactorioModListItem { Name = d.Name, Enabled = false }).ToArray() ?? [];
+        var forbidsSpaceAge = disabled.Any(x => x.Name == "space-age");
+        if (spaceAge == forbidsSpaceAge)
+            throw new InvalidDataException("Space Age branch target conflicts with zzzparanoidal dependencies");
+        var list = JsonSerializer.Serialize(new FactorioModList { Mods = disabled });
+        Log.Information("Expecting {Count} packaged mods, Space Age: {SpaceAge}", names.Count, spaceAge);
+        var cachedSmoke = ci && Environment.GetEnvironmentVariable("FACTORIO_CI_VALIDATED_CACHE") == "true";
+        var location = await FactorioLauncher.PrepareAsync(cache, engine, cachedSmoke);
+        await FactorioLauncher.RunAsync(location, engine,
+            new FactorioLauncher.Modpack(mods, list, names, spaceAge, core.Info.Version.ToString()));
+    }
 
     Target NormalizeModFolderNames => _ => _
         .Executes(async () =>
@@ -152,9 +152,9 @@ partial class Build : FalloutBuild
                 var directoryName = Path.GetFileName(factorioMod.Directory);
                 if (directoryName != factorioMod.Info.Name)
                 {
-                    Log.Information("Moving {OldPath} to {NewPath}", factorioMod.Directory,
-                        modsDirectory / factorioMod.Info.Name);
-                    Directory.Move(factorioMod.Directory, modsDirectory / factorioMod.Info.Name);
+                    var destination = modsDirectory / OutputFiles.ModName(factorioMod.Info.Name);
+                    Log.Information("Moving {OldPath} to {NewPath}", factorioMod.Directory, destination);
+                    Directory.Move(factorioMod.Directory, destination);
                 }
             }
         });

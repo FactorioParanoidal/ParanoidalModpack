@@ -1,5 +1,7 @@
 -- Extended Angels adds a Bob technology disabled by Angels Smelting.
 -- Remove only the agreed stale edges; preserve all other prerequisites.
+local zinc = data.raw.technology["bob-zinc-processing"]
+if zinc and not zinc.hidden and zinc.enabled ~= false then return end
 for _, name in ipairs({
 	"angels-bio-farm-3",
 	"angels-water-washing-3",
@@ -7,10 +9,6 @@ for _, name in ipairs({
 }) do
 	local technology = data.raw.technology[name]
 	if technology and technology.prerequisites then
-		for index = #technology.prerequisites, 1, -1 do
-			if technology.prerequisites[index] == "bob-zinc-processing" then
-				table.remove(technology.prerequisites, index)
-			end
-		end
+		bobmods.lib.tech.remove_prerequisite(name, "bob-zinc-processing")
 	end
 end

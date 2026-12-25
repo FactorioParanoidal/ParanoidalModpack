@@ -1,87 +1,19 @@
---[[
-B1: E = 0.5, T =  165, P =  1800kW
-B2: E = 0.6, T =  315, P =  3600kW
-B3: E = 0.7, T =  465, P =  5400kW
-B4: E = 0.8, T =  615, P =  7200kW
-B5: E = 0.9, T =  765, P =  9000kW
-]]
---
-
-if settings.startup["bobmods-power-steam"].value == true then
-  data.raw.boiler["boiler"].fast_replaceable_group = "boiler"
-
-  data:extend({
-    util.merge({
-      data.raw.boiler["boiler"],
-      {
-        name = "bob-boiler-2",
-        icon = "__base__/graphics/icons/boiler.png",
-        localised_description = { "entity-description.boiler" },
-        icon_size = 64,
-        minable = { mining_time = 0.5, result = "bob-boiler-2" },
-        next_upgrade = "bob-boiler-3",
-        max_health = 250,
-        target_temperature = 315,
-        energy_consumption = "3.6MW",
-        energy_source = {
-          emissions_per_minute = { pollution = 30 },
-        },
-      },
-    }),
-
-    util.merge({
-      data.raw.boiler["boiler"],
-      {
-        name = "bob-boiler-3",
-        icon = "__base__/graphics/icons/boiler.png",
-        localised_description = { "entity-description.boiler" },
-        icon_size = 64,
-        minable = { mining_time = 0.5, result = "bob-boiler-3" },
-        next_upgrade = "bob-boiler-4",
-        max_health = 300,
-        target_temperature = 465,
-        energy_consumption = "5.4MW",
-        energy_source = {
-          emissions_per_minute = { pollution = 22.5 },
-        },
-      },
-    }),
-
-    util.merge({
-      data.raw.boiler["boiler"],
-      {
-        name = "bob-boiler-4",
-        icon = "__base__/graphics/icons/boiler.png",
-        localised_description = { "entity-description.boiler" },
-        icon_size = 64,
-        minable = { mining_time = 0.5, result = "bob-boiler-4" },
-        next_upgrade = "bob-boiler-5",
-        max_health = 350,
-        target_temperature = 615,
-        energy_consumption = "7.2MW",
-        energy_source = {
-          emissions_per_minute = { pollution = 15 },
-        },
-      },
-    }),
-
-    util.merge({
-      data.raw.boiler["boiler"],
-      {
-        name = "bob-boiler-5",
-        icon = "__base__/graphics/icons/boiler.png",
-        localised_description = { "entity-description.boiler" },
-        icon_size = 64,
-        minable = { mining_time = 0.5, result = "bob-boiler-5" },
-        max_health = 400,
-        target_temperature = 765,
-        energy_consumption = "9MW",
-        energy_source = {
-          emissions_per_minute = { pollution = 9.375 },
-        },
-      },
-    }),
-  })
-
-  data.raw.boiler["boiler"].next_upgrade = "bob-boiler-2" -- After as not to be part of the inherit
-end
+if not settings.startup["bobmods-power-steam"].value then return end
+local steam = require("prototypes.steam-series")
+local base = data.raw.boiler.boiler
+base.fast_replaceable_group = "boiler"
+-- Health, input power, pollution per minute. The pack assigns effectivity
+-- independently in its own final fixes, after these prototypes exist.
+local specs = {
+  [2] = {250, "3.6MW", 30}, [3] = {300, "5.4MW", 22.5},
+  [4] = {350, "7.2MW", 15}, [5] = {400, "9MW", 9.375},
+}
+steam.machines(base, steam.boilers, 0, function(entity, tier)
+  local spec = specs[tier]
+  entity.icon, entity.icon_size = "__base__/graphics/icons/boiler.png", 64
+  entity.localised_description = {"entity-description.boiler"}
+  entity.max_health, entity.energy_consumption = spec[1], spec[2]
+  local emissions = entity.energy_source.emissions_per_minute or {}
+  emissions.pollution = spec[3]
+  entity.energy_source.emissions_per_minute = emissions
+end)

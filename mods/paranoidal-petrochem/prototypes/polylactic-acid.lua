@@ -1,14 +1,5 @@
----Lactic acid (PLA bioplastic), bacterial fermentation of fermentation base
----then process lactic acid to PLA-check path for this... pretty sure esterification, meaning water extraction will be big, needs to be done under a low pH (suggest acid synthesis).
---
---[[THINGS TO ADD:
-bacterial-growth-seed - may look at puffer options here, ideally i would like an alien orb, but a puffer should work well (this whole process relies on the bioprocessing mod anyway)
-fermentation broth needs to contain ammonia, possibly do an intermediate step
-
-]]
---Recipe
---Bacterial-fermentation
---this process works best with wheaton due to the need for soil in that crop, primdeadadelion leaves excess compost :(
+-- A first culture is made from compost and raw broth. The faster route
+-- recirculates ten seeds and consumes part of the resulting lactic acid.
 if data.raw.item["angels-temperate-garden"] then
   data:extend(
     {
@@ -98,19 +89,13 @@ if data.raw.item["angels-temperate-garden"] then
         energy_required = 20,
         ingredients = {
           { type = "fluid", name = "angels-liquid-fermentation-raw", amount = 100 },
-          --added in 0.0.29 at 200 to offset dropping lactic acid requirement drop
-          --dropped requirement from 200-100 in 0.0.30
           { type = "fluid", name = "angels-liquid-sulfuric-acid", amount = 300 },
-          --initially 500, dropped to 400 in 0.0.29 to offset the loss
-          --dropped to 300 in 0.0.30, still a large loss overall
-          { type = "fluid", name = "liquid-lactic-acid",      amount = 80 },
-          --initially 200, dropped to 100 in 0.0.29 to remove the no-return cycle
-          -- dropped to 80 in 0.0.30 to improve ratio and keep focus on sulfuric acid
-          { type = "item", name = "bacterial-growth-seed",    amount = 10 },
+          { type = "fluid", name = "liquid-lactic-acid", amount = 80 },
+          { type = "item", name = "bacterial-growth-seed", amount = 10, ignored_by_stats = 10 },
         },
         results = {
-          { type = "item", name = "bacterial-growth-seed", amount = 12 },
-          --initially 11, increased to 12 in 0.0.29
+          { type = "item", name = "bacterial-growth-seed", amount = 12,
+            ignored_by_stats = 10, ignored_by_productivity = 10 },
         },
         order = "c",
         icons = {

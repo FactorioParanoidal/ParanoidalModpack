@@ -14,7 +14,27 @@ if data.raw["recipe-category"]["bob-mixing-furnace"] then
   end
 end
 
-if mods["quality"] then
+-- Assembly does not depend on Electronics. Wait for data.lua of both mods;
+-- optional wires and missing machine categories are skipped by the helper.
+local function extra_category(category, names)
+  if not data.raw["recipe-category"][category] then return end
+  for _, name in ipairs(names) do bobmods.lib.recipe.add_additional_category(name, category) end
+end
+extra_category("electronics", {
+  "bob-tinned-copper-cable", "bob-insulated-cable", "bob-gilded-copper-cable", "bob-solder",
+  "bob-basic-electronic-components", "bob-electronic-components", "bob-wooden-board",
+  "bob-phenolic-board", "bob-fibreglass-board", "bob-basic-circuit-board",
+  "electronic-circuit", "advanced-circuit", "processing-unit", "bob-advanced-processing-unit",
+})
+-- The late Beta 8 circuit uses AAI's alternate ID. Keep the primary crafting
+-- category and grant the same assembler option as the original Bob circuit.
+if mods["aai-industry"] then extra_category("electronics", {"electronic-circuit-wood"}) end
+extra_category("electronics-with-fluid", {
+  "bob-integrated-electronics", "bob-processing-electronics", "bob-circuit-board",
+  "bob-superior-circuit-board", "bob-multi-layer-circuit-board",
+})
+
+if mods["recycler"] then
   bobmods.lib.recipe.update_recycling_recipe({
     "bob-basic-electronic-components",
     "bob-electronic-components",

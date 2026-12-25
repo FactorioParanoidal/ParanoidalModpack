@@ -23,6 +23,15 @@ M.VIEW = {"grid", "list"}
 M.FLAGS = {"show_done", "show_disabled", "show_trigger", "focus_search", "mark_new", "rich_tooltip", "evolution",
   "chat_goal"}
 
+local choices = {window=M.WINDOW, size={1,2,3,4}, view=M.VIEW, open_with=M.OPEN_WITH}
+function M.allowed(key, value)
+  if M.DEFAULTS[key] == nil or type(value) ~= type(M.DEFAULTS[key]) then return false end
+  local values = choices[key]
+  if not values then return true end
+  for _,v in ipairs(values) do if v == value then return true end end
+  return false
+end
+
 local function prefs(index)
   storage.ptt_prefs = storage.ptt_prefs or {}
   local p = storage.ptt_prefs[index]
@@ -34,13 +43,21 @@ M.prefs = prefs
 
 function M.get(index, key)
   local v = prefs(index).opts[key]
-  if v == nil then return M.DEFAULTS[key] end
+  if not M.allowed(key, v) then return M.DEFAULTS[key] end
   return v
 end
 
-function M.set(index, key, value) prefs(index).opts[key] = value end
+function M.set(index, key, value)
+  if not M.allowed(key, value) then return false end
+  prefs(index).opts[key] = value
+  return true
+end
 
 function M.reset(index) prefs(index).opts = {} end
+
+function M.remove(index)
+  if storage.ptt_prefs then storage.ptt_prefs[index] = nil end
+end
 
 -- Active filters of the tree: status ("all" when absent) and science-pack era key (nil = all).
 function M.filters(index) return prefs(index).filters end

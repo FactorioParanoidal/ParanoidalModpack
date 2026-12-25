@@ -6,7 +6,7 @@ local _ = scripts.helpers.on
 function recipe:ingredientcount(item) -- get count of a specific item in recipe ingredients
     if self:is("valid") then
 		for __,ingredient in pairs(self.ingredients) do
-			if ingredient.name == item then return ingredient.amount end
+			if ingredient.type == "item" and ingredient.name == item then return ingredient.amount end
 		end
     end
     
@@ -16,8 +16,8 @@ end
 function recipe:productcount(item) -- get count of a specific item in recipe products
     if self:is("valid") then
 		for __,product in pairs(self.products) do
-            if product.name == item then 
-                return product.amount or product.amount_min or product.amount_max or product.independent_probability or 1
+            if product.type == "item" and product.name == item and product.independent_probability ~= 0 then
+                return product.amount or product.amount_max or product.amount_min or 1
             end
 		end
     end

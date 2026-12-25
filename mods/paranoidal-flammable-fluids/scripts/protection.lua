@@ -11,7 +11,9 @@ function M.covers(surface, position)
 end
 
 function M.entity(entity)
-  return entity.valid and FO.safety.covers(entity.surface, entity.position)
+  -- Avoid allocating a position or fetching the surface when no turret is paid up.
+  local s = storage.fire_safety
+  return s ~= nil and s.active_count > 0 and entity.valid and FO.safety.covers(entity.surface, entity.position)
 end
 
 return M

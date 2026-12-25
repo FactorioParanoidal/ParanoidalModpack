@@ -25,6 +25,15 @@ function actions.may_act(player)
 	return player.admin == true
 end
 
+--- @param player LuaPlayer?
+--- @param console_name string?
+--- @return LocalisedString
+function actions.actor_name(player, console_name)
+	if not (player and player.valid) then return console_name or "server" end
+	local name = player.name
+	return name ~= "" and name or { "cybersyn-messages.unnamed-player" }
+end
+
 --- Prints the refusal to the player (or the console) and returns false.
 --- @param player LuaPlayer?
 --- @param what string the command or action, as the player typed or saw it
@@ -33,7 +42,7 @@ function actions.refuse(player, what)
 	local text = { "cybersyn-messages.action-refused", what, { "string-mod-setting.cybersyn-manager-actions-" .. actions.setting() } }
 	-- A refusal is for the caller only; without a player that is the RCON client (the log keeps it either way).
 	if player and player.valid then player.print(text) else rcon.print(text) end
-	log({ "", "Cybersyn: refused ", what, " for ", player and player.name or "the server console" })
+	log({ "", "Cybersyn: refused ", what, " for ", actions.actor_name(player, "the server console") })
 	return false
 end
 
@@ -56,7 +65,7 @@ end
 --- @param private boolean? print the line to the player only (a read-only action anyone may run)
 function actions.audit(action, target, player, what, line, train_id, station_id, private)
 	local index = player and player.valid and player.index or 0
-	local name = player and player.valid and player.name or "server"
+	local name = actions.actor_name(player)
 	diag.manual_action(action, target, index, train_id, station_id)
 	log({ "", "Cybersyn: ", name, " ran ", what, " (", ACTION_NAMES[action] or tostring(action), ", target ",
 		tostring(target or "all"), ")" })

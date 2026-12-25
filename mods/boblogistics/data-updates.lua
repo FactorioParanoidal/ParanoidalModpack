@@ -10,306 +10,101 @@ require("prototypes.technology-updates")
 require("prototypes.repair-pack-updates")
 require("prototypes.aai-updates")
 
--- Allow burner inserters to fuel themselves from the burner inventory of a machine they're pulling items out of.
-data.raw.inserter["burner-inserter"].allow_burner_leech = true
+local raw = data.raw
+local burner = raw.inserter["burner-inserter"]
+if burner then burner.allow_burner_leech = true end
 
-if settings.startup["bobmods-logistics-trains"].value == true then
-  if data.raw["damage-type"]["bob-pierce"] then
-    table.insert(data.raw.locomotive["locomotive"].resistances, { type = "bob-pierce", decrease = 5, percent = 25 })
-    table.insert(
-      data.raw["cargo-wagon"]["cargo-wagon"].resistances,
-      { type = "bob-pierce", decrease = 5, percent = 25 }
-    )
-    table.insert(
-      data.raw["fluid-wagon"]["fluid-wagon"].resistances,
-      { type = "bob-pierce", decrease = 5, percent = 25 }
-    )
-
-    table.insert(
-      data.raw.locomotive["bob-locomotive-2"].resistances,
-      { type = "bob-pierce", decrease = 5, percent = 25 }
-    )
-    table.insert(
-      data.raw["cargo-wagon"]["bob-cargo-wagon-2"].resistances,
-      { type = "bob-pierce", decrease = 5, percent = 25 }
-    )
-    table.insert(
-      data.raw["fluid-wagon"]["bob-fluid-wagon-2"].resistances,
-      { type = "bob-pierce", decrease = 5, percent = 25 }
-    )
-
-    table.insert(
-      data.raw.locomotive["bob-locomotive-3"].resistances,
-      { type = "bob-pierce", decrease = 5, percent = 25 }
-    )
-    table.insert(
-      data.raw["cargo-wagon"]["bob-cargo-wagon-3"].resistances,
-      { type = "bob-pierce", decrease = 5, percent = 25 }
-    )
-    table.insert(
-      data.raw["fluid-wagon"]["bob-fluid-wagon-3"].resistances,
-      { type = "bob-pierce", decrease = 5, percent = 25 }
-    )
-
-    table.insert(
-      data.raw.locomotive["bob-armoured-locomotive"].resistances,
-      { type = "bob-pierce", decrease = 15, percent = 90 }
-    )
-    table.insert(
-      data.raw["cargo-wagon"]["bob-armoured-cargo-wagon"].resistances,
-      { type = "bob-pierce", decrease = 15, percent = 90 }
-    )
-    table.insert(
-      data.raw["fluid-wagon"]["bob-armoured-fluid-wagon"].resistances,
-      { type = "bob-pierce", decrease = 15, percent = 90 }
-    )
-
-    table.insert(
-      data.raw.locomotive["bob-armoured-locomotive-2"].resistances,
-      { type = "bob-pierce", decrease = 15, percent = 90 }
-    )
-    table.insert(
-      data.raw["cargo-wagon"]["bob-armoured-cargo-wagon-2"].resistances,
-      { type = "bob-pierce", decrease = 15, percent = 90 }
-    )
-    table.insert(
-      data.raw["fluid-wagon"]["bob-armoured-fluid-wagon-2"].resistances,
-      { type = "bob-pierce", decrease = 15, percent = 90 }
-    )
+-- A variant can still point at its donor's resistances. Install a private
+-- array and fill only the damage types not already supplied by an integration.
+local damage = raw["damage-type"]
+local function protect(entity, armoured)
+  if not entity then return end
+  local rows, existing = {}, {}
+  for i, row in ipairs(entity.resistances or {}) do
+    rows[i], existing[row.type] = row, true
   end
-
-  if data.raw["damage-type"]["bob-plasma"] then
-    table.insert(data.raw.locomotive["locomotive"].resistances, { type = "bob-plasma", decrease = 15, percent = 50 })
-    table.insert(
-      data.raw["cargo-wagon"]["cargo-wagon"].resistances,
-      { type = "bob-plasma", decrease = 15, percent = 50 }
-    )
-    table.insert(
-      data.raw["fluid-wagon"]["fluid-wagon"].resistances,
-      { type = "bob-plasma", decrease = 15, percent = 50 }
-    )
-
-    table.insert(
-      data.raw.locomotive["bob-locomotive-2"].resistances,
-      { type = "bob-plasma", decrease = 15, percent = 50 }
-    )
-    table.insert(
-      data.raw["cargo-wagon"]["bob-cargo-wagon-2"].resistances,
-      { type = "bob-plasma", decrease = 15, percent = 50 }
-    )
-    table.insert(
-      data.raw["fluid-wagon"]["bob-fluid-wagon-2"].resistances,
-      { type = "bob-plasma", decrease = 15, percent = 50 }
-    )
-
-    table.insert(
-      data.raw.locomotive["bob-locomotive-3"].resistances,
-      { type = "bob-plasma", decrease = 15, percent = 50 }
-    )
-    table.insert(
-      data.raw["cargo-wagon"]["bob-cargo-wagon-3"].resistances,
-      { type = "bob-plasma", decrease = 15, percent = 50 }
-    )
-    table.insert(
-      data.raw["fluid-wagon"]["bob-fluid-wagon-3"].resistances,
-      { type = "bob-plasma", decrease = 15, percent = 50 }
-    )
-
-    table.insert(
-      data.raw.locomotive["bob-armoured-locomotive"].resistances,
-      { type = "bob-plasma", decrease = 25, percent = 90 }
-    )
-    table.insert(
-      data.raw["cargo-wagon"]["bob-armoured-cargo-wagon"].resistances,
-      { type = "bob-plasma", decrease = 25, percent = 90 }
-    )
-    table.insert(
-      data.raw["fluid-wagon"]["bob-armoured-fluid-wagon"].resistances,
-      { type = "bob-plasma", decrease = 25, percent = 90 }
-    )
-
-    table.insert(
-      data.raw.locomotive["bob-armoured-locomotive-2"].resistances,
-      { type = "bob-plasma", decrease = 25, percent = 90 }
-    )
-    table.insert(
-      data.raw["cargo-wagon"]["bob-armoured-cargo-wagon-2"].resistances,
-      { type = "bob-plasma", decrease = 25, percent = 90 }
-    )
-    table.insert(
-      data.raw["fluid-wagon"]["bob-armoured-fluid-wagon-2"].resistances,
-      { type = "bob-plasma", decrease = 25, percent = 90 }
-    )
+  local function add(name, decrease, percent)
+    if damage[name] and not existing[name] then
+      rows[#rows + 1] = {type = name, decrease = decrease, percent = percent}
+    end
+  end
+  add("bob-pierce", armoured and 15 or 5, armoured and 90 or 25)
+  add("bob-plasma", armoured and 25 or 15, armoured and 90 or 50)
+  if #rows > #(entity.resistances or {}) then entity.resistances = rows end
+end
+if settings.startup["bobmods-logistics-trains"].value and (damage["bob-pierce"] or damage["bob-plasma"]) then
+  for _, kind in ipairs({"locomotive", "cargo-wagon", "fluid-wagon"}) do
+    local family = raw[kind] or {}
+    protect(family[kind], false)
+    for i = 2, 3 do protect(family["bob-" .. kind .. "-" .. i], false) end
+    protect(family["bob-armoured-" .. kind], true)
+    protect(family["bob-armoured-" .. kind .. "-2"], true)
   end
 end
 
-for index, inserter in pairs(data.raw.inserter) do
-  inserter.allow_custom_vectors = true
-  if settings.startup["bobmods-logistics-drainlessinserters"].value == true then
-    inserter.energy_source.drain = "0W"
+local drainless = settings.startup["bobmods-logistics-drainlessinserters"].value
+for _, inserter in pairs(raw.inserter) do
+  if not inserter.bobinserter_non_adjustable then inserter.allow_custom_vectors = true end
+  local power = inserter.energy_source
+  if drainless and power and power.type == "electric" and power.drain ~= "0W" then
+    local own = {}
+    for key, value in pairs(power) do own[key] = value end
+    own.drain = "0W"
+    inserter.energy_source = own
   end
 end
-
-if settings.startup["bobmods-logistics-disableroboports"].value == true then
+if settings.startup["bobmods-logistics-disableroboports"].value then
   bobmods.lib.item.hide_entity("roboport", "roboport")
   bobmods.lib.item.hide("roboport")
   bobmods.lib.recipe.hide("roboport")
 end
-
-bobmods.lib.item.set_subgroup("transport-belt", "bob-logistic-tier-1")
-bobmods.lib.item.set_subgroup("underground-belt", "bob-logistic-tier-1")
-bobmods.lib.item.set_subgroup("splitter", "bob-logistic-tier-1")
-
-bobmods.lib.item.set_subgroup("fast-transport-belt", "bob-logistic-tier-2")
-bobmods.lib.item.set_subgroup("fast-underground-belt", "bob-logistic-tier-2")
-bobmods.lib.item.set_subgroup("fast-splitter", "bob-logistic-tier-2")
-
-bobmods.lib.item.set_subgroup("express-transport-belt", "bob-logistic-tier-3")
-bobmods.lib.item.set_subgroup("express-underground-belt", "bob-logistic-tier-3")
-bobmods.lib.item.set_subgroup("express-splitter", "bob-logistic-tier-3")
-
--- because there's no specific section for it.
-data.raw["pump"]["pump"].next_upgrade = "bob-pump-2"
-
-if mods["quality"] then
-  bobmods.lib.recipe.update_recycling_recipe({
-    "bob-active-provider-chest-2",
-    "bob-active-provider-chest-3",
-    "bob-armoured-cargo-wagon",
-    "bob-armoured-cargo-wagon-2",
-    "bob-armoured-fluid-wagon",
-    "bob-armoured-fluid-wagon-2",
-    "bob-armoured-locomotive",
-    "bob-armoured-locomotive-2",
-    "bob-buffer-chest-2",
-    "bob-buffer-chest-3",
-    "bob-cargo-wagon-2",
-    "bob-cargo-wagon-3",
-    "bob-construction-robot-2",
-    "bob-construction-robot-3",
-    "bob-construction-robot-4",
-    "bob-construction-robot-5",
-    "bob-express-bulk-inserter",
-    "bob-express-inserter",
-    "bob-fluid-wagon-2",
-    "bob-fluid-wagon-3",
-    "bob-flying-robot-frame-2",
-    "bob-flying-robot-frame-3",
-    "bob-flying-robot-frame-4",
-    "bob-locomotive-2",
-    "bob-locomotive-3",
-    "bob-logistic-robot-2",
-    "bob-logistic-robot-3",
-    "bob-logistic-robot-4",
-    "bob-logistic-robot-5",
-    "bob-logistic-zone-expander-2",
-    "bob-logistic-zone-expander-3",
-    "bob-logistic-zone-expander-4",
-    "bob-passive-provider-chest-2",
-    "bob-passive-provider-chest-3",
-    "bob-pump-2",
-    "bob-pump-3",
-    "bob-pump-4",
-    "bob-red-bulk-inserter",
-    "bob-repair-pack-2",
-    "bob-repair-pack-3",
-    "bob-repair-pack-4",
-    "bob-repair-pack-5",
-    "bob-requester-chest-2",
-    "bob-requester-chest-3",
-    "bob-robo-charge-port-2",
-    "bob-robo-charge-port-3",
-    "bob-robo-charge-port-4",
-    "bob-robo-charge-port-large-2",
-    "bob-robo-charge-port-large-3",
-    "bob-robo-charge-port-large-4",
-    "bob-robochest-2",
-    "bob-robochest-3",
-    "bob-robochest-4",
-    "bob-roboport-antenna-2",
-    "bob-roboport-antenna-3",
-    "bob-roboport-antenna-4",
-    "bob-roboport-chargepad-2",
-    "bob-roboport-chargepad-3",
-    "bob-roboport-chargepad-4",
-    "bob-roboport-door-1",
-    "bob-roboport-door-2",
-    "bob-roboport-door-3",
-    "bob-roboport-door-4",
-    "bob-robot-brain",
-    "bob-robot-brain-2",
-    "bob-robot-brain-3",
-    "bob-robot-brain-4",
-    "bob-robot-tool-construction",
-    "bob-robot-tool-construction-2",
-    "bob-robot-tool-construction-3",
-    "bob-robot-tool-construction-4",
-    "bob-robot-tool-logistic",
-    "bob-robot-tool-logistic-2",
-    "bob-robot-tool-logistic-3",
-    "bob-robot-tool-logistic-4",
-    "bob-storage-chest-2",
-    "bob-storage-chest-3",
-    "bob-storage-tank-2",
-    "bob-storage-tank-3",
-    "bob-storage-tank-4",
-    "bob-storage-tank-all-corners",
-    "bob-storage-tank-all-corners-2",
-    "bob-storage-tank-all-corners-3",
-    "bob-storage-tank-all-corners-4",
-    "bob-turbo-bulk-inserter",
-    "bob-turbo-inserter",
-    "bob-ultimate-splitter",
-    "bob-ultimate-transport-belt",
-    "bob-ultimate-underground-belt",
-    "bulk-inserter",
-    "cargo-wagon",
-    "construction-robot",
-    "express-splitter",
-    "express-transport-belt",
-    "express-underground-belt",
-    "fast-inserter",
-    "fast-splitter",
-    "fast-transport-belt",
-    "fast-underground-belt",
-    "fluid-wagon",
-    "flying-robot-frame",
-    "inserter",
-    "lab",
-    "locomotive",
-    "logistic-robot",
-    "long-handed-inserter",
-    "passive-provider-chest",
-    "pump",
-    "repair-pack",
-    "roboport",
-    "splitter",
-    "storage-chest",
-    "storage-tank",
-    "transport-belt",
-    "turbo-splitter",
-    "turbo-transport-belt",
-    "turbo-underground-belt",
-    "underground-belt",
-  })
-  if data.raw.recipe["bob-roboport-2"] then
-    bobmods.lib.recipe.update_recycling_recipe({
-      "bob-roboport-2",
-      "bob-roboport-3",
-      "bob-roboport-4",
-    })
+for i, prefix in ipairs({"", "fast-", "express-"}) do
+  for _, family in ipairs({"transport-belt", "underground-belt", "splitter"}) do
+    bobmods.lib.item.set_subgroup(prefix .. family, "bob-logistic-tier-" .. i)
   end
-  if data.raw.recipe["bob-basic-underground-belt"] then
-    bobmods.lib.recipe.update_recycling_recipe({
-      "bob-basic-underground-belt",
-      "bob-basic-splitter",
-    })
-  end
+end
+if raw.pump.pump and raw.pump["bob-pump-2"] then raw.pump.pump.next_upgrade = "bob-pump-2" end
+if not mods.recycler then return end
 
-  data.raw.recipe["long-handed-inserter-recycling"].localised_name = {
-    "recipe-name.recycling",
-    {
-      "entity-name.bob-red-inserter",
-    },
-  }
+-- Generate the explicit Bob ranges only; unrelated prototypes that happen
+-- to have the same suffix must not enter this reverse-recipe pass.
+local names = {}
+local function add(name)
+  if raw.recipe[name] then names[#names + 1] = name end
+end
+local function numbered(family, first, last)
+  for i = first, last do add("bob-" .. family .. "-" .. i) end
+end
+for _, family in ipairs({"active-provider-chest", "buffer-chest", "passive-provider-chest", "requester-chest", "storage-chest"}) do
+  numbered(family, 2, 3)
+end
+for _, family in ipairs({"cargo-wagon", "fluid-wagon", "locomotive"}) do
+  add("bob-armoured-" .. family)
+  add("bob-armoured-" .. family .. "-2")
+  numbered(family, 2, 3)
+end
+for _, family in ipairs({"construction-robot", "logistic-robot", "repair-pack"}) do numbered(family, 2, 5) end
+for _, family in ipairs({"flying-robot-frame", "logistic-zone-expander", "pump", "robo-charge-port", "robo-charge-port-large",
+    "robochest", "roboport-antenna", "roboport-chargepad", "storage-tank", "storage-tank-all-corners", "roboport"}) do
+  numbered(family, 2, 4)
+end
+numbered("roboport-door", 1, 4)
+for _, family in ipairs({"robot-brain", "robot-tool-construction", "robot-tool-logistic"}) do
+  add("bob-" .. family)
+  numbered(family, 2, 4)
+end
+for _, name in ipairs({"bob-express-bulk-inserter", "bob-express-inserter", "bob-red-bulk-inserter",
+    "bob-storage-tank-all-corners", "bob-turbo-bulk-inserter", "bob-turbo-inserter", "bulk-inserter", "cargo-wagon",
+    "construction-robot", "fast-inserter", "fluid-wagon", "flying-robot-frame", "inserter", "lab", "locomotive",
+    "logistic-robot", "long-handed-inserter", "passive-provider-chest", "pump", "repair-pack", "roboport",
+    "storage-chest", "storage-tank"}) do add(name) end
+for _, prefix in ipairs({"bob-basic-", "", "fast-", "express-", "turbo-", "bob-ultimate-"}) do
+  for _, family in ipairs({"splitter", "transport-belt", "underground-belt"}) do add(prefix .. family) end
+end
+-- Match the alphabetical order of the original main batch.
+table.sort(names)
+bobmods.lib.recipe.update_recycling_recipe(names)
+local reverse = raw.recipe["long-handed-inserter-recycling"]
+if reverse and settings.startup["bobmods-logistics-inserteroverhaul"].value then
+  reverse.localised_name = {"recipe-name.recycling", {"entity-name.bob-red-inserter"}}
 end

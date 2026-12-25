@@ -29,9 +29,15 @@ function M.roll(entry)
     return math.random(low, high)
 end
 
+-- Reading LuaModDataPrototype.data converts the classification table. Its
+-- contents belong to the prototype set and are immutable for this Lua state.
+local classes
 local function classification()
-    local mod_data = prototypes.mod_data[config.classification]
-    return mod_data and mod_data.data
+    if classes == nil then
+        local mod_data = prototypes.mod_data[config.classification]
+        classes = mod_data and mod_data.data or false
+    end
+    return classes
 end
 
 local function step_up(steps)
@@ -92,6 +98,10 @@ function M.of(state, name)
     if not quality then
         quality = roll_quality(name)
         state.qualities[name] = quality
+    elseif not prototypes.quality[quality] then
+        -- A removed quality must not reroll that item or shift future rolls.
+        quality = "normal"
+        state.qualities[name] = quality
     end
     return quality
 end
@@ -107,7 +117,7 @@ end
 -- Can this item be defective (ic-more-qualities classification; all poles by user decision)?
 function M.can_defect(name)
     local class = classification()
-    if not (class and class.finished and class.finished[name]) then return false end
+    if not (class and class.finished and class.finished[name]) or never_quality(name) then return false end
     return not (class.no_defect and class.no_defect[name]) or always_defect(name)
 end
 

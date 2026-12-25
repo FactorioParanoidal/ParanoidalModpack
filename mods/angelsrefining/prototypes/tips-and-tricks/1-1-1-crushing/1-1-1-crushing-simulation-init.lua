@@ -1,14 +1,11 @@
-game.simulation.camera_position = { -2.5, 1 }
-game.simulation.camera_zoom = 2
-game.simulation.camera_alt_info = true
-
-game.forces.neutral.recipes["angels-ore1-crushed"].enabled = true
--- ore crusher
-game.surfaces[1].create_entity({
+return [=[
+local recipe = "angels-ore1-crushed"
+game.forces.neutral.recipes[recipe].enabled = true
+local machine = game.surfaces[1].create_entity({
   name = "angels-ore-crusher",
   position = { 0, 0 },
   force = "neutral",
-  recipe = "angels-ore1-crushed",
+  recipe = recipe,
 })
 -- inserters (input)
 game.surfaces[1].create_entity({
@@ -45,7 +42,7 @@ game.surfaces[1].create_entity({
   type = "output",
 })
 -- infinity chest (source)
-storage.sink = game.surfaces[1]
+game.surfaces[1]
   .create_entity({
     name = "infinity-chest",
     position = { -14, -3 },
@@ -121,9 +118,4 @@ game.surfaces[1].create_entity({
   position = { 9, 0 },
   force = "neutral",
 })
---recipe
-rendering.draw_sprite({
-  sprite = "tips-and-tricks-angels-crushing-recipe",
-  target = { -5.5, 1.8 },
-  surface = game.surfaces[1],
-})
+]=]

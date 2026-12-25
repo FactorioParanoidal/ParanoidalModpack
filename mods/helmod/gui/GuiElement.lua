@@ -295,7 +295,7 @@ function GuiElement.getIndexColumnNumber()
   local display_ratio_horizontal = User.getModSetting("display_ratio_horizontal")
   local width , height, scale = Player.getDisplaySizes()
   local width_main = math.ceil(width*display_ratio_horizontal/scale)
-  return math.ceil((width_main - 100)/36)
+  return math.max(1, math.ceil((width_main - 100)/36))
 end
 
 -------------------------------------------------------------------------------
@@ -584,8 +584,7 @@ function GuiElement.addQualitySelector(parent, quality, ...)
               style = defines.styles.button.select_icon_m_green
           end
           local localized_name = lua_quality.localised_name
-          local button = GuiElement.add(quality_options, GuiButton(...):sprite("quality", lua_quality.name):style(style):tooltip(localized_name))
-          --button.locked = true
+          GuiElement.add(quality_options, GuiButton(...):sprite("quality", lua_quality.name):style(style):tooltip(localized_name))
       end
   end
   return quality_options

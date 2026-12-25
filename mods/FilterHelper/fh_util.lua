@@ -3,7 +3,7 @@ require("util")
 local fh_util = {}
 
 function fh_util.make_item_id(name, quality)
-    return name .. "|" .. quality
+    return #name .. ":" .. name .. quality
 end
 
 function fh_util.canonize_item(item, quality)
@@ -12,6 +12,7 @@ function fh_util.canonize_item(item, quality)
     end
     local item_name = item
     if type(item) ~= "string" then
+        if item.object_name and not item.valid then return end
         item_name = item.name
         if not item_name then
             return
@@ -24,6 +25,7 @@ function fh_util.canonize_item(item, quality)
         end
     end
     local quality_name = type(quality) == "string" and quality or (quality or prototypes.quality.normal).name
+    if type(item_name) ~= "string" or not prototypes.quality[quality_name] then return end
     ---@class ItemWithQuality
     return { name = item_name, quality = quality_name }
 end
@@ -39,6 +41,14 @@ function fh_util.is_same_item(item1, item2)
     item1 = fh_util.canonize_item(item1)
     item2 = fh_util.canonize_item(item2)
     return item1 and item2 and item1.name == item2.name and item1.quality == item2.quality
+end
+
+-- The panel selects a specific item and quality, not a range or an any-quality rule.
+function fh_util.is_exact_item_filter(filter, item)
+    if not filter then return false end
+    if type(filter) ~= "string" and ((filter.type and filter.type ~= "item") or not filter.name or not filter.quality
+        or (filter.comparator or "=") ~= "=") then return false end
+    return not item or fh_util.is_same_item(filter, item)
 end
 
 function fh_util.get_effective_type(entity)

@@ -29,7 +29,26 @@ local function st()
   return f
 end
 
--- Forces with the technology (init, configuration change, merged forces).
+-- Only compare two samples from the same clock, not the last hour of a different planet.
+function M.reset_clock()
+  local f = storage.forecast
+  if f then f.last_daytime, f.last_tick = nil, nil end
+end
+
+function M.forget_surface(index)
+  local f = storage.forecast
+  if not f then return end
+  if f.surface_index == index then
+    M.reset_clock()
+    f.surface_index, f.dawns = nil, 0
+  end
+  for force_index, missing in pairs(f.missing_radars or {}) do
+    missing[index] = nil
+    if not next(missing) then f.missing_radars[force_index] = nil end
+  end
+end
+
+-- Forces with the technology (init, configuration change, reset or merge).
 function M.reconcile()
   local f = st()
   f.forces = {}
@@ -37,12 +56,21 @@ function M.reconcile()
     local tech = force.technologies[M.TECH]
     if tech and tech.researched then f.forces[force.index] = true end
   end
+  for index in pairs(f.missing_radars or {}) do
+    if not f.forces[index] then f.missing_radars[index] = nil end
+  end
+  if not next(f.forces) then M.reset_clock() end
 end
 
 function M.on_research(event, researched)
   local tech = event.research
   if tech.name ~= M.TECH then return end
-  st().forces[tech.force.index] = researched or nil
+  local f, index = st(), tech.force.index
+  f.forces[index] = researched or nil
+  if not researched then
+    if f.missing_radars then f.missing_radars[index] = nil end
+    if not next(f.forces) then M.reset_clock() end
+  end
 end
 
 -- The surface of the forecast: Nauvis if it rains there, otherwise the first rain surface.
@@ -63,13 +91,17 @@ local function points_of(force, surface)
   local working = defines.entity_status.working
   for i = 1, #radars do
     local radar = radars[i]
-    if radar.status == working then points = points + (RADAR_WEIGHT[radar.name] or 1) end
+    if radar.status == working and not radar.disabled_by_script then
+      points = points + (RADAR_WEIGHT[radar.name] or 1)
+      if points >= 100 then break end -- reliability is already saturated
+    end
   end
   return points
 end
 
 function M.reliability(points)
   if points <= 0 then return 0 end
+  if points >= 100 then return 1 end
   local x = math.log(points) / math.log(10)
   if x <= 1 then return 0.1 + 0.4 * x end
   return math.min(1, 0.5 + 0.5 * (x - 1))
@@ -82,9 +114,23 @@ end
 
 local function announce(force, surface, truth, days)
   local points = points_of(force, surface)
+  local f = st()
+  f.missing_radars = f.missing_radars or {}
+  local missing = f.missing_radars[force.index]
   if points <= 0 then
-    force.print({ "prain-forecast.silent" }, { color = COLOR })
+    if not missing then
+      missing = {}
+      f.missing_radars[force.index] = missing
+    end
+    if not missing[surface.index] then
+      force.print({ "prain-forecast.silent", surface.localised_name or surface.name }, { color = COLOR })
+      missing[surface.index] = true
+    end
     return
+  end
+  if missing then
+    missing[surface.index] = nil
+    if next(missing) == nil then f.missing_radars[force.index] = nil end
   end
   local p = M.reliability(points)
   local shown = truth
@@ -123,17 +169,21 @@ end
 -- on_nth_tick(CHECK): look for the moment of dawn.
 function M.check()
   local f = storage.forecast
-  if not (f and next(f.forces)) then return end
-  local c = storage.cfg
-  if not (c and c.enabled) then return end
+  if not (f and next(f.forces) and storage.cfg.enabled) then return end
   local surface = forecast_surface()
-  if not surface then return end
+  if not surface or surface.freeze_daytime then return M.reset_clock() end
+  local index, tick, t = surface.index, game.tick, surface.daytime
+  local last = f.last_daytime
+  if f.surface_index ~= index then
+    if f.surface_index then f.dawns = 0 end
+    f.surface_index = index
+    last = nil
+  end
+  if not f.last_tick or tick - f.last_tick ~= M.CHECK then last = nil end
+  f.last_daytime, f.last_tick = t, tick
+  if not last or last == t then return end
   local p = surface.daytime_parameters
   local threshold = p.morning + (p.dawn - p.morning) * DAWN_SHARE
-  local t = surface.daytime
-  local last = f.last_daytime
-  f.last_daytime = t
-  if not last or last == t then return end
   local crossed
   if last < t then
     crossed = last < threshold and t >= threshold

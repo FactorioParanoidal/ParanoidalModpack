@@ -8,7 +8,10 @@ local generator = data.raw["electric-energy-interface"][spec.name]
 if not generator then return end
 
 local function multiplier(quality, field)
-    return quality[field] or quality.default_multiplier or (1 + 0.3 * (quality.level or 0))
+    if quality[field] ~= nil then return quality[field] end
+    local level = quality.level or 0
+    if field == "accumulator_capacity_multiplier" then return 1 + level end
+    return 1 + 0.3 * level
 end
 
 local best = 1

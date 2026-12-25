@@ -11,29 +11,19 @@ end
 -- recipes or the character; retain the current machines' ingredient limits.
 local category = "paranoidal-structure-crafting"
 data:extend({{ type = "recipe-category", name = category }})
-for _, machine in pairs(data.raw["assembling-machine"]) do
-    local categories = machine.crafting_categories or {}
-    local crafting, present = false, false
-    for _, name in ipairs(categories) do
-        if name == "crafting" then crafting = true end
-        if name == category then present = true end
-    end
-    if crafting and not present then table.insert(categories, category) end
-end
+-- A donor may lend its list to other machine types or to the character.
+bobmods.lib.machine.type_if_add_category("assembling-machine", "crafting", category)
 for _, name in ipairs({"basic", "intermediate", "advanced", "anotherworld"}) do
     local recipe = data.raw.recipe[name .. "-structure-components"]
     if recipe then bobmods.lib.recipe.set_main_category(recipe, category) end
 end
 
 -- The tier-III bootstrap used ordinary concrete, not the new Angels bricks.
+local bill = require("tweaks.recipe.fixed-bill")
+local concrete = {["angels-concrete-brick"] = "concrete"}
 for _, name in ipairs({
     "angels-blast-furnace-3", "angels-induction-furnace-3",
     "angels-casting-machine-3", "angels-chemical-furnace-2",
 }) do
-    local recipe = data.raw.recipe[name]
-    if recipe then
-        for _, ingredient in ipairs(recipe.ingredients or {}) do
-            if ingredient.name == "angels-concrete-brick" then ingredient.name = "concrete" end
-        end
-    end
+    bill.replace_items(name, concrete)
 end

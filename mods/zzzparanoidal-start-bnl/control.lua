@@ -7,6 +7,7 @@ local events = require("scripts.events")
 local scheduler = require("scripts.scheduler")
 local start = require("scripts.start")
 local mining = require("scripts.mining")
+local cargo = require("scripts.cargo")
 local generator = require("scripts.generator")
 local journal = require("scripts.journal")
 local tags = require("scripts.tags")
@@ -77,19 +78,18 @@ start.on_ready = function(shipwreck, ship, wrecks)
         if wreck.valid and wreck ~= ship and util.distance(wreck.position, decal) < config.ship_decal.clear_radius then
             local inventory = wreck.get_inventory(defines.inventory.chest)
             local target = ship.get_inventory(defines.inventory.chest)
-            if inventory and target then
+            if inventory then
                 for i = 1, #inventory do
                     local stack = inventory[i]
-                    if stack.valid_for_read then
-                        local n = target.insert(stack)
-                        if n < stack.count then
-                            stack.count = stack.count - n
-                            surface.spill_item_stack({position = ship.position, stack = stack, enable_looted = true, allow_belts = false})
-                        end
-                    end
+                    if stack.valid_for_read and target then target.transfer_from_stack(stack) end
+                    if stack.valid_for_read then cargo.unload(shipwreck, surface, ship.position, stack) end
                 end
             end
-            wreck.destroy()
+            if inventory and not inventory.is_empty() then
+                kept[#kept + 1] = wreck
+            else
+                wreck.destroy()
+            end
         elseif wreck.valid then
             kept[#kept + 1] = wreck
         end
@@ -103,7 +103,7 @@ start.on_ready = function(shipwreck, ship, wrecks)
     safe.place(surface)
     turret.place(surface, shipwreck)
     falling.plan(surface)
-    anomalies.start(surface)
+    anomalies.start(surface, ship.valid and ship.position)
     local list = {}
     for _, wreck in ipairs(wrecks) do
         if wreck.valid and wreck ~= ship then list[#list + 1] = wreck end
@@ -133,6 +133,8 @@ script.on_configuration_changed(function()
     util.ship_decal(s.ship) -- maps started before the logo (2.0.0) get it on the starliner too
     generator.refresh()
     professions.migrate()
+    pods.recover()
+    fire.refresh_tooltips()
     events.refresh()
 end)
 
@@ -143,20 +145,49 @@ script.on_load(function()
     events.refresh()
 end)
 
+local function retire_player(index)
+    if not storage.bnl then return end
+    local function owned(job) return job and job.player == index end
+    scheduler.cancel("capsule-kit", owned)
+    scheduler.cancel("profession-probation", owned)
+    scheduler.cancel("pod-biofarm", owned)
+    scheduler.cancel("goals-brief-fire", owned)
+    pods.retire_biofarm(index)
+    professions.retire(index)
+    goals.retire(index)
+    journal.retire(index)
+    local fires = storage.bnl.fire
+    if fires and fires.hot then fires.hot[index] = nil end
+end
+
+events.on(defines.events.on_player_removed, function(event)
+    retire_player(event.player_index)
+    local s = storage.shipwreck
+    if s and s.watch then s.watch[event.player_index] = nil end
+    update_tick()
+end)
+
 events.on(defines.events.on_player_created, function(event)
+    -- Older maps may already contain an abandoned record under a newly assigned index.
+    retire_player(event.player_index)
     start.on_player_created(state(), event)
     update_tick()
     local player = game.get_player(event.player_index)
     if not (player and storage.bnl) then return end
     capsules.on_player_created(player)
     -- without professions a player joining after the landing gets the water at once
-    if storage.bnl.landing_tick and not professions.enabled() then professions.give_water(player) end
+    if storage.bnl.landing_tick and not professions.enabled() then
+        professions.give_water(player)
+        if fire.active() then goals.brief(player) end
+    end
     intro.on_player_created(player)
 end)
 
 events.on(defines.events.on_player_joined_game, function(event)
     local player = game.get_player(event.player_index)
     if player then professions.on_joined(player) end
+    local s = storage.shipwreck
+    if s and s.mining_cargo then mining.recover_cargo(s) end
 end)
 
 -- Every 5 ticks: the start fill tolerates the delay and the wreck selection lag (83 ms) is invisible.
@@ -192,6 +223,7 @@ if not mined_filters[1] then mined_filters = nil end
 local function on_mined(event) mining.on_mined(state(), event) end
 events.on(defines.events.on_player_mined_entity, on_mined, mined_filters)
 events.on(defines.events.on_robot_mined_entity, on_mined, mined_filters)
+events.on(defines.events.on_space_platform_mined_entity, on_mined, mined_filters)
 events.on(defines.events.on_pre_player_mined_item, function(event)
     mining.on_pre_player_mined(state(), event)
 end, mined_filters)
@@ -210,7 +242,7 @@ end)
 
 local built_filters = generator.filters()
 if built_filters then
-    for _, name in ipairs({"on_built_entity", "on_robot_built_entity", "script_raised_built", "script_raised_revive"}) do
+    for _, name in ipairs({"on_built_entity", "on_robot_built_entity", "on_space_platform_built_entity", "script_raised_built", "script_raised_revive"}) do
         events.on(defines.events[name], generator.on_built, built_filters)
     end
     events.on(defines.events.on_entity_cloned, generator.on_built, built_filters)

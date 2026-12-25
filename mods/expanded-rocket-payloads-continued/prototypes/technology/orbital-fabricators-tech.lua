@@ -1,115 +1,20 @@
-local modutils = require("prototypes.modutils")
+local modutils = require('prototypes.modutils')
+local deliveries = require('prototypes.deliveries')
+local function technology(name, icon, prerequisites, count, time, packs)
+    return {
+        type = 'technology', name = name, icon_size = 128,
+        icon = '__expanded-rocket-payloads-continued__/graphic/' .. icon .. '.png',
+        prerequisites = prerequisites, unit = {count = count, ingredients = packs or modutils.full_science_pack(), time = time},
+    }
+end
 
+local fabricators = technology('orbital-autonomous-fabricators', 'space-fabricator-advanced-128',
+    {'vacuum-smelting', 'orbital-assembler-power-problem'}, 225000, 100)
+fabricators.effects = modutils.unlock_recipes(deliveries.unlocks())
+fabricators.order = 'y-b'
 data:extend({
-  {
-    type = "technology",
-    name = "space-assembler-theory",
-    icon_size = 128,
-    icon = "__expanded-rocket-payloads-continued__/graphic/space-fabricator-basic-128.png",
-    prerequisites = { "asteroid-mining" },
-    unit =
-    {
-      count = 50000,
-      ingredients = modutils.full_science_pack(),
-      time = 120
-    },
-  },
-  {
-    type = "technology",
-    name = "vacuum-smelting",
-    icon_size = 128,
-    icon = "__expanded-rocket-payloads-continued__/graphic/space-smelting.png",
-    prerequisites = { "space-assembler-theory" },
-    unit =
-    {
-      count = 1000,
-      ingredients =
-      {
-        { "station-science", 1 },
-      },
-      time = 240
-    },
-  },
-  {
-    type = "technology",
-    name = "orbital-assembler-power-problem",
-    icon_size = 128,
-    icon = "__expanded-rocket-payloads-continued__/graphic/power-problem-128.png",
-    prerequisites = { "space-assembler-theory" },
-    unit =
-    {
-      count = 75000,
-      ingredients = modutils.full_science_pack(),
-      time = 100
-    },
-  },
-  {
-    type = "technology",
-    name = "orbital-autonomous-fabricators",
-    icon_size = 128,
-    icon = "__expanded-rocket-payloads-continued__/graphic/space-fabricator-advanced-128.png",
-    prerequisites = { "vacuum-smelting", "orbital-assembler-power-problem" },
-    effects = modutils.select_any(
-      {
-        {
-          type = "unlock-recipe",
-          recipe = "orbital-fabricator-component",
-        },
-        {
-          type = "unlock-recipe",
-          recipe = "fabricator-shuttle",
-        },
-        {
-          type = "unlock-recipe",
-          recipe = "refurbish-fabricator-shuttle",
-        },
-        {
-          type = "unlock-recipe",
-          recipe = "ground-auto-fabricator",
-        },
-        {
-          type = "unlock-recipe",
-          recipe = "iron-delivery",
-        },
-        {
-          type = "unlock-recipe",
-          recipe = "copper-delivery",
-        },
-        {
-          type = "unlock-recipe",
-          recipe = "steel-delivery",
-        },
-        {
-          type = "unlock-recipe",
-          recipe = "stone-delivery",
-        },
-        {
-          type = "unlock-recipe",
-          recipe = "uranium-delivery",
-        },
-        {
-          type = "unlock-recipe",
-          recipe = "coal-delivery",
-        },
-        {
-          type = "unlock-recipe",
-          recipe = "repurpose-fabricator-shuttle",
-        },
-      }, nil, modutils.unlock_recipes({
-        "tungsten-plate-delivery",
-        "tungsten-carbide-delivery",
-        "calcite-delivery",
-        "holmium-ore-delivery",
-        "carbon-fiber-delivery",
-        "lithium-plate-delivery",
-      })
-    ),
-    order = "y-b",
-    unit =
-    {
-      count = 225000,
-      ingredients = modutils.full_science_pack(),
-      time = 100
-    },
-  },
+    technology('space-assembler-theory', 'space-fabricator-basic-128', {'asteroid-mining'}, 50000, 120),
+    technology('vacuum-smelting', 'space-smelting', {'space-assembler-theory'}, 1000, 240, {{'station-science', 1}}),
+    technology('orbital-assembler-power-problem', 'power-problem-128', {'space-assembler-theory'}, 75000, 100),
+    fabricators,
 })

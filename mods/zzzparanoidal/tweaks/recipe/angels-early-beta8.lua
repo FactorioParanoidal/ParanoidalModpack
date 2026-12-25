@@ -77,7 +77,7 @@ local definitions = {
 	},
 	["angels-solid-mud-landfill"] = {
 		["ingredients"] = {
-			{ type = "item", name = "angels-solid-mud", amount = 125 }, -- решение пользователя 2026-10-12 (было 250)
+			{ type = "item", name = "angels-solid-mud", amount = 500 },
 		},
 	},
 	["angels-solid-rubber"] = {
@@ -280,12 +280,7 @@ local definitions = {
 		},
 	},
 }
-for name, fields in pairs(definitions) do
-	local recipe = data.raw.recipe[name]
-	if recipe then
-		for field, value in pairs(fields) do recipe[field] = value end
-	end
-end
+require("tweaks.recipe.fixed-bill").batch(definitions)
 
 -- Отсутствовавший маршрут: две бумаги -> одна деревянная плата за 4 с.
 -- Новая запись не меняет категории существующих рецептов.
@@ -307,7 +302,5 @@ if not data.raw.recipe["wooden-board-paper"] and data.raw.item["bob-wooden-board
 		["subgroup"] = "angels-bio-paper",
 		["type"] = "recipe",
 	} })
-	local technology = data.raw.technology["angels-bio-paper-1"]
-	technology.effects = technology.effects or {}
-	table.insert(technology.effects, { type = "unlock-recipe", recipe = "wooden-board-paper" })
+	bobmods.lib.tech.add_recipe_unlock("angels-bio-paper-1", "wooden-board-paper")
 end

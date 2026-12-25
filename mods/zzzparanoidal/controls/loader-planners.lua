@@ -8,39 +8,69 @@ function M.counterpart(shell_name)
     local def = defs.shells[shell_name]
     return def and defs.shell(def.machine, def.mode == "input" and "output" or "input")
 end
+local function component(value)
+    if value == nil then return "-" end
+    if type(value) == "table" or type(value) == "userdata" then value = value.name end
+    local text = tostring(value)
+    return #text .. ":" .. text
+end
 local function filter_key(f)
-    return (f.name or "") .. "|" .. tostring(f.quality) .. "|" .. tostring(f.comparator)
+    return component(f.name) .. component(f.quality) .. component(f.comparator)
+end
+
+-- A quality-only side has no name. It is still an authored rule, not a hole.
+local function occupied(side)
+    return side and (side.name or side.quality or side.comparator)
 end
 
 local function extend_upgrade_planner(planner)
     local count = planner.mapper_count
-    local known, additions = {}, {}
+    local known, additions, rows, free = {}, {}, {}, {}
     for i = 1, count do
-        local from = planner.get_mapper(i, "from")
+        local from, to = planner.get_mapper(i, "from"), planner.get_mapper(i, "to")
+        rows[i] = {from = from, to = to}
+        if not occupied(from) and not occupied(to) then free[#free + 1] = i end
         if from and from.type == "entity" and from.name then known[filter_key(from)] = true end
     end
     for i = 1, count do
-        local from = planner.get_mapper(i, "from")
+        local from = rows[i].from
         local other = from and from.type == "entity" and from.name and M.counterpart(from.name)
         if other then
             local source = { type = "entity", name = other, quality = from.quality, comparator = from.comparator }
             if not known[filter_key(source)] then
                 known[filter_key(source)] = true
-                additions[#additions + 1] = { from = source, to = planner.get_mapper(i, "to") }
+                local target = rows[i].to
+                -- If a tier transition preserves the loader's side, mirror both
+                -- ends. Keep explicit conversions and quality-only targets intact.
+                local original = defs.shells[from.name]
+                local destination = target and target.type == "entity" and defs.shells[target.name]
+                if destination and original.mode == destination.mode then
+                    target = {type = "entity", name = M.counterpart(target.name),
+                        quality = target.quality, comparator = target.comparator}
+                end
+                additions[#additions + 1] = {from = source, to = occupied(target) and target or nil}
             end
         end
     end
     -- Fill empty rows first; past the end the engine extends the list.
-    local index = 1
-    for _, add in ipairs(additions) do
-        while index <= count and (planner.get_mapper(index, "from").name or planner.get_mapper(index, "to")) do
-            index = index + 1
+    local added = 0
+    for i, add in ipairs(additions) do
+        local index = free[i] or (count + i - #free)
+        local ok, accepted = pcall(planner.set_mapper, index, "from", add.from)
+        if not ok or accepted == false then break end
+        if add.to then
+            ok, accepted = pcall(planner.set_mapper, index, "to", add.to)
+            if not ok or accepted == false then
+                -- A source without its intended target means automatic upgrade.
+                -- This index was empty before we wrote our half of the rule.
+                local cleared, result = pcall(planner.set_mapper, index, "from", nil)
+                if not cleared or result == false then log("Paranoidal loader: incomplete planner row " .. index) end
+                break
+            end
         end
-        planner.set_mapper(index, "from", add.from)
-        if add.to then planner.set_mapper(index, "to", add.to) end
-        index = index + 1
+        added = added + 1
     end
-    return #additions
+    return added
 end
 
 local function extend_deconstruction_planner(planner)
@@ -67,7 +97,8 @@ local function extend_deconstruction_planner(planner)
     local index, added = 1, 0
     for _, filter in ipairs(additions) do
         while index <= planner.entity_filter_count and planner.get_entity_filter(index) do index = index + 1 end
-        if not pcall(planner.set_entity_filter, index, filter) then
+        local ok, accepted = pcall(planner.set_entity_filter, index, filter)
+        if not ok or accepted == false then
             log("Paranoidal loader: deconstruction planner is full, counterpart filter not added")
             break
         end
@@ -83,14 +114,15 @@ function M.extend(planner)
     local ok, kind = pcall(function()
         if planner.object_name == "LuaItemStack" then
             if not (planner.valid and planner.valid_for_read) then return nil end
-            if planner.is_blueprint_book then
-                local inventory = planner.get_inventory(defines.inventory.item_main)
-                local active = inventory and planner.active_index and inventory[planner.active_index]
-                if active and active.valid_for_read then planner = active else return nil end
+            while planner.is_blueprint_book do
+                local inventory, index = planner.get_inventory(defines.inventory.item_main), planner.active_index
+                if not (inventory and inventory.valid and index and index >= 1 and index <= #inventory) then return nil end
+                planner = inventory[index]
+                if not (planner and planner.valid and planner.valid_for_read) then return nil end
             end
             return planner.type
         end
-        return planner.valid and planner.type -- LuaRecord in the blueprint library
+        return planner.valid and planner.valid_for_write and planner.type -- library records can be read-only
     end)
     if not ok then return nil end
     local done, result

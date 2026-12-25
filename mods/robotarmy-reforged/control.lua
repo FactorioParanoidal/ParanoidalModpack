@@ -7,6 +7,8 @@ local state = require("script.state")
 local Squad = require("script.squad")
 local ai = require("script.ai")
 local spawners = require("script.spawners")
+local queue = require("script.deployments")
+local custody = require("script.custody")
 local circuit = require("script.circuit")
 local tools = require("script.tools")
 local qrf = require("script.qrf")
@@ -36,25 +38,44 @@ local SINGLE_FIELD = {loot = "loot_chest"}
 local function refuse(entity, event)
   local force = entity.force
   force.print({"robotarmy-message.only-one", entity.localised_name})
-  local stack = {name = entity.name, count = 1, quality = entity.quality.name}
-  local returned = false
-  local player = event and event.player_index and game.get_player(event.player_index)
-  if player then
-    returned = player.insert(stack) > 0
+  local payment = event.stack
+  local consumed = event.consumed_items
+  if consumed and consumed.valid then
+    payment = consumed.find_item_stack{name = entity.name, quality = entity.quality.name}
   end
-  if not returned and event and (player or event.robot or event.platform) then
-    entity.surface.spill_item_stack({position = entity.position, stack = stack, enable_looted = true, allow_belts = false})
+  -- A clone or an unpaid placement is not evidence that a chest item was spent.
+  local stack
+  if payment and payment.valid and payment.valid_for_read and payment.name == entity.name then
+    stack = {name = payment.name, count = 1, quality = payment.quality.name, health = payment.health}
   end
-  entity.destroy()
+  local surface = entity.surface
+  local origin = {position = entity.position, force_index = force.index, surface_index = surface.index,
+    unit_number = entity.unit_number, player_index = event.player_index}
+  local player = event.player_index and game.get_player(event.player_index)
+  if not entity.destroy() or not stack then return end
+  if not (player and player.valid and player.force == force and player.insert(stack) == 1) then
+    custody.spill(surface, origin, stack)
+  end
 end
 
 --- Registers a building of the mod. `event` is nil during a rescan.
 local function register_building(entity, kind, event)
+  local number = entity.unit_number
+  if not number then return end
+  if storage.structures[number] then
+    local record = storage.spawners[number]
+    if record then spawners.sync(record) else state.bind_structure(entity, Squad.MODE.assemble) end
+    return
+  end
   local fd = state.force_data(entity.force)
   local field = SINGLE_FIELD[kind]
   if field then
     local existing = fd[field]
     -- a clone of the current one (moved by another mod) takes over; the source goes away
+    if existing and existing.valid and existing.force ~= entity.force then
+      state.bind_structure(existing, Squad.MODE.assemble)
+      existing = fd[field]
+    end
     if existing and existing.valid and existing ~= entity and not (event and event.source == existing) then
       if event then refuse(entity, event) end
       return
@@ -91,7 +112,7 @@ end
 local function forget_structure(unit_number)
   local record, spawner = state.untrack_structure(unit_number)
   if not record then return end
-  spawners.removed(spawner)
+  spawners.removed(spawner, unit_number, record.force)
   local fd = storage.forces[record.force]
   if not fd then return end
   local kind = record.kind
@@ -108,12 +129,11 @@ local function forget_structure(unit_number)
     fd.retreats[unit_number] = nil
     fd.threats[unit_number] = nil
   elseif kind == "stations" then
-    fd.station_squad[unit_number] = nil
+    state.release_garrison(fd, unit_number, Squad.MODE.assemble)
   end
 end
 
-local function on_object_destroyed(event)
-  local unit_number = event.useful_id
+local function forget_entity(unit_number)
   if not unit_number or unit_number == 0 then return end
   if storage.units[unit_number] then
     storage.units[unit_number] = nil
@@ -136,6 +156,35 @@ local function on_object_destroyed(event)
     return
   end
   forget_structure(unit_number)
+end
+
+local function on_object_destroyed(event)
+  if event.type == defines.target_type.entity then forget_entity(event.useful_id) end
+end
+
+local function collect_before_removal(event)
+  local entity = event.entity
+  local record = entity.valid and storage.spawners[entity.unit_number]
+  if record then spawners.collect_completed(record) end
+end
+
+local function crafted(event)
+  local entity = event.entity
+  if not (entity and entity.valid) then return end
+  local kind = BUILDING_KIND[entity.name]
+  if kind ~= "assemblers" and kind ~= "stations" then return end
+  local number = entity.unit_number
+  if not storage.spawners[number] then register_building(entity, kind) end
+  local record = storage.spawners[number]
+  if record then spawners.on_crafted(record, event) end
+end
+
+local function moved(event)
+  local entity = event.entity
+  if not (entity and entity.valid) then return end
+  local record = storage.spawners[entity.unit_number]
+  if record then spawners.sync(record) end
+  if is_droid[entity.name] and droids.allowed(entity) then spawners.adopt(entity, nil, false) end
 end
 
 ------------------------------------------------------------------------------------------
@@ -205,7 +254,7 @@ end
 --- Drops references to entities that disappeared without an event (removed prototypes).
 local function cleanup()
   for unit_number, unit in pairs(storage.units) do
-    if not unit.valid then on_object_destroyed({useful_id = unit_number}) end
+    if not unit.valid then forget_entity(unit_number) end
   end
   for unit_number, record in pairs(storage.structures) do
     local fd = storage.forces[record.force]
@@ -220,6 +269,13 @@ local function cleanup()
     end
     if not (entity and entity.valid and entity.unit_number == unit_number) then
       forget_structure(unit_number)
+    elseif storage.spawners[unit_number] then
+      -- Reconsider parked optional kinds before the next deployment pass.
+      queue.resume(storage.spawners[unit_number])
+      -- Capture paid work left between polls in a save from before recipe events.
+      spawners.collect_completed(storage.spawners[unit_number])
+    else
+      state.bind_structure(entity, Squad.MODE.assemble)
     end
   end
   for player_index in pairs(storage.selection) do
@@ -231,7 +287,11 @@ local function cleanup()
     end
   end
   for unit_number, record in pairs(storage.pods) do
-    if not record.entity.valid then storage.pods[unit_number] = nil end
+    if not record.entity.valid then
+      storage.pods[unit_number] = nil
+    elseif record.retries then
+      record.open_tick, record.retries = game.tick, nil
+    end
   end
 end
 
@@ -253,6 +313,7 @@ local function on_configuration_changed()
 end
 
 local function on_forces_merging(event)
+  territory.merge_forces(event.source, event.destination)
   local source = storage.forces[event.source.index]
   if not source then return end
   local destination = state.force_data(event.destination)
@@ -295,6 +356,7 @@ end
 
 --- Kill counter of the droids (script/ranks.lua) and the quick reaction force (script/qrf.lua).
 local function on_entity_died(event)
+  collect_before_removal(event)
   local cause = event.cause
   if cause and cause.valid and is_droid[cause.name] and cause.force.is_enemy(event.entity.force) then
     ranks.on_kill(cause)
@@ -308,11 +370,17 @@ local function on_player_left(event)
   storage.rally_pick[event.player_index] = nil
   storage.pod_prebuild[event.player_index] = nil
   local player = game.get_player(event.player_index)
-  if player then gui.close_window(player) else storage.windows[event.player_index] = nil end
+  if player then
+    gui.close_window(player)
+    gui.close_panel(player)
+    gui.close_counter_panel(player)
+  else
+    storage.windows[event.player_index] = nil
+  end
 end
 
 ------------------------------------------------------------------------------------------
--- Read-only remote interface (inspection by other mods, scenarios and tests)
+-- Inspection and commands for other mods and scenarios.
 
 local MODE_NAME = {}
 for name, value in pairs(Squad.MODE) do MODE_NAME[value] = name end
@@ -359,12 +427,12 @@ remote.add_interface("robotarmy-reforged", {
   spawner = function(unit_number)
     local record = storage.spawners[unit_number]
     if not record then return nil end
-    return {pending = #record.pending, garrison = record.garrison, paused = record.entity.valid and record.entity.disabled_by_script}
+    return {pending = queue.size(record), garrison = record.garrison, paused = record.entity.valid and record.entity.disabled_by_script}
   end,
   --- Sets the garrison size of a guard station.
   set_garrison = function(unit_number, value)
     local record = storage.spawners[unit_number]
-    if record and record.station then
+    if record and record.station and record.entity.valid and type(value) == "number" and value == value then
       record.garrison = math.max(shared.garrison.min, math.min(shared.garrison.max, math.floor(value)))
     end
   end,
@@ -397,7 +465,9 @@ remote.add_interface("robotarmy-reforged", {
   set_rally = function(unit_number, x, y)
     local record = storage.spawners[unit_number]
     if not record then return false end
-    return spawners.set_rally(record, x and {x = x, y = y} or nil)
+    if x == nil and y == nil then return spawners.set_rally(record, nil) end
+    if type(x) ~= "number" or type(y) ~= "number" or x ~= x or y ~= y then return false end
+    return spawners.set_rally(record, {x = x, y = y})
   end,
   --- Loads a squad into a drop pod item stack (LuaItemStack, empty pod); returns the count.
   pod_load = function(squad_id, stack)
@@ -440,7 +510,22 @@ script.on_event(defines.events.on_space_platform_built_entity, on_built, built_f
 script.on_event(defines.events.script_raised_built, on_built, built_filter)
 script.on_event(defines.events.script_raised_revive, on_built, built_filter)
 script.on_event(defines.events.on_entity_cloned, on_built, built_filter)
+script.on_event(defines.events.script_raised_teleported, moved, built_filter)
 script.on_event(defines.events.on_object_destroyed, on_object_destroyed)
+state.deployment_events = true
+for recipe_name in pairs(shared.deploy_to_unit) do
+  local recipe = prototypes.recipe[recipe_name]
+  if recipe and recipe.on_crafted_event then
+    script.on_event(recipe.on_crafted_event, crafted)
+  elseif recipe then
+    state.deployment_events = false -- a modified recipe still needs the old counter fallback
+  end
+end
+local deployer_filter = {{filter = "name", name = B.assembler}, {filter = "name", name = B.station}}
+for _, event in ipairs({defines.events.on_pre_player_mined_item, defines.events.on_robot_pre_mined,
+    defines.events.on_space_platform_pre_mined, defines.events.script_raised_destroy}) do
+  script.on_event(event, collect_before_removal, deployer_filter)
+end
 
 script.on_event(defines.events.on_tick, on_tick)
 script.on_nth_tick(config.CIRCUIT_PERIOD, circuit.on_nth_tick)
@@ -479,6 +564,7 @@ script.on_event(shared.army_shortcut, function(event)
 end)
 
 script.on_event(defines.events.on_forces_merging, on_forces_merging)
+script.on_event(defines.events.on_player_left_game, on_player_left)
 script.on_event(defines.events.on_player_removed, on_player_left)
 script.on_event(defines.events.on_player_changed_force, on_player_left)
 script.on_event(defines.events.on_runtime_mod_setting_changed, cache.refresh)

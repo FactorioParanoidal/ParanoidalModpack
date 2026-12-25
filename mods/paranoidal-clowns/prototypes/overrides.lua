@@ -1,37 +1,21 @@
 --REPLACE URANIUM-238 WITH DEPLETED URANIUM FOR MILITARY APPLICATIONS
 
-angelsmods.functions.OV.patch_recipes({
-	{
-		name = "uranium-rounds-magazine",
-		ingredients = {
-			{ name = "clowns-plate-depleted-uranium", amount = "uranium-238" },
-		},
-	},
-	{
-		name = "uranium-bullet-projectile",
-		ingredients = {
-			{ name = "clowns-plate-depleted-uranium", amount = "uranium-238" },
-		},
-	},
-	{
-		name = "shotgun-uranium-shell",
-		ingredients = {
-			{ name = "clowns-plate-depleted-uranium", amount = "uranium-238" },
-		},
-	},
-	{
-		name = "uranium-cannon-shell",
-		ingredients = {
-			{ name = "clowns-plate-depleted-uranium", amount = "uranium-238" },
-		},
-	},
-	{
-		name = "explosive-uranium-cannon-shell",
-		ingredients = {
-			{ name = "clowns-plate-depleted-uranium", amount = "uranium-238" },
-		},
-	},
-})
+-- Warfare 2.1 consumes the isotope in the projectile, not the finished bullet.
+-- Preserve the source amount and the unprefixed variants if supplied by another mod.
+local military = {}
+for _, name in ipairs({
+	"uranium-rounds-magazine", "uranium-bullet-projectile", "shotgun-uranium-shell",
+	"bob-uranium-bullet-projectile", "bob-shotgun-uranium-shell",
+	"uranium-cannon-shell", "explosive-uranium-cannon-shell",
+}) do
+	if data.raw.recipe[name] then
+		military[#military + 1] = {
+			name = name,
+			ingredients = {{ name = "clowns-plate-depleted-uranium", amount = "uranium-238" }},
+		}
+	end
+end
+angelsmods.functions.OV.patch_recipes(military)
 
 --update aluminium
 if angelsmods.trigger.smelting_products["aluminium"].plate then
@@ -47,8 +31,11 @@ if angelsmods.trigger.smelting_products["titanium"].plate then
 		2, angelsmods.smelting.number_tint)
 end
 
--- Magnesium plates only when another mod asks for them (clowns.trigger.smelting_products.magnesium.plate).
-if not clowns.trigger.smelting_products["magnesium"].plate then
+-- These consumers load after Clowns. Do not enqueue a disable for their
+-- material before they have a chance to register remelting or machine costs.
+local magnesium = clowns.trigger.smelting_products.magnesium
+if mods["angelsextended-remelting-fixed"] or mods["zzzparanoidal"] then magnesium.plate = true end
+if not magnesium.plate then
 	angelsmods.functions.OV.disable_recipe({
 		"clowns-molten-magnesium-smelting",
 		"clowns-plate-magnesium",

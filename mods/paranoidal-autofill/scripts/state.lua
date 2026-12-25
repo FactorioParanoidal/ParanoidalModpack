@@ -45,14 +45,27 @@ function M.item_allowed(entity_name, item_name, quality)
 		and prototypes.quality[quality or "normal"] ~= nil
 end
 
+-- Rule positions change only when a row is added, removed, retargeted or
+-- validated. Counts, item order and enabled flags are read from the live row.
+local indices = {}
+function M.invalidate(data)
+	if data then indices[data] = nil end
+end
+
 function M.find_rule(data, entity_name)
-	for i, rule in ipairs(data.rules) do
-		if rule.entity == entity_name then return rule, i end
+	local index = indices[data]
+	if not index then
+		index = {}
+		for i, rule in ipairs(data.rules) do index[rule.entity] = i end
+		indices[data] = index
 	end
+	local i = index[entity_name]
+	if i then return data.rules[i], i end
 end
 
 -- Rule for a placed building or its variant (hero turret rank, per-ore drill copy).
 function M.rule_for(data, entity_name)
+	if not data.rules[1] then return end
 	local rule = M.find_rule(data, entity_name)
 	if rule then return rule end
 	local main = compat.canonical(entity_name)
@@ -61,6 +74,7 @@ end
 
 -- Drops what no longer exists or no longer fits after a mod change.
 function M.validate(data)
+	M.invalidate(data)
 	if type(data.rules) ~= "table" then data.rules = {} end
 	if data.on_build == nil then data.on_build = true end
 	if data.show ~= "all" then data.show = "learned" end
@@ -85,6 +99,7 @@ function M.validate(data)
 end
 
 function M.validate_all()
+	indices = {}
 	for index, data in pairs(storage.players) do
 		if game.get_player(index) then
 			M.validate(data)

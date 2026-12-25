@@ -4,17 +4,20 @@ local sync_air_filter_beta8 = require("controls.air-filter-beta8")
 local burner_pump_status = require("controls.burner-pump-status")
 local loader_shells = require("controls.loader-shells")
 local automatic_cursed_fmd = require("controls.automatic-cursed-fmd")
+local gas_reservoir = require("features.gas-reservoir.control")
+local lab_productivity = require("controls.lab-productivity")
 local rail_support_power = require("controls.rail-support-power")
 rail_support_power.install() -- Кабель в опорах эстакадных рельсов (только с elevated-rails).
 require("controls.battery-locomotive-return").install() -- Аккумулятор BET при разборке MU-и hiend-локомотивов.
 require("controls.torch-no-loot") -- Разобранный факел пропадает целиком.
-require("controls.spacex-button-force") -- Кнопка SpaceX не остаётся после выхода из Песочницы.
 local turret_deploy = require("controls.turret-deploy")
 turret_deploy.install() -- Построенная турель включается через несколько секунд (настройки карты).
 local turret_priority_groups = require("controls.turret-priority-groups")
 turret_priority_groups.install() -- Панель «Приоритет по группам» у окна турели (ПР-072).
 local flamethrower_fuels = require("features.flamethrower-fuels.control")
 require("controls.turret-rotate").install() -- R / Shift+R поворачивают стоящую турель с сектором обстрела.
+local fluid_output_wake = require("controls.fluid-output-wake")
+fluid_output_wake.install() -- Будит манипуляторы машин «предметы → жидкость» после пробки на выходе (ошибка движка).
 -- Открытие карты вокруг цели артиллерии (из AtomicArtillery2): последним в цепочке on_entity_died,
 -- гнёзда и черви идут только в него.
 require("controls.artillery-reveal").install()
@@ -31,12 +34,14 @@ end
 -- ###############################################################################################
 -- from some corpse marker
 script.on_event(defines.events.on_pre_player_died, function(event)
-	local player = game.players[event.player_index]
-	player.force.add_chart_tag(player.surface, {
-		position = player.position,
-		text = "Труп: " .. player.name .. "; Время: " .. math.floor(game.tick / 60 / 60 / 60) .. ":" .. (math.floor(
-			game.tick / 60 / 60
-		) % 60),
+	local player = game.get_player(event.player_index)
+	if not player then return end
+	local name = player.name
+	local minutes = math.floor(event.tick / 3600)
+	-- The viewed surface and camera can be far from the dying character.
+	player.force.add_chart_tag(player.physical_surface, {
+		position = player.physical_position,
+		text = (name ~= "" and "Труп: " .. name or "Труп") .. string.format("; Время: %d:%02d", math.floor(minutes / 60), minutes % 60),
 		icon = {
 			type = "virtual",
 			name = "signal-info",
@@ -48,9 +53,7 @@ local function off_evo() --удаление эволюции
 	game.map_settings.enemy_evolution.enabled = false
 end
 
--- ############################## Все ресурсы х5 на дефолт настройках
-
--- Список имен ресурсов, которые вы хотите изменить
+-- Богатство основных ресурсов на новых чанках Наувиса. Размер жил задаёт RSO.
 local resourceNames = {
 	"angels-ore1",
 	"angels-ore2",
@@ -72,18 +75,16 @@ for _, name in ipairs(resourceNames) do
 end
 
 if settings.startup["newbie_resourse"].value == true and resourceFilter[1] then
-	-- Обработчик события on_chunk_generated
 	script.on_event(defines.events.on_chunk_generated, function(event)
-		-- Проверяем, что это именно генерация ресурсов
-		if event.surface.name == "nauvis" then
-			-- Изменяем настройки генерации ресурсов в чанках
-			for _, entity in
-				pairs(event.surface.find_entities_filtered({
-					area = event.area,
-					type = "resource",
-					name = resourceFilter,
-				}))
-			do
+		if event.surface.name ~= "nauvis" then return end
+		local area = event.area
+		local lo, hi = area.left_top, area.right_bottom
+		for _, entity in pairs(event.surface.find_entities_filtered{
+			area = area, type = "resource", name = resourceFilter,
+		}) do
+			-- A large deposit can intersect more than one query. Only its centre owns the multiplier.
+			local p = entity.position
+			if p.x >= lo.x and p.x < hi.x and p.y >= lo.y and p.y < hi.y then
 				entity.amount = math.min(entity.amount * 5, 4294967294)
 			end
 		end
@@ -94,7 +95,6 @@ local function evo_and_dolly() --выключаем эволюцию
 	if (settings.global["paranoidal-disable-vanilla-evolution"] or {}).value then
 		off_evo()
 	end
-	-- configure_picker_dollies()
 end
 
 
@@ -121,10 +121,14 @@ script.on_init(function() --наш любимый init, запрещаем дв�
 	turret_deploy.sync()
 	flamethrower_fuels.sync()
 	automatic_cursed_fmd.sync()
+	fluid_output_wake.sync()
+	fluid_output_wake.register_dolly()
+	gas_reservoir.sync()
 end)
 
 script.on_load(function() --без дропа эволюции потому что game недоступен
-	-- configure_picker_dollies()
+	fluid_output_wake.register_dolly()
+	lab_productivity.on_load()
 end)
 
 -- Пожарные турели переехали в paranoidal-flammable-fluids (он рисует свои стволы): убрать старые стволы
@@ -150,6 +154,10 @@ script.on_configuration_changed(function() --фикс эволюции при з
 	turret_priority_groups.on_configuration_changed()
 	flamethrower_fuels.sync()
 	automatic_cursed_fmd.sync()
+	fluid_output_wake.sync()
+	fluid_output_wake.register_dolly()
+	gas_reservoir.sync()
+	lab_productivity.sync()
 end)
 
 script.on_event(defines.events.on_player_joined_game, disable_obsolete_basic_logistics)
@@ -162,5 +170,7 @@ require("controls.milestones-preset").install()
 -- Цветные пинги: кольцо и ник цветом игрока у GPS-ссылки в чате.
 require("controls.ping-color").install()
 
--- Last: preserve all previous handlers shared with the automatic drill controller.
+-- These modules chain the previously installed handlers.
 automatic_cursed_fmd.install()
+gas_reservoir.install()
+lab_productivity.install()

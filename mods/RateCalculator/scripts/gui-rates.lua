@@ -4,6 +4,7 @@ local flib_gui = require("__flib__.gui")
 local flib_math = require("__flib__.math")
 local flib_table = require("__flib__.table")
 
+local fluid_rates = require("scripts.fluid-rates")
 local gui_util = require("scripts.gui-util")
 
 --- @alias DisplayCategory
@@ -62,7 +63,7 @@ local function build_machine_icons(counts, include_numbers)
   for name, count in pairs(counts) do
     output = output .. "[entity=" .. name .. "] "
     if include_numbers then
-      output = output .. count .. "  "
+      output = output .. format_number(count, false, false) .. "  "
     end
   end
   return output
@@ -123,28 +124,18 @@ local function on_completion_checkbox_checked(e)
   end
 end
 
+local function recipe_book_available()
+  local api = remote.interfaces["RecipeBook"]
+  return api and api.version and api.open_page and remote.call("RecipeBook", "version") == 5
+end
+
 --- @param e EventData.on_gui_click
 local function on_rates_flow_clicked(e)
-  if not e.alt then
-    return
-  end
-  if not remote.interfaces["RecipeBook"] or remote.call("RecipeBook", "version") ~= 5 then
-    return
-  end
-  --- @type string, string
-  local type, name
-  local icon_elem = e.element.icon
-  if icon_elem.type == "choose-elem-button" then
-    type = string.gsub(icon_elem.elem_type, "%-with%-quality", "")
-    name = icon_elem.elem_value.name
-  else
-    local sprite = e.element.icon.sprite
-    type, name = string.match(sprite, "(.*)/(.*)")
-  end
-  if not type or not name then
-    return
-  end
-  local prototype = prototypes[type][name]
+  if not e.alt or not e.element.valid then return end
+  local self = storage.gui[e.player_index]
+  local data = self and self.display_data_lookup[e.element.name]
+  if not data or not recipe_book_available() then return end
+  local prototype = prototypes[data.type][data.name]
   if prototype then
     remote.call("RecipeBook", "open_page", e.player_index, prototype)
   end
@@ -176,15 +167,19 @@ local function on_rates_flow_hovered(e)
   local prototype = prototypes[data.type][data.name]
 
   local name = prototype.localised_name
+  local temperature_caption
   if data.temperature then
-    name = {
-      "",
-      name,
-      " (",
-      format_number(data.temperature, false, false),
-      { "si-unit-degree-celsius" },
-      ")",
-    }
+    temperature_caption = format_number(data.temperature, false, false)
+  elseif data.minimum_temperature and data.maximum_temperature then
+    temperature_caption = format_number(data.minimum_temperature, false, false)
+      .. "–" .. format_number(data.maximum_temperature, false, false)
+  elseif data.minimum_temperature then
+    temperature_caption = "≥" .. format_number(data.minimum_temperature, false, false)
+  elseif data.maximum_temperature then
+    temperature_caption = "≤" .. format_number(data.maximum_temperature, false, false)
+  end
+  if temperature_caption then
+    name = { "", name, " (", temperature_caption, { "si-unit-degree-celsius" }, ")" }
   end
   if data.quality and data.quality ~= "normal" then
     name = {
@@ -200,6 +195,7 @@ local function on_rates_flow_hovered(e)
 
   --- @type LocalisedString
   local intermediate_breakdown_caption = { "" }
+  local rate_caption
   if category == "intermediates" then
     machine_counts_caption = machine_counts_caption .. "→  " .. build_machine_icons(input.machine_counts, true)
 
@@ -244,7 +240,7 @@ local function on_rates_flow_hovered(e)
     machine_counts_caption,
     rate_caption,
     intermediate_breakdown_caption,
-    remote.interfaces["RecipeBook"]
+    recipe_book_available()
         and { "", "\n\n", { "gui.rcalc-open-in-recipe-book-instruction", { "mod-name.RecipeBook" } } }
       or nil,
   }
@@ -410,18 +406,12 @@ function gui_rates.update_display_data(self, set)
   local show_pollution = self.player.mod_settings["rcalc-show-pollution"].value --[[@as boolean]]
   local search_query = self.search_query
 
-  --- @param rate Rate
-  --- @param is_watts boolean
-  --- @return Rate
-  local function scale_rate(rate, is_watts)
-    local multiplier = is_watts and 1 or multiplier
-    local divisor = is_watts and 1 or divisor
+  local function scale_count(count) return count * manual_multiplier end
+  local function scale_rate(rate, factor)
     return {
-      machine_counts = flib_table.mapped(rate.machine_counts, function(count)
-        return count * manual_multiplier
-      end),
+      machine_counts = manual_multiplier == 1 and rate.machine_counts or flib_table.mapped(rate.machine_counts, scale_count),
       machines = rate.machines * manual_multiplier,
-      rate = rate.rate / (divisor or 1) * multiplier * manual_multiplier,
+      rate = rate.rate * factor,
     }
   end
 
@@ -434,22 +424,36 @@ function gui_rates.update_display_data(self, set)
   --- @type DisplayDataLookup
   local display_data_lookup = {}
 
+  if (timescale_data.divisor_required or type_filter) and (not divisor or divisor <= 0) then
+    self.display_data_lookup = display_data_lookup
+    return category_display_data
+  end
+  local base_factor = multiplier * manual_multiplier / (divisor or 1)
+  -- Contributions are immutable between selection edits. Match fluid temperatures only
+  -- once per aggregate, not on every keystroke, unit change or history navigation.
+  if set.contributors and not set.temperatures_matched then
+    set.rates = fluid_rates.match(set.rates)
+    set.temperatures_matched = true
+  end
   for path, rates in pairs(set.rates) do
-    local is_watts = path == "item/rcalc-power-dummy/normal" or path == "item/rcalc-heat-dummy/normal"
-    local output = scale_rate(rates.output, is_watts)
-    local input = scale_rate(rates.input, is_watts)
+    local is_power = path == "item/rcalc-power-dummy/normal"
+    local is_watts = is_power or path == "item/rcalc-heat-dummy/normal"
+    local is_pollution = path == "item/rcalc-pollution-dummy/normal"
+    if type_filter and (type_filter ~= rates.type or is_watts or is_pollution) then goto continue end
+    if is_pollution and not show_pollution then goto continue end
+    if is_power and not show_power_input and rates.output.rate <= 0 then goto continue end
+    if search_query ~= "" then
+      local text = dictionary[rates.type .. "/" .. rates.name] or rates.name
+      if not string.find(helpers.multilingual_to_lower(text), search_query, 1, true) then goto continue end
+    end
 
-    if divide_stacks and rates.type == "item" and not is_watts then
+    local factor = is_watts and manual_multiplier or base_factor
+    if divide_stacks or inserter_stack_size then
       local stack_size = prototypes.item[rates.name].stack_size
-      output.rate = output.rate / stack_size
-      input.rate = input.rate / stack_size
+      factor = factor / (inserter_stack_size and math.min(stack_size, inserter_stack_size) or stack_size)
     end
-
-    if inserter_stack_size and inserter_stack_size > 0 and rates.type == "item" and not is_watts then
-      local stack_size = math.min(prototypes.item[rates.name].stack_size, inserter_stack_size)
-      output.rate = output.rate / stack_size
-      input.rate = input.rate / stack_size
-    end
+    local output = scale_rate(rates.output, factor)
+    local input = scale_rate(rates.input, factor)
 
     --- @type DisplayCategory
     local category = "products"
@@ -462,23 +466,8 @@ function gui_rates.update_display_data(self, set)
       sorting_rate = input.rate
     end
 
-    if type_filter and (type_filter ~= rates.type or is_watts or path == "item/rcalc-pollution-dummy/normal") then
-      goto continue
-    end
-    if path == "item/rcalc-power-dummy/normal" and not show_power_input then
-      if output.rate > 0 then
-        category = "products"
-      else
-        goto continue
-      end
-    end
-    if path == "item/rcalc-pollution-dummy/normal" and not show_pollution then
-      goto continue
-    end
-    local path_without_quality = string.match(path, "^(.*)/(.-)$")
-    local to_search = string.lower(dictionary[path_without_quality] or rates.name)
-    if not string.find(to_search, search_query, nil, true) then
-      goto continue
+    if is_power and not show_power_input then
+      category, sorting_rate = "products", output.rate
     end
 
     --- @type RatesDisplayData
@@ -487,6 +476,8 @@ function gui_rates.update_display_data(self, set)
       name = rates.name,
       quality = rates.quality,
       temperature = rates.temperature,
+      minimum_temperature = rates.minimum_temperature,
+      maximum_temperature = rates.maximum_temperature,
       output = output,
       input = input,
       path = path,
@@ -504,6 +495,7 @@ function gui_rates.update_display_data(self, set)
 
   for _, rates in pairs(category_display_data) do
     table.sort(rates, function(a, b)
+      if a.sorting_rate == b.sorting_rate then return a.path < b.path end
       return a.sorting_rate > b.sorting_rate
     end)
   end

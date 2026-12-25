@@ -10,18 +10,19 @@ local function remote_rebuild(player_name)
         return
     end
 
-    if not game.players[player_name] then
+    local player = game.get_player(player_name)
+    if not (player and player.valid) then
         EvoUi.log({"err_nosuchplayer", tostring(player_name)})
         return
     end
 
-    if not storage.EvoUi or not storage.EvoUi[player_name] then
-        EvoUi.log({"err_noplayerdata", player_name})
+    if not storage.EvoUi or not storage.EvoUi[player.name] then
+        EvoUi.log({"err_noplayerdata", player.name})
         return
     end
 
-    storage.EvoUi[player_name] = nil
-    EvoUi.new_player({ player_index = player_name })
+    storage.EvoUi[player.name] = nil
+    EvoUi.new_player({ player_index = player.index })
 end
 
 --
@@ -57,8 +58,9 @@ local function create_remote_sensor(sensor_data)
         end
     end
 
-    local sensor = RemoteSensor.get_by_name(sensor_data.name)
-    if not sensor then
+    if not script.active_mods[sensor_data.mod_name] then return end
+    local saved = storage.remote_sensors and storage.remote_sensors[sensor_data.name]
+    if not (saved and script.active_mods[saved.mod_name]) then
         RemoteSensor.new(sensor_data)
     end
 end
@@ -81,14 +83,18 @@ local function update_remote_sensor(sensor_name, sensor_text, sensor_color)
     end
 
     local sensor = RemoteSensor.get_by_name(sensor_name)
-    if not sensor then
+    local saved = storage.remote_sensors and storage.remote_sensors[sensor_name]
+    if not (saved and script.active_mods[saved.mod_name]) then
         EvoUi.log({"err_nosensorfound", sensor_name})
         return
     end
 
-    sensor["line"] = sensor_text
-    if sensor_color then
-        sensor["color"] = sensor_color
+    saved.text = sensor_text
+    if sensor_color then saved.color = sensor_color end
+    if sensor then
+        sensor.line = saved.text
+        -- An omitted color keeps the same default as registration and restore.
+        sensor.color = saved.color or sensor.color
     end
 end
 
@@ -101,8 +107,8 @@ local function has_remote_sensor(sensor_name)
         EvoUi.log({"err_nosensorname"})
         return
     end
-    local sensor = RemoteSensor.get_by_name(sensor_name)
-    return sensor ~= nil
+    local saved = storage.remote_sensors and storage.remote_sensors[sensor_name]
+    return saved ~= nil and script.active_mods[saved.mod_name] ~= nil
 end
 
 --
@@ -114,18 +120,16 @@ local function remove_remote_sensor(sensor_name)
         EvoUi.log({"err_nosensorname"})
         return
     end
-    local sensor = RemoteSensor.get_by_name(sensor_name)
-    if not sensor then
-        -- impossible to know if the sensor was removed in advance, so just return a status
-        return false
-    end
-    EvoUi.hide_sensor(sensor)
-    for idx, sensor in pairs(EvoUi.value_sensors) do
-        if sensor.name == ("remote_sensor_" .. sensor_name) then
+    if not has_remote_sensor(sensor_name) then return false end
+    local internal_name = "remote_sensor_" .. sensor_name
+    for idx, registered in ipairs(EvoUi.value_sensors) do
+        if registered.name == internal_name then
             table.remove(EvoUi.value_sensors, idx)
+            break
         end
     end
     storage.remote_sensors[sensor_name] = nil
+    EvoUi.retire_sensor(internal_name)
     return true
 end
 

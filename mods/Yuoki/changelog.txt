@@ -1,6 +1,34 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026-10-24
+  Optimizations:
+    - Register only retained Yuoki and Engines prototypes. Remove duplicate registrations, obsolete recipes, unused scripts and unreferenced graphics.
+    - Index only the resources and machines needed by Yuoki research. Reuse machine unlock sets and avoid copying unchanged recipe results.
+    - Generate each UC-A2 exchange once, including one-way hand-ins. Register late recipes directly instead of snapshotting the entire recipe database twice.
+    - Paranoidal: split machine, farm, generator and science animations into fixed frames and compact C1 motion regions.
+    - Reuse producer technology sets across prerequisite passes while recalculating ancestors after each added edge.
+  Bugfixes:
+    - Identify carbon-capture2 in the missing CW-air-filtering-3 diagnostic without changing the technology tree or mod load order.
+    - Restore the module slots of the high-pressure pump and DNA splicer. Point the Quantum Composer and Alien Infuser outlets south.
+    - Keep vanilla assembler upgrades separate from the Yuoki fabricator chain. Limit generator adjustments to Yuoki machines.
+    - Use Factorio 2.1 circuit and gate fields for the Vitduo wall and working lights for the Obninsk and Rheinsberg reactors.
+    - Keep ingredient metadata, independent product rolls, typed sources and icon offsets in Yi helpers. Skip missing optional Bob ores and blood barrels.
+    - Isolate heat producer multipliers and preserve resistances above the improvement cap.
+    - Legacy migration helpers now retain filter qualities, skip managed requests and avoid deleting non-item signals. No save migration is scheduled.
+  Features:
+    - Enable local pollution effects on the Fatmice scrubber for Factorissimo stations.
+    - Add industrial gas engines, 32 MF/s generators, MF additive and an industrial power technology. Add separate calibrated Obninsk cycles without changing existing MOX processing.
+    - Rebalance fuel conversion, cooling, emissions, generator ratings, power equipment costs and Sol-Ray collectors. Trading for Fuel Cell C now requires charged F-C as well as reputation.
+    - Replace 25 static tutorial images with 31 animated Tips and tricks diagrams using existing item and fluid icons. Keep previous tip unlocks and add chemistry, research, Obninsk, Rheinsberg and export lessons in English and Russian.
+    - Paranoidal: connect the advanced form press, smelter and farm to the circuit network and restore charge signals on the three Yuoki accumulators that used obsolete wire points.
+  Graphics:
+    - Match the emulsion mixer, MOX mixer and red shaft icons to their products. Use Angels slag for the hand-in icon and inherit the rocket fuel icon.
+    - Recompress 187 PNGs with pingo, keeping frame sizes. Use the Core empty sprite for turret bases.
+    - Paranoidal: split the vertical ye_tfmw_generator-s animation into a still and one motion region.
+    - Paranoidal: Replace 16 upscaled technology icons with frames from the matching Yuoki entity sprites.
+    - Paranoidal: Use one identical icon PNG for the fish basin entity, item and recipe.
+    - Paranoidal: Use the Core empty image for the transparent pipe windows and fluid backgrounds.
+    - Small generator recipes use the existing S/P icons of their respective products.
   Major Features:
     - Tips and tricks: 26 illustrated entries (category Yuoki) explain every Yuoki mechanic for a new player, from the solar Stirling dish and mechanical force to trade, armor and the domination symbols; each unlocks with its technology. Texts in locale/*/tips.cfg, pictures in graphics/tips.
     - Paranoidal fork: one mod from Yuoki Industries 1.2.23 and Yuoki Industries - Engines 1.2.9 (Engines under engines/, graphics paths __Yuoki__/engines/), with selected content of zJatmnYiFixes 0.2.23. Incompatible with yi_engines, yi_pfw, zJatmnYiFixes, Yi_Tech_Tree(_ExtraVanilla), jatmn_yuoki_reimagined, Yuoki_F2, yi_engines_F2, YuokiTweaks. Version 9 keeps the mod portal from auto-updating it.
@@ -9,6 +37,8 @@ Date: 2026-10-24
     - Crystallization grows crystal seeds instead of chunks: rich dust seeds the washing emulsion; seeds from crystal dust, from crystal dust and ancient data fragments, or from crystal dust and Angels crystal dust.
     - The C1, Y2 and P3 factories are the only machines that fabricate Yuoki components (categories yuoki-fabrication and yuoki-fabrication-advanced); they no longer craft other recipes.
   Changes:
+    - Keep chunk ingredients in their owning recipes.
+    - Add the insulated coil to the two Yuoki recipes after Paranoidal registers the item.
     - Paranoidal: fuel examples in EN/RU engine tips and the fluid-transmutation setting description use residual fuel oil / Mazut and fuel oil, matching the accepted build names; mechanics are unchanged.
     - Paranoidal: repair-tool stack-size tuning moved to paranoidal-stack-sizes; speed, durability and recipes are unchanged.
     - Removed: map resources and autoplace of N4/F7, control.lua, character inventory/reach settings and the start suit, all inserters, lamps, the owner's monument, walls except Vitduo, tiles and slag bricks, chests and bunkers, tanks, Yuoki pipes, the St-A substation and the signal pole, robots and roboports, the radar, the beacon, mining drills, modules, personal equipment and guns, bullets, shells and mines, transport tubes and special sheet metal, all canisters and sealing, water generators, the burner crusher and form press, the MF water pump, coal and wood briquettes, the basic accumulators, recipes into vanilla science packs and batteries, JATMN air filters, orphan items and fluids, the smoker, smoked food, two fish species, three cans, five packages, four exports, the carnivorous plant, UC-A2 -> chunk recipes; the Space Age, Krastorio 2, Omnimatter, Planet Omnia and Tiberium integrations. Removal is in prototypes/paranoidal/removals.lua.
@@ -30,7 +60,8 @@ Date: 2026-10-24
     - MF cannot be barrelled (a barrel keeps no temperature): no MF barrel.
     - Removed: the 3M6/4 boiler, the MS-1.8-S turbine and the mastercrafted boilers and turbines T25, T50, MS (265-500 °C, weaker than Bob's boilers and turbines of the same stage).
   Bugfixes:
-    - Paranoidal port to Factorio 2.1 (Space Age only): the factories no longer list the Space Age 2.0 mixed recipe categories that 2.1 removed ("pressing", "metallurgy-or-assembling", "organic-or-hand-crafting", "organic-or-assembling", "electronics-or-assembling", "cryogenics-or-assembling", "crafting-with-fluid-or-metallurgy"); loading with Space Age no longer fails.
+    - The dormant item replacement helper preserves whole simple stacks and leaves unsupported or refused stacks at their original location rather than deleting them.
+    - Acid neutralisation now runs in the two-input fluid handler unlocked with genetics. Shaft steam, tank steam and wall diodes use the current base sheets; electric poles retain their wire anchors without obsolete wire graphics.
     - Perpetual-motion chains fixed: Yuoki generators at most 100 % effectivity (the eco and tech mastercrafted turbines and the small turbine had 114-120 %), burner generator 50 %, water -> MF at 10 °C, MF heat generator 6 MF, steam -> MF turbine 22 and 60 MF, overheater 280 steam, Rheinsberg MT/HT 770/380 steam, solid-fuel engine 4 / 3.5 / 3 MF, liquid and gas fuel engines below the fuel value of fuel oil and methane.
     - Mixed fuel -> rocket fuel shows the product icon (its own icon replaced the build's rocket fuel icon through recipe icon sync).
     - Yuoki recipes that make MF or steam ignore consumption, speed and productivity effects (efficiency modules in beacons pushed every MF chain above 100 %).
@@ -50,6 +81,7 @@ Date: 2026-10-24
     - H-Metal is called T-Metal in English as well.
     - YI suits and walkers improve the build's power armor: the working suit is built from power armor MK2, the master technician suit from Bob's MK3, the master suit from Bob's MK4, the T.R. walker from Bob's MK5, the top walker from the T.R. walker. Each has the base armor's resistances +5 % and +2, 5 more inventory slots, 1.25 x durability and a grid one size larger; four technologies after Bob's power armor 3/4/5 (37 technologies).
   Graphics:
+    - Restored the original unmarked Krutag DNA item icon from Yuoki Engines. The import recipe keeps its arrow.
     - 813 graphics files that no remaining prototype references were removed (47 -> 33 MB). The removed prototypes are still defined in the source files and deleted at the end of data.lua, so their definitions point to deleted files: restoring one of them needs its graphics back from Yuoki 1.2.23 / Engines 1.2.9.
     - 106 icons of 32x32 px (all from Engines) replaced by a neural upscale to 64x64 (Real-ESRGAN x4plus, alpha upscaled separately, Lanczos down to 64, no mipmaps); icon_size 32 -> 64 in the 213 prototype tables that use them.
     - 12 files used only by the removed MF water pump and accumulators deleted; technology icons for the Stirling dish and the flow compensator.

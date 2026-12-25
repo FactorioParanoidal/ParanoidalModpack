@@ -1,43 +1,56 @@
 -- Pure category snapshot at the historical ReStack boundary. No prototype writes.
 local C = require("__paranoidal-stack-sizes__/config")
 local M = {}
-local snapshot
+local snapshot, conversions
+local barrel_shape = require("__zzzparanoidal__/tweaks/custom/barrel-shape")
 function M.capture(raw)
+    local filter = data and data.paranoidal_space_age_filter
+    local function is_planet(prototype)
+        return filter and filter.is_space_age and filter.is_space_age(prototype)
+    end
+    local function may_classify(name, planet_source)
+        if not planet_source then return true end
+        for kind in pairs(defines.prototypes.item) do
+            local item = raw[kind] and raw[kind][name]
+            if item then return is_planet(item) end
+        end
+        return false
+    end
     assert(not snapshot, "Размеры стопок: снимок категорий уже создан")
-    -- Space Age branch: the filter is read from the global data, which the local below shadows.
-    local space_age_filter = data.paranoidal_space_age_filter
     local data = {raw = raw}
     local RS = C.categories
 local ReStack_Items = {}
--- Space Age branch: recipes, resources, technologies and entities of Space Age and of the planet mods set the stack size
--- only of their own items, never of a home item (nothing before the rocket changes): a planet smelting recipe made plastic
--- a plate (400), a planet copy of the rocket part gave its inputs 10, Gleba's stone deposit gave stone the ore size.
-local planet_source = false
-local function from(prototype)
-  planet_source = space_age_filter ~= nil and space_age_filter.is_space_age(prototype)
-end
-local function home_item(name)
-  for kind in pairs(defines.prototypes.item) do
-    local item = data.raw[kind] and data.raw[kind][name]
-    if item then return not space_age_filter.is_space_age(item) end
-  end
-  return true
-end
-local function restack(name, entry)
-  if planet_source and home_item(name) then return end
-  ReStack_Items[name] = entry
-end
 local Tile_Whitelist = { ["stone-brick"] = true }
+local barrels = {}
+for name in pairs(C.empty_barrels) do barrels[name] = true end
+conversions = {}
+
+-- A result is a product specification, never the placing item itself.
+-- Use the ordinary item fast path, then only the other item subtypes.
+local function places(name, entity, alternatives)
+  -- Scripted variants can be built from their common base item.
+  if alternatives then
+    if alternatives.item == name then return true end
+    for _, choice in ipairs(alternatives) do
+      if choice.item == name then return true end
+    end
+  end
+  local item = raw.item[name]
+  if item then return item.place_result == entity end
+  for kind in pairs(defines.prototypes.item) do
+    local group = raw[kind]
+    if group and group[name] then return group[name].place_result == entity end
+  end
+  return false
+end
 
 -- lib (Optera), адаптировано под 2.0: recipe.normal/expensive убраны.
-local function add_from_item_array(items, stack_size, category, placed_entity)
+local function add_from_item_array(items, stack_size, category, planet_source, placed_entity, alternatives)
   for _, item in pairs(items) do
-    if item.name and (item.type == nil or item.type == "item") then
-      if placed_entity == nil or placed_entity == item.place_result then
-        restack(item.name, { stack_size = stack_size, type = category })
-      end
-    elseif item[1] and placed_entity == nil then
-      restack(item[1], { stack_size = stack_size, type = category })
+    local name = item.name or item[1]
+    if name and (not item.type or item.type == "item") and may_classify(name, planet_source)
+      and (not placed_entity or places(name, placed_entity, alternatives)) then
+      ReStack_Items[name] = { stack_size = stack_size, type = category, reverse = placed_entity ~= nil }
     end
   end
 end
@@ -46,54 +59,62 @@ local function SelectItemByEntity(ent_type, stack_size, category, reverse_check)
   category = category or ent_type
   if reverse_check == nil then reverse_check = true end
   for name, entity in pairs(data.raw[ent_type] or {}) do
-    from(entity)
     if entity.minable then
+      local planet_source = is_planet(entity)
       if entity.minable.result then
-        restack(entity.minable.result, { stack_size = stack_size, type = category })
+        local result = entity.minable.result
+        -- Salvage is not a building. Historical scalar matches keep their old
+        -- precedence; only newly discovered plural matches use the no-shrink rule.
+        if may_classify(result, planet_source) and (not reverse_check or places(result, name, entity.placeable_by)) then
+          ReStack_Items[result] = { stack_size = stack_size, type = category }
+        end
       elseif entity.minable.results then
-        add_from_item_array(entity.minable.results, stack_size, category, reverse_check and name or nil)
+        add_from_item_array(entity.minable.results, stack_size, category, planet_source, reverse_check and name or nil, entity.placeable_by)
       end
     end
   end
-  planet_source = false
 end
 
 local function SelectItemsByRecipeResult(recipe, stack_size, category)
-  if recipe.result then
-    restack(recipe.result, { stack_size = stack_size, type = category })
+  local planet_source = is_planet(recipe)
+  if recipe.result and may_classify(recipe.result, planet_source) then
+    ReStack_Items[recipe.result] = { stack_size = stack_size, type = category }
   end
   if recipe.results then
-    add_from_item_array(recipe.results, stack_size, category)
+    add_from_item_array(recipe.results, stack_size, category, planet_source)
   end
 end
 
 local function SelectItemsByRecipeInput(recipe, stack_size, category)
   if recipe.ingredients then
-    add_from_item_array(recipe.ingredients, stack_size, category)
+    add_from_item_array(recipe.ingredients, stack_size, category, is_planet(recipe))
   end
 end
 
 -- INTERMEDIATE
 SelectItemByEntity("resource", RS.ores, "ore", false)
 for _, recipe in pairs(data.raw.recipe) do
-  from(recipe) -- the loop ends with the technologies below, which reset it
-  if bobmods.lib.recipe.get_category(recipe) == "smelting" then -- Factorio 2.1: categories[1]
-    SelectItemsByRecipeResult(recipe, RS.plates, "smelting")
+  local fill, container, fluid, full = barrel_shape(recipe, C.empty_barrels)
+  if fill ~= nil and may_classify(full.name or full[1], is_planet(recipe)) then
+    barrels[full.name or full[1]] = true
+    conversions[#conversions + 1] = {recipe, fill, container, fluid, full}
   end
-  if bobmods.lib.recipe.get_category(recipe) == "rocket-building" then
+  local category = bobmods.lib.recipe.get_category(recipe) -- Factorio 2.1: categories[1]
+  if category == "smelting" then
+    SelectItemsByRecipeResult(recipe, RS.plates, "smelting")
+  elseif category == "rocket-building" then
     SelectItemsByRecipeInput(recipe, RS["rocket-parts"], "rocket-part")
   end
 end
 for _, tech in pairs(data.raw.technology) do
-  from(tech)
   if tech.unit and tech.unit.ingredients then
-    add_from_item_array(tech.unit.ingredients, RS["science-pack"], "science-pack")
+    add_from_item_array(tech.unit.ingredients, RS["science-pack"], "science-pack", is_planet(tech))
   end
 end
-planet_source = false
 -- Factorio 2.1: ItemPrototype::fuel_category -> fuel_categories (list)
 local function has_fuel_category(item, category)
-  for _, c in pairs(item.fuel_categories or {}) do
+  if not item.fuel_categories then return false end
+  for _, c in pairs(item.fuel_categories) do
     if c == category then return true end
   end
   return false
@@ -111,7 +132,7 @@ ReStack_Items["uranium-238"] = { stack_size = RS.uranium, type = "uranium" }
 ReStack_Items["wood"] = { stack_size = RS.wood, type = "wood" }
 ReStack_Items["solid-fuel"] = { stack_size = RS["solid-fuel"], type = "solid-fuel" }
 ReStack_Items["nuclear-fuel"] = { stack_size = RS["nuclear-fuel"], type = "nuclear-fuel" }
--- tiles — последними, перезатирают руду/дерево, если те используются как плитка
+-- Preserve prior material choices except for explicitly whitelisted tiles.
 for _, item in pairs(data.raw.item) do
   if item.place_as_tile and (Tile_Whitelist[item.name] or not ReStack_Items[item.name]) then
     ReStack_Items[item.name] = { stack_size = RS.tiles, type = "tile" }
@@ -167,66 +188,48 @@ for _, t in ipairs({ "turret", "ammo-turret", "electric-turret", "artillery-turr
   SelectItemByEntity(t, RS.turret, "turret")
 end
 
--- AMMO (по ammo_type.category; в 2.0 ammo_type может быть одиночным или массивом)
-local function set_by_ammo_category(cat, ss)
-  for _, ammo in pairs(data.raw.ammo or {}) do
-    local at, match = ammo.ammo_type, false
-    if at then
-      if at.category == cat then
-        match = true
-      elseif at[1] then
-        for _, a in pairs(at) do if type(a) == "table" and a.category == cat then match = true end end
-      end
-    end
-    if match and ammo.name then ReStack_Items[ammo.name] = { stack_size = ss, type = "ammo" } end
-  end
+-- In 2.1 the ammo item, not an individual delivery action, owns its category.
+local ammo_sizes = {
+  bullet = RS["ammo-bullet"], ["shotgun-shell"] = RS["ammo-shotgun"],
+  flamethrower = RS["ammo-flamethrower"], rocket = RS["ammo-rocket"],
+  ["cannon-shell"] = RS["ammo-cannon"], ["artillery-shell"] = RS["ammo-artillery"],
+}
+for name, ammo in pairs(raw.ammo or {}) do
+  local size = ammo_sizes[ammo.ammo_category]
+  if size then ReStack_Items[name] = {stack_size = size, type = "ammo", native_ammo = true} end
 end
-set_by_ammo_category("bullet", RS["ammo-bullet"])
-set_by_ammo_category("shotgun-shell", RS["ammo-shotgun"])
-set_by_ammo_category("flamethrower", RS["ammo-flamethrower"])
-set_by_ammo_category("rocket", RS["ammo-rocket"])
-set_by_ammo_category("cannon-shell", RS["ammo-cannon"])
-set_by_ammo_category("artillery-shell", RS["ammo-artillery"])
 
-
-    -- Filled barrel detection uses the same recipe shapes as the barrel conversion pass.
-    local barrels = {}
-    for name in pairs(C.empty_barrels) do barrels[name] = true end
-    local function name(entry) return entry.name or entry[1] end
-    local function filled(n) return n and n:match("%-barrel$") and not C.empty_barrels[n] end
-    for _, recipe in pairs(raw.recipe) do
-        if recipe.ingredients and recipe.results then
-            local inc, inf, inb, outc, outf, outb
-            for _, entry in pairs(recipe.ingredients) do
-                local n = name(entry)
-                if C.empty_barrels[n] then inc = n
-                elseif entry.type == "fluid" then inf = n
-                elseif filled(n) then inb = n end
-            end
-            for _, entry in pairs(recipe.results) do
-                local n = name(entry)
-                if C.empty_barrels[n] then outc = n
-                elseif entry.type == "fluid" then outf = n
-                elseif filled(n) then outb = n end
-            end
-            if inc and inf and outb then barrels[outb] = true
-            elseif inb and outc and outf then barrels[inb] = true end
+    -- Keep the compact launch snapshot for compatibility. Separate launches
+    -- compete by maximum quantity, duplicate outputs of one payload add up.
+    local products = {}
+    local function count(totals, product)
+        local name = product.name or product[1]
+        if name and (not product.type or product.type == "item") then
+            local amount = product.amount or product[2] or math.max(product.amount_min or 0, product.amount_max or 1)
+            totals[name] = (totals[name] or 0) + amount
         end
     end
-    local products = {}
-    for _, group in pairs(raw) do
-        for _, item in pairs(group) do
-            if type(item) == "table" then
-                local p = item.rocket_launch_product
-                if p then products[p.name or p[1]] = p.amount or p[2] or 1 end
-                for _, p2 in pairs(item.rocket_launch_products or {}) do
-                    products[p2.name or p2[1]] = p2.amount or p2[2] or 1
+    for kind in pairs(defines.prototypes.item) do
+        for _, item in pairs(raw[kind] or {}) do
+            if item.rocket_launch_products or item.rocket_launch_product then
+                local totals = {}
+                if item.rocket_launch_products then
+                    for _, product in pairs(item.rocket_launch_products) do count(totals, product) end
+                else
+                    count(totals, item.rocket_launch_product)
                 end
+                for name, amount in pairs(totals) do products[name] = math.max(products[name] or 0, amount) end
             end
         end
     end
     snapshot = {categories = ReStack_Items, barrels = barrels, launch_products = products}
     return snapshot
+end
+-- Consume once, at the adjacent capacity pass; never retain recipe objects in the snapshot.
+function M.take_conversions()
+    local ready = conversions
+    conversions = nil
+    return ready
 end
 function M.get()
     return assert(snapshot, "Размеры стопок: zzzparanoidal не зафиксировал границу категорий")

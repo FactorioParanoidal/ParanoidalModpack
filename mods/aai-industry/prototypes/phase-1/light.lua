@@ -83,8 +83,9 @@ if settings.startup["wide-flashlight"].value then
           light.picture.width = 512
           light.picture.height = 512
           light.picture.scale = (light.picture.scale or 1) / 2 * 1.5
-          local origin_offset_x = light.shift.x or light.shift[1]
-          local origin_offset_y = light.shift.y or light.shift[2] + 13
+          local shift = light.shift or {0, 0}
+          local origin_offset_x = shift.x or shift[1]
+          local origin_offset_y = (shift.y or shift[2]) + 13
           light.shift =
           {
             x = origin_offset_x,
@@ -96,7 +97,7 @@ if settings.startup["wide-flashlight"].value then
         end
       end
       if not pin_light_i then
-        pin_light_i = #car.light
+        pin_light_i = #car.light + 1
       end
       car.light[pin_light_i] = {
         type = "oriented",

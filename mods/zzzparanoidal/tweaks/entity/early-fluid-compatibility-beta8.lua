@@ -1,5 +1,6 @@
 -- ПР-023: два согласованных исключения для совместимости рецептов Beta 8.
 -- После assembler-pipe-passthrough и OV.execute; остальные характеристики остаются 2.0.
+local private_list = require("__boblibrary__/private-list")
 for _, name in ipairs({
 	"angels-washing-plant", "angels-washing-plant-2", "angels-washing-plant-3", "angels-washing-plant-4",
 }) do
@@ -16,7 +17,9 @@ for _, name in ipairs({
 			outlet.pipe_connections = {
 				{ flow_direction = "output", position = { -2, -2 }, direction = defines.direction.west },
 			}
-			table.insert(machine.fluid_boxes, outlet)
+			local boxes = private_list(machine.fluid_boxes)
+			boxes[#boxes + 1] = outlet
+			machine.fluid_boxes = boxes
 		end
 	end
 end
@@ -28,22 +31,36 @@ if washing and data.raw.fluid["angels-gas-hydrogen-sulfide"] then
 		if product.type == "fluid" and product.name == "angels-gas-hydrogen-sulfide" then found = true end
 	end
 	if not found then
-		table.insert(washing.results, { type = "fluid", name = "angels-gas-hydrogen-sulfide", amount = 20 })
+		local results = private_list(washing.results)
+		results[#results + 1] = { type = "fluid", name = "angels-gas-hydrogen-sulfide", amount = 20 }
+		washing.results = results
 	end
 end
 
 -- В Beta 8 две жидкости обрабатывал старший химзавод Extended Angels, не обычный ожижитель.
 local chemical = data.raw["assembling-machine"]["angels-advanced-chemical-plant-3"]
-if chemical and data.raw["recipe-category"]["angels-liquifying"] then
+if chemical and chemical.crafting_categories and data.raw["recipe-category"]["angels-liquifying"] then
 	local found = false
 	for _, category in ipairs(chemical.crafting_categories) do
 		if category == "angels-liquifying" then found = true end
 	end
-	if not found then table.insert(chemical.crafting_categories, "angels-liquifying") end
+	if not found then
+		local categories = private_list(chemical.crafting_categories)
+		categories[#categories + 1] = "angels-liquifying"
+		chemical.crafting_categories = categories
+	end
 	local waste = data.raw.recipe["bi-mineralized-sulfuric-waste"]
 	if waste then
-		for _, ingredient in ipairs(waste.ingredients) do
-			if ingredient.type == "item" and ingredient.name == "angels-stone-crushed" then ingredient.amount = 70 end
+		local inputs
+		for i, ingredient in ipairs(waste.ingredients or {}) do
+			if (ingredient.type or "item") == "item" and (ingredient.name or ingredient[1]) == "angels-stone-crushed" then
+				inputs = inputs or private_list(waste.ingredients)
+				local part = table.deepcopy(ingredient)
+				part.type, part.name, part.amount = "item", "angels-stone-crushed", 70
+				part[1], part[2] = nil, nil
+				inputs[i] = part
+			end
 		end
+		if inputs then waste.ingredients = inputs end
 	end
 end

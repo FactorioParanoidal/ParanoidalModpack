@@ -1,0 +1,4 @@
+Angel's Industries Graphics by Arch666Angel
+Source: https://mods.factorio.com/mod/angelsindustriesgraphics (1.0.0)
+License: CC BY-NC-ND 4.0; see LICENSE.txt.
+The included PNGs are carried over byte for byte from the Paranoidal build of that mod.

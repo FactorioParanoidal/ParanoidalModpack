@@ -1,3 +1,6 @@
+local Requests = require("scripts.requests")
+local product_amount = require("util").product_amount
+
 ---Gets or makes playerdata table.
 ---@param player_index uint LuaPlayer index
 ---@return Playerdata playerdata
@@ -25,20 +28,9 @@ function get_make_playerdata(player_index)
     return playerdata
 end
 
----Gets the base quality name, which is typically "normal" though this may be modified by mods.
+---Blueprints with omitted quality use normal, not the first quality of the lowest level.
 function get_base_quality()
-    local base_quality_name
-    local base_quality_level
-
-    -- Iterate through each quality prototype to identify the one with the lowest level
-    for name, quality_prototype in pairs(prototypes.quality) do
-        if base_quality_name == nil or quality_prototype.level < base_quality_level then
-            base_quality_name = name
-            base_quality_level = quality_prototype.level
-        end
-    end
-
-    return base_quality_name
+    return "normal"
 end
 
 ---Returns GC Requests logistic section for a given player
@@ -64,18 +56,30 @@ function sort_requests(requests)
     for _, request in pairs(requests) do table.insert(requests_sorted, request) end
 
     table.sort(requests_sorted, function(a, b)
-        if a.count > b.count then
-            return true
-        elseif a.count < b.count then
-            return false
-        elseif a.name < b.name then
-            return true
-        else
-            return false
-        end
+        if a.count ~= b.count then return a.count > b.count end
+        if a.name ~= b.name then return a.name < b.name end
+        return a.quality < b.quality
     end)
 
     return requests_sorted
+end
+
+-- Prototypes in different namespaces may share a name and a missing placer is
+-- also worth caching on large selections.
+local function placer(cache, source, name)
+    local item = cache[name]
+    if item == nil then
+        local prototype = source[name]
+        local items = prototype and prototype.items_to_place_this
+        item = items and items[1] or false
+        cache[name] = item
+    end
+    return item
+end
+
+local function track(entity)
+    local registration, unit = script.register_on_object_destroyed(entity)
+    return unit ~= 0 and unit or -registration
 end
 
 ---Iterates over passed entities and counts items needed to build all ghost entities and tiles.
@@ -85,31 +89,25 @@ end
 ---@return table requests table of requests, indexed by request name
 function get_selection_counts(entities, ignore_tiles)
     local ghosts, requests = {}, {}
-    local cache = {}
+    local cache, tile_cache = {}, {}
 
     -- Iterate over entities and filter out anything that's not a ghost
     local insert = table.insert
     for _, entity in pairs(entities) do
+        if not entity.valid then goto continue end
         local entity_type = entity.type
         if entity_type == "entity-ghost" or (entity_type == "tile-ghost" and not ignore_tiles) then
             local ghost_name = entity.ghost_name
             local quality = entity.quality.name
-            local unit_number = entity.unit_number --[[@as uint]]
-
-            -- Get item to place entity, from prototype if necessary
-            if not cache[ghost_name] then
-                local prototype = entity_type == "entity-ghost" and
-                                    prototypes.entity[ghost_name] or
-                                    prototypes.tile[ghost_name]
-                cache[ghost_name] = {
-                    item = prototype.items_to_place_this and prototype.items_to_place_this[1] or nil
-                }
-            end
-
+            local unit_number = track(entity)
+            if ghosts[unit_number] then goto continue end
             ghosts[unit_number] = {}
-
-            -- If entity is associated with item, increment request for that item by `item.count`
-            local item = cache[ghost_name].item
+            local item
+            if entity_type == "tile-ghost" then
+                item = placer(tile_cache, prototypes.tile, ghost_name)
+            else
+                item = placer(cache, prototypes.entity, ghost_name)
+            end
 
             if item then
                 ---@cast item ItemStackDefinition
@@ -135,13 +133,12 @@ function get_selection_counts(entities, ignore_tiles)
                 end
             end
 
-            script.register_on_object_destroyed(entity)
         elseif entity_type == "item-request-proxy" then
-            local unit_number = entity.unit_number --[[@as uint]]
-
+            local unit_number = track(entity)
+            if ghosts[unit_number] then goto continue end
             ghosts[unit_number] = {}
 
-            for _, item_request in pairs(entity.item_requests) do
+            for _, item_request in pairs(entity.item_requests or {}) do
                 local item_request_quality = item_request.quality --[[@as string]]
                 local name_and_quality = item_request.name .. "+" .. item_request_quality
 
@@ -151,24 +148,14 @@ function get_selection_counts(entities, ignore_tiles)
 
                 insert(ghosts[unit_number], {name=item_request.name, quality=item_request_quality, count=item_request.count})
             end
-            script.register_on_object_destroyed(entity)
-        elseif entity.to_be_upgraded() then
-            local unit_number = entity.unit_number --[[@as uint]]
-            local prototype = entity.get_upgrade_target() --[[@as LuaEntityPrototype]]
-            local quality = entity.quality.name
-            local ghost_name = prototype.name
-
-            -- Get item to place entity, from prototype if necessary
-            if not cache[ghost_name] then
-                cache[ghost_name] = {
-                    item=prototype.items_to_place_this and prototype.items_to_place_this[1] or nil
-                }
-            end
-
+        elseif entity_type ~= "tile-ghost" and entity.to_be_upgraded() then
+            local prototype, target_quality = entity.get_upgrade_target()
+            if not (prototype and target_quality) then goto continue end
+            local unit_number = track(entity)
+            if ghosts[unit_number] then goto continue end
+            local quality = target_quality.name
             ghosts[unit_number] = {}
-
-            -- If entity is associated with item, increment request for that item by `item.count`
-            local item = cache[ghost_name].item
+            local item = placer(cache, prototypes.entity, prototype.name)
             if item then
                 local name_and_quality = item.name .. "+" .. quality
 
@@ -177,24 +164,31 @@ function get_selection_counts(entities, ignore_tiles)
 
                 insert(ghosts[unit_number], {name=item.name, quality=quality, count= item.count})
             end
-
-            script.register_on_object_destroyed(entity)
         end
+        ::continue::
     end
 
     return ghosts, requests
 end
 
----Returns the blueprint tiles contained within a given item stack.
----@param item_stack LuaItemStack Must be a blueprint or a blueprint-book
----@return Tile[] tiles
-function get_blueprint_tiles(item_stack)
-    if item_stack.is_blueprint_book then
-        local inventory = item_stack.get_inventory(defines.inventory.item_main) --[[@as LuaInventory]]
-        return get_blueprint_tiles(inventory[item_stack.active_index])
-    else
-        return (item_stack.get_blueprint_tiles() or {})
+-- Both lists must come from the same selected leaf. Library books have
+-- per-player selections; item books have an active stack index instead.
+function selected_blueprint(player)
+    local record = player.cursor_record
+    if record and record.valid then
+        while record and record.valid and record.type == "blueprint-book" do
+            record = record.get_selected_record(player)
+        end
+        if record and record.valid and record.type == "blueprint" and not record.is_preview then return record end
+        return
     end
+    local stack = player.cursor_stack
+    while stack and stack.valid_for_read and stack.is_blueprint_book do
+        local inv, index = stack.get_inventory(defines.inventory.item_main), stack.active_index
+        if not (inv and index and index >= 1 and index <= #inv) then return end
+        stack = inv[index]
+    end
+    if stack and stack.valid_for_read and stack.is_blueprint then return stack end
 end
 
 ---Processes blueprint entities and tiles to generate item request counts.
@@ -202,8 +196,7 @@ end
 ---@param tiles table array of blueprint tiles
 ---@return table requests
 function get_blueprint_counts(entities, tiles)
-    local requests = {}
-    local cache = {}
+    local requests, cache, tile_cache = {}, {}, {}
     local base_quality = get_base_quality()
 
     -- Iterate over blueprint entities
@@ -212,15 +205,7 @@ function get_blueprint_counts(entities, tiles)
             local entity_name = entity.name
             local entity_quality = entity.quality or base_quality
 
-            if not cache[entity_name] then
-                local prototype = prototypes.entity[entity_name]
-                cache[entity_name] = {
-                    item=prototype.items_to_place_this and prototype.items_to_place_this[1] or nil
-                }
-            end
-
-            -- If entity is associated with item, increment request for that item by `item.count`
-            local item = cache[entity_name].item
+            local item = placer(cache, prototypes.entity, entity_name)
             if item then
                 local name_and_quality = item.name .. "+" .. entity_quality
 
@@ -236,24 +221,24 @@ function get_blueprint_counts(entities, tiles)
                     local quality = item_request.id.quality or base_quality--[[@as string]]
                     local name_and_quality = name .. "+" .. quality
 
-                    requests[name_and_quality] = requests[name_and_quality] or make_empty_request(name, quality)
-                    requests[name_and_quality].count = requests[name_and_quality].count + 1
+                    local positions = item_request.items
+                    local amount = positions.grid_count or 0
+                    for _, stack in pairs(positions.in_inventory or {}) do
+                        amount = amount + (stack.count or 1)
+                    end
+                    if amount > 0 and prototypes.item[name] and prototypes.quality[quality] then
+                        local request = requests[name_and_quality] or make_empty_request(name, quality)
+                        request.count = request.count + amount
+                        requests[name_and_quality] = request
+                    end
                 end
             end
         end
     end
 
     -- Iterate over blueprint tiles
-    for _, tile in pairs(tiles) do
-        if not cache[tile.name] then
-            local prototype = prototypes.tile[tile.name]
-            cache[tile.name] = {
-                item=prototype.items_to_place_this and prototype.items_to_place_this[1] or nil
-            }
-        end
-
-        -- If tile is associated with item, increment request for that item by `item.count`
-        local item = cache[tile.name].item
+    for _, tile in pairs(tiles or {}) do
+        local item = placer(tile_cache, prototypes.tile, tile.name)
         if item then
             local name_and_quality = item.name .. "+" .. base_quality
 
@@ -283,34 +268,26 @@ function make_combinator_blueprint(player_index)
         name="constant-combinator",
         position={1 - 0.5, 0},
         direction=4,
-        control_behavior={filters={}},
-        connections={{}}
+        control_behavior={sections={sections={{index=1, filters={}}}}}
     }
 
-    local filters = combinator.control_behavior.filters
-
-    for i, request in pairs(requests) do
-        filters[i] = {signal={type="item", name=request.name, quality=request.quality}, count=request.count, index=i}
+    local filters = combinator.control_behavior.sections.sections[1].filters
+    for _, request in ipairs(requests) do
+        if request.count > 0 then
+            filters[#filters + 1] = {type="item", name=request.name, quality=request.quality,
+                comparator="=", count=math.min(2147483647, request.count), index=#filters + 1}
+        end
     end
 
     -- Try to clear the cursor
     local is_successful = playerdata.luaplayer.clear_cursor()
 
-    if is_successful then
-        playerdata.luaplayer.cursor_stack.set_stack("blueprint")
-        playerdata.luaplayer.cursor_stack.set_blueprint_entities({combinator})
+    local cursor = playerdata.luaplayer.cursor_stack
+    if is_successful and cursor and cursor.set_stack("blueprint") then
+        cursor.set_blueprint_entities({combinator})
         playerdata.luaplayer.cursor_stack_temporary = true
     else
         playerdata.luaplayer.print({"ghost-counter-message.failed-to-clear-cursor"})
-    end
-end
-
----Deletes requests with zero ghosts from the `job.requests` table.
----@param player_index uint Player index
-function remove_empty_requests(player_index)
-    local playerdata = get_make_playerdata(player_index)
-    for name, request in pairs(playerdata.job.requests) do
-        if request.count <= 0 then playerdata.job.requests[name] = nil end
     end
 end
 
@@ -324,10 +301,8 @@ function update_inventory_info(player_index)
     local requests = playerdata.job.requests
 
     -- Iterate over each request and get the count in inventory
-    if inventory then
-        for _, request in pairs(requests) do
-            request.inventory = inventory.get_item_count({name=request.name, quality=request.quality}) or 0
-        end
+    for _, request in pairs(requests) do
+        request.inventory = inventory and inventory.get_item_count({name=request.name, quality=request.quality}) or 0
     end
 
     -- Add cursor contents to request count
@@ -340,250 +315,49 @@ function update_inventory_info(player_index)
     end
 end
 
----Gets the logistic section for mod requests for a given player.
----@param logistic_point LuaLogisticPoint Character requester logistic point
----@param player_index uint Player index
----@return LuaLogisticSection? section Mod's logistic section, if it exists
-function get_logistic_section(player_index, logistic_point)
-    for i = 1, logistic_point.sections_count do
-        local section = logistic_point.sections[i]
-
-        if section.group == get_logistic_section_name(player_index) then
-            return section
-        end
-    end
-end
-
----Gets (or makes if necessary) a logistic section for mod requests
----@param logistic_point LuaLogisticPoint Character requester logistic point
----@param player_index uint Player index
----@return LuaLogisticSection?
-function get_make_logistic_section(player_index, logistic_point)
-    return get_logistic_section(player_index, logistic_point) or
-        logistic_point.add_section(get_logistic_section_name(player_index))
-end
-
----Updates table of `Request`s with the player's current logistic requests.
----@param player_index uint Player index
+--- Refresh the displayed effective demand after any request writes.
 function update_logistics_info(player_index)
-    local playerdata = get_make_playerdata(player_index)
-    local requests = playerdata.job.requests
-    local base_quality = get_base_quality()
-
-    -- Get player character
-    local character = playerdata.luaplayer.character
-    if not character then return end
-
-    local logistic_point = character.get_logistic_point(defines.logistic_member_index.character_requester)
-
-    -- Iterate over each logistic slot and update request table with logistic request details
-    local logistic_requests = {}
-    if logistic_point and logistic_point.filters then
-        for _, slot in pairs(logistic_point.filters) do
-            local entity_quality = slot.quality or base_quality
-            local name_and_quality = slot.name .. "+" .. entity_quality
-            if requests[name_and_quality] then
-                requests[name_and_quality].requested = slot.count
-                logistic_requests[name_and_quality] = true
-            end
-
-            local temp_request = playerdata.logistic_requests[name_and_quality]
-            if temp_request then
-                temp_request.existing = slot.count - temp_request.new_min
-            end
-        end
-    end
-
-    -- Set a request's `requested` property to 0 if no matching request was found
-    for name_and_quality, request in pairs(playerdata.job.requests) do
-        if not logistic_requests[name_and_quality] then request.requested = 0 end
-    end
+    Requests.read(get_make_playerdata(player_index))
 end
 
----Iterates over one-time requests table and clears request slots if fulfilled.
----@param player_index uint Player index
 function update_one_time_logistic_requests(player_index)
-    local playerdata = get_make_playerdata(player_index)
-    if not playerdata.luaplayer.character then return end
+    Requests.update(get_make_playerdata(player_index))
+    update_logistics_info(player_index)
+end
 
-    local inventory = playerdata.luaplayer.get_main_inventory() --[[@as LuaInventory]]
-
-    local logistic_point = playerdata.luaplayer.character.get_logistic_point(defines.logistic_member_index.character_requester)
-    if not logistic_point then return end
-
-    local logistic_section = get_logistic_section(player_index, logistic_point)
-    if not logistic_section then return end
-
-    for i, slot in pairs(logistic_section.filters) do
-        if next(slot) then
-            local name_and_quality = slot.value.name .. "+" .. slot.value.quality
-            local logi_req = playerdata.logistic_requests[name_and_quality]
-
-            if logi_req then
-                local request = playerdata.job.requests[name_and_quality]
-                if request then
-                    if slot.min ~= request.count - logi_req.existing then
-                        slot.min = request.count - logi_req.existing
-                        logi_req.new_min = request.count - logi_req.existing
-                        logi_req.is_new = true
-                        logistic_section.set_slot(i, slot)
-                    end
-                end
-
-                -- Clear slot if one-time request has been fulfilled
-                if inventory and (inventory.get_item_count({name=slot.value.name, quality=slot.value.quality}) >= (logi_req.new_min + logi_req.existing)) then
-                    logistic_section.clear_slot(i)
-                end
+function make_one_time_logistic_request(player_index, key)
+    local data = get_make_playerdata(player_index)
+    update_inventory_info(player_index)
+    local changed = false
+    if key then
+        changed = Requests.make(data, key)
+    else
+        for _, request in ipairs(data.job.requests_sorted) do
+            if request.count > request.inventory and Requests.make(data, request.name .. "+" .. request.quality) then
+                changed = true
             end
         end
     end
-end
-
----Iterates over a logistic section's slots and returns the first empty slot.
----@param logistic_section LuaLogisticSection Logistic section to find empty slot in
----@return uint? slot_index First empty slot
-function get_first_empty_slot(logistic_section)
-    for slot_index = 1, logistic_section.filters_count + 1 do
-        local slot = logistic_section.filters[slot_index]
-        if not slot or next(slot) == nil then
-            return slot_index
-        end
+    if changed then
+        register_inventory_monitoring(true)
+        register_logistics_monitoring(true)
+        register_update(player_index, game.tick)
     end
+    -- One aggregate refresh, not one full scan per row of Request all.
+    update_logistics_info(player_index)
 end
 
----Gets a table with details of any existing logistic request for a given item within a given logistic section.
----@param logistic_section LuaLogisticSection Logistic section to search in
----@param name string Item name
----@param quality string Item quality
----@return table|nil logistic_request
-function get_existing_logistic_request(logistic_section, name, quality)
-    for i, slot in pairs(logistic_section.filters) do
-        if next(slot) then
-            if slot.value.name == name and slot.value.quality == quality then
-                return {slot_index=i, min=slot.min}
-            end
-        end
-    end
+function clear_one_time_request(player_index, key)
+    Requests.clear(get_make_playerdata(player_index), key)
+    update_logistics_info(player_index)
 end
 
----Gets the count of a specific item of certain quality already requested by a logistic point
----@param logistic_point LuaLogisticPoint Logistic point to evaluate
----@param name string Item name
----@param quality string Item quality
----@return integer
-function get_existing_combined_logistic_request_count(logistic_point, name, quality)
-    if not logistic_point.filters then return 0 end
-
-    for _, filter in pairs(logistic_point.filters) do
-        if filter.name == name and filter.quality == quality and filter.comparator == "=" then
-            return filter.count
-        end
-    end
-
-    -- Return zero if no match was found in the player's combined logistic requests
-    return 0
-end
-
----Generates a logistic request or modifies an existing request to satisfy need. Registers the
----change in a `playerdata.logistic_requests` table.
----@param player_index uint Player index
----@param name_and_quality string `request` name concatenated with quality level
-function make_one_time_logistic_request(player_index, name_and_quality)
-    -- Abort if no player character
-    local playerdata = get_make_playerdata(player_index)
-    if not playerdata.luaplayer.character then return end
-
-    -- Abort if player already has more of item in inventory than needed
-    local request = playerdata.job.requests[name_and_quality]
-    if not request or request.inventory >= request.count then return end
-
-    local character = playerdata.luaplayer.character
-    if not character then return end
-
-    local logistic_point = character.get_logistic_point(defines.logistic_member_index.character_requester)
-    if not logistic_point then return end
-
-    local logistic_section = get_make_logistic_section(player_index, logistic_point)
-    if not logistic_section then return end
-
-    -- Get any existing request and abort if it would already meet need
-    local existing_request = get_existing_logistic_request(logistic_section, request.name, request.quality) or {}
-    if (existing_request.min or 0) >= request.count then return end
-
-    local combined_request_count = get_existing_combined_logistic_request_count(logistic_point, request.name, request.quality)
-    local new_slot_min = request.count - combined_request_count
-
-    -- Prepare new logistic slot and get existing or first empty `slot_index`
-    local new_slot = {
-        value = {type="item", name=request.name, quality=request.quality},
-        min = new_slot_min
-    }
-
-    local slot_index = existing_request.slot_index or get_first_empty_slot(logistic_section)
-    if not slot_index then return end
-
-    -- Save details of change in playerdata so that it can be reverted later
-    -- This is set here in order for the event handler to be able to identify this change
-    -- as originating from the mod and to ignore it.
-    playerdata.logistic_requests[name_and_quality] = {
-        slot_index=slot_index,
-        name=request.name,
-        quality=request.quality,
-        existing=combined_request_count,
-        new_min=new_slot_min,
-        is_new=true
-    }
-
-    -- Actually modify logistic section slot
-    logistic_section.set_slot(slot_index, new_slot)
-
-    -- Update request with new requested value
-    request.requested = request.count
-
-    register_update(player_index, game.tick)
-end
-
----Clear one-time logistic request for a given item+quality pair
----@param player_index uint Player index
----@param name_and_quality string Key to find request in `logistics_requests` table
-function clear_one_time_request(player_index, name_and_quality)
-    local playerdata = get_make_playerdata(player_index)
-    local character = playerdata.luaplayer.character
-    if not character then return end
-
-    local logistic_point = character.get_logistic_point(defines.logistic_member_index.character_requester)
-    if not logistic_point then return end
-
-    local logistic_section = get_logistic_section(player_index, logistic_point)
-    if not logistic_section then return end
-
-    local logistic_request = playerdata.logistic_requests[name_and_quality]
-    if not logistic_request then return end
-
-    logistic_section.clear_slot(logistic_request.slot_index)
-end
-
----Iterates over `playerdata.logistic_requests` to get rid of them.
----@param player_index uint Player index
 function cancel_all_one_time_requests(player_index)
-    local playerdata = get_make_playerdata(player_index)
-
-    local character = playerdata.luaplayer.character
-    if not character then return end
-
-    local logistic_point = character.get_logistic_point(defines.logistic_member_index.character_requester)
-    if not logistic_point then return end
-
-    local logistic_section = get_logistic_section(player_index, logistic_point)
-    if not logistic_section then return end
-
-    if logistic_section.filters_count == 0 then return end
-
-    for slot_index, _ in pairs(logistic_section.filters) do
-        logistic_section.clear_slot(slot_index)
-    end
-
-    playerdata.logistic_requests = {}
+    local data = get_make_playerdata(player_index)
+    local keys = {}
+    for key in pairs(data.logistic_requests) do keys[#keys + 1] = key end
+    for _, key in ipairs(keys) do Requests.clear(data, key) end
+    update_logistics_info(player_index)
 end
 
 ---Returns the yield of a given item from a single craft of a given recipe.
@@ -594,17 +368,19 @@ function get_yield_per_craft(item_name, recipe)
     local yield = 0
 
     for _, product in pairs(recipe.products) do
-        if product.name == item_name then
-            -- Factorio 2.1: independent_probability (was probability) times the shared_probability range
-            local probability = ((product.independent_probability or product.probability or 1) * (product.shared_probability and (product.shared_probability.max - product.shared_probability.min) or 1))
-            yield = (product.amount) and (product.amount * probability) or
-                ((product.amount_min + product.amount_max) * 0.5 * probability)
-            yield = yield + (product.extra_count_fraction or 0)
-            break
+        if product.type == "item" and product.name == item_name then
+            yield = yield + product_amount(product)
         end
     end
 
     return yield
+end
+
+local function crafting_recipes_for(item_name)
+    return prototypes.get_recipe_filtered{
+        {filter="has-product-item", elem_filters={{filter="name", name=item_name}}},
+        {filter="hidden-from-player-crafting", invert=true, mode="and"}
+    }
 end
 
 ---Returns the number of times an item is set to be produced by a given character, taking into
@@ -612,13 +388,11 @@ end
 ---@param character LuaEntity Character entity
 ---@param item_name string Name of item to craft
 ---@return uint item_count
+---@return LuaCustomTable<string, LuaRecipePrototype>? recipes
 function get_item_count_from_character_crafting_queue(character, item_name)
     if character.crafting_queue_size == 0 then return 0 end
 
-    local relevant_recipes = prototypes.get_recipe_filtered{
-        {filter="has-product-item", elem_filters={{filter="name", name=item_name}}},
-        {filter="hidden-from-player-crafting", invert=true, mode="and"}
-    }
+    local relevant_recipes = crafting_recipes_for(item_name)
     local unique_recipes = {} --[[@as table<string, uint>]]
     local item_count = 0
 
@@ -636,7 +410,7 @@ function get_item_count_from_character_crafting_queue(character, item_name)
         item_count = item_count + math.floor(yield_per_craft * n_crafts)
     end
 
-    return item_count --[[@as uint]]
+    return item_count --[[@as uint]], relevant_recipes
 end
 
 ---Crafts a given item; amount to craft based on the corresponding request for that item.
@@ -653,27 +427,25 @@ function craft_request(player_index, request)
     -- Abort if player already has more of item in inventory than needed
     if request.inventory >= request.count then return "no-crafts-needed" end
 
-    -- Abort if quality of item is higher than a player can craft
-    if prototypes.quality[request.quality].level ~= 0 then return "cannot-craft-quality" end
+    -- Hand crafting takes no quality argument. A modded level-zero quality is not normal.
+    if request.quality ~= get_base_quality() then return "cannot-craft-quality" end
 
     -- Calculate item need; abort if 0 (or less)
-    local crafting_yield = get_item_count_from_character_crafting_queue(character, request.name)
+    local crafting_yield, crafting_recipes = get_item_count_from_character_crafting_queue(character, request.name)
     local item_need = request.count - request.inventory - crafting_yield
     local original_need = item_need
     if item_need <= 0 then return "no-crafts-needed" end
 
-    local crafting_recipes = prototypes.get_recipe_filtered{
-        {filter="has-product-item", elem_filters={{filter="name", name=request.name}}},
-        {filter="hidden-from-player-crafting", invert=true, mode="and"}
-    }
+    crafting_recipes = crafting_recipes or crafting_recipes_for(request.name)
 
     for recipe_name, recipe in pairs(crafting_recipes) do
         local yield_per_craft = get_yield_per_craft(request.name, recipe)
-        local needed_crafts = math.ceil(item_need / yield_per_craft) --[[@as uint]]
-        local actual_crafts = character.begin_crafting{recipe=recipe_name, count=needed_crafts, silent=true}
-
-        item_need = item_need - math.floor(actual_crafts * yield_per_craft)
-        if item_need <= 0 then break end
+        if yield_per_craft > 0 then
+            local needed_crafts = math.min(4294967295, math.ceil(item_need / yield_per_craft))
+            local actual_crafts = character.begin_crafting{recipe=recipe_name, count=needed_crafts, silent=true}
+            item_need = item_need - math.floor(actual_crafts * yield_per_craft)
+            if item_need <= 0 then break end
+        end
     end
 
     return "attempted", original_need - item_need
@@ -719,13 +491,11 @@ function register_inventory_monitoring(state)
             on_player_main_inventory_changed)
         script.on_event(defines.events.on_player_cursor_stack_changed,
             on_player_main_inventory_changed)
-        script.on_event(defines.events.on_object_destroyed, on_ghost_destroyed)
     elseif state == false and storage.events.inventory then
         storage.events.inventory = false
 
         script.on_event(defines.events.on_player_main_inventory_changed, nil)
         script.on_event(defines.events.on_player_cursor_stack_changed, nil)
-        script.on_event(defines.events.on_object_destroyed, nil)
     end
 end
 
@@ -742,24 +512,15 @@ function register_logistics_monitoring(state)
     end
 end
 
----Iterates over global playerdata table and determines whether any connected players have their
----mod GUI open.
----@return boolean
-function is_inventory_monitoring_needed()
+-- Both listeners have the same users, but older saves can have different subscription flags.
+local function stop_unused_monitoring()
+    if not (storage.events.inventory or storage.events.logistics) then return end
     for _, playerdata in pairs(storage.playerdata) do
         if (playerdata.is_active or next(playerdata.logistic_requests)) and
-            playerdata.luaplayer.connected then return true end
+            playerdata.luaplayer.connected then return end
     end
-    return false
+    register_inventory_monitoring(false)
+    register_logistics_monitoring(false)
 end
 
----Iterates over the global playerdata table and checks to see if any one-time logistic requests
----are still unfulfilled.
----@return boolean
-function is_logistics_monitoring_needed()
-    for _, playerdata in pairs(storage.playerdata) do
-        if (playerdata.is_active or next(playerdata.logistic_requests)) and
-            playerdata.luaplayer.connected then return true end
-    end
-    return false
-end
+return stop_unused_monitoring

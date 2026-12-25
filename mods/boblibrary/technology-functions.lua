@@ -1,433 +1,326 @@
--- Factorio 2.1: a science pack can be of any item type (vanilla packs are plain items, mod packs may stay tools).
-local function is_science_pack(name)
-  local item_type = bobmods.lib.item.get_type(name)
-  return item_type ~= nil and item_type ~= "fluid"
+bobmods.lib.tech = bobmods.lib.tech or {}
+local tech = bobmods.lib.tech
+local private_list = require("private-list")
+
+local function technology(name)
+  local prototype = type(name) == "string" and data.raw.technology[name]
+  if prototype then return prototype end
+  log(debug.traceback())
+  bobmods.lib.error.technology(name)
 end
 
-if not bobmods.lib.tech then
-  bobmods.lib.tech = {}
+local function own_unit(prototype)
+  if not (prototype and prototype.unit) then return end
+  prototype.unit = private_list(prototype.unit)
+  return prototype.unit
 end
 
-local function add_new_science_pack(technology, pack, amount)
-  if technology.unit and technology.unit.ingredients then
-    local addit = true
-    for i, ingredient in pairs(technology.unit.ingredients) do
-      if ingredient[1] == pack then
-        addit = false
-      end
-    end
-    if addit then
-      table.insert(technology.unit.ingredients, { pack, amount })
+-- Prepare edits off-prototype. A failed replacement must not take away the
+-- old pack, even if the destination was already near the uint16 limit.
+local function packs(name)
+  local prototype = technology(name)
+  local unit = prototype and prototype.unit
+  if unit and unit.ingredients then return prototype, private_list(unit.ingredients) end
+end
+
+local function valid_amount(amount)
+  return type(amount) == "number" and amount > 0 and amount <= 65535 and amount % 1 == 0
+end
+
+-- Science packs in 2.1 can belong to any item subtype, regardless of whether
+-- a fluid of the same name exists. Removed inputs need no live prototype.
+local function valid_pack(name)
+  if type(name) == "string" and bobmods.lib.item.exists("item", name) then return true end
+  log("Unknown science pack: " .. tostring(name))
+  return false
+end
+
+local function put_pack(list, pack, amount, only_new)
+  if not valid_amount(amount) then return false end
+  for i, row in ipairs(list) do
+    if row[1] == pack then
+      if only_new then return true end
+      local combined = row[2] + amount
+      if not valid_amount(combined) then return false end
+      list[i] = {pack, combined}
+      return true
     end
   end
+  list[#list + 1] = {pack, amount}
+  return true
 end
 
-local function add_science_pack(technology, pack, amount)
-  if technology.unit and technology.unit.ingredients then
-    local addit = true
-    for i, ingredient in pairs(technology.unit.ingredients) do
-      if ingredient[1] == pack then
-        addit = false
-        ingredient[2] = ingredient[2] + amount
-      end
-    end
-    if addit then
-      table.insert(technology.unit.ingredients, { pack, amount })
+local function take_pack(list, pack)
+  local total = 0
+  for i = #list, 1, -1 do
+    if list[i][1] == pack then
+      total = total + list[i][2]
+      table.remove(list, i)
     end
   end
+  return total
 end
 
-local function remove_science_pack(technology, pack)
-  if technology.unit and technology.unit.ingredients then
-    for i, ingredient in pairs(technology.unit.ingredients) do
-      if ingredient[1] == pack then
-        table.remove(technology.unit.ingredients, i)
-      end
-    end
+function tech.replace_science_pack(name, old, new)
+  local prototype, list = packs(name)
+  if not list or type(old) ~= "string" or old == new or not valid_pack(new) then return false end
+  local amount = take_pack(list, old)
+  if not put_pack(list, new, amount) then return false end
+  own_unit(prototype).ingredients = list
+  return true
+end
+
+local function add_pack(name, pack, amount, only_new)
+  local prototype, list = packs(name)
+  if not list or not valid_pack(pack) or not put_pack(list, pack, amount, only_new) then return false end
+  own_unit(prototype).ingredients = list
+  return true
+end
+
+function tech.add_new_science_pack(name, pack, amount) return add_pack(name, pack, amount, true) end
+function tech.add_science_pack(name, pack, amount) return add_pack(name, pack, amount, false) end
+
+local function add_packs(list, inputs)
+  if type(inputs) ~= "table" or not inputs[1] then return false end
+  for _, row in ipairs(inputs) do
+    if type(row) ~= "table" or not valid_pack(row[1]) or not put_pack(list, row[1], row[2]) then return false end
   end
+  return true
 end
 
-local function replace_science_pack(technology, old, new)
-  if technology.unit and technology.unit.ingredients then
-    local doit = false
-    local amount = 0
-    for i, ingredient in pairs(technology.unit.ingredients) do
-      if ingredient[1] == old then
-        doit = true
-        amount = ingredient[2] + amount
-      end
-    end
-    if doit then
-      remove_science_pack(technology, old)
-      add_science_pack(technology, new, amount)
-    end
+function tech.add_science_packs(name, inputs)
+  local prototype, list = packs(name)
+  if not list or not add_packs(list, inputs) then return false end
+  own_unit(prototype).ingredients = list
+  return true
+end
+
+function tech.remove_science_pack(name, pack)
+  local prototype, list = packs(name)
+  if not list or type(pack) ~= "string" or take_pack(list, pack) == 0 then return false end
+  own_unit(prototype).ingredients = list
+  return true
+end
+
+function tech.clear_science_packs(name)
+  local prototype = technology(name)
+  local unit = own_unit(prototype)
+  if unit then unit.ingredients = {} end
+end
+
+function tech.set_science_packs(name, inputs)
+  local prototype = technology(name)
+  if not (prototype and prototype.unit and type(inputs) == "table") then return end
+  local list = {}
+  if not add_packs(list, inputs) then return false end
+  own_unit(prototype).ingredients = list
+  return true
+end
+
+function tech.set_science_pack_count(name, count)
+  local prototype = technology(name)
+  local unit = prototype and prototype.unit
+  if not unit then return end -- trigger-only research
+  if unit.count_formula ~= nil then
+    log("Not replacing the research cost formula of " .. name .. " with a fixed count.")
+    return
   end
-end
-
-function bobmods.lib.tech.replace_science_pack(technology, old, new)
-  if
-    type(technology) == "string"
-    and type(old) == "string"
-    and type(new) == "string"
-    and data.raw.technology[technology]
-    --    data.raw.tool[old] and
-    and is_science_pack(new)
-  then
-    if data.raw.technology[technology].unit then
-      replace_science_pack(data.raw.technology[technology], old, new)
-    end
-  else
-    log(debug.traceback())
-    bobmods.lib.error.technology(technology)
-    bobmods.lib.error.item(old, "Old science pack")
-    bobmods.lib.error.item(new, "New science pack")
+  if type(count) ~= "number" or count <= 0 or count % 1 ~= 0 then
+    log("Invalid science pack count for " .. name .. ": " .. tostring(count))
+    return
   end
+  own_unit(prototype).count = count
 end
 
-function bobmods.lib.tech.add_new_science_pack(technology, pack, amount)
-  if
-    type(technology) == "string"
-    and type(pack) == "string"
-    and type(amount) == "number"
-    and data.raw.technology[technology]
-    and is_science_pack(pack)
-  then
-    if data.raw.technology[technology].unit then
-      add_new_science_pack(data.raw.technology[technology], pack, amount)
-    end
-  else
-    log(debug.traceback())
-    bobmods.lib.error.technology(technology)
-    bobmods.lib.error.item(pack, "Science pack")
-  end
-end
-
-function bobmods.lib.tech.add_science_pack(technology, pack, amount)
-  if
-    type(technology) == "string"
-    and type(pack) == "string"
-    and type(amount) == "number"
-    and data.raw.technology[technology]
-    and is_science_pack(pack)
-  then
-    if data.raw.technology[technology].unit then
-      add_science_pack(data.raw.technology[technology], pack, amount)
-    end
-  else
-    log(debug.traceback())
-    bobmods.lib.error.technology(technology)
-    bobmods.lib.error.item(pack, "Science pack")
-  end
-end
-
-function bobmods.lib.tech.add_science_packs(technology, science_packs)
-  if type(technology) == "string" and type(science_packs) == "table" then
-    for i, science_pack in pairs(science_packs) do
-      if
-        type(science_pack) == "table"
-        and type(science_pack[1]) == "string"
-        and is_science_pack(science_pack[1])
-        and type(science_pack[2]) == "number"
-      then
-        bobmods.lib.tech.add_science_pack(technology, science_pack[1], science_pack[2])
-      end
-    end
-  else
-    log(debug.traceback())
-    bobmods.lib.error.technology(technology)
-  end
-end
-
-function bobmods.lib.tech.remove_science_pack(technology, pack)
-  if type(technology) == "string" and type(pack) == "string" and data.raw.technology[technology] then
-    if data.raw.technology[technology].unit then
-      remove_science_pack(data.raw.technology[technology], pack)
-    end
-  else
-    log(debug.traceback())
-    bobmods.lib.error.technology(technology)
-  end
-end
-
-function bobmods.lib.tech.clear_science_packs(technology)
-  if type(technology) == "string" and data.raw.technology[technology] then
-    if data.raw.technology[technology].unit then
-      data.raw.technology[technology].unit.ingredients = {}
-    end
-  else
-    log(debug.traceback())
-    bobmods.lib.error.technology(technology)
-  end
-end
-
-function bobmods.lib.tech.set_science_packs(technology, science_packs)
-  if type(technology) == "string" and data.raw.technology[technology] and type(science_packs) == "table" then
-    bobmods.lib.tech.clear_science_packs(technology)
-    bobmods.lib.tech.add_science_packs(technology, science_packs)
-  else
-    log(debug.traceback())
-    bobmods.lib.error.technology(technology)
-  end
-end
-
-function bobmods.lib.tech.set_science_pack_count(technology, count)
-  if type(technology) == "string" and data.raw.technology[technology] then
-    local prototype = data.raw.technology[technology]
-    if prototype.unit then
-      prototype.unit.count = count
-    end
-  else
-    log(debug.traceback())
-    bobmods.lib.error.technology(technology)
-  end
-end
-
-local function has_recipe_unlock(technology, recipe)
-  if technology.effects then
-    for i, effect in pairs(technology.effects) do
-      if effect.type == "unlock-recipe" and effect.recipe == recipe then
-        return true
-      end
-    end
+local function has_unlock(prototype, recipe)
+  if not prototype.effects then return false end
+  for _, effect in ipairs(prototype.effects) do
+    if effect.type == "unlock-recipe" and effect.recipe == recipe then return true end
   end
   return false
 end
 
-local function add_recipe_unlock(technology, recipe)
-  local addit = true
-  if not technology.effects then
-    technology.effects = {}
+local function valid_recipe(name)
+  if type(name) == "string" and data.raw.recipe[name] then return true end
+  log(debug.traceback())
+  bobmods.lib.error.recipe(name)
+  return false
+end
+
+function tech.has_recipe_unlock(name, recipe)
+  local prototype = technology(name)
+  return prototype ~= nil and valid_recipe(recipe) and has_unlock(prototype, recipe)
+end
+
+function tech.add_recipe_unlock(name, recipe)
+  local prototype = technology(name)
+  if not prototype or not valid_recipe(recipe) or has_unlock(prototype, recipe) then return end
+  local effects = private_list(prototype.effects)
+  effects[#effects + 1] = { type = "unlock-recipe", recipe = recipe }
+  prototype.effects = effects
+end
+
+-- A producer can supply a large family at once. Keep the first occurrence,
+-- including its metadata, and append only absent recipes in the caller's order.
+-- In strict mode no member is published if the family is incomplete.
+function tech.add_recipe_unlocks(name, recipes, strict)
+  local target = data.raw.technology[name]
+  if not target or type(recipes) ~= "table" then return false end
+  local known, additions = {}, {}
+  for _, effect in ipairs(target.effects or {}) do
+    if effect.type == "unlock-recipe" and effect.recipe then known[effect.recipe] = true end
   end
-  for i, effect in pairs(technology.effects) do
+  for _, recipe in ipairs(recipes) do
+    if type(recipe) ~= "string" or not data.raw.recipe[recipe] then
+      if strict then return false end
+    elseif not known[recipe] then
+      known[recipe] = true
+      additions[#additions + 1] = {type = "unlock-recipe", recipe = recipe}
+    end
+  end
+  if additions[1] then
+    local effects = private_list(target.effects)
+    for _, effect in ipairs(additions) do effects[#effects + 1] = effect end
+    target.effects = effects
+  end
+  return true
+end
+
+function tech.remove_recipe_unlock(name, recipe)
+  local prototype = technology(name)
+  local effects = prototype and prototype.effects
+  if not effects or type(recipe) ~= "string" then return end
+  local kept
+  for i, effect in ipairs(effects) do
     if effect.type == "unlock-recipe" and effect.recipe == recipe then
-      addit = false
-    end
-  end
-  if addit then
-    table.insert(technology.effects, { type = "unlock-recipe", recipe = recipe })
-  end
-end
-
-local function remove_recipe_unlock(technology, recipe)
-  if technology.effects then
-    for i, effect in pairs(technology.effects) do
-      if effect.type == "unlock-recipe" and effect.recipe == recipe then
-        table.remove(technology.effects, i)
+      if not kept then
+        kept = {}
+        for j = 1, i - 1 do kept[j] = effects[j] end
       end
+    elseif kept then
+      kept[#kept + 1] = effect
     end
   end
+  if kept then prototype.effects = kept end
 end
 
-function bobmods.lib.tech.has_recipe_unlock(technology, recipe)
-  if
-    type(technology) == "string"
-    and type(recipe) == "string"
-    and data.raw.technology[technology]
-    and data.raw.recipe[recipe]
-  then
-    local hasit = false
-    hasit = has_recipe_unlock(data.raw.technology[technology], recipe)
-
-    return hasit
-  else
-    log(debug.traceback())
-    bobmods.lib.error.technology(technology)
-    bobmods.lib.error.recipe(recipe)
-    return false
+-- Move existing unlocks only, preserving hidden flags, custom descriptions
+-- and requested order. A barrel registry can contain hundreds of pairs.
+function tech.transfer_recipe_unlocks(from, to, names)
+  if from == to or not names[1] then return end
+  local source, target = technology(from), technology(to)
+  if not (source and target and source.effects) then return end
+  local wanted, moves, kept = {}, {}, {}
+  for _, name in ipairs(names) do if data.raw.recipe[name] then wanted[name] = true end end
+  for _, effect in ipairs(source.effects) do
+    local name = effect.type == "unlock-recipe" and effect.recipe
+    if name and wanted[name] then moves[name] = moves[name] or effect
+    else kept[#kept + 1] = effect end
   end
-end
-
-function bobmods.lib.tech.add_recipe_unlock(technology, recipe)
-  if
-    type(technology) == "string"
-    and type(recipe) == "string"
-    and data.raw.technology[technology]
-    and data.raw.recipe[recipe]
-  then
-    add_recipe_unlock(data.raw.technology[technology], recipe)
-  else
-    log(debug.traceback())
-    bobmods.lib.error.technology(technology)
-    bobmods.lib.error.recipe(recipe)
+  if not next(moves) then return end
+  local effects = private_list(target.effects)
+  for _, effect in ipairs(effects) do
+    if effect.type == "unlock-recipe" and effect.recipe then moves[effect.recipe] = nil end
   end
-end
-
-function bobmods.lib.tech.remove_recipe_unlock(technology, recipe)
-  if
-    type(technology) == "string"
-    and type(recipe) == "string"
-    and data.raw.technology[technology]
-    --    data.raw.recipe[recipe] --don't check to see if something we're removing exists.
-  then
-    remove_recipe_unlock(data.raw.technology[technology], recipe)
-  else
-    log(debug.traceback())
-    bobmods.lib.error.technology(technology)
-    bobmods.lib.error.recipe(recipe)
+  for _, name in ipairs(names) do
+    if moves[name] then
+      effects[#effects + 1] = table.deepcopy(moves[name])
+      moves[name] = nil
+    end
   end
+  source.effects, target.effects = kept, effects
 end
 
-local function add_prerequisite(technology, prerequisite)
-  local addit = true
-  if technology.prerequisites then
-    for i, check in ipairs(technology.prerequisites) do
-      if check == prerequisite then
-        addit = false
+-- Unlike transfer_recipe_unlocks, a redirect also creates a missing unlock.
+-- Do not strand an existing recipe when a compatibility provider is disabled.
+function tech.redirect_recipe_unlocks(from, to, recipes)
+  local target = data.raw.technology[to]
+  if not target or target.hidden or target.enabled == false or not recipes[1] then return false end
+  for _, recipe in ipairs(recipes) do if not data.raw.recipe[recipe] then return false end end
+  if data.raw.technology[from] then tech.transfer_recipe_unlocks(from, to, recipes) end
+  return tech.add_recipe_unlocks(to, recipes, true)
+end
+
+local function remove_prerequisite(prototype, required)
+  local list = prototype.prerequisites
+  if not list then return false end
+  local removed = false
+  for i = #list, 1, -1 do
+    if list[i] == required then
+      if not removed then
+        list = private_list(list)
+        prototype.prerequisites = list
+        removed = true
       end
-    end
-  else
-    technology.prerequisites = {}
-  end
-  if addit then
-    table.insert(technology.prerequisites, prerequisite)
-  end
-end
-
-local function remove_prerequisite(technology, prerequisite)
-  if technology.prerequisites then
-    for i, check in ipairs(technology.prerequisites) do
-      if check == prerequisite then
-        table.remove(technology.prerequisites, i)
-      end
+      table.remove(list, i)
     end
   end
+  return removed
 end
 
-local function replace_prerequisite(technology, old, new)
-  if technology.prerequisites then
-    for i, prerequisite in ipairs(technology.prerequisites) do
-      if prerequisite == old then
-        remove_prerequisite(technology, old)
-        add_prerequisite(technology, new)
-      end
+local function add_prerequisite(prototype, required)
+  if prototype.name == required then return end
+  local list = prototype.prerequisites or {}
+  for _, name in ipairs(list) do if name == required then return end end
+  list = private_list(list)
+  list[#list + 1] = required
+  prototype.prerequisites = list
+end
+
+local function replace_prerequisite(prototype, old, new)
+  if old == new or prototype.name == new then return end
+  if remove_prerequisite(prototype, old) then add_prerequisite(prototype, new) end
+end
+
+function tech.replace_prerequisite(name, old, new)
+  local prototype = technology(name)
+  if prototype and type(old) == "string" and technology(new) then replace_prerequisite(prototype, old, new) end
+end
+
+function tech.global_replace_prerequisite(old, new)
+  if type(old) ~= "string" or old == new or not technology(new) then return end
+  for _, prototype in pairs(data.raw.technology) do replace_prerequisite(prototype, old, new) end
+end
+
+function tech.add_prerequisite(name, required)
+  local prototype = technology(name)
+  if prototype and technology(required) then add_prerequisite(prototype, required) end
+end
+
+function tech.remove_prerequisite(name, required)
+  local prototype = technology(name)
+  if prototype and type(required) == "string" then remove_prerequisite(prototype, required) end
+end
+
+function tech.hide(name)
+  local prototype = technology(name)
+  if prototype then prototype.hidden, prototype.enabled = true, false end
+end
+
+function tech.ignore_tech_cost_multiplier(name, ignore)
+  local prototype = technology(name)
+  if prototype and type(ignore) == "boolean" then prototype.ignore_tech_cost_multiplier = ignore end
+end
+
+function tech.technology_icon_constant(icon, constant, x, y)
+  if type(icon) ~= "table" or not icon.icon or not icon.icon_size then
+    log(debug.traceback())
+    log("Expected a technology icon with icon and icon_size")
+    return nil
+  end
+  return {
+    table.deepcopy(icon),
+    { icon = constant, icon_size = 128, scale = 0.5, shift = { (x or 100) * 0.5, (y or 100) * 0.5 }, floating = true },
+  }
+end
+
+function tech.technology_line_icon_constant(line, first, last, icon, constant)
+  for i = first, last do
+    local prototype = technology(line .. "-" .. i)
+    if prototype then
+      local icons = tech.technology_icon_constant(icon, constant)
+      if not icons then return end
+      prototype.icons = icons
     end
-  end
-end
-
-function bobmods.lib.tech.replace_prerequisite(technology, old, new)
-  if
-    type(technology) == "string"
-    and type(old) == "string"
-    and type(new) == "string"
-    and data.raw.technology[technology]
-    --    data.raw.technology[old] and
-    and data.raw.technology[new]
-  then
-    replace_prerequisite(data.raw.technology[technology], old, new)
-  else
-    log(debug.traceback())
-    bobmods.lib.error.technology(technology)
-    bobmods.lib.error.technology(old, "Old prerequisite", "Old prerequisite technology")
-    bobmods.lib.error.technology(new, "New prerequisite", "New prerequisite technology")
-  end
-end
-
-function bobmods.lib.tech.global_replace_prerequisite(old, new)
-  if type(old) == "string" and type(new) == "string" and data.raw.technology[old] and data.raw.technology[new] then
-    for _, techname in pairs(data.raw.technology) do
-      bobmods.lib.tech.replace_prerequisite(techname.name, old, new)
-    end
-  end
-end
-
-function bobmods.lib.tech.add_prerequisite(technology, prerequisite)
-  if
-    type(technology) == "string"
-    and type(prerequisite) == "string"
-    and data.raw.technology[technology]
-    and data.raw.technology[prerequisite]
-  then
-    add_prerequisite(data.raw.technology[technology], prerequisite)
-  else
-    log(debug.traceback())
-    bobmods.lib.error.technology(technology)
-    bobmods.lib.error.technology(prerequisite, "Prerequisite", "Prerequisite technology")
-  end
-end
-
-function bobmods.lib.tech.remove_prerequisite(technology, prerequisite)
-  if
-    type(technology) == "string"
-    and type(prerequisite) == "string"
-    and data.raw.technology[technology]
-    --    data.raw.technology[prerequisite]
-  then
-    remove_prerequisite(data.raw.technology[technology], prerequisite)
-  else
-    log(debug.traceback())
-    bobmods.lib.error.technology(technology)
-    bobmods.lib.error.technology(prerequisite, "Prerequisite", "Prerequisite technology")
-  end
-end
-
-function bobmods.lib.tech.hide(technology_name)
-  if type(technology_name) == "string" and data.raw.technology[technology_name] then
-    local technology = data.raw.technology[technology_name]
-    technology.hidden = true
-    technology.enabled = false
-  else
-    log(debug.traceback())
-    bobmods.lib.error.technology(technology_name)
-  end
-end
-
-function bobmods.lib.tech.ignore_tech_cost_multiplier(technology_name, ignore)
-  if type(technology_name) == "string" and type(ignore) == "boolean" then
-    local technology = data.raw.technology[technology_name]
-    if technology then
-      technology.ignore_tech_cost_multiplier = ignore
-    end
-  else
-    log(debug.traceback())
-    bobmods.lib.error.technology(technology_name)
-  end
-end
-
-function bobmods.lib.tech.technology_icon_constant(technology_icon, constant_icon, x, y)
-  local scale = 0.5
-  local xshift = x or 100
-  local yshift = y or 100
-  if type(technology_icon) == "table" and technology_icon.icon and technology_icon.icon_size then
-    local icons = {
-      technology_icon,
-      {
-        icon = constant_icon,
-        icon_size = 128,
-        scale = scale,
-        shift = { xshift * scale, yshift * scale },
-        floating = true,
-      },
-    }
-    return icons
-  else
-    log(debug.traceback())
-    log(technology_icon .. " not given in required table format")
-  end
-end
-
-function bobmods.lib.tech.technology_line_icon_constant(technology_line, first, last, technology_icon, constant_icon)
-  local scale = 0.5
-  if type(technology_icon) == "table" and technology_icon.icon and technology_icon.icon_size then
-    for i = first, last do
-      local tech_name = technology_line .. "-" .. i
-      if data.raw.technology[tech_name] then
-        data.raw.technology[tech_name].icons = {
-          technology_icon,
-          {
-            icon = constant_icon,
-            icon_size = 128,
-            scale = scale,
-            shift = { 100 * scale, 100 * scale },
-            floating = true,
-          },
-        }
-      else
-        log(debug.traceback())
-        bobmods.lib.error.technology(tech_name)
-      end
-    end
-  else
-    log(debug.traceback())
-    log(technology_icon .. " not given in required table format")
   end
 end

@@ -1,126 +1,50 @@
-
 --- @class lib_direction
-local lib_direction = {}
+local direction = {}
+local count = 16
+for name, value in pairs(defines.direction) do direction[name] = value end
 
---- defines.direction.north
-lib_direction.north = defines.direction.north
---- defines.direction.east
-lib_direction.east = defines.direction.east
---- defines.direction.west
-lib_direction.west = defines.direction.west
---- defines.direction.south
-lib_direction.south = defines.direction.south
---- defines.direction.northeast
-lib_direction.northeast = defines.direction.northeast
---- defines.direction.northwest
-lib_direction.northwest = defines.direction.northwest
---- defines.direction.southeast
-lib_direction.southeast = defines.direction.southeast
---- defines.direction.southwest
-lib_direction.southwest = defines.direction.southwest
+function direction.opposite(value) return (value + 8) % count end
+function direction.next(value, eight_way) return (value + (eight_way and 2 or 4)) % count end
+function direction.previous(value, eight_way) return (value - (eight_way and 2 or 4)) % count end
+function direction.to_orientation(value) return value / count end
 
---- Calculate the opposite direction.
---- @param direction defines.direction
---- @return defines.direction
-function lib_direction.opposite(direction)
-  return (direction + 4) % 8 --[[@as defines.direction]]
-end
-
---- Calculate the next four-way or eight-way direction.
---- @param direction defines.direction
---- @param eight_way? boolean
---- @return defines.direction
-function lib_direction.next(direction, eight_way)
-  return (direction + (eight_way and 1 or 2)) % 8 --[[@as defines.direction]]
-end
-
---- Calculate the previous four-way or eight-way direction.
---- @param direction defines.direction
---- @param eight_way? boolean
---- @return defines.direction
-function lib_direction.previous(direction, eight_way)
-  return (direction + (eight_way and -1 or -2)) % 8 --[[@as defines.direction]]
-end
-
---- Calculate an orientation from a direction.
---- @param direction defines.direction
---- @return RealOrientation
-function lib_direction.to_orientation(direction)
-  return direction / 8 --[[@as RealOrientation]]
-end
-
---- Calculate a vector from a direction.
---- @param direction defines.direction
---- @param distance? number default: `1`
---- @return MapPosition
-function lib_direction.to_vector(direction, distance)
+-- The historical distance is measured in tile steps, not Euclidean length:
+-- northeast still advances one full tile on each axis. Intermediate headings
+-- follow the same convention along their longer axis.
+local t = math.sqrt(2) - 1
+local dx = {[0] = 0, t, 1, 1, 1, 1, 1, t, 0, -t, -1, -1, -1, -1, -1, -t}
+function direction.components(value, distance)
+  local x = dx[value]
+  if x == nil then return end
   distance = distance or 1
-  local x, y = 0, 0
-  if direction == lib_direction.north then
-    y = y - distance
-  elseif direction == lib_direction.northeast then
-    x, y = x + distance, y - distance
-  elseif direction == lib_direction.east then
-    x = x + distance
-  elseif direction == lib_direction.southeast then
-    x, y = x + distance, y + distance
-  elseif direction == lib_direction.south then
-    y = y + distance
-  elseif direction == lib_direction.southwest then
-    x, y = x - distance, y + distance
-  elseif direction == lib_direction.west then
-    x = x - distance
-  elseif direction == lib_direction.northwest then
-    x, y = x - distance, y - distance
-  end
-  return { x = x, y = y }
+  return x * distance, dx[(value - 4) % count] * distance
 end
 
---- Calculate a two-dimensional vector from a cardinal direction.
---- @param direction defines.direction
---- @param longitudinal number Distance to move in the specified direction.
---- @param orthogonal number Distance to move perpendicular to the specified direction. A negative distance will move "left" and a positive distance will move "right" from the perspective of the direction.
---- @return MapPosition?
-function lib_direction.to_vector_2d(direction, longitudinal, orthogonal)
-  if direction == defines.direction.north then
-    return { x = orthogonal, y = -longitudinal }
-  elseif direction == defines.direction.south then
-    return { x = -orthogonal, y = longitudinal }
-  elseif direction == defines.direction.east then
-    return { x = longitudinal, y = orthogonal }
-  elseif direction == defines.direction.west then
-    return { x = -longitudinal, y = -orthogonal }
-  end
+function direction.to_vector(value, distance)
+  local x, y = direction.components(value, distance)
+  return {x = x or 0, y = y or 0}
 end
 
+--- Positive orthogonal distance moves to the right of a cardinal heading.
+function direction.to_vector_2d(value, longitudinal, orthogonal)
+  if value % 4 ~= 0 then return end
+  local x, y = direction.components(value)
+  if x then return {x = x * longitudinal - y * orthogonal, y = y * longitudinal + x * orthogonal} end
+end
 
-
-
+-- Other mods use the global helper too.
 function math_round(num, divisor)
   divisor = divisor or 1
-  if num >= 0 then
-    return math.floor((num / divisor) + 0.5) * divisor
-  else
-    return math.ceil((num / divisor) - 0.5) * divisor
-  end
+  local scaled = num / divisor
+  return (scaled >= 0 and math.floor(scaled + 0.5) or math.ceil(scaled - 0.5)) * divisor
 end
 
-
---- Calculate the direction of travel from the source to the target.
---- @param source MapPosition
---- @param target MapPosition
---- @param round? boolean If true, round to the nearest `defines.direction`.
---- @return defines.direction
-function lib_direction.from_positions(source, target, round)
-  local deg = math.deg(math.atan2(target.y - source.y, target.x - source.x))
-  local direction = (deg + 90) / 45
-  if direction < 0 then
-    direction = direction + 8
-  end
-  if round then
-    direction = math_round(direction)
-  end
-  return direction --[[@as defines.direction]]
+function direction.from_positions(source, target, round)
+  local x = (target.x or target[1]) - (source.x or source[1])
+  local y = (target.y or target[2]) - (source.y or source[2])
+  local result = (math.atan2(y, x) * (8 / math.pi) + 4) % count
+  if round then return math_round(result) % count end
+  return result
 end
 
-return lib_direction
+return direction

@@ -12,7 +12,8 @@ local SALVO = 7
 
 function KIND.layout(plan, site)
   local rng, d = plan.rng, site.data
-  plan:fill(function() return rng.pick({ "dirt-4", "dirt-5", "dirt-6", "dirt-7" }) end, -80, -80, 79, 79)
+  local dirt = { "dirt-4", "dirt-5", "dirt-6", "dirt-7" }
+  plan:fill(function() return rng.pick(dirt) end, -80, -80, 79, 79)
   -- the keep
   plan:fill("stone-path", KEEP[1], KEEP[2], KEEP[3], KEEP[4])
   plan:wall_ring(KEEP[1], KEEP[2], KEEP[3], KEEP[4], { { -1, KEEP[4] }, { 0, KEEP[4] }, { 1, KEEP[4] } })
@@ -92,16 +93,23 @@ function KIND.tick(site, ctx, K)
   end
   d.next_salvo = d.next_salvo or ctx.tick + K.ticks(SALVO)
   if ctx.tick < d.next_salvo then return end
+  local on_time = ctx.tick - d.next_salvo < C.TICK_INTERVAL
   d.next_salvo = ctx.tick + K.ticks(SALVO)
-  d.last = d.last or {}
+  local previous = on_time and d.last or {}
   local targets = {}
+  d.last = {}
   for _, p in ipairs(ctx.players) do
-    if p.inside and not in_bunker(d, p.rx, p.ry) and p.ry > KEEP[4] - 30 then targets[#targets + 1] = p end
+    if p.char.valid then
+      -- Lead uses only consecutive salvos. A player who left the field or a
+      -- site that slept through a salvo has no usable displacement sample.
+      d.last[p.player.index] = p.pos
+      if p.inside and not in_bunker(d, p.rx, p.ry) and p.ry > KEEP[4] - 30 then targets[#targets + 1] = p end
+    end
   end
   for i, m in ipairs(MORTARS) do
     if not d.spiked[i] and #targets > 0 then
       local p = targets[math.random(#targets)]
-      local last = d.last[p.player.index] or p.pos
+      local last = previous[p.player.index] or p.pos
       local lead = { x = p.pos.x + (p.pos.x - last.x) * 0.6, y = p.pos.y + (p.pos.y - last.y) * 0.6 }
       for n = 1, 2 do
         local at = { x = lead.x + math.random(-30, 30) / 10, y = lead.y + math.random(-30, 30) / 10 }
@@ -113,7 +121,6 @@ function KIND.tick(site, ctx, K)
       if mortar then K.effect(site, "explosion-gunshot", mortar.position, lead) end
     end
   end
-  for _, p in ipairs(ctx.players) do d.last[p.player.index] = { x = p.pos.x, y = p.pos.y } end
 end
 
 function KIND.lever(site, key, player, entity, K)

@@ -92,7 +92,7 @@ end
 local function body_defs(r_id, hash, e)
 	local now = game.tick
 	local out = {}
-	local sprite, quality = util.item_sprite_and_tooltip(hash)
+	local sprite = util.item_sprite_and_tooltip(hash)
 	if not e then
 		out[#out + 1] = label({ "cybersyn-gui.explain-gone" }, true)
 	else
@@ -148,7 +148,7 @@ local function body_defs(r_id, hash, e)
 		out[#out + 1] = label(pm.fix(f.check, f), true)
 	end
 
-	return out, sprite, quality
+	return out, sprite
 end
 
 --- Places the frame right of the manager window, or left when the right side has no room.
@@ -191,7 +191,7 @@ function explain.render(player, pd, force)
 	ex.sig = sig
 	local body = frame.body
 	body.clear()
-	local defs, sprite, quality = body_defs(ex.r_id, ex.hash, e)
+	local defs, sprite = body_defs(ex.r_id, ex.hash, e)
 	for _, def in ipairs(defs) do gui.add(body, def) end
 	local title = frame.titlebar.title
 	local caption = { "cybersyn-gui.explain-title", sprite and ("[img=" .. sprite .. "]") or "", stop_name(ex.r_id) }

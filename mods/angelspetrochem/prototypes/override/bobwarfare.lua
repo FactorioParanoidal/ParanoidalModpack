@@ -1,41 +1,28 @@
-if mods["bobwarfare"] then
-  local OV = angelsmods.functions.OV
+if not mods["bobwarfare"] then return end
+local OV = angelsmods.functions.OV
+local api = angelsmods.functions
 
-  -----------------------------------------------------------------------------
-  -- SULFURIC NITRIC ACID -----------------------------------------------------
-  -----------------------------------------------------------------------------
-  if data.raw.fluid["bob-sulfuric-nitric-acid"] then
-    data.raw["fluid"]["bob-sulfuric-nitric-acid"].icon = nil
-    data.raw["fluid"]["bob-sulfuric-nitric-acid"].icons = angelsmods.functions.create_liquid_fluid_icon(
-      { "__bobwarfare__/graphics/icons/sulfuric-nitric-acid.png", 32 },
-      "NSO"
-    )
-
-    data.raw["recipe"]["bob-sulfuric-nitric-acid"].icon = nil
-    data.raw["recipe"]["bob-sulfuric-nitric-acid"].icons = angelsmods.functions.create_liquid_recipe_icon(
-      { { "__bobwarfare__/graphics/icons/sulfuric-nitric-acid.png", 32 } },
-      "NSO"
-    )
+-- Warfare's fluid and its production recipe can be supplied independently.
+local function apply_icons(name, icon, size, formula)
+  local fluid, recipe = data.raw.fluid[name], data.raw.recipe[name]
+  if fluid then
+    fluid.icon = nil
+    fluid.icons = api.create_liquid_fluid_icon({ icon, size }, formula)
   end
+  if recipe then
+    recipe.icon = nil
+    recipe.icons = api.create_liquid_recipe_icon({ { icon, size } }, formula)
+  end
+  return fluid
+end
 
-  -----------------------------------------------------------------------------
-  -- NITROGLYCERIN ------------------------------------------------------------
-  -----------------------------------------------------------------------------
-  data.raw["fluid"]["bob-nitroglycerin"].icon = nil
-  data.raw["fluid"]["bob-nitroglycerin"].icons =
-    angelsmods.functions.create_liquid_fluid_icon({ "__bobwarfare__/graphics/icons/nitroglycerin.png", 64 }, "CNO")
-
-  data.raw["recipe"]["bob-nitroglycerin"].icon = nil
-  data.raw["recipe"]["bob-nitroglycerin"].icons =
-    angelsmods.functions.create_liquid_recipe_icon({ { "__bobwarfare__/graphics/icons/nitroglycerin.png", 64 } }, "CNO")
-  -- move_item needs to be called before barrel_overrides
-  angelsmods.functions.move_item("bob-nitroglycerin", "angels-petrochem-nitrogen-fluids", "ob", "fluid")
+apply_icons("bob-sulfuric-nitric-acid", "__bobwarfare__/graphics/icons/sulfuric-nitric-acid.png", 32, "NSO")
+if apply_icons("bob-nitroglycerin", "__bobwarfare__/graphics/icons/nitroglycerin.png", 64, "CNO") then
+  api.move_item("bob-nitroglycerin", "angels-petrochem-nitrogen-fluids", "ob", "fluid")
   OV.barrel_overrides("bob-nitroglycerin", "vanilla")
+end
 
-  -----------------------------------------------------------------------------
-  -- RUBBER -------------------------------------------------------------------
-  -----------------------------------------------------------------------------
-  if (settings.startup["bobmods-warfare-spidertron-overhaul"].value == true) and angelsmods.trigger.rubber then
-    OV.add_prereq("walking-vehicle", "angels-rubbers")
-  end
+local overhaul = settings.startup["bobmods-warfare-spidertron-overhaul"]
+if overhaul and overhaul.value and angelsmods.trigger.rubber and data.raw.technology["bob-walking-vehicle"] then
+  OV.add_prereq("bob-walking-vehicle", "angels-rubbers")
 end

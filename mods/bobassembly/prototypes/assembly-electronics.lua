@@ -2,44 +2,10 @@
 local base_assembler_pictures = require("__base__.prototypes.entity.assembler-pictures")
 local function assembler3pipepictures() return table.deepcopy(base_assembler_pictures.assembler3pipepictures) end
 if settings.startup["bobmods-assembly-electronicmachines"].value == true then
-  circuit_connector_definitions["small-assembling-machine"] =
-    circuit_connector_definitions.create_vector(universal_connector_template, {
-      {
-        variation = 18,
-        main_offset = util.by_pixel(8, 16.25),
-        shadow_offset = util.by_pixel(13.25, 20.75),
-        show_shadow = true,
-      },
-      {
-        variation = 18,
-        main_offset = util.by_pixel(8, 16.25),
-        shadow_offset = util.by_pixel(13.25, 20.75),
-        show_shadow = true,
-      },
-      {
-        variation = 31,
-        main_offset = util.by_pixel(22, -10),
-        shadow_offset = util.by_pixel(26, -2.5),
-        show_shadow = true,
-      },
-      {
-        variation = 18,
-        main_offset = util.by_pixel(8, 16.25),
-        shadow_offset = util.by_pixel(13.25, 20.75),
-        show_shadow = true,
-      },
-    })
-
-  data:extend({
-    {
-      type = "recipe-category",
-      name = "electronics",
-    },
-    {
-      type = "recipe-category",
-      name = "electronics-with-fluid",
-    },
-  })
+  local connector = require("prototypes.small-connector")
+  for _, name in ipairs({"electronics", "electronics-with-fluid"}) do
+    if not data.raw["recipe-category"][name] then data:extend({{type = "recipe-category", name = name}}) end
+  end
 
   data:extend({
     {
@@ -75,7 +41,7 @@ if settings.startup["bobmods-assembly-electronicmachines"].value == true then
       minable = { mining_time = 0.5, result = "bob-electronics-machine-1" },
       max_health = 250,
       circuit_wire_max_distance = assembling_machine_circuit_wire_max_distance,
-      circuit_connector = circuit_connector_definitions["small-assembling-machine"],
+      circuit_connector = connector(),
       corpse = "medium-remnants",
       dying_explosion = "medium-explosion",
       resistances = {
@@ -251,7 +217,7 @@ if settings.startup["bobmods-assembly-electronicmachines"].value == true then
       minable = { mining_time = 0.5, result = "bob-electronics-machine-2" },
       max_health = 350,
       circuit_wire_max_distance = assembling_machine_circuit_wire_max_distance,
-      circuit_connector = circuit_connector_definitions["small-assembling-machine"],
+      circuit_connector = connector(),
       corpse = "medium-remnants",
       dying_explosion = "medium-explosion",
       resistances = {
@@ -433,7 +399,7 @@ if settings.startup["bobmods-assembly-electronicmachines"].value == true then
       minable = { mining_time = 0.5, result = "bob-electronics-machine-3" },
       max_health = 450,
       circuit_wire_max_distance = assembling_machine_circuit_wire_max_distance,
-      circuit_connector = circuit_connector_definitions["small-assembling-machine"],
+      circuit_connector = connector(),
       corpse = "medium-remnants",
       dying_explosion = "medium-explosion",
       resistances = {
@@ -582,59 +548,9 @@ if settings.startup["bobmods-assembly-electronicmachines"].value == true then
     },
   })
 
-  if feature_flags["freezing"] then
-    data.raw["assembling-machine"]["bob-electronics-machine-1"].heating_energy = "50kW"
-    data.raw["assembling-machine"]["bob-electronics-machine-2"].heating_energy = "50kW"
-    data.raw["assembling-machine"]["bob-electronics-machine-3"].heating_energy = "50kW"
-    if mods["space-age"] then
-      data.raw["assembling-machine"]["bob-electronics-machine-1"].graphics_set.reset_animation_when_frozen = true
-      data.raw["assembling-machine"]["bob-electronics-machine-2"].graphics_set.reset_animation_when_frozen = true
-      data.raw["assembling-machine"]["bob-electronics-machine-3"].graphics_set.reset_animation_when_frozen = true
-      data.raw["assembling-machine"]["bob-electronics-machine-1"].graphics_set.frozen_patch = {
-        filename = "__space-age__/graphics/entity/frozen/assembling-machine/assembling-machine-1-frozen.png",
-        width = 214,
-        height = 226,
-        priority = "high",
-        scale = 1 / 3,
-        shift = { 0, 0.0625 },
-      }
-      data.raw["assembling-machine"]["bob-electronics-machine-2"].graphics_set.frozen_patch = {
-        filename = "__space-age__/graphics/entity/frozen/assembling-machine/assembling-machine-2-frozen.png",
-        width = 214,
-        height = 218,
-        priority = "high",
-        scale = 1 / 3,
-        shift = { 0, 0.125 },
-      }
-      data.raw["assembling-machine"]["bob-electronics-machine-3"].graphics_set.frozen_patch = {
-        filename = "__space-age__/graphics/entity/frozen/assembling-machine/assembling-machine-3-frozen.png",
-        width = 214,
-        height = 237,
-        priority = "high",
-        scale = 1 / 3,
-        shift = { 0, -0.0234375 },
-      }
-
-      local function frozenpatch()
-        return util.table.deepcopy(
-          data.raw["assembling-machine"]["assembling-machine-2"].fluid_boxes[1].pipe_picture_frozen
-        )
-      end
-      local function frozenpatchcovers()
-        return util.table.deepcopy(
-          data.raw["assembling-machine"]["assembling-machine-2"].fluid_boxes[1].pipe_covers_frozen
-        )
-      end
-      data.raw["assembling-machine"]["bob-electronics-machine-1"].fluid_boxes[1].pipe_picture_frozen = frozenpatch()
-      data.raw["assembling-machine"]["bob-electronics-machine-1"].fluid_boxes[1].pipe_covers_frozen =
-        frozenpatchcovers()
-      data.raw["assembling-machine"]["bob-electronics-machine-2"].fluid_boxes[1].pipe_picture_frozen = frozenpatch()
-      data.raw["assembling-machine"]["bob-electronics-machine-2"].fluid_boxes[1].pipe_covers_frozen =
-        frozenpatchcovers()
-      data.raw["assembling-machine"]["bob-electronics-machine-3"].fluid_boxes[1].pipe_picture_frozen = frozenpatch()
-      data.raw["assembling-machine"]["bob-electronics-machine-3"].fluid_boxes[1].pipe_covers_frozen =
-        frozenpatchcovers()
-    end
+  local freeze = require("prototypes.assembler-freezing")
+  for tier = 1, 3 do
+    freeze(data.raw["assembling-machine"]["bob-electronics-machine-" .. tier], "50kW", tier, 1 / 3)
   end
 
   if mods["space-age"] then

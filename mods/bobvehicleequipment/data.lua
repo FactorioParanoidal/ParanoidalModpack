@@ -5,12 +5,9 @@ if not bobmods.equipment then
   bobmods.equipment = {}
 end
 
-data:extend({
-  {
-    type = "damage-type",
-    name = "bob-plasma",
-  },
-})
+if not data.raw["damage-type"]["bob-plasma"] then
+  data:extend({{type = "damage-type", name = "bob-plasma"}})
+end
 
 require("prototypes.category")
 require("prototypes.equipment-grid")

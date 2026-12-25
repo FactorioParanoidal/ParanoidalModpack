@@ -18,7 +18,7 @@ data:extend({
             entity_type_filters = {
                 "locomotive"
             },
-            mode = "entity-with-health"
+            mode = {"entity-with-health", "same-force"}
         },
         alt_select = {
             border_color = {
@@ -31,7 +31,7 @@ data:extend({
             entity_type_filters = {
                 "locomotive"
             },
-            mode = "entity-with-health"  
+            mode = {"entity-with-health", "same-force"}
         },
         stack_size = 1,
         hidden = true

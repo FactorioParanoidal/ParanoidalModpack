@@ -1,580 +1,541 @@
-if not bobmods.lib.recipe then
-  bobmods.lib.recipe = {}
+bobmods.lib.recipe = bobmods.lib.recipe or {}
+local api, item = bobmods.lib.recipe, bobmods.lib.item
+local private_list = require("private-list")
+
+local function get_recipe(name)
+  local recipe = type(name) == "string" and data.raw.recipe[name]
+  if recipe then return recipe end
+  log(debug.traceback())
+  bobmods.lib.error.recipe(name)
 end
 
-local function quantity_convertion(amount, old, new)
-  if bobmods.lib.item.get_type(old) == "fluid" and bobmods.lib.item.get_type(new) == "item" then
-    amount = math.ceil(amount / 10)
-  end
-  if bobmods.lib.item.get_type(old) == "item" and bobmods.lib.item.get_type(new) == "fluid" then
-    amount = amount * 10
-  end
-  return amount
-end
-
-local function get_old_quantity(ingredients, old)
-  local amount = 0
-  for i, ingredient in pairs(ingredients) do
-    local item = bobmods.lib.item.ingredient_simple(ingredient)
-    if item then
-      if item.name == old then
-        amount = item.amount + amount
-      end
-    else
-      log("recipe contains an invalid ingredient")
-    end
-  end
-  return amount
-end
-
-local function replace_ingredient(ingredients, old, new, new_type)
-  local amount = get_old_quantity(ingredients, old)
-  if amount > 0 then
-    amount = quantity_convertion(amount, old, new)
-    bobmods.lib.item.remove(ingredients, old)
-    bobmods.lib.item.add(ingredients, { type = new_type, name = new, amount = amount })
-    return true
-  end
-  return false
-end
-
-function bobmods.lib.recipe.replace_ingredient(recipe, old, new)
-  if type(recipe) == "string" and type(old) == "string" and type(new) == "string" and data.raw.recipe[recipe] then
-    local retval = false
-    local new_type = bobmods.lib.item.get_type(new)
-
-    if new_type and data.raw.recipe[recipe].ingredients then
-      new_type = new_type == "fluid" and "fluid" or "item"
-      if replace_ingredient(data.raw.recipe[recipe].ingredients, old, new, new_type) then
-        retval = true
+-- Duplicate inputs are illegal. Merge only if a single row can describe them.
+-- Work on a private copy so a conflicting constraint leaves the recipe intact.
+local function combine_inputs(left, right)
+  if left.type ~= right.type or type(left.amount) ~= "number" or type(right.amount) ~= "number" then return nil end
+  local combined = table.deepcopy(left)
+  for key, value in pairs(right) do
+    if key ~= "amount" and key ~= "ignored_by_stats" then
+      local previous = combined[key]
+      if previous == nil then
+        combined[key] = type(value) == "table" and table.deepcopy(value) or value
+      elseif previous ~= value and not (type(previous) == "table" and type(value) == "table" and table.compare(previous, value)) then
+        log("Conflicting ingredient " .. key .. " for " .. right.name)
+        return nil
       end
     end
+  end
+  if combined.temperature and (combined.minimum_temperature or combined.maximum_temperature)
+      or combined.minimum_temperature and combined.maximum_temperature and combined.minimum_temperature > combined.maximum_temperature then
+    log("Conflicting temperature constraints for " .. right.name)
+    return nil
+  end
+  combined.amount = left.amount + right.amount
+  if left.type == "item" and combined.amount > 65535 then return nil end
+  if left.ignored_by_stats or right.ignored_by_stats then
+    combined.ignored_by_stats = (left.ignored_by_stats or 0) + (right.ignored_by_stats or 0)
+    if left.type == "item" and combined.ignored_by_stats > 65535 then return nil end
+  end
+  return combined
+end
 
-    return retval
-  else
-    log(debug.traceback())
-    bobmods.lib.error.recipe(recipe)
+-- Bare quantity changes must not erase a fluid temperature, port, or the
+-- statistics exclusion of a returned catalyst. An explicit spec still replaces
+-- the entire row, as does set_ingredients when rebuilding the complete bill.
+local function with_amount(current, row)
+  for key in pairs(row) do
+    if key ~= "name" and key ~= "type" and key ~= "amount" then return row end
+  end
+  local copy = table.deepcopy(current)
+  if copy.ignored_by_stats then
+    copy.ignored_by_stats = copy.ignored_by_stats == copy.amount and row.amount or math.min(copy.ignored_by_stats, row.amount)
+  end
+  copy.amount = row.amount
+  return copy
+end
+
+local function put_input(list, row, operation)
+  for i, current in ipairs(list) do
+    if type(current) == "table" and (current.name or current[1]) == row.name and (current.type or "item") == row.type then
+      if not current.name or not current.type or not current.amount then
+        current = item.ingredient_simple(current)
+        if not current then return false end
+        list[i] = current
+      end
+      if operation == "set" then
+        list[i] = with_amount(current, row)
+      elseif operation == "add" then
+        local combined = combine_inputs(current, row)
+        if not combined then return false end
+        list[i] = combined
+      end
+      return true
+    end
+  end
+  list[#list + 1] = row
+  return true
+end
+
+local function convert_amount(amount, target)
+  if target == "item" then return math.ceil(amount / 10) end
+  return amount * 10
+end
+
+local function replace_input(recipe, old, new, kind, source_kind)
+  local list = recipe.ingredients
+  if not list then return false end
+  local source, first, duplicates
+  for i, row in ipairs(list) do
+    if type(row) == "table" and (row.name or row[1]) == old and (not source_kind or (row.type or "item") == source_kind) then
+      local input = item.ingredient_simple(row)
+      if not input then return false end
+      if source then
+        if source.type ~= input.type then return false end
+        source = combine_inputs(source, input)
+        if not source then return false end
+        duplicates = true
+      else
+        first, source = i, input
+      end
+    end
+  end
+  if not source or source.amount <= 0 then return false end
+  if old == new then return true end
+  -- A same-named fluid must not divert an item into another namespace.
+  if kind ~= source.type and item.exists(source.type, new) then kind = source.type end
+  if source.type ~= kind then
+    local ignored = source.ignored_by_stats
+    source = {
+      type = kind, amount = convert_amount(source.amount, kind),
+      ignored_by_stats = ignored and convert_amount(ignored, kind) or nil,
+    }
+  end
+  source.name = new
+  for i, row in ipairs(list) do
+    if type(row) == "table" and (row.type or "item") == kind and (row.name or row[1]) == new then
+      local destination = item.ingredient_simple(row)
+      local combined = destination and combine_inputs(destination, source)
+      if not combined then return false end
+      local changed = private_list(list)
+      changed[i] = combined
+      item.remove(changed, old, source_kind)
+      recipe.ingredients = changed
+      return true
+    end
+  end
+  local changed = private_list(list)
+  changed[first] = source
+  if duplicates then item.remove(changed, old, source_kind) end
+  recipe.ingredients = changed
+  return true
+end
+
+function api.replace_ingredient(name, old, new, source_kind)
+  local recipe = get_recipe(name)
+  if not recipe or type(old) ~= "string" or type(new) ~= "string" then
     bobmods.lib.error.item(old)
     bobmods.lib.error.item(new)
     return false
   end
+  local kind = source_kind or item.get_basic_type(new)
+  if not kind or (source_kind and not item.exists(kind, new)) then return false end
+  return replace_input(recipe, old, new, kind, source_kind)
 end
 
-function bobmods.lib.recipe.replace_ingredient_in_all(old, new)
-  if type(old) == "string" and type(new) == "string" and bobmods.lib.item.get_type(new) then
-    for i, recipe in pairs(data.raw.recipe) do
-      bobmods.lib.recipe.replace_ingredient(recipe.name, old, new)
-    end
-  else
+-- Global substitutions may be followed by retirement of the old material.
+-- Prepare every affected bill first; do not hide an ingredient still used by
+-- a conflicting bill. An owner may exclude named recipes it handles itself.
+function api.replace_ingredient_in_all(old, new, source_kind, excluded)
+  local kind = type(new) == "string" and (source_kind or item.get_basic_type(new))
+  if type(old) ~= "string" or not kind or (source_kind and not item.exists(kind, new)) then
     log(debug.traceback())
     bobmods.lib.error.item(old)
     bobmods.lib.error.item(new)
+    return false
   end
-end
-
-function bobmods.lib.recipe.remove_ingredient(recipe, item)
-  if type(recipe) == "string" and type(item) == "string" and data.raw.recipe[recipe] then
-    if data.raw.recipe[recipe].ingredients then
-      bobmods.lib.item.remove(data.raw.recipe[recipe].ingredients, item)
-    end
-  else
-    log(debug.traceback())
-    bobmods.lib.error.recipe(recipe)
-    bobmods.lib.error.item(item)
-  end
-end
-
-function bobmods.lib.recipe.clear_ingredients(recipe)
-  if type(recipe) == "string" and data.raw.recipe[recipe] then
-    if data.raw.recipe[recipe].ingredients then
-      data.raw.recipe[recipe].ingredients = {}
-    end
-  else
-    log(debug.traceback())
-    bobmods.lib.error.recipe(recipe)
-  end
-end
-
-function bobmods.lib.recipe.add_new_ingredient(recipe, item_in)
-  local item = bobmods.lib.item.ingredient(item_in)
-  if
-    type(recipe) == "string"
-    and data.raw.recipe[recipe]
-    and item
-    and type(item) == "table"
-    and bobmods.lib.item.get_type(item.name)
-  then
-    if data.raw.recipe[recipe].ingredients then
-      bobmods.lib.item.add_new(data.raw.recipe[recipe].ingredients, item)
-    end
-  else
-    if not (type(recipe) == "string" and data.raw.recipe[recipe]) then
-      log(debug.traceback())
-      bobmods.lib.error.recipe(recipe)
-    end
-  end
-end
-
-function bobmods.lib.recipe.add_ingredient(recipe, item_in)
-  local item = bobmods.lib.item.ingredient(item_in)
-  if
-    type(recipe) == "string"
-    and data.raw.recipe[recipe]
-    and item
-    and type(item) == "table"
-    and bobmods.lib.item.get_type(item.name)
-  then
-    if not data.raw.recipe[recipe].ingredients then
-      data.raw.recipe[recipe].ingredients = {}
-    end
-    bobmods.lib.item.add(data.raw.recipe[recipe].ingredients, item)
-  elseif not (type(recipe) == "string" and data.raw.recipe[recipe]) then
-    log(debug.traceback())
-    bobmods.lib.error.recipe(recipe)
-  elseif type(item) == "string" then
-    log(debug.traceback())
-    bobmods.lib.error(item)
-  elseif type(item) == "table" then
-    log(debug.traceback())
-    bobmods.lib.error.item(item.name)
-  end
-end
-
-function bobmods.lib.recipe.add_ingredients(recipe, ingredients)
-  if type(recipe) == "string" and data.raw.recipe[recipe] and type(ingredients) == "table" then
-    for i, ingredient in pairs(ingredients) do
-      bobmods.lib.recipe.add_ingredient(recipe, ingredient)
-    end
-  else
-    log(debug.traceback())
-    bobmods.lib.error.recipe(recipe)
-  end
-end
-
-function bobmods.lib.recipe.set_ingredient(recipe, item_in)
-  local item = bobmods.lib.item.ingredient(item_in)
-  if
-    type(recipe) == "string"
-    and data.raw.recipe[recipe]
-    and item
-    and type(item) == "table"
-    and bobmods.lib.item.get_type(item.name)
-  then
-    if data.raw.recipe[recipe].ingredients then
-      bobmods.lib.item.set(data.raw.recipe[recipe].ingredients, item)
-    end
-  else
-    if not (type(recipe) == "string" and data.raw.recipe[recipe]) then
-      log(debug.traceback())
-      bobmods.lib.error.recipe(recipe)
-    end
-  end
-end
-
-function bobmods.lib.recipe.set_ingredients(recipe, ingredients)
-  if type(recipe) == "string" and data.raw.recipe[recipe] and type(ingredients) == "table" then
-    bobmods.lib.recipe.clear_ingredients(recipe)
-    bobmods.lib.recipe.add_ingredients(recipe, ingredients)
-  else
-    log(debug.traceback())
-    bobmods.lib.error.recipe(recipe)
-  end
-end
-
-function bobmods.lib.recipe.add_result(recipe, item_in)
-  local item = bobmods.lib.item.result(item_in)
-  if
-    type(recipe) == "string"
-    and data.raw.recipe[recipe]
-    and item
-    and type(item) == "table"
-    and bobmods.lib.item.get_type(item.name)
-  then
-    if data.raw.recipe[recipe].results then
-      bobmods.lib.item.add(data.raw.recipe[recipe].results, item)
-    end
-  else
-    if not (type(recipe) == "string" and data.raw.recipe[recipe]) then
-      log(debug.traceback())
-      bobmods.lib.error.recipe(recipe)
-    end
-  end
-end
-
-function bobmods.lib.recipe.set_result(recipe, item_in)
-  local item = bobmods.lib.item.result(item_in)
-  if
-    type(recipe) == "string"
-    and data.raw.recipe[recipe]
-    and item
-    and type(item) == "table"
-    and bobmods.lib.item.get_type(item.name)
-  then
-    if data.raw.recipe[recipe].results then
-      bobmods.lib.item.set(data.raw.recipe[recipe].results, item)
-    end
-  else
-    if not (type(recipe) == "string" and data.raw.recipe[recipe]) then
-      log(debug.traceback())
-      bobmods.lib.error.recipe(recipe)
-    end
-  end
-end
-
-function bobmods.lib.recipe.remove_result(recipe, item)
-  if type(recipe) == "string" and type(item) == "string" and data.raw.recipe[recipe] then
-    if data.raw.recipe[recipe].results then
-      bobmods.lib.item.remove(data.raw.recipe[recipe].results, item)
-    end
-  else
-    log(debug.traceback())
-    bobmods.lib.error.recipe(recipe)
-    bobmods.lib.error.item(item)
-  end
-end
-
-function bobmods.lib.recipe.enabled(recipe, bool)
-  if type(recipe) == "string" and type(bool) == "boolean" and data.raw.recipe[recipe] then
-    data.raw.recipe[recipe].enabled = bool or false
-  else
-    log(debug.traceback())
-    bobmods.lib.error.recipe(recipe)
-    if not (type(bool) == "boolean") then
-      log("Variable Bool is missing or not of type Boolean")
-    end
-  end
-end
-
-function bobmods.lib.recipe.hide(recipe)
-  if type(recipe) == "string" and data.raw.recipe[recipe] then
-    local prototype = data.raw.recipe[recipe]
-    prototype.hidden = true
-    prototype.enabled = false
-  else
-    log(debug.traceback())
-    bobmods.lib.error.recipe(recipe)
-  end
-end
-
-function bobmods.lib.recipe.set_energy_required(recipe, time)
-  if type(recipe) == "string" and type(time) == "number" and data.raw.recipe[recipe] then
-    data.raw.recipe[recipe].energy_required = time
-  else
-    log(debug.traceback())
-    bobmods.lib.error.recipe(recipe)
-    if not (type(time) == "number") then
-      log("Variable Time is missing or not of type Number")
-    end
-  end
-end
-
-local function duplicate_ingredient_check(recipe_name, ingredients)
-  local new_ingredients = {}
-  local items = {}
-  local rebuild = false
-  for i, ingredient in ipairs(ingredients) do
-    local item = bobmods.lib.item.ingredient(ingredient)
-    if item then -- duplicate value
-      if items[item.name] then
-        rebuild = true
-        log("Duplicate item " .. item.name .. " found on recipe " .. recipe_name .. ".")
-      else
-        items[item.name] = true
-        bobmods.lib.item.add(new_ingredients, ingredient)
-      end
-    else --invalid value
-      rebuild = true
-      log("Invalid item found on recipe " .. recipe_name .. ".")
-    end
-  end
-  if rebuild == true then
-    return new_ingredients
-  end
-end
-
-local function duplicate_ingredient_check_full(recipe)
-  if type(recipe) == "string" and data.raw.recipe[recipe] then
-    if data.raw.recipe[recipe].ingredients then
-      local ingredients = duplicate_ingredient_check(recipe, data.raw.recipe[recipe].ingredients)
-      if ingredients then
-        data.raw.recipe[recipe].ingredients = ingredients
+  local changed = {}
+  for name, recipe in pairs(data.raw.recipe) do
+    if recipe.ingredients and not (excluded and excluded[name]) then
+      for _, row in ipairs(recipe.ingredients) do
+        if (row.name or row[1]) == old and (not source_kind or (row.type or "item") == source_kind) then
+          local pending = {ingredients = recipe.ingredients}
+          if not replace_input(pending, old, new, kind, source_kind) then return false, name end
+          changed[recipe] = pending.ingredients
+          break
+        end
       end
     end
-  else
-    log(debug.traceback())
-    bobmods.lib.error.recipe(recipe)
+  end
+  for recipe, list in pairs(changed) do recipe.ingredients = list end
+  return true
+end
+
+function api.remove_ingredient(name, ingredient, kind)
+  local recipe = get_recipe(name)
+  if recipe and recipe.ingredients then
+    local list = private_list(recipe.ingredients)
+    item.remove(list, ingredient, kind)
+    recipe.ingredients = list
   end
 end
 
-function bobmods.lib.recipe.ingredients_cleanup()
+function api.clear_ingredients(name)
+  local recipe = get_recipe(name)
+  if recipe and recipe.ingredients then recipe.ingredients = {} end
+end
+
+local function change_input(name, input, operation)
+  local recipe = get_recipe(name)
+  if not recipe then return end
+  local row = item.ingredient(input)
+  if not row then return end
+  local list = private_list(recipe.ingredients)
+  if not put_input(list, row, operation) then return false end
+  recipe.ingredients = list
+  return true
+end
+
+function api.add_new_ingredient(name, input) return change_input(name, input, "new") end
+function api.add_ingredient(name, input) return change_input(name, input, "add") end
+function api.set_ingredient(name, input) return change_input(name, input, "set") end
+
+function api.add_ingredients(name, inputs)
+  local recipe = get_recipe(name)
+  if not recipe or type(inputs) ~= "table" then return false end
+  local list = private_list(recipe.ingredients)
+  for _, input in ipairs(inputs) do
+    local row = item.ingredient(input)
+    if not row or not put_input(list, row, "add") then return false end
+  end
+  recipe.ingredients = list
+  return true
+end
+
+-- Stage a related group of changes on a private bill. Reuse the same input
+-- merger and amount rules as the public single-row operations. A caller may
+-- prepare several dependent recipes before assigning any ingredients.
+function api.prepare_changes(recipe, changes)
+  if not recipe or type(changes) ~= "table" then return end
+  local pending = {ingredients = private_list(recipe.ingredients)}
+  for _, op in ipairs(changes) do
+    local action, value = op[1], op[2]
+    if action == "replace" then
+      local kind = op[4] or "item"
+      if not item.exists(kind, op[3]) or not replace_input(pending, value, op[3], kind, kind) then return end
+    elseif action == "remove" then
+      item.remove(pending.ingredients, value, op[3] or "item")
+    elseif action == "set" or action == "add" or action == "new" then
+      local row = item.ingredient(value)
+      if not row or not put_input(pending.ingredients, row, action) then return end
+    else return end
+  end
+  return pending.ingredients
+end
+
+-- A whole material family can be retired only after all of its bills are
+-- representable. Allow the caller to prepare several lists before publishing.
+function api.prepare_ingredients(inputs)
+  if type(inputs) ~= "table" then return end
+  local list = {}
+  for _, input in ipairs(inputs) do
+    local row = item.ingredient(input)
+    if not row or not put_input(list, row, "add") then return false end
+  end
+  return list
+end
+
+function api.set_ingredients(name, inputs)
+  local recipe = get_recipe(name)
+  if not recipe then return end
+  local list = api.prepare_ingredients(inputs)
+  if not list then return list end
+  recipe.ingredients = list
+  return true
+end
+
+-- A batch size edit is not set_result: unrelated products keep their slots,
+-- and a random or split output has no single quantity we can safely resize.
+function api.prepare_fixed_yield(recipe, name, amount, kind)
+  kind = kind or "item"
+  if not recipe or type(name) ~= "string" or type(amount) ~= "number" or not (amount > 0 and amount < math.huge)
+      or (kind ~= "item" and kind ~= "fluid") or (kind == "item" and (amount % 1 ~= 0 or amount > 65535)) then return end
+  local found
+  for i, row in ipairs(recipe.results or {}) do
+    if (row.type or "item") == kind and (row.name or row[1]) == name then
+      local shared = row.shared_probability
+      if found or type(row.amount or row[2]) ~= "number" or row.amount_min or row.amount_max
+          or (row.independent_probability or 1) ~= 1 or (row.probability or 1) ~= 1
+          or (shared and (shared.min ~= 0 or shared.max ~= 1)) or (row.extra_count_fraction or 0) ~= 0 then return end
+      found = i
+    end
+  end
+  if not found then return end
+  local list = private_list(recipe.results)
+  local row = table.deepcopy(list[found])
+  row.type, row.name, row.amount = kind, name, amount
+  row[1], row[2] = nil, nil
+  list[found] = row
+  return list
+end
+
+local function change_product(name, input, operation)
+  local recipe = get_recipe(name)
+  if not recipe then return end
+  local results = private_list(recipe.results)
+  operation(results, input)
+  if results[1] then recipe.results = results end
+end
+
+-- Rename products without removing and recreating them. Duplicate outputs
+-- may express different probabilities, temperatures, ports or quality rules.
+function api.replace_product(name, kind, old, new)
+  local recipe = get_recipe(name)
+  if not recipe or not recipe.results or old == new or not item.exists(kind, new) then return false end
+  local results
+  for i, row in ipairs(recipe.results) do
+    if (row.type or "item") == kind and (row.name or row[1]) == old then
+      results = results or private_list(recipe.results)
+      local copy = private_list(row)
+      copy.name, copy.type, copy.amount = new, kind, row.amount or row[2]
+      copy[1], copy[2] = nil, nil
+      results[i] = copy
+    end
+  end
+  if not results then return false end
+  recipe.results = results
+  if recipe.main_product == old then recipe.main_product = new end
+  return true
+end
+
+function api.add_result(name, input) change_product(name, input, item.add) end
+function api.set_result(name, input) change_product(name, input, item.set) end
+function api.remove_result(name, product, kind)
+  local recipe = get_recipe(name)
+  if recipe and recipe.results then
+    local list = private_list(recipe.results)
+    item.remove(list, product, kind)
+    recipe.results = list
+  end
+end
+
+function api.enabled(name, enabled)
+  local recipe = get_recipe(name)
+  if type(enabled) ~= "boolean" then
+    log("Variable Bool is missing or not of type Boolean")
+  elseif recipe then
+    recipe.enabled = enabled
+  end
+end
+
+function api.hide(name)
+  local recipe = get_recipe(name)
+  if recipe then recipe.hidden, recipe.enabled = true, false end
+end
+
+function api.set_energy_required(name, time)
+  local recipe = get_recipe(name)
+  if recipe and type(time) == "number" and time > 0 then recipe.energy_required = time end
+end
+
+-- Valid recipes need neither a list nor normalized copies. When the first bad
+-- row appears, copy the valid prefix once. First valid occurrence still wins.
+local function cleanup(recipe, items, fluids, stamp)
+  local list = recipe.ingredients
+  local rebuilt
+  for i, original in ipairs(list) do
+    local row = original
+    if not item.ingredient_shape(row) or row[1] ~= nil or row[2] ~= nil then
+      row = item.ingredient_simple(row)
+    end
+    local seen = row and (row.type == "fluid" and fluids or items)
+    local duplicate = row and seen[row.name] == stamp
+    if not rebuilt and (row ~= original or not row or duplicate) then
+      rebuilt = {}
+      for j = 1, i - 1 do rebuilt[j] = list[j] end
+    end
+    if not row then
+      log("Invalid item found on recipe " .. recipe.name .. ".")
+    elseif duplicate then
+      log("Duplicate ingredient " .. row.name .. " found on recipe " .. recipe.name .. ".")
+    else
+      seen[row.name] = stamp
+      if rebuilt then rebuilt[#rebuilt + 1] = row end
+    end
+  end
+  if rebuilt then recipe.ingredients = rebuilt end
+end
+
+function api.ingredients_cleanup()
   log("Running recipe ingredients cleanup...")
-  for recipe_name, recipe in pairs(data.raw.recipe) do
-    duplicate_ingredient_check_full(recipe_name)
-  end
-end
-
-function bobmods.lib.recipe.set_subgroup(recipe_name, subgroup)
-  if type(recipe_name) == "string" and type(subgroup) == "string" then
-    local recipe = data.raw.recipe[recipe_name]
-    if recipe then
-      recipe.subgroup = subgroup
+  local items, fluids, stamp = {}, {}, 0
+  for _, recipe in pairs(data.raw.recipe) do
+    if recipe.ingredients and recipe.ingredients[1] then
+      stamp = stamp + 1
+      cleanup(recipe, items, fluids, stamp)
     end
-  else
-    log(debug.traceback())
-    bobmods.lib.error.recipe(recipe_name)
   end
 end
 
--- Factorio 2.1: RecipePrototype::category and additional_categories were merged into categories
--- (default {"crafting"}). categories[1] keeps the meaning of the 2.0 main category, the other entries
--- are the 2.0 additional categories.
-function bobmods.lib.recipe.get_category(recipe) -- recipe table; the main category
+function api.set_subgroup(name, subgroup)
+  local recipe = get_recipe(name)
+  if recipe and type(subgroup) == "string" then recipe.subgroup = subgroup end
+end
+
+-- In 2.1 the first entry is the main category, the rest are additional.
+function api.get_category(recipe)
   return recipe.categories and recipe.categories[1] or "crafting"
 end
 
-function bobmods.lib.recipe.set_main_category(recipe, category) -- recipe table; keeps the additional categories
-  local list = { category }
+function api.set_main_category(recipe, category)
+  local list, seen = { category }, { [category] = true }
   for i, other in ipairs(recipe.categories or {}) do
-    if i > 1 and other ~= category then
-      table.insert(list, other)
+    if i > 1 and not seen[other] then
+      list[#list + 1] = other
+      seen[other] = true
     end
   end
   recipe.categories = list
 end
 
-function bobmods.lib.recipe.set_category(recipe_name, category)
-  if type(recipe_name) == "string" and type(category) == "string" then
-    local recipe = data.raw.recipe[recipe_name]
-    if recipe then
-      bobmods.lib.recipe.set_main_category(recipe, category)
-    end
-  else
-    log(debug.traceback())
-    bobmods.lib.error.recipe(recipe_name)
+function api.set_category(name, category)
+  local recipe = get_recipe(name)
+  if recipe and type(category) == "string" then api.set_main_category(recipe, category) end
+end
+
+function api.allow_productivity(name)
+  local recipe = get_recipe(name)
+  if recipe then recipe.allow_productivity = true end
+end
+
+function api.disallow_productivity(name)
+  local recipe = get_recipe(name)
+  if recipe then recipe.allow_productivity = false end
+end
+
+function api.add_additional_category(name, category)
+  local recipe = data.raw.recipe[name]
+  if recipe and data.raw["recipe-category"][category] then
+    local list = recipe.categories or { "crafting" }
+    for _, existing in ipairs(list) do if existing == category then return end end
+    local categories = private_list(list)
+    categories[#categories + 1] = category
+    recipe.categories = categories
   end
 end
 
-function bobmods.lib.recipe.allow_productivity(recipe_name)
-  if type(recipe_name) == "string" then
-    local recipe = data.raw.recipe[recipe_name]
-    if recipe then
-      recipe.allow_productivity = true
-    end
-  else
+if not mods["recycler"] then
+  local function unavailable()
     log(debug.traceback())
-    bobmods.lib.error.recipe(recipe_name)
+    log("Cannot update recycling recipes without Recycler.")
+  end
+  api.update_recycling_recipe_icon = unavailable
+  api.update_recycling_recipe_single = unavailable
+  api.update_recycling_recipe = unavailable
+  api.update_recycling_recipe_to_self_recipe = unavailable
+  api.update_recycling_recipe_from_recipe = unavailable
+  return
+end
+
+local function set_recycling_icons(target, prototype)
+  local layers = prototype.icons
+  if not layers then
+    if not prototype.icon then return end
+    layers = { {icon = prototype.icon, icon_size = prototype.icon_size} }
+  end
+  local default_size = defines.constant.default_icon_size
+  local icons = { { icon = "__recycler__/graphics/icons/recycling.png" } }
+  for _, layer in ipairs(layers) do
+    local icon = table.deepcopy(layer)
+    icon.scale = (icon.scale or 0.5 * default_size / (icon.icon_size or default_size)) * 0.8
+    icon.shift = util.mul_shift(icon.shift, 0.8)
+    icons[#icons + 1] = icon
+  end
+  icons[#icons + 1] = { icon = "__recycler__/graphics/icons/recycling-top.png" }
+  target.icon, target.icons = nil, icons
+end
+
+function api.update_recycling_recipe_icon(name, path, size)
+  local target = get_recipe(name)
+  if type(path) ~= "string" then log("Invalid icon input"); return end
+  if target then set_recycling_icons(target, { icon = path, icon_size = size }) end
+end
+
+-- A suffix alone does not establish ownership. In particular a mixed
+-- hand-crafting / recycling recipe must keep its own inputs and yield.
+local function reverse_pair(target, name)
+  local categories, inputs = target.categories, target.ingredients
+  if not (categories and categories[1] == "recycling" and inputs and #inputs == 1) then return false end
+  for _, category in ipairs(categories) do if category ~= "recycling" then return false end end
+  local row = inputs[1]
+  return (row.type or "item") == "item" and (row.name or row[1]) == name and (row.amount or row[2]) == 1
+end
+
+local function refresh(target, source, name, replace_icon)
+  if not reverse_pair(target, name) or source == target then return end
+  for _, category in ipairs(source.categories or {}) do
+    if category == "recycling" or category == "recycling-or-hand-crafting" then return end
+  end
+  local count = 0
+  for _, result in ipairs(source.results or {}) do
+    if (result.type or "item") == "item" then
+      if (result.name or result[1]) ~= name then return end -- never reverse a co-product as the entire bill
+      local amount = result.amount or result[2] or (result.amount_min == result.amount_max and result.amount_min)
+      local shared = result.shared_probability
+      if type(amount) ~= "number" or amount <= 0 or (result.independent_probability or 1) ~= 1
+          or (result.probability or 1) ~= 1 or (shared and (shared.min ~= 0 or shared.max ~= 1))
+          or (result.extra_count_fraction or 0) ~= 0 then
+        log("No fixed positive output count for recycling " .. name)
+        return
+      end
+      count = count + amount
+    end
+  end
+  if count == 0 then return end
+  local results = {}
+  for _, input in ipairs(source.ingredients or {}) do
+    if (input.type or "item") == "item" then
+      local id, amount = input.name or input[1], input.amount or input[2]
+      local multiplier = input.result_count or 1
+      if id == name or not item.find_item(id) or type(amount) ~= "number"
+          or amount <= 0 or type(multiplier) ~= "number" or multiplier <= 0 then return end
+      local divisor = 4 * count * multiplier
+      results[#results + 1] = {
+        type = "item", name = id, amount = math.floor(amount / divisor),
+        extra_count_fraction = (amount % divisor) / divisor,
+      }
+    end
+  end
+  -- A fluid-only source must not empty a working self-recycling recipe.
+  if not results[1] then return end
+  target.energy_required = math.max((source.energy_required or 0.5) / 16 / count, 0.0011)
+  target.results = results
+  if replace_icon then
+    local prototype = item.find_item(name)
+    if prototype then set_recycling_icons(target, prototype) end
   end
 end
 
-function bobmods.lib.recipe.disallow_productivity(recipe_name)
-  if type(recipe_name) == "string" then
-    local recipe = data.raw.recipe[recipe_name]
-    if recipe then
-      recipe.allow_productivity = false
-    end
-  else
-    log(debug.traceback())
-    bobmods.lib.error.recipe(recipe_name)
+function api.update_recycling_recipe_single(name, replace_icon)
+  -- Optional tiers may not exist and Recycler may deliberately omit a
+  -- reverse recipe. This API updates existing pairs; it must not create one.
+  if type(name) ~= "string" then bobmods.lib.error.recipe(name); return end
+  local source, target = data.raw.recipe[name], data.raw.recipe[name .. "-recycling"]
+  if source and target then refresh(target, source, name, replace_icon) end
+end
+
+function api.update_recycling_recipe(names)
+  if type(names) == "string" then
+    api.update_recycling_recipe_single(names, true)
+  elseif type(names) == "table" then
+    for _, name in pairs(names) do api.update_recycling_recipe_single(name, true) end
   end
 end
 
-function bobmods.lib.recipe.add_additional_category(recipe_name, category_name)
-  local recipe = data.raw.recipe[recipe_name]
-  local category = data.raw["recipe-category"][category_name]
-  if recipe and category then
-    recipe.categories = recipe.categories or { "crafting" }
-    bobmods.lib.safe_insert(recipe.categories, category_name)
-  end
-end
-
-if mods["recycler"] then
-  function bobmods.lib.recipe.update_recycling_recipe_icon(recipe_name, icon_name, size)
-    --Does not handle multiple icons
-    local target_recipe = data.raw.recipe[recipe_name]
-    local image_size = size or 64
-    if type(icon_name) == "string" then
-      if target_recipe then
-        target_recipe.icons[2].icon = icon_name
-        target_recipe.icons[2].icon_size = image_size
-        target_recipe.icons[2].scale = 0.4 / (image_size / 64)
-      else
-        log(debug.traceback())
-        log("Recycling recipe " .. recipe_name .. " not found")
-      end
-    else
-      log(debug.traceback())
-      log("Invalid icon input")
-    end
-  end
-
-  function bobmods.lib.recipe.update_recycling_recipe_single(recipe_name, replace_icon)
-    --Requires that the target recycling recipe's prefix is the same as the source used for recipe_name
-    if type(recipe_name) == "string" then
-      local target_recipe_name = recipe_name .. "-recycling"
-      local source_recipe = data.raw.recipe[recipe_name]
-      local target_recipe = data.raw.recipe[target_recipe_name]
-      if source_recipe then
-        if target_recipe then
-          local new_time = source_recipe.energy_required or 0.5
-          target_recipe.energy_required = new_time / 16
-          target_recipe.results = {}
-          local source_output_amount = 1
-          for i, source_results in pairs(source_recipe.results) do
-            if source_results.name == recipe_name then
-              source_output_amount = source_results.amount
-            end
-          end
-          for i, outputs in pairs(source_recipe.ingredients) do
-            if source_recipe.ingredients[i].type == "item" then
-              table.insert(target_recipe.results, {
-                type = "item",
-                name = source_recipe.ingredients[i].name,
-                amount = source_recipe.ingredients[i].amount / source_output_amount / 4,
-                extra_count_fraction = source_recipe.ingredients[i].amount / source_output_amount % 4 / 4,
-              })
-            end
-          end
-
-          --Tries to find replacement icon if item of same name exists. If not, icon replacement will have do be done manually if desired.
-          if replace_icon == true then
-            local item_type = bobmods.lib.item.get_type(recipe_name)
-            local recipe_icon = target_recipe.icons[2].icon
-            local recipe_icon_size = target_recipe.icons[2].icon_size or 64
-            if item_type and data.raw[item_type][recipe_name] then
-              if data.raw[item_type][recipe_name].icon then
-                recipe_icon = data.raw[item_type][recipe_name].icon
-                recipe_icon_size = data.raw[item_type][recipe_name].icon_size or 64
-                bobmods.lib.recipe.update_recycling_recipe_icon(target_recipe_name, recipe_icon, recipe_icon_size)
-              elseif data.raw[item_type][recipe_name].icons then
-                target_recipe.icons = { { icon = "__recycler__/graphics/icons/recycling.png" } }
-                for i, icon_replacement in pairs(data.raw[item_type][recipe_name].icons) do
-                  local image_size = icon_replacement.icon_size or 64
-                  local image_scale = icon_replacement.scale or 1
-                  table.insert(target_recipe.icons, {
-                    icon = icon_replacement.icon,
-                    icon_size = image_size,
-                    scale = 0.4 * image_scale / (image_size / 64),
-                    shift = util.mul_shift(icon_replacement.shift, 0.8),
-                    tint = icon_replacement.tint,
-                  })
-                end
-                table.insert(target_recipe.icons, { icon = "__recycler__/graphics/icons/recycling-top.png" })
-              end
-            end
-          end
-        else
-          log(debug.traceback())
-          log("Recycling recipe " .. target_recipe_name .. " not found")
-        end
-      else
-        log(debug.traceback())
-        bobmods.lib.error.recipe(recipe_name)
-      end
-    else
-      log(debug.traceback())
-      bobmods.lib.error.recipe(recipe_name)
-    end
-  end
-
-  function bobmods.lib.recipe.update_recycling_recipe(recipe_name)
-    if type(recipe_name) == "string" then
-      bobmods.lib.recipe.update_recycling_recipe_single(recipe_name, true)
-    end
-    if type(recipe_name) == "table" then
-      for i, single_recipe in pairs(recipe_name) do
-        bobmods.lib.recipe.update_recycling_recipe_single(single_recipe, true)
-      end
-    end
-  end
-
-  function bobmods.lib.recipe.update_recycling_recipe_from_recipe(recycling_recipe, desired_recipe, replace_icon)
-    if
-      type(recycling_recipe) == "string"
-      and data.raw.recipe[recycling_recipe]
-      and string.sub(data.raw.recipe[recycling_recipe].name, -10) == "-recycling"
-    then
-      if type(desired_recipe) == "string" and data.raw.recipe[desired_recipe] then
-        local item_name = string.sub(recycling_recipe, 1, -11)
-        local target_recipe = data.raw.recipe[recycling_recipe]
-        local source_recipe = data.raw.recipe[desired_recipe]
-        local new_time = source_recipe.energy_required or 0.5
-        target_recipe.energy_required = new_time / 16
-        target_recipe.results = {}
-        local source_output_amount = 1
-        for i, source_results in pairs(source_recipe.results) do
-          if source_results.name == item_name then
-            source_output_amount = source_results.amount
-          end
-        end
-        for i, outputs in pairs(source_recipe.ingredients) do
-          if source_recipe.ingredients[i].type == "item" then
-            table.insert(target_recipe.results, {
-              type = "item",
-              name = source_recipe.ingredients[i].name,
-              amount = source_recipe.ingredients[i].amount / source_output_amount / 4,
-              extra_count_fraction = source_recipe.ingredients[i].amount / source_output_amount % 4 / 4,
-            })
-          end
-        end
-
-        if replace_icon == true then
-          local item_type = bobmods.lib.item.get_type(item_name)
-          local recipe_icon = target_recipe.icons[2].icon
-          local recipe_icon_size = target_recipe.icons[2].icon_size or 64
-          if item_type and data.raw[item_type][item_name] then
-            if data.raw[item_type][item_name].icon then
-              recipe_icon = data.raw[item_type][item_name].icon
-              recipe_icon_size = data.raw[item_type][item_name].icon_size or 64
-              bobmods.lib.recipe.update_recycling_recipe_icon(recycling_recipe, recipe_icon, recipe_icon_size)
-            elseif data.raw[item_type][item_name].icons then
-              target_recipe.icons = { { icon = "__recycler__/graphics/icons/recycling.png" } }
-              for i, icon_replacement in pairs(data.raw[item_type][item_name].icons) do
-                local image_size = icon_replacement.icon_size or 64
-                local image_scale = icon_replacement.scale or 1
-                table.insert(target_recipe.icons, {
-                  icon = icon_replacement.icon,
-                  icon_size = image_size,
-                  scale = 0.4 * image_scale / (image_size / 64),
-                  shift = util.mul_shift(icon_replacement.shift, 0.8),
-                  tint = icon_replacement.tint,
-                })
-              end
-              table.insert(target_recipe.icons, { icon = "__recycler__/graphics/icons/recycling-top.png" })
-            end
-          end
-        end
-      else
-        log(debug.traceback())
-        bobmods.lib.error.recipe(desired_recipe)
-      end
-    else
-      log(debug.traceback())
-      bobmods.lib.error.recipe(recycling_recipe)
-    end
-  end
-else
-  function bobmods.lib.recipe.update_recycling_recipe_icon()
-    log(debug.traceback())
-    log("Improper function call. Cannot update recycling without Quality mod.")
-  end
-
-  function bobmods.lib.recipe.update_recycling_recipe_single()
-    log(debug.traceback())
-    log("Improper function call. Cannot update recycling without Quality mod.")
-  end
-
-  function bobmods.lib.recipe.update_recycling_recipe()
-    log(debug.traceback())
-    log("Improper function call. Cannot update recycling without Quality mod.")
-  end
-
-  function bobmods.lib.recipe.update_recycling_recipe_to_self_recipe()
-    log(debug.traceback())
-    log("Improper function call. Cannot update recycling without Quality mod.")
-  end
-
-  function bobmods.lib.recipe.update_recycling_recipe_from_recipe()
-    log(debug.traceback())
-    log("Improper function call. Cannot update recycling without Quality mod.")
-  end
+function api.update_recycling_recipe_from_recipe(name, desired, replace_icon)
+  local target = get_recipe(name)
+  if not target then return end
+  local product = name:match("^(.+)%-recycling$")
+  if not product then log("Not a recycling recipe: " .. name); return end
+  local source = get_recipe(desired)
+  if source then refresh(target, source, product, replace_icon) end
 end

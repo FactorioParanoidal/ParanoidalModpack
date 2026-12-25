@@ -28,7 +28,7 @@ if data.raw.item["bob-insulated-cable"] then
   bobmods.lib.recipe.replace_ingredient("bob-beacon-2", "copper-cable", "bob-insulated-cable")
 end
 
-if data.raw.item["bob-insulated-cable"] then
+if data.raw.item["bob-gilded-copper-cable"] then
   bobmods.lib.recipe.replace_ingredient("bob-beacon-3", "copper-cable", "bob-gilded-copper-cable")
 end
 

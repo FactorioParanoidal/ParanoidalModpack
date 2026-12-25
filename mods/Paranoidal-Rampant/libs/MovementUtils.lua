@@ -9,6 +9,8 @@ local constants = require("Constants")
 local mapUtils = require("MapUtils")
 local mathUtils = require("MathUtils")
 local pheromoneUtils = require("PheromoneUtils")
+local field = require("FieldTactics")
+local attackScores = require("ScoreChunks")
 
 local BASE_DETECTION_PHEROMONE = constants.BASE_DETECTION_PHEROMONE
 
@@ -131,7 +133,7 @@ end
 -- from an unregistered chunk when anyFromUnknown. validFunction: optional filter.
 -- Returns the chosen chunk, its direction and score, and the best score (they differ only with noise).
 local function bestNeighbor(map, chunk, neighbors, scoreFunction, validFunction, checkMove, anyFromUnknown,
-                            defaultDirection, noise, avoidChunk)
+                            defaultDirection, noise, avoidChunk, fieldSquad, tick)
     local highestChunk = -1
     local highestScore = -MAGIC_MAXIMUM_NUMBER
     local highestDirection = defaultDirection
@@ -143,6 +145,7 @@ local function bestNeighbor(map, chunk, neighbors, scoreFunction, validFunction,
             and ((not validFunction) or validFunction(map, neighborChunk))
         then
             local score = scoreFunction(map, neighborChunk)
+            if fieldSquad then score = field.edgeScore(map, fieldSquad, chunk, neighborChunk, score, tick) end
             if noise then
                 count = count + 1
                 candidateChunks[count] = neighborChunk
@@ -164,18 +167,19 @@ local function bestNeighbor(map, chunk, neighbors, scoreFunction, validFunction,
 end
 
 -- Second step from fromChunk (never back to excludeChunk); it must score above threshold.
-local function bestNextStep(map, fromChunk, excludeChunk, scoreFunction, threshold, defaultDirection)
+local function bestNextStep(map, fromChunk, excludeChunk, scoreFunction, threshold, defaultDirection, fieldSquad, tick, private)
     local nextChunk = -1
     local nextScore = threshold
     local nextDirection = defaultDirection
     if (fromChunk ~= -1) then
-        local neighbors = getNeighborChunks(map, fromChunk.x, fromChunk.y)
+        local neighbors = getNeighborChunks(map, fromChunk.x, fromChunk.y, private)
         for x=1,8 do
             local neighborChunk = neighbors[x]
             if (neighborChunk ~= -1) and (neighborChunk ~= excludeChunk) and
                 canMoveChunkDirection(map, x, fromChunk, neighborChunk)
             then
                 local score = scoreFunction(map, neighborChunk)
+                if fieldSquad then score = field.edgeScore(map, fieldSquad, fromChunk, neighborChunk, score, tick) end
                 if (score > nextScore) then
                     nextScore = score
                     nextChunk = neighborChunk
@@ -187,18 +191,63 @@ local function bestNextStep(map, fromChunk, excludeChunk, scoreFunction, thresho
     return nextChunk, nextDirection
 end
 
+-- At gathering there is no ordinary destination yet. Bound the opportunity
+-- on its next movement command, not its lifetime yield. Read cached scents
+-- only: never roll noisyPick, refresh pheromones or use shared neighbor arrays.
+function movementUtils.ordinaryOpportunity(map, squad, tick, project)
+    local x,y = mapUtils.positionToChunkXY(squad.group.position)
+    local c = mapUtils.getChunkByXY(map,x,y)
+    if c == -1 then return "unknown" end
+    local bases = map.chunkToPlayerBase
+    if (bases[c] or 0)~=0 then return "local", c.x, c.y end
+    if c[constants.PLAYER_PHEROMONE] == 0 and c[BASE_DETECTION_PHEROMONE] == 0 then return "idle" end
+    local score = squad.kamikaze and attackScores.scoreAttackKamikazeLocation or attackScores.scoreAttackLocation
+    local near, scores = getNeighborChunks(map,x,y,true), {}
+    local best, high
+    for i=1,8 do
+        local a=near[i]
+        if a ~= -1 and canMoveChunkDirection(map,i,c,a) then
+            local v=field.edgeScore(map,squad,c,a,score(map,a),tick)
+            scores[i]=v
+            if not best or v>high then best,high=i,v end
+        end
+    end
+    -- The native selector may rescore a local maximum. Do not perform that
+    -- write for an estimate, or interpret an unknown continuation as empty.
+    if not best or score(map,c)>=high then return "unknown" end
+    local band, branches, endpoint = mAbs(high)*NOISE_BAND, 0, nil
+    for i=1,8 do
+        local v,a=scores[i],near[i]
+        if i==best or (v and squad.noise and squad.noise>0 and a~=squad.prevAttackChunk
+            and (v>high-band or (band==0 and v==high))) then
+            branches=branches+1
+            if branches>3 then return "unknown" end -- at most 8 + 3*8 neighbor slots for the entire comparison
+            if (bases[a] or 0)~=0 then return "local", a.x, a.y end
+            local b=bestNextStep(map,a,c,score,v,nil,squad,tick,true)
+            if b~=-1 and (bases[b] or 0)~=0 then return "local", b.x, b.y end
+            if project then endpoint = b~=-1 and b or a end
+        end
+    end
+    -- No extra scoring, path queries or random tie-breaks. If different
+    -- first steps are possible, the nominated squad has no single forecast.
+    if endpoint and branches==1 then return "move",nil,nil,endpoint.x,endpoint.y end
+    return "move"
+end
+
 --[[
     Expects all neighbors adjacent to a chunk.
     noise (optional): randomised near-best first step for squad doctrines; avoidChunk is never a random pick.
 --]]
-function movementUtils.scoreNeighborsForAttack(map, chunk, neighborDirectionChunks, scoreFunction, noise, avoidChunk)
+local attackRefresh = {recursion = true, color = {1, 1, 1}}
+function movementUtils.scoreNeighborsForAttack(map, chunk, neighborDirectionChunks, scoreFunction, noise, avoidChunk, fieldSquad, tick)
     local highestChunk, highestDirection, highestScore, bestScore = bestNeighbor(map, chunk, neighborDirectionChunks,
-        scoreFunction, nil, true, true, nil, noise, avoidChunk)
+        scoreFunction, nil, true, true, nil, noise, avoidChunk, fieldSquad, tick)
     -- a squad standing on a local maximum refreshes the static pheromones around it
     if (chunk ~= -1) and (scoreFunction(map, chunk) >= bestScore) then
-        pheromoneUtils.processStaticPheromone(map, chunk, {recursion = true, color = {1, 1, 1}})
+        -- The scorer has not changed the neighbours. Consume them before bestNextStep reuses the array.
+        pheromoneUtils.processStaticPheromone(map, chunk, attackRefresh, neighborDirectionChunks)
     end
-    local nextHighestChunk, nextHighestDirection = bestNextStep(map, highestChunk, chunk, scoreFunction, highestScore, nil)
+    local nextHighestChunk, nextHighestDirection = bestNextStep(map, highestChunk, chunk, scoreFunction, highestScore, nil, fieldSquad, tick)
     return highestChunk, highestDirection, nextHighestChunk, nextHighestDirection
 end
 
@@ -230,10 +279,10 @@ end
 --[[
     Expects all neighbors adjacent to a chunk
 --]]
-function movementUtils.scoreNeighborsForRetreat(chunk, neighborDirectionChunks, scoreFunction, map)
+function movementUtils.scoreNeighborsForRetreat(chunk, neighborDirectionChunks, scoreFunction, map, fieldSquad, tick)
     local highestChunk, highestDirection, highestScore = bestNeighbor(map, chunk, neighborDirectionChunks,
-        scoreFunction, nil, true, true, nil)
-    local nextHighestChunk, nextHighestDirection = bestNextStep(map, highestChunk, chunk, scoreFunction, highestScore, nil)
+        scoreFunction, nil, true, true, nil, nil, nil, fieldSquad, tick)
+    local nextHighestChunk, nextHighestDirection = bestNextStep(map, highestChunk, chunk, scoreFunction, highestScore, nil, fieldSquad, tick)
     return highestChunk, highestDirection, nextHighestChunk, nextHighestDirection
 end
 

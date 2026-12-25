@@ -50,12 +50,14 @@ end
 local function count_sources(player, character)
 	local main = character.get_inventory(MAIN)
 	local trash = character.get_inventory(TRASH)
+	-- One empty check instead of a separate filtered query for every missing kind.
+	if trash and #items > 1 and trash.is_empty() then trash = nil end
 	local cursor = player.cursor_stack
 	local held = cursor and cursor.valid_for_read and cursor.name or nil
 	local sources = 0
 	for index = 1, #items do
 		local filter = filters[index]
-		if held == items[index] or carries(main, filter) or carries(trash, filter) then
+		if held == items[index] or carries(main, filter) or (trash and carries(trash, filter)) then
 			sources = sources + 1
 		end
 	end
@@ -73,22 +75,55 @@ local function count_sources(player, character)
 	return sources
 end
 
--- Area sources: registration number -> {entity, dps, radius, hear_radius}. Dropped when the
--- entity is gone or set to zero.
-local function area_sources()
-	return storage.sources
+-- The public key space includes several emissions from one building. The
+-- reverse index removes them together even if no character is being sampled.
+local function index_sources()
+	local index = storage.source_keys
+	if index then return index end
+	index = {}
+	storage.source_keys = index
+	for id, source in pairs(storage.sources or {}) do
+		if source.entity and source.entity.valid then
+			local registration = script.register_on_object_destroyed(source.entity)
+			source.registration = registration
+			local keys = index[registration] or {}
+			keys[id], index[registration] = true, keys
+		else
+			storage.sources[id] = nil
+		end
+	end
+	return index
 end
 
+local function forget_source(id, registration)
+	storage.sources[id] = nil
+	local keys = storage.source_keys[registration]
+	if not keys then return end
+	keys[id] = nil
+	if not next(keys) then storage.source_keys[registration] = nil end
+end
+
+script.on_event(defines.events.on_object_destroyed, function(event)
+	local index = storage.source_keys
+	local keys = index and index[event.registration_number]
+	if not keys then return end
+	for id in pairs(keys) do storage.sources[id] = nil end
+	index[event.registration_number] = nil
+end)
 local function set_source(entity, dps, radius, hear_radius, key)
 	if not (entity and entity.valid) then return end
-	local id = script.register_on_object_destroyed(entity)
-	if key then id = id .. ":" .. tostring(key) end
+	local index = index_sources()
+	local registration = script.register_on_object_destroyed(entity)
+	local id = key and registration .. ':' .. tostring(key) or registration
 	storage.sources = storage.sources or {}
 	if not dps or dps <= 0 or not radius or radius <= 0 then
-		storage.sources[id] = nil
+		forget_source(id, registration)
 		return
 	end
-	storage.sources[id] = { entity = entity, dps = dps, radius = radius, hear_radius = math.max(radius, hear_radius or radius) }
+	local keys = index[registration] or {}
+	keys[id], index[registration] = true, keys
+	storage.sources[id] = { entity = entity, dps = dps, radius = radius, registration = registration,
+		hear_radius = math.max(radius, hear_radius or radius) }
 end
 
 remote.add_interface("radioactive_damage", {
@@ -105,7 +140,7 @@ local function area_dose(character, sources)
 	for id, source in pairs(sources) do
 		local entity = source.entity
 		if not entity.valid then
-			sources[id] = nil
+			forget_source(id, source.registration)
 		elseif entity.surface == surface then
 			local p = entity.position
 			local dx, dy = p.x - position.x, p.y - position.y
@@ -132,8 +167,9 @@ end
 
 local function irradiate(event)
 	if not items then resolve() end
-	local sources = area_sources()
-	if next(sources or {}) == nil then sources = nil end
+	if storage.sources and not storage.source_keys then index_sources() end
+	local sources = storage.sources
+	if sources and next(sources) == nil then sources = nil end
 	if #items == 0 and not ores and not sources then return end
 	local click = event.tick % GEIGER_PERIOD == 0
 	for _, player in pairs(game.connected_players) do
@@ -145,9 +181,10 @@ local function irradiate(event)
 			if click and (count > 0 or heard) then geiger(player, count * ITEM_DPS + dps) end
 			for _ = 1, count do
 				character.damage(DAMAGE, DAMAGE_FORCE, DAMAGE_TYPE)
-				if not character.valid then break end
+				-- A synchronous damage handler may leave the old body alive but unowned.
+				if not (character.valid and player.valid and player.character == character) then break end
 			end
-			if dps > 0 and character.valid then
+			if dps > 0 and character.valid and player.valid and player.character == character then
 				character.damage(dps * INTERVAL / 60, DAMAGE_FORCE, DAMAGE_TYPE)
 			end
 		end

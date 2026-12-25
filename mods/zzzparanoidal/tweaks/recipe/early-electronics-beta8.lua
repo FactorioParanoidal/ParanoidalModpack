@@ -39,21 +39,29 @@ local ingredients = {
 		{ type = "item", name = "motor", amount = 4 },
 	},
 }
+local bill = require("tweaks.recipe.fixed-bill")
+local lab_recipe
 for name, list in pairs(ingredients) do
-	if data.raw.recipe[name] then data.raw.recipe[name].ingredients = list end
+	local spec = { ingredients = list }
+	if name == "burner-lab" or name == "burner-assembling-machine" then spec.time = 5 end
+	if name == "transport-belt" then spec.results = { { type = "item", name = name, amount = 1 } } end
+	local recipe = bill.apply(name, spec)
+	if name == "burner-lab" then lab_recipe = recipe end
 end
-local times = { ["motor"] = 1, ["electric-motor"] = 1.5, ["burner-lab"] = 5, ["burner-assembling-machine"] = 5 }
-for name, time in pairs(times) do
-	if data.raw.recipe[name] then data.raw.recipe[name].energy_required = time end
+-- Rebuild just the refund derived from the replaced burner-lab cost.
+local industries = angelsmods and angelsmods.industries
+local lab = (data.raw.lab or {})["burner-lab"]
+if industries and industries.components and industries.return_ingredients and lab and lab.minable and lab_recipe then
+	local minable = table.deepcopy(lab.minable)
+	minable.results = table.deepcopy(lab_recipe.ingredients)
+	minable.result, minable.count = nil, nil
+	lab.minable = minable
 end
+bill.apply("motor", {time = 1})
+bill.apply("electric-motor", {time = 1.5})
 for _, name in ipairs({ "motor", "electric-motor", "copper-cable", "burner-lab" }) do
 	if data.raw.recipe[name] then data.raw.recipe[name].enabled = true end
 end
-if data.raw.recipe["transport-belt"] then
-	data.raw.recipe["transport-belt"].results = { { type = "item", name = "transport-belt", amount = 1 } }
-end
-if data.raw.recipe["bob-wooden-board"] then
-	data.raw.recipe["bob-wooden-board"].results = { { type = "item", name = "bob-wooden-board", amount = 2 } }
-end
+bill.apply("bob-wooden-board", {results = { { type = "item", name = "bob-wooden-board", amount = 2 } }})
 -- Видимый аналог electronic-circuit Beta 8; скрытый stone-tablet рецепт не трогаем.
 if data.raw.recipe["electronic-circuit-wood"] then data.raw.recipe["electronic-circuit-wood"].order = nil end

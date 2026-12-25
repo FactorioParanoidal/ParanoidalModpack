@@ -1,22 +1,76 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.26.0
+  Compatibility:
+    - Убраны названия и описания модов переноса сохранений Factorissimo и Rampant.
+    - Подсказка RSO о стартовых нефтяных скважинах учитывает настройки генератора карты и отделяет нефть от природного газа.
+    - Обновлено описание Paranoidal-Nuclear: добавлен термоядерный реактор «Гелион».
+    - Обновлена подсказка о поглощении загрязнения биоплиткой при включённом Paranoidal Alien Biomes.
+    - В описание Paranoidal Rampant добавлено предупреждение о риске потери жидкостей при загрузке старых сохранений в версии 10.
+    - Убраны строки прежнего здания обслуживания шаттлов, расплава медного вольфрама и снятой технологии урона модульных турелей.
+    - Убраны названия снятых каменных и нитиноловых труб Bob, включая подземные.
+    - Убраны оставшиеся подписи для экспансивного патрона, отдельных улучшений оружия и прежних категорий снарядов Bob.
+    - Убраны неиспользуемые названия отдельного исследования синтеза плутония и шестой транспортной солнечной панели Bob.
+    - Убраны описания снятой камнедробилки Bio Industries и подписи пяти отменённых рецептов. Название для подстановки в описании песка сохранено.
+    - Убрана подпись снятого ручного переключателя размера пачек Mining Patch Planner; подсказка фактического размера осталась.
+    - Убраны неиспользуемые ключи старого набора KaoExtended: альтернативные ленты, компоненты, прежние исследования и переработка шлака. Сохранены названия действующих дисков и модулей.
+    - Убраны оставшиеся строки окна выбора контейнера Helmod, старого биологического снаряда Bio Industries, снятой проверки размеров участка Mining Patch Planner и отключённой предустановки Glowing Laser Beams.
+    - Описаны оба режима исследования переплавки, отдельные смесители и исключение для хрома и марганца.
+    - Уточнены команды и торможение Kruise Kontrol, возврат материалов и разница между выделением поездов и командой над вагоном.
+    - В планировщике шахт указаны число буров и выходов по плану, учтённые клетки и причины пропуска подземных соединений.
+    - Для AAI Industry описаны исследования новой команды, выдача пакетов у корабля и отключение обработки топлива в сборке.
+    - Уточнены назначение лафетов и орудий W93, настройка цвета лазерного луча, работа голографических знаков, биосадов и терраформера.
+    - В журнале квестов разделены квесты и этапы. Для списка задач уточнены поиск, размер окна, назначение кнопок и удаление у всех игроков.
+    - Уточнены порог нехватки магазинов, показ чисел и значков над турелями.
+    - Уточнены уничтожение стопки на свалке, работа воздухоочистительных станций и автоматический выбор цели РГЧ ИН в сборке.
+    - Уточнены расход энергии авто-дока, приоритет щитов, сигналы дронстанции и настройки наноботов.
+    - Описаны лимит очереди планировщика освобождения манипуляторов, приостановка выбора, метки и исключения при разгрузке вагона.
+    - Уточнены временные запросы, изготовление и экспорт сигналов в счётчике призраков.
+    - Разделены богатство основных ресурсов на Наувисе и независимая настройка размера месторождений в RSO.
+    - Уточнены защита тел погибших игроков и пакетное удаление участков карты в Delete Chunk Tool.
+    - Согласованы сообщения о сбросе опыта и подсказка о всплывающем тексте с Codex RPG.
+    - Align the Russian sandbox isolation guide with the new comparison and base alert relay.
+    - Followed the droid package replacement in the optional dependency and Russian mod name and description.
+    - Clarified the Russian steam drill tooltip and manual mining research; translated Bob's Mining settings.
+  Bugfixes:
+    - Исправлены ссылки на газы и описание скважины. Переведены связки названий культур, семян и топлива; убраны неверные проценты влажности для деревьев и садов.
+    - Updated Ukrainian refining tip references to the active ore, slag and water prototype IDs.
+    - Fixed the Russian Factory Planner belt, pump, rocket and solver labels to match the actual arguments and selected scope.
   Locale:
-    - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
+    - Removed Russian labels for retired Nanobots and Rampant options.
+    - Removed Russian labels for the retired aircraft legacy statistics and minime debug chat options.
+    - Added the Russian mod name and description for Paranoidal Tooltip.
+    - Update the Orphan Finder hotkey description and remove labels for obsolete Helmod and Bob's Reskins settings.
+    - Renamed the hot thorium fluid to «Ториевый солевой расплав» in Russian.
+    - Distinguished natural gas liquids from liquefied natural gas in the Russian fluid name.
+    - Clarified the Russian laser turret setting: the pack keeps its idle drain for the base and Bob laser turrets.
+    - Corrected the Russian warehouse description for both capacity modes and logistic storage.
+    - Clarified the automatic pump mode and the build-specific ingot, not plate, remelting routes.
+    - Remove the retired KS Power wind turbine labels and align its Russian mod description with the remaining generators.
+    - Point ore sorting tips at the selected ore IDs in Russian, and crushed-stone images at the Angels item in Ukrainian.
+    - Corrected the maximum battery capacity multiplier in the Russian setting tooltip to 43.
+    - Reconciled the Russian catalogue and aggregate mod entries by internal ID; kept the actual MK0 wagon and pump details and removed the obsolete flow-meter claim.
+    - Matched the Russian Big Monsters override tooltip to the owning mod: it does not bypass native No Enemies.
+    - Distinguished the Russian names of coal and ceramic coolant filtration and corrected the phosphoric acid recipe name.
+    - Matched the Russian Factorissimo fluid-port research tooltip to the actual fixed pumping speed.
+    - Matched the Russian Factorissimo recovery command help to the owning mod and the actual packed-item safeguards.
+    - Removed miskeyed Todo-List button-mode labels; GUI Unifier now supplies the corrected Russian labels.
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
+    - Clarified Russian setting help for AAI integration overrides, collision exclusions, QoL scope, pollution visuals and RSO generation, with contextual object images; values and gameplay are unchanged.
+    - Clarified setting tooltips against current code, corrected units, conditions and default labels, and added contextual images; setting values and gameplay are unchanged.
+    - Cybersyn cargo warnings distinguish a departure finding and its loading location from the train's current position; keys and parameters match the owning mod's EN/RU text.
+    - The Cybersyn stuck-train warning describes exceeding the delivery time limit and suggests checking the route and stations, matching the owning mod's Russian text without changing its key or timeout.
+    - Clarified Bio Industries and Noxys Trees setting tooltips against current code, corrected unavailable zero-value examples for Bob modules, and added contextual images; setting values and mechanics are unchanged.
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
+    - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
     - ru: the Blueprint Sandboxes tip "Isolation level" (bpsb-intro-isolation) explains its new scheme: Full and None columns, colours and rows.
     - Added the mod name and description of Paranoidal: Power Districts (paranoidal-power-districts), the same as in the mod itself.
     - Followed the rename of factorissimo-2-notnotmelon to Paranoidal-factorissimo-4 in the dependency, the mod name ("Paranoidal Factorissimo 4"), the canonical description and the comments of zzzzz-ru-completion.cfg; the factorissimo-2-notnotmelon save bridge has its own Russian name and description.
   Locale:
-    - zzzz-user-overrides.cfg (Space Age branch): the new paranoidal-true-ending mod (true ending at the shattered planet) gets its mod name and description (same text as in the mod and in mods-metadata/!descriptions.json); the paranoidal-space-age-filter description says that the solar system edge ends chapter 1 and the true ending is at the shattered planet.
-    - zzzz-user-overrides.cfg (Space Age branch): the new paranoidal-telogistics mod (cargo teleporters) gets its mod name and description (same text as in the mod and in mods-metadata/!descriptions.json).
-    - zzzz-user-overrides.cfg (Space Age branch): the new paranoidal-sa-tester mod (tester panel) gets its mod name and description (same text as in the mod and in mods-metadata/!descriptions.json).
-    - zzzz-user-overrides.cfg (Space Age branch): the new mods Moshine (planet Мошайн), Moshine-assets and module-category-defaults get their mod names and descriptions (same text as in the mods and in mods-metadata/!descriptions.json); the paranoidal-space-age-filter description names Мошайн among the third-party planets.
-    - zzzz-user-overrides.cfg (Space Age branch): the new secretas mod (planets Secretas and Frozeta) gets its mod name and description (same text as in the mod and in mods-metadata/!descriptions.json); the paranoidal-space-age-filter description names the third-party planets.
-    - zzzz-user-overrides.cfg (Space Age branch): the new paranoidal-space-age-filter mod gets its mod name and description (same text as in the mod and in mods-metadata/!descriptions.json).
     - Followed the rename of RampantFixed to Paranoidal-Rampant in the dependency, the mod name, the canonical description and the descriptions that name it (Big Monsters, EvoUi, MFerrari's library, achievements); the RampantFixed save bridge has its own Russian name and description. locale/ru/RampantFixed.locale.cfg is renamed to Paranoidal-Rampant.locale.cfg.
+  Locale:
+    - cybersyn 2.2.2: full Russian translation of the rebuilt manager (Overview, Inventory, Stations, Trains and Log tabs, the stop and train panels, the on-screen HUD, Explain and the manager actions), the diagnostics reasons, setup checks and log events, the new map and player settings, the Secondary inventory mode and the mode descriptions of the cybernetic combinator; the short labels the manager sizes for English (filter chips, column headers, reason chips, dropdowns) keep within those widths. The cybernetic combinator is "станционный контроллер" in every manager and combinator text, "Circuit condition" is "Логическое условие", the inactivity condition applies to every station, not only providers. Plural forms use the engine's own Russian syntax (the three station counts of the old manager had a wrong case). Removed the Russian texts of the settings, manager tabs and labels the mod no longer has (depot bypass setting, request wait tracking, result limit, alerts, history, depots tab, dispatcher disabled banner, iterations per tick), including those in zzzz-locale-fixes.cfg and zzzz-user-overrides.cfg; the cybernetic combinator has 6 modes, the locked slots signal and /cybersyn-find-problems descriptions follow the new behaviour, the manager filter labels lost their colons as in English.
     - Corrected chemical terminology: bisphenol A, hydrogen chloride, cellulose acetate, kraft liquors, sulfite cooking/spent liquor, coal gasification and mineral-oil synthesis. Added variable-acetylation, acid-dihydrate and residual-fuel-oil explanations; the long cellulose-acetate formula is a locale template to avoid the LocalisedString literal limit; the accepted Mazut and NGL interpretations are retained.
     - Matched the Paranoidal sulfur-trioxide interpretation in Russian sulfur synthesis and Bob's fluid/oil-processing names; added the combined combustion and oxidation description. Legacy prototype IDs are unchanged.
-    - cybersyn 2.2.2: full Russian translation of the rebuilt manager (Overview, Inventory, Stations, Trains and Log tabs, the stop and train panels, the on-screen HUD, Explain and the manager actions), the diagnostics reasons, setup checks and log events, the new map and player settings, the Secondary inventory mode and the mode descriptions of the cybernetic combinator; the short labels the manager sizes for English (filter chips, column headers, reason chips, dropdowns) keep within those widths. The cybernetic combinator is "станционный контроллер" in every manager and combinator text, "Circuit condition" is "Логическое условие", the inactivity condition applies to every station, not only providers. Plural forms use the engine's own Russian syntax (the three station counts of the old manager had a wrong case). Removed the Russian texts of the settings, manager tabs and labels the mod no longer has (depot bypass setting, request wait tracking, result limit, alerts, history, depots tab, dispatcher disabled banner, iterations per tick), including those in zzzz-locale-fixes.cfg and zzzz-user-overrides.cfg; the cybernetic combinator has 6 modes, the locked slots signal and /cybersyn-find-problems descriptions follow the new behaviour, the manager filter labels lost their colons as in English.
     - Completed Russian fallback keys and untranslated RU values through zzzzz-ru-completion.cfg, including Factory Planner, Angel's industry/science branches, GUI Unifyer buttons, Alien Biomes, Bio Industries, advanced machines, achievements and conditional Space Age/other integrations. Added an optional MilesBobsExpansion2 ordering dependency so its untranslated descriptions cannot overwrite the Russian overrides. BnL flyer texts are unchanged.
     - RampantFixed: matched the spoiler-free Russian demolisher feeding replies in the mod itself; removed precise attack delays and feeding counts from both translated variants.
     - TimedSpawnControl-reforged: the renamed mod has an updated Russian title and canonical description, including left/right click point management and long-range unstuck throttling.
@@ -27,7 +81,7 @@ Version: 1.26.0
     - paranoidal-decoration-cleanup: the Russian description says that with Д-ОК in the game floors and buildings leave the cleaning to him (same text as in the mod and mods-metadata/!descriptions.json).
     - zzzz-user-overrides.cfg: AtomicArtillery2 is removed from the build (paranoidal-true-nukes has the atomic artillery shells), its mod name and description are removed.
     - expanded-rocket-payloads-continued.config.cfg: typos fixed ("в вринципе" -> "в принципе" in the space mining study, "на панету", "прицизионной", "новвейших", "сделаннные", "ценые").
-    - zzzz-user-overrides.cfg (Space Age branch, the build without SpaceX): the SpaceModFeorasFork and SpaceXGAR2 mod names and descriptions are removed with the mods; the Expanded Rocket Payloads and ERPCTbaAB2 descriptions no longer mention SpaceX and the hidden branches, ERP names the orbital solar collector among the kept content (same text as in mods-metadata/!descriptions.json).
+    - zzzz-user-overrides.cfg (the build without SpaceX, user decision 2026-11-10): the SpaceModFeorasFork mod name and description are removed with the mod; the Expanded Rocket Payloads and ERPCTbaAB2 descriptions no longer mention SpaceX and the hidden branches, ERP names the orbital solar collector among the kept content (same text as in mods-metadata/!descriptions.json).
     - zzzz-user-overrides.cfg and en zzzz-untranslated-gaps.cfg: the first crane technology is "Погрузочные краны 1" / "Loading cranes 1" (the cranes are named by colour, user decision 2026-11-06); the nco-InserterCranes mod description (same text as in mods-metadata/!descriptions.json) lists the four crane levels: быстрый, экспресс, турбо, гипер.
     - Project Cybersyn without the English brand (user decision 2026-11-06); the mods themselves keep their texts except the mod name and description: cybersyn.base.cfg and cybersyn.manager.cfg name the technology "Диспетчерская сеть поездов", the cybernetic combinator "Станционный контроллер", the manager "диспетчерская" and replace "Cybersyn" in settings, alerts, problem reports and commands; zzzz-locale-fixes.cfg: the elevator reset command; zzzz-user-overrides.cfg: the names and descriptions of cybersyn and cybersyn-combinator (same text as in mods-metadata/!descriptions.json and in the mods) and the analytics setting description.
     - New cybersyn-combinator.mod.cfg: the full Russian translation of Cybersyn Combinator (the Cybersyn constant combinator is "Комбинатор заявок"; the encoder window, the fluid threshold, reserved fluid capacity and zero-index settings, the sort commands, log levels and number bases were English); optional dependency on cybersyn-combinator so that it loads after the mod.
@@ -59,6 +113,7 @@ Version: 1.26.0
   Graphics:
     - Added thumbnail.png (144x144): the picture of the mod in the mod list, made from the mod and base game graphics.
   Changes:
+    - Remove obsolete SpaceX ordering dependency and recipe locale aliases.
     - PMRPGsystem.config.cfg is renamed to paranoidal-CodexRPG.config.cfg after the mod and has the same texts as the RPG mod's own ru locale (window title "Журнал базы", skill names in sentence case, short skill hints with the current bonus, the pick-up option, the I key name; the broken robot hint and the typos "Мусорныые", "Отображаать", "Включчить" fixed). This file loads after the mod and used to hide those changes.
     - zzzz-user-overrides.cfg: Russian descriptions in the mod list ("Mods" menu) for every mod of the build except creative-mod and local-speed-toggle: what the mod adds and how to use it in Paranoidal, with keys, defaults and features changed or disabled by the build. All [mod-description] keys are kept in this file; the [mod-description] sections of BottleneckLite, Shield-FX, deep-storage-unit, extendedangels, factorissimo-2-notnotmelon, fluid-memory-storage, reskins-bobs and reskins-library are removed from their files.
     - zzzz-user-overrides.cfg: [mod-name] in the format "English title (Russian translation)" for flamethrower-wagon-reforged, MultipleUnitTrainControl-reforged, robotarmy-citadel, robotarmy-reforged, Yuoki, creative-mod and defence-tower-reforged; Todo-List is named without the check mark so it sorts under T; removed the [mod-name] keys of mods that are not in the build (Bio_Industries, InserterFuelLeech, jinx, luotianyi, nailong, nailong-enemy, tiga, wukong, yasuo).

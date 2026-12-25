@@ -1,13 +1,6 @@
 local F = "__Paranoidal-factorissimo-4__";
 require("circuit-connector-sprites")
 
-local function cwc0()
-    return {shadow = {red = {0, 0}, green = {0, 0}}, wire = {red = {0, 0}, green = {0, 0}}}
-end
-local function cc0()
-    return get_circuit_connector_sprites({0, 0}, nil, 1)
-end
-
 data:extend {
     {
         type = "storage-tank",
@@ -56,6 +49,7 @@ data:extend {
     {
         type = "item-with-tags",
         name = "factory-1-instantiated",
+        auto_recycle = false, -- the tag is the only item binding to a saved interior
         localised_name = {"item-name.factory-packed", {"entity-name.factory-1"}},
         icons = {
             {
@@ -86,7 +80,7 @@ data:extend {
         weight = 100000000,
         place_result = "factory-1",
         stack_size = 1,
-        flags = {"primary-place-result", "not-stackable"}
+        flags = {"primary-place-result"}
     }
 }
 
@@ -137,6 +131,7 @@ data:extend {
     {
         type = "item-with-tags",
         name = "factory-2-instantiated",
+        auto_recycle = false,
         localised_name = {"item-name.factory-packed", {"entity-name.factory-2"}},
         icons = {
             {
@@ -167,7 +162,7 @@ data:extend {
         weight = 100000000,
         place_result = "factory-2",
         stack_size = 1,
-        flags = {"primary-place-result", "not-stackable"}
+        flags = {"primary-place-result"}
     }
 }
 
@@ -218,6 +213,7 @@ data:extend {
     {
         type = "item-with-tags",
         name = "factory-3-instantiated",
+        auto_recycle = false,
         localised_name = {"item-name.factory-packed", {"entity-name.factory-3"}},
         icons = {
             {
@@ -248,7 +244,7 @@ data:extend {
         weight = 100000000,
         place_result = "factory-3",
         stack_size = 1,
-        flags = {"primary-place-result", "not-stackable"}
+        flags = {"primary-place-result"}
     }
 }
 
@@ -302,6 +298,7 @@ data:extend {
     {
         type = "item-with-tags",
         name = "factory-4-instantiated",
+        auto_recycle = false,
         localised_name = {"item-name.factory-packed", {"entity-name.factory-4"}},
         icons = {
             {
@@ -332,7 +329,7 @@ data:extend {
         weight = 100000000,
         place_result = "factory-4",
         stack_size = 1,
-        flags = {"primary-place-result", "not-stackable"}
+        flags = {"primary-place-result"}
     }
 }
 
@@ -386,6 +383,7 @@ data:extend {
     {
         type = "item-with-tags",
         name = "space-factory-1-instantiated",
+        auto_recycle = false,
         localised_name = {"item-name.factory-packed", {"entity-name.space-factory-1"}},
         icons = {
             {
@@ -467,6 +465,7 @@ data:extend {
     {
         type = "item-with-tags",
         name = "space-factory-2-instantiated",
+        auto_recycle = false,
         localised_name = {"item-name.factory-packed", {"entity-name.space-factory-2"}},
         icons = {
             {
@@ -548,6 +547,7 @@ data:extend {
     {
         type = "item-with-tags",
         name = "space-factory-3-instantiated",
+        auto_recycle = false,
         localised_name = {"item-name.factory-packed", {"entity-name.space-factory-3"}},
         icons = {
             {

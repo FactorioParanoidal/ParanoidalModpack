@@ -211,7 +211,7 @@ local turret =
   base_picture = util.empty_sprite(),
   cannon_barrel_pictures = util.empty_sprite(),
   cannon_base_pictures = util.empty_sprite(),
-  order = "lol",
+  order = "z[MIRV]-b[launcher]", 
   alert_when_attacking = false
 
 }
@@ -241,6 +241,7 @@ local ammo =
 {
   type = "ammo",
   name = "mirv-ammo",
+  localised_name = {"item-name.mirv-rocket"},
   icon = "__base__/graphics/icons/atomic-bomb.png",
   icon_size = 64,
   -- 2.0: ammo category moved from ammo_type.category to the item level
@@ -325,17 +326,17 @@ if settings.startup["mirv-pollution-on-detonation"].value then
 end
 
 -- sprite params from 2.0 base explosion-animations.lua (bigass_explosion)
-local do_whacka_do = function()
-  local watra = 1 + ((math.random() - 0.5))
+local function explosion_variant()
+  local variation = 1 + (math.random() - 0.5)
   return
   {
     draw_as_glow = true,
-    animation_speed = 0.5 * watra,
+    animation_speed = 0.5 * variation,
     width = 324,
     height = 416,
     frame_count = 36,
     shift = util.by_pixel(0, -48),
-    scale = 1 / watra,
+    scale = 1 / variation,
     stripes =
     {
       {
@@ -353,32 +354,16 @@ local do_whacka_do = function()
   }
 end
 
+-- Original order and number of draws, including the draws before the
+-- per-projectile fire and scorchmark variants below.
+local variants = {}
+for i = 1, 54 do variants[i] = explosion_variant() end
 local nuke_explosion =
 {
   type = "explosion",
   name = "nuke-explosion",
   flags = {"not-on-map"},
-  animations =
-  {
-    do_whacka_do(), do_whacka_do(), do_whacka_do(),
-    do_whacka_do(), do_whacka_do(), do_whacka_do(),
-    do_whacka_do(), do_whacka_do(), do_whacka_do(),
-    do_whacka_do(), do_whacka_do(), do_whacka_do(),
-    do_whacka_do(), do_whacka_do(), do_whacka_do(),
-    do_whacka_do(), do_whacka_do(), do_whacka_do(),
-    do_whacka_do(), do_whacka_do(), do_whacka_do(),
-    do_whacka_do(), do_whacka_do(), do_whacka_do(),
-    do_whacka_do(), do_whacka_do(), do_whacka_do(),
-    do_whacka_do(), do_whacka_do(), do_whacka_do(),
-    do_whacka_do(), do_whacka_do(), do_whacka_do(),
-    do_whacka_do(), do_whacka_do(), do_whacka_do(),
-    do_whacka_do(), do_whacka_do(), do_whacka_do(),
-    do_whacka_do(), do_whacka_do(), do_whacka_do(),
-    do_whacka_do(), do_whacka_do(), do_whacka_do(),
-    do_whacka_do(), do_whacka_do(), do_whacka_do(),
-    do_whacka_do(), do_whacka_do(), do_whacka_do(),
-    do_whacka_do(), do_whacka_do(), do_whacka_do(),
-  },
+  animations = variants,
   light = {intensity = 1, size = 50, color = {r=1.0, g=1.0, b=1.0}},
   sound =
   {
@@ -481,7 +466,7 @@ end
 
 local total = #pictures
 local proj_count = math.ceil(2000 / total)
-for k, picture in pairs (pictures) do
+for k, picture in ipairs(pictures) do
 
   local effect =
   {

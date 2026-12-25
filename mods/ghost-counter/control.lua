@@ -1,8 +1,7 @@
-mod_prefix = "ghost-counter-"
 NAME = require("shared/constants")
 
-require("scripts/core")
-require("scripts/events")
+local stop_unused_monitoring = require("scripts/core")
+local sync_ghost_monitoring = require("scripts/events")
 require("scripts/gui")
 
 ---Creates all necessary global tables.
@@ -23,14 +22,14 @@ script.on_init(on_init)
 
 ---Re-setups conditional event handlers.
 function on_load()
-    -- Inventory/entity event handlers
+    -- Inventory events are gated by connected users; destruction follows the tracked jobs.
     if storage.events.inventory then
         script.on_event(defines.events.on_player_main_inventory_changed,
             on_player_main_inventory_changed)
         script.on_event(defines.events.on_player_cursor_stack_changed,
             on_player_main_inventory_changed)
-        script.on_event(defines.events.on_object_destroyed, on_ghost_destroyed)
     end
+    sync_ghost_monitoring()
 
     -- Logistics event handler
     if storage.events.logistics then
@@ -53,8 +52,34 @@ function on_configuration_changed()
         playerdata.job.area = playerdata.job.area or {}
         playerdata.job.ghosts = playerdata.job.ghosts or {}
         playerdata.job.requests = playerdata.job.requests or {}
-        playerdata.job.requests_sorted = playerdata.job.requests_sorted or {}
+        playerdata.logistic_requests = playerdata.logistic_requests or {}
+        for key, request in pairs(playerdata.job.requests) do
+            if not (prototypes.item[request.name] and request.quality and prototypes.quality[request.quality]) then
+                playerdata.job.requests[key] = nil
+            end
+        end
+        -- A removed prototype cannot be queried. Drop only the bookkeeping,
+        -- never clear a possibly repurposed logistic slot during configuration.
+        for key, claim in pairs(playerdata.logistic_requests) do
+            if not (claim.name and prototypes.item[claim.name] and claim.quality and prototypes.quality[claim.quality]) then
+                playerdata.logistic_requests[key] = nil
+            end
+        end
+        playerdata.job.requests_sorted = sort_requests(playerdata.job.requests)
+        playerdata.job.needs_sort = nil
+        if playerdata.is_active then
+            playerdata.gui = playerdata.gui or {}
+            playerdata.options = playerdata.options or {}
+            Gui.make_gui(playerdata.index)
+        end
+        if playerdata.luaplayer.connected and (playerdata.is_active or next(playerdata.logistic_requests) or playerdata.has_updates) then
+            register_inventory_monitoring(true)
+            register_logistics_monitoring(true)
+            register_update(playerdata.index, game.tick)
+        end
     end
+    sync_ghost_monitoring()
+    stop_unused_monitoring()
 end
 script.on_configuration_changed(on_configuration_changed)
 
@@ -63,9 +88,12 @@ script.on_configuration_changed(on_configuration_changed)
 function on_player_joined_game(event)
     local playerdata = get_make_playerdata(event.player_index)
 
-    if playerdata.is_active then register_inventory_monitoring(true) end
-    if playerdata.is_active or table_size(playerdata.logistic_requests) > 0 then
+    -- The last claim may have disappeared while the owner was offline. The
+    -- deferred cleanup must still retire that job and its destruction watches.
+    if playerdata.is_active or next(playerdata.logistic_requests) or playerdata.has_updates then
+        register_inventory_monitoring(true)
         register_logistics_monitoring(true)
+        register_update(playerdata.index, event.tick)
     end
 end
 script.on_event(defines.events.on_player_joined_game, on_player_joined_game)
@@ -73,8 +101,7 @@ script.on_event(defines.events.on_player_joined_game, on_player_joined_game)
 ---Re-evaluates whether event handlers should continue to be bound.
 ---@param event EventData.on_player_left_game Event able
 function on_player_left_game(event)
-    if not is_inventory_monitoring_needed() then register_inventory_monitoring(false) end
-    if not is_logistics_monitoring_needed() then register_logistics_monitoring(false) end
+    stop_unused_monitoring()
 end
 script.on_event(defines.events.on_player_left_game, on_player_left_game)
 
@@ -82,9 +109,9 @@ script.on_event(defines.events.on_player_left_game, on_player_left_game)
 ---@param event EventData.on_player_removed Event table
 function on_player_removed(event)
     storage.playerdata[event.player_index] = nil
+    sync_ghost_monitoring(event.player_index)
 
-    if not is_inventory_monitoring_needed() then register_inventory_monitoring(false) end
-    if not is_logistics_monitoring_needed() then register_logistics_monitoring(false) end
+    stop_unused_monitoring()
 end
 script.on_event(defines.events.on_player_removed, on_player_removed)
 

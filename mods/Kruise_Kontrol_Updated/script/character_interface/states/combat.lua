@@ -13,7 +13,12 @@ function Combat.new(Character, target_position, radius)
   return setmetatable(state, Combat.metatable)
 end
 
+function Combat:cleanup()
+  self.character.entity.walking_state = {walking = false}
+end
+
 function Combat:finish()
+  self:cleanup()
   self.character:pop_state()
 end
 
@@ -30,7 +35,7 @@ function Combat:find_target()
 end
 
 function Combat:update()
-
+  if self.blocked then self:finish(); return end
   local target = self:find_target()
   if not target then
     self:finish()
@@ -39,7 +44,7 @@ function Combat:update()
 
   if self.character.entity.get_health_ratio() <= 0.5 then
     if self.character:distance(target) >= 100 then
-      self.character.entity.walking_state = {walking = false}
+      self:finish()
       return
     end
     local direction = self.character:get_direction_to(target)

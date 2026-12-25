@@ -1,246 +1,30 @@
-data:extend(
-{
-	-- Remelting
-	{
-		type = "technology",
-		name = "remelting-tier-0",
-		icon = "__angelssmeltinggraphics__/graphics/technology/induction-furnace-tech.png",
-		icon_size = 128,
-		prerequisites =
-		{
-			"angels-metallurgy-1",
-		},
-		effects =
-		{
-			{
-				type = "unlock-recipe",
-				recipe = "molten-iron-remelting"
-			},
-			{
-				type = "unlock-recipe",
-				recipe = "molten-copper-remelting"
-			},
-			{
-				type = "unlock-recipe",
-				recipe = "molten-tin-remelting"
-			},
-			{
-				type = "unlock-recipe",
-				recipe = "molten-silver-remelting"
-			},
-		},
-		unit =
-		{
-			count = 50,
-			ingredients = {
-				{"automation-science-pack", 1},
-			},
-			time = 30
-		},
-		order = "c-a"
-	},
-	{
-		type = "technology",
-		name = "remelting-tier-1",
-		icon = "__angelssmeltinggraphics__/graphics/technology/induction-furnace-tech.png",
-		icon_size = 128,
-		prerequisites =
-		{
-			"remelting-tier-0",
-		},
-		effects =
-		{
-			{
-				type = "unlock-recipe",
-				recipe = "molten-lead-remelting"
-			},
-			{
-				type = "unlock-recipe",
-				recipe = "molten-zinc-remelting"
-			},
-			{
-				type = "unlock-recipe",
-				recipe = "molten-steel-remelting"
-			},
-			{
-				type = "unlock-recipe",
-				recipe = "molten-solder-remelting"
-			},
-		},
-		unit =
-		{
-			count = 50,
-			ingredients = {
-				{"automation-science-pack", 1},
-				{"logistic-science-pack", 1},
-			},
-			time = 30
-		},
-		order = "c-a"
-	},
-	{
-		type = "technology",
-		name = "remelting-tier-2",
-		icon = "__angelssmeltinggraphics__/graphics/technology/induction-furnace-tech.png",
-		icon_size = 128,
-		prerequisites =
-		{
-			"remelting-tier-1",
-			"angels-metallurgy-2",
-		},
-		effects =
-		{
-			{
-				type = "unlock-recipe",
-				recipe = "molten-chrome-remelting"
-			},
-			{
-				type = "unlock-recipe",
-				recipe = "molten-cobalt-remelting"
-			},
-			{
-				type = "unlock-recipe",
-				recipe = "molten-manganese-remelting"
-			},
-			{
-				type = "unlock-recipe",
-				recipe = "molten-nickel-remelting"
-			},
-			{
-				type = "unlock-recipe",
-				recipe = "molten-silicon-remelting"
-			},
-			{
-				type = "unlock-recipe",
-				recipe = "molten-glass-remelting"
-			},
-		},
-		unit =
-		{
-			count = 50,
-			ingredients = {
-				{"automation-science-pack", 1},
-				{"logistic-science-pack", 1},
-			},
-			time = 30
-		},
-		order = "c-a"
-	},
-	{
-		type = "technology",
-		name = "remelting-tier-3",
-		icon = "__angelssmeltinggraphics__/graphics/technology/induction-furnace-tech.png",
-		icon_size = 128,
-		prerequisites =
-		{
-			"remelting-tier-2",
-		},
-		effects =
-		{
-			{
-				type = "unlock-recipe",
-				recipe = "molten-gold-remelting"
-			},
-			{
-				type = "unlock-recipe",
-				recipe = "molten-titanium-remelting"
-			},
-			{
-				type = "unlock-recipe",
-				recipe = "molten-aluminium-remelting"
-			},
-			--{
-			--	type = "unlock-recipe",
-			--	recipe = "molten-tungsten-remelting"
-			--},
-		},
-		unit =
-		{
-			count = 50,
-			ingredients = {
-				{"automation-science-pack", 1},
-				{"logistic-science-pack", 1},
-				{"chemical-science-pack", 1},
-			},
-			time = 30
-		},
-		order = "c-a"
-	},
-	{
-		type = "technology",
-		name = "remelting-tier-4",
-		icon = "__angelssmeltinggraphics__/graphics/technology/induction-furnace-tech.png",
-		icon_size = 128,
-		prerequisites =
-		{
-			"remelting-tier-3",
-			"angels-metallurgy-3",
-		},
-		effects =
-		{
-		},
-		unit =
-		{
-			count = 50,
-			ingredients = {
-				{"automation-science-pack", 1},
-				{"logistic-science-pack", 1},
-				{"chemical-science-pack", 1},
-			},
-			time = 30
-		},
-		order = "c-a"
-	},
-	{
-		type = "technology",
-		name = "remelting-tier-5",
-		icon = "__angelssmeltinggraphics__/graphics/technology/induction-furnace-tech.png",
-		icon_size = 128,
-		prerequisites =
-		{
-			"remelting-tier-4",
-		},
-		effects =
-		{
-		},
-		unit =
-		{
-			count = 50,
-			ingredients = {
-				{"automation-science-pack", 1},
-				{"logistic-science-pack", 1},
-				{"chemical-science-pack", 1},
-				{"production-science-pack", 1},
-			},
-			time = 30
-		},
-		order = "c-a"
-	},
-	{
-		type = "technology",
-		name = "remelting-tier-6",
-		icon = "__angelssmeltinggraphics__/graphics/technology/induction-furnace-tech.png",
-		icon_size = 128,
-		prerequisites =
-		{
-			"remelting-tier-4",
-			"angels-metallurgy-4",
-		},
-		effects =
-		{
-		},
-		unit =
-		{
-			count = 50,
-			ingredients = {
-				{"automation-science-pack", 1},
-				{"logistic-science-pack", 1},
-				{"chemical-science-pack", 1},
-				{"production-science-pack", 1},
-			},
-			time = 30
-		},
-		order = "c-a"
-	},
+-- Separate research is created before the Bob and Clowns unlock queue. Preserve
+-- the original tier IDs and the two independent reserved branches above IV.
+local tiers = {
+  [0] = { packs = 1, metallurgy = 1, metals = { "iron", "copper", "tin", "silver" } },
+  [1] = { packs = 2, previous = 0, metals = { "lead", "zinc", "steel", "solder" } },
+  [2] = { packs = 2, previous = 1, metallurgy = 2, metals = { "chrome", "cobalt", "manganese", "nickel", "silicon", "glass" } },
+  [3] = { packs = 3, previous = 2, metals = { "gold", "titanium", "aluminium", "platinum" } },
+  [4] = { packs = 3, previous = 3, metallurgy = 3 },
+  [5] = { packs = 4, previous = 4 },
+  [6] = { packs = 4, previous = 4, metallurgy = 4 },
 }
-)
+local science = { "automation-science-pack", "logistic-science-pack", "chemical-science-pack", "production-science-pack" }
+local technologies = {}
+for level = 0, 6 do
+  local spec, parents, effects, ingredients = tiers[level], {}, {}, {}
+  if spec.previous then parents[#parents + 1] = "remelting-tier-" .. spec.previous end
+  if spec.metallurgy then parents[#parents + 1] = "angels-metallurgy-" .. spec.metallurgy end
+  for i = 1, spec.packs do ingredients[i] = { science[i], 1 } end
+  for _, metal in ipairs(spec.metals or {}) do
+    local recipe = "molten-" .. metal .. "-remelting"
+    if data.raw.recipe[recipe] then effects[#effects + 1] = { type = "unlock-recipe", recipe = recipe } end
+  end
+  technologies[#technologies + 1] = {
+    type = "technology", name = "remelting-tier-" .. level, order = "c-a",
+    icon = "__angelssmeltinggraphics__/graphics/technology/induction-furnace-tech.png", icon_size = 128,
+    prerequisites = parents, effects = effects,
+    unit = { count = 50, ingredients = ingredients, time = 30 },
+  }
+end
+data:extend(technologies)

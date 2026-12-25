@@ -5,7 +5,7 @@ data:extend({
     icon = "__expanded-rocket-payloads-continued__/graphic/ground-telescope-32.png",
     icon_size = 32,
     flags = { "player-creation", "placeable-neutral" },
-    minable = { hardness = 1.0, mining_time = 5, result = "ground-telescope" },
+    minable = { mining_time = 5, result = "ground-telescope" },
     max_health = 500,
     corpse = "big-remnants",
     dying_explosion = "medium-explosion",

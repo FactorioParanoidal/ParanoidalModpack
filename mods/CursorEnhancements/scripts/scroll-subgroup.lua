@@ -1,18 +1,20 @@
-local flib_table = require("__flib__.table")
-
 local util = require("scripts.util")
 
---- @type table<string, LuaItemPrototype[]>
+-- Build only used subgroups, with the original filter and its iteration order.
 local subgroups = {}
-for subgroup_name in pairs(prototypes.item_subgroup) do
-  local subgroup = {}
-  local prototypes = prototypes.get_item_filtered({ { filter = "subgroup", subgroup = subgroup_name } })
-  for _, item in pairs(prototypes) do
-    if not item.has_flag("spawnable") and not item.hidden then
-      subgroup[#subgroup + 1] = item
+local function get_subgroup(name)
+  local group = subgroups[name]
+  if group then return group end
+  local items, by_name = {}, {}
+  for _, item in pairs(prototypes.get_item_filtered({ { filter = "subgroup", subgroup = name } })) do
+    if not item.has_flag("spawnable") and not item.has_flag("only-in-cursor") and not item.hidden then
+      local index = #items + 1
+      items[index], by_name[item.name] = item, index
     end
   end
-  subgroups[subgroup_name] = subgroup
+  group = {items = items, by_name = by_name}
+  subgroups[name] = group
+  return group
 end
 
 --- @param e EventData.CustomInputEvent
@@ -26,16 +28,16 @@ local function scroll_item(e, delta)
   if not item then
     return
   end
-  local subgroup_name = item.name.subgroup.name
+  local subgroup_name = item.name.subgroup and item.name.subgroup.name
   if not subgroup_name then
     return
   end
-  local subgroup = subgroups[subgroup_name]
-  local index = flib_table.find(subgroup, item.name)
+  local subgroup = get_subgroup(subgroup_name)
+  local index = subgroup.by_name[item.name.name]
   if not index then
     return
   end
-  local new_item = subgroup[index + delta]
+  local new_item = subgroup.items[index + delta]
   if not new_item then
     return
   end

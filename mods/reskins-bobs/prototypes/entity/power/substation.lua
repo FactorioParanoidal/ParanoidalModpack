@@ -35,7 +35,7 @@ local function get_substation_remnant_animation(tint)
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/power/substation/base/remnants/substation-remnants.png",
+				filename = "__reskins-bobs__/graphics/entity/power/substation/base/remnants/substation-remnants-baked.png",
 				width = 182,
 				height = 134,
 				direction_count = 1,
@@ -45,20 +45,12 @@ local function get_substation_remnant_animation(tint)
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/power/substation/remnants/substation-remnants-mask.png",
+				blend_mode = "additive",
 				width = 182,
 				height = 134,
 				direction_count = 1,
 				shift = util.by_pixel(2.5, 0.5),
 				tint = tint,
-				scale = 0.5,
-			},
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/substation/remnants/substation-remnants-highlights.png",
-				width = 182,
-				height = 134,
-				direction_count = 1,
-				shift = util.by_pixel(2.5, 0.5),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 		},
@@ -92,7 +84,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/power/substation/base/substation.png",
+				filename = "__reskins-bobs__/graphics/entity/power/substation/substation-baked.png",
 				priority = "high",
 				width = 138,
 				height = 270,
@@ -109,17 +101,7 @@ for name, map in pairs(tier_map) do
 				direction_count = 4,
 				shift = util.by_pixel(0, 1 - 32),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/substation/substation-highlights.png",
-				priority = "high",
-				width = 138,
-				height = 270,
-				direction_count = 4,
-				shift = util.by_pixel(0, 1 - 32),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Shadow

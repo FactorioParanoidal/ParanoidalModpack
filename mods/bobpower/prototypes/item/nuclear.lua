@@ -1,53 +1,20 @@
-if settings.startup["bobmods-power-nuclear"].value == true then
-  data.raw.item["nuclear-reactor"].order = "f[nuclear-energy]-a[reactor-1]"
-  data.raw.item["nuclear-reactor"].weight = 1000000
-
-  data:extend({
-    {
-      type = "item",
-      name = "bob-nuclear-reactor-2",
-      icon = "__base__/graphics/icons/nuclear-reactor.png",
-      icon_size = 64,
-      subgroup = "energy",
-      order = "f[nuclear-energy]-a[reactor-2]",
-      place_result = "bob-nuclear-reactor-2",
-      stack_size = 10,
-      drop_sound = {
-        filename = "__base__/sound/item/reactor-inventory-move.ogg",
-        volume = 0.7,
-      },
-      inventory_move_sound = {
-        filename = "__base__/sound/item/reactor-inventory-move.ogg",
-        volume = 0.7,
-      },
-      pick_sound = {
-        filename = "__base__/sound/item/reactor-inventory-pickup.ogg",
-        volume = 0.6,
-      },
-      weight = 1000000,
-    },
-    {
-      type = "item",
-      name = "bob-nuclear-reactor-3",
-      icon = "__base__/graphics/icons/nuclear-reactor.png",
-      icon_size = 64,
-      subgroup = "energy",
-      order = "f[nuclear-energy]-a[reactor-3]",
-      place_result = "bob-nuclear-reactor-3",
-      stack_size = 10,
-      drop_sound = {
-        filename = "__base__/sound/item/reactor-inventory-move.ogg",
-        volume = 0.7,
-      },
-      inventory_move_sound = {
-        filename = "__base__/sound/item/reactor-inventory-move.ogg",
-        volume = 0.7,
-      },
-      pick_sound = {
-        filename = "__base__/sound/item/reactor-inventory-pickup.ogg",
-        volume = 0.6,
-      },
-      weight = 1000000,
-    },
-  })
+if not settings.startup['bobmods-power-nuclear'].value then return end
+local tiers = require('prototypes.nuclear-series')
+local function sound(id, volume)
+  return {filename = '__base__/sound/item/reactor-inventory-' .. id .. '.ogg', volume = volume}
 end
+local additions = {}
+for tier, spec in ipairs(tiers) do
+  local item = data.raw.item[tiers[1].name]
+  if tier > 1 then
+    item = {
+      type = 'item', name = spec.name, icon = '__base__/graphics/icons/nuclear-reactor.png', icon_size = 64,
+      subgroup = 'energy', place_result = spec.name, stack_size = 10,
+      drop_sound = sound('move', 0.7), inventory_move_sound = sound('move', 0.7), pick_sound = sound('pickup', 0.6),
+    }
+    additions[#additions + 1] = item
+  end
+  item.order = 'f[nuclear-energy]-a[reactor-' .. tier .. ']'
+  item.weight = 1000000
+end
+data:extend(additions)

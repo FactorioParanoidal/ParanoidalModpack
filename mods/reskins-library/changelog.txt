@@ -1,18 +1,39 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.3.3
 Date: 2026-01-03
+  Bugfixes:
+    - Resolve inherited recipe icon sources using the primary product and its type. Keep a working recipe icon when a composite is missing sources.
+    - Compare version components numerically, order applicable migration steps and show localised update notices only when crossing their release.
+    - Track actual missing-suite recommendations separately from installed mods, retaining the per-save, admin and debug chat rules.
+    - Respect item picture opt-outs, pass requested ammo pictures, align scaled icon shifts, and use the registered explosion and iron pipe remnant sources.
+  Compatibility:
+    - Load after Bio Processing, Rocket Silo Construction and Subterranean when present, preserving the vanilla pipe covers and source belt icons they copy before the global Reskins pass.
   Changes:
+    - Share the standalone sheet splitter and metal picture builders. Index approved icon bakes by family, keeping exact masks and source aliases.
+    - Avoid temporary layer copies when building ground graphics and labels. Transfer private deferred stacks once and keep public icon stores replayable.
+    - Track generated destruction effects for pack retirement. Defer covered belt artwork and logistics technologies to Prismatic in Paranoidal.
+    - Resolve baked icons before allocating highlight layers; remove obsolete bake entries, unused helper stubs and superseded machine sheets.
+    - Share material paths and pipe family assembly, build matching chemical plant and refinery layers together, and derive the label setting and sprites from one list.
+    - Remove migrations for saves from before the Factorio 2.1 port.
     - Installation and update recommendations are logged and shown in chat only with paranoidal-debug-chat enabled, still respecting the existing notification preference and recipient. Reskin behaviour is unchanged.
     - Paranoidal packaging: moved the hr_version conversion script out of the distributed mod into the local development workspace.
   Graphics:
-    - Paranoidal Space Age branch: graphics/entity/common/pipe-covers/shadows/pipe-cover-south-shadow.png is kept. planet-muluna builds its burner roboports in its data-final-fixes, after zzzparanoidal's graphics pass, with pipecoverspictures(), which this mod overrides to point to that file; without it the game with graphics cannot load.
+    - Свечение топлива и ракет использует штатные изображения Factorio; параметры слоёв и остальные типы свечения сохранены.
+    - Paranoidal: allow the Bob integration to select a running belt sheet later without skipping Reskins icons, corpses or particles.
+    - Paranoidal: Recompress four remnants PNGs losslessly.
+    - Paranoidal: Read short four-direction strips for the underground belt side-loading exit; retain the full original sheet for compatible variants.
+    - Paranoidal: Bake refinery, chemical plant and belt highlights, including the compatibility icons.
+    - Paranoidal: Use the baked neutral base and shared mask for opaque icon tints. Keep the original base, mask and highlight layers for translucent tints.
     - Paranoidal: stores the four canonical iron/wood ordinary and underground pipe icons previously embedded in zzzparanoidal's menu artwork. The approved PNGs are copied byte-for-byte; no additional compression or optimization was performed.
     - Paranoidal: replaced 5 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
     - Paranoidal build: removed three duplicate images already redirected to canonical files by zzzparanoidal's final graphics pass. Prototype and runtime code are unchanged; this trimmed copy targets the full modpack.
   Locale:
+    - Clarified setting tooltips against current code, corrected units, conditions and default labels, and added contextual images; setting values and gameplay are unchanged.
     - Russian hardcoded player-facing text: 61 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Bugfixes:
+    - Append flat transformed icon layers and accept a single icon datum in the deferred assignment queue.
+    - Honor the separate basic belt color and belt-specific label setting when retaining vanilla graphics.
     - Fixed edge case where a startup error could occur when trying to defer setting an icon
     - Fixed that the missing mod notification was not correctly resolving the pluralization locale string
   Changes:
@@ -60,9 +81,9 @@ Date: 2024-05-04
   Bugfixes:
     - Fix that the table check in reskins.lib.append_tier_labels was lost in the deprecation. 
       - This restores the historical behavior, but mods should now use one of:
-        - reskins.lib.tiers.add_tier_labels_to_icon, taking an IconData object
-        - reskins.lib.tiers_add_tier_labels_to_icons, taking an array of IconData objects
-        - reskins.lib.create_icon_with_tier_labels, taking an icon filename and icon size and optional mipmaps, scale, shift and tint.
+      - reskins.lib.tiers.add_tier_labels_to_icon, taking an IconData object
+      - reskins.lib.tiers_add_tier_labels_to_icons, taking an array of IconData objects
+      - reskins.lib.create_icon_with_tier_labels, taking an icon filename and icon size and optional mipmaps, scale, shift and tint.
 ---------------------------------------------------------------------------------------------------
 Version: 2.2.0
 Date: 2024-05-04

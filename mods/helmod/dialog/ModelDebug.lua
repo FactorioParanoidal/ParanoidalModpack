@@ -3,8 +3,6 @@
 ---@class ModelDebug
 ModelDebug = newclass(FormModel)
 
-local display_panel = nil
-
 -------------------------------------------------------------------------------
 ---Initialization
 function ModelDebug:onInit()
@@ -34,7 +32,7 @@ end
 ---Get or create info panel
 ---@return LuaGuiElement
 function ModelDebug:getInfoPanel()
-    local flow_panel, content_panel, menu_panel = self:getPanel()
+    local _, content_panel = self:getPanel()
     if content_panel["info-panel"] ~= nil and content_panel["info-panel"].valid then
         return content_panel["info-panel"]
     end

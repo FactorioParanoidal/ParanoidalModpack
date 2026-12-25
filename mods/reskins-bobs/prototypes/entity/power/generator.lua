@@ -41,7 +41,7 @@ local function setup_fluid_generator(tint)
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/power/fluid-generator/fluid-generator-base.png",
+				filename = "__reskins-bobs__/graphics/entity/power/fluid-generator/fluid-generator-base-baked.png",
 				width = 202,
 				height = 260,
 				frame_count = 8,
@@ -52,20 +52,11 @@ local function setup_fluid_generator(tint)
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/power/fluid-generator/fluid-generator-mask.png",
+				blend_mode = "additive",
 				width = 202,
 				height = 260,
 				repeat_count = 8,
 				tint = tint,
-				shift = util.by_pixel(2.5, -11),
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/fluid-generator/fluid-generator-highlights.png",
-				width = 202,
-				height = 260,
-				repeat_count = 8,
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				shift = util.by_pixel(2.5, -11),
 				scale = 0.5,
 			},
@@ -96,44 +87,24 @@ for name, map in pairs(fluid_generators) do
 
 	reskins.lib.setup_standard_entity(name, tier, inputs)
 
-	-- Reskin entities
-	entity.horizontal_animation = setup_fluid_generator(inputs.tint)
-	entity.vertical_animation = setup_fluid_generator(inputs.tint)
-	-- Factorio 2.1: GeneratorPrototype::horizontal_animation/vertical_animation were moved to pictures (the old
-	-- fields are silently ignored): east/west take the horizontal animation, north/south the vertical one.
-	for direction, field in pairs({ north = "vertical_animation", east = "horizontal_animation", south = "vertical_animation", west = "horizontal_animation" }) do
-		if entity[field] and not (entity.two_direction_only and (direction == "south" or direction == "west")) then
-			entity.pictures = entity.pictures or {}
-			entity.pictures[direction] = entity.pictures[direction] or {}
-			entity.pictures[direction].animation = entity[field]
+	-- Replace only the animation; skins can also supply per-direction lights.
+	local pictures = {}
+	for key, value in pairs(entity.pictures or {}) do pictures[key] = value end
+	local directions = entity.two_direction_only and {"north", "east"} or {"north", "east", "south", "west"}
+	for _, direction in ipairs(directions) do
+		local view = {}
+		for key, value in pairs(pictures[direction] or {}) do
+			if key ~= "animation" then view[key] = table.deepcopy(value) end
 		end
+		view.animation = setup_fluid_generator(table.deepcopy(inputs.tint))
+		pictures[direction] = view
 	end
-	entity.horizontal_animation, entity.vertical_animation = nil, nil
-
-	-- Handle smoke
-	if name == "bob-hydrazine-generator" then
-		entity.smoke = {
-			{
-				name = "light-smoke",
-				north_position = util.by_pixel(-30, -44),
-				east_position = util.by_pixel(-30, -44),
-				frequency = map.frequency,
-				starting_vertical_speed = 0.08,
-				starting_frame_deviation = 60,
-			},
-		}
-	else
-		entity.smoke = {
-			{
-				name = "smoke",
-				north_position = util.by_pixel(-30, -44),
-				east_position = util.by_pixel(-30, -44),
-				frequency = map.frequency,
-				starting_vertical_speed = 0.08,
-				starting_frame_deviation = 60,
-			},
-		}
-	end
+	entity.pictures = pictures
+	entity.smoke = {{
+		name = name == "bob-hydrazine-generator" and "light-smoke" or "smoke",
+		north_position = util.by_pixel(-30, -44), east_position = util.by_pixel(-30, -44),
+		frequency = map.frequency, starting_vertical_speed = 0.08, starting_frame_deviation = 60,
+	}}
 
 	entity.water_reflection = {
 		pictures = {

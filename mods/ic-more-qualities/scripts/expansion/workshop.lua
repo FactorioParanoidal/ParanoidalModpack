@@ -30,6 +30,24 @@ local stats = require("scripts.stats")
 local wheel = require("scripts.wheel")
 
 local M = {}
+local refinement_completed_event = script.generate_event_name()
+
+-- Public fact: a successfully improved defective item has actually left its attempt.
+function M.get_refinement_completed_event() return refinement_completed_event end
+
+local function report_refinement(entity, attempt)
+    if not (attempt and attempt.kind == "refine" and attempt.final and entity.valid) then return end
+    local from = model.grade_of(attempt.from)
+    if from >= 0 or not attempt.grade or attempt.grade <= from then return end
+    local target = model.quality_name(attempt.grade)
+    script.raise_event(refinement_completed_event, {
+        entity = entity, entity_unit_number = entity.unit_number,
+        force_index = entity.force.index, surface_index = entity.surface.index,
+        item = attempt.item, from_quality = attempt.from, to_quality = target,
+        amount = 1, normalized = target == "normal",
+    })
+end
+
 local S = names.signals
 local NO_RESOURCE_ALERT_TICKS = 300
 -- A held attempt never goes back to exactly 0: the engine treats a started craft at 0 progress as not
@@ -61,7 +79,7 @@ end
 -- Brings the next look of a workshop forward to the next tick (settings changed).
 function M.wake(record)
     record.next_tick = game.tick + 1
-    wheel.advance(M.state().buckets, record, record.next_tick)
+    wheel.advance(M.state().buckets, record, record.next_tick, game.tick)
 end
 
 local costs_cache
@@ -113,23 +131,28 @@ end
 local function drain(inventory, need)
     local drained = 0
     if not inventory or need <= 0 then return 0 end
-    for index = 1, #inventory do
-        local stack = inventory[index]
-        while need - drained > 1e-9 and stack.valid_for_read and stack.is_tool do
-            local maximum = stack.prototype.get_durability(stack.quality)
-            local current = stack.durability
-            local take = math.min(current, need - drained)
-            if current - take <= 1e-9 then
-                drained = drained + current
-                if stack.count > 1 then
-                    stack.count = stack.count - 1
-                    stack.durability = maximum
-                else
-                    stack.clear()
+    -- A full stack in the first slot must not hide a used pack in the
+    -- second. Consume all partial tops first, then whole stacks in slot order.
+    for pass = 1, 2 do
+        for index = 1, #inventory do
+            if need - drained <= 1e-9 then return drained end
+            local stack = inventory[index]
+            if stack.valid_for_read and stack.is_tool then
+                local maximum = stack.prototype.get_durability(stack.quality)
+                local current = stack.durability
+                if maximum and maximum > 0 and (pass == 2 or current < maximum - 1e-9) then
+                    local available = (stack.count - 1) * maximum + current
+                    local take = math.min(need - drained, pass == 1 and current or available)
+                    local left = available - take
+                    if left <= 1e-9 then
+                        stack.clear()
+                    else
+                        local count = math.max(1, math.ceil((left - 1e-9) / maximum))
+                        if stack.count ~= count then stack.count = count end
+                        stack.durability = math.min(maximum, left - (count - 1) * maximum)
+                    end
+                    drained = drained + take
                 end
-            else
-                stack.durability = current - take
-                drained = drained + take
             end
         end
     end
@@ -192,7 +215,7 @@ end
 function M.set_circuit(record, enabled)
     record.settings.circuit = enabled
     if enabled then
-        if not (record.emitter and record.emitter.valid) then record.emitter = emitter.create(record.entity) end
+        emitter.reanchor(record)
     else
         emitter.destroy(record.emitter)
         record.emitter, record.emitted = nil, nil
@@ -209,7 +232,8 @@ function M.track(entity, settings)
     record = {
         id = entity.unit_number, entity = entity, next_tick = 0, status = nil,
         settings = {reset_positive = false, circuit = false, mode = "normal"},
-        surface_index = entity.surface.index, position = {x = entity.position.x, y = entity.position.y},
+        world = entity.surface, surface_index = entity.surface.index, force_index = entity.force.index,
+        position = {x = entity.position.x, y = entity.position.y},
     }
     s.records[record.id] = record
     wheel.add(s.buckets, record, game.tick + 1)
@@ -217,6 +241,7 @@ function M.track(entity, settings)
     entity.disabled_by_script = true
     ensure_drive(entity)
     record.interface = power.create(entity, names.workshop_power)
+    power.set(record.interface, entity.prototype.get_max_energy_usage(entity.quality) / 30)
     script.register_on_object_destroyed(entity)
     M.apply_settings(record, settings)
     return record
@@ -228,13 +253,57 @@ function M.get(entity)
     return s and s.records[entity.unit_number]
 end
 
+-- Observe the previous furnace attempt before idle/script paths can replace its record.
+local function observe_completion(record)
+    local entity, attempt = record.entity, record.craft
+    if not (entity.valid and attempt and attempt.finished) then return end
+    if entity.products_finished <= attempt.finished then return end
+    record.craft = nil -- consume before raising a re-entrant public event
+    report_refinement(entity, attempt)
+end
+
+function M.flush_completed(entity)
+    local record = M.get(entity)
+    if record then observe_completion(record) end
+end
+
 function M.forget(id)
     local s = storage.ic_workshops
     local record = s and s.records[id]
     if not record then return end
+    observe_completion(record)
     power.destroy(record.interface)
     emitter.destroy(record.emitter)
     s.records[id] = nil
+end
+
+-- A speed sample applies from the look that measured it until the next boundary.
+local function settle_script(attempt, tick)
+    local dt = math.max(0, tick - (attempt.last_tick or tick))
+    if attempt.running and attempt.speed and attempt.progress < 1 then
+        attempt.progress = math.min(1, attempt.progress + dt * attempt.speed)
+    end
+    attempt.last_tick = tick
+end
+
+function M.reanchor(record)
+    local host, part = record.entity, record.interface
+    if not (part and part.valid and part.surface == host.surface and part.force == host.force
+        and part.position.x == host.position.x and part.position.y == host.position.y) then
+        if record.sc then
+            settle_script(record.sc, game.tick)
+            record.sc.running, record.sc.speed = false, nil
+        end
+        local demand = host.prototype.get_max_energy_usage(host.quality)
+        power.destroy(part)
+        record.interface = power.create(host, names.workshop_power)
+        power.set(record.interface, demand)
+        host.disabled_by_script = true
+    end
+    if record.settings.circuit then emitter.reanchor(record) end
+    record.world, record.surface_index, record.force_index = host.surface, host.surface.index, host.force.index
+    record.position = {x = host.position.x, y = host.position.y}
+    M.wake(record)
 end
 
 function M.rescan(entities)
@@ -248,14 +317,8 @@ function M.rescan(entities)
             if record then
                 -- Prototypes may have changed with the configuration.
                 record.max_power, record.inventories, record.idle_look, record.look = nil, nil, nil, nil
-                M.wake(record)
                 ensure_drive(entity)
-                if not (record.interface and record.interface.valid) then
-                    record.interface = power.create(entity, names.workshop_power)
-                end
-                if record.settings.circuit and not (record.emitter and record.emitter.valid) then
-                    record.emitter = emitter.create(entity)
-                end
+                M.reanchor(record)
             end
         end
     end
@@ -289,21 +352,24 @@ end
 
 local function alert(record, active)
     local entity = record.entity
+    if not active and not record.alerted then return end
+    local signal = {type = "virtual", name = S.ws_no_resource}
     if active then
-        if record.alerted then return end
-        record.alerted = true
+        if record.alerted and game.tick < (record.alert_tick or 0) then return end
+        record.alerted, record.alert_tick = true, game.tick + 300
         local players_settings = storage.ic_players or {}
         for _, player in pairs(entity.force.players) do
             local settings = players_settings[player.index]
+            player.remove_alert({entity = entity, type = defines.alert_type.custom, icon = signal})
             if player.connected and not (settings and settings.alerts == false) then
-                player.add_custom_alert(entity, {type = "virtual", name = S.ws_no_resource},
+                player.add_custom_alert(entity, signal,
                     {"ic-quality.alert-no-resource", entity.localised_name}, true)
             end
         end
     elseif record.alerted then
-        record.alerted = nil
+        record.alerted, record.alert_tick = nil, nil
         for _, player in pairs(entity.force.players) do
-            player.remove_alert({entity = entity, type = defines.alert_type.custom})
+            player.remove_alert({entity = entity, type = defines.alert_type.custom, icon = signal})
         end
     end
 end
@@ -324,20 +390,26 @@ function M.progress(record, tick)
     return math.max(0, math.min(1, progress))
 end
 
+local signals = emitter.layout(S.ws_working, S.ws_progress, S.ws_grade, S.ws_resource,
+    S.ws_need, S.ws_no_resource, S.ws_no_item, S.ws_output_full)
+local values = {}
 local function publish(record, crafting, tick)
+    if record.status_key and record.status_key ~= "no-resource" then
+        record.starved_since = nil
+        alert(record, false)
+    end
     if not (record.emitter and record.emitter.valid) then return end
     local attempt = record.sc or record.craft
     local refining = crafting and attempt and attempt.kind == "refine"
-    emitter.set(record, {
-        {S.ws_working, crafting and attempt and attempt.kind ~= "pass" and 1 or 0},
-        {S.ws_progress, refining and math.floor(M.progress(record, tick) * 100) or 0},
-        {S.ws_grade, refining and shown_grade(attempt) or 0},
-        {S.ws_resource, math.floor(record.available or 0)},
-        {S.ws_need, refining and math.ceil((1 - attempt.paid) * attempt.cost) or 0},
-        {S.ws_no_resource, record.status_key == "no-resource" and 1 or 0},
-        {S.ws_no_item, record.status_key == "waiting" and 1 or 0},
-        {S.ws_output_full, record.status_key == "output-full" and 1 or 0},
-    })
+    values[1] = crafting and attempt and attempt.kind ~= "pass" and 1 or 0
+    values[2] = refining and math.floor(M.progress(record, tick) * 100) or 0
+    values[3] = refining and shown_grade(attempt) or 0
+    values[4] = math.floor(record.available or 0)
+    values[5] = refining and math.ceil((1 - attempt.paid) * attempt.cost) or 0
+    values[6] = record.status_key == "no-resource" and 1 or 0
+    values[7] = record.status_key == "waiting" and 1 or 0
+    values[8] = record.status_key == "output-full" and 1 or 0
+    emitter.set(record, signals, values)
 end
 
 -- Status of a running or held attempt.
@@ -418,6 +490,7 @@ local function pay(record, attempt, ctx, force_index)
     if drained > 0 then
         attempt.paid = math.min(1, attempt.paid + drained / attempt.cost)
         stats.add(force_index, "refine.resource", drained)
+        if record.available then record.available = math.max(0, record.available - drained) end
     end
     if drained + 1e-9 < need then return false end
     attempt.paid = 1
@@ -437,9 +510,8 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Furnace attempts
 ---------------------------------------------------------------------------------------------------
-local function furnace_step(record, entity, recipe, quality, ctx, paused)
+local function furnace_step(record, entity, recipe, quality, ctx, paused, force_index)
     local tick = ctx.tick
-    local force_index = entity.force.index
     local finished = entity.products_finished
     local progress = entity.crafting_progress
     local attempt = record.craft
@@ -455,7 +527,7 @@ local function furnace_step(record, entity, recipe, quality, ctx, paused)
         end
         attempt.key = nil
     end
-    if not (attempt and attempt.recipe == recipe_name and attempt.finished == finished) then
+    if not (attempt and attempt.recipe == recipe_name and attempt.finished == finished and attempt.from == quality.name) then
         attempt = new_attempt(record, recipe_name:sub(#names.refine_recipe_prefix + 1), quality.name, force_index)
         attempt.recipe, attempt.finished = recipe_name, finished
         if attempt.kind == "reset" then
@@ -547,6 +619,7 @@ local USED_EPSILON = 1e-9
 
 local function stateful(stack)
     if not (stack ~= nil and stack.valid_for_read) then return false end
+    if stack.health < 1 then return true end
     local kind = stack.type
     if kind == "tool" then
         local maximum = stack.prototype.get_durability(stack.quality)
@@ -561,7 +634,7 @@ end
 -- The leaving item: the top item of the input stack (the partly used one) at the reached quality, with the
 -- same share of durability (as in handcraft) or the same rounds.
 local function output_of(stack, quality)
-    local item = {name = stack.name, quality = quality, count = 1}
+    local item = {name = stack.name, quality = quality, count = 1, health = stack.health}
     if stack.type == "tool" then
         local prototype = stack.prototype
         local old_max = prototype.get_durability(stack.quality)
@@ -583,11 +656,13 @@ local function take_top(stack)
         stack.clear()
         return
     end
-    local is_tool = stack.type == "tool"
-    local maximum = is_tool and stack.prototype.get_durability(stack.quality) or stack.prototype.magazine_size
     stack.count = stack.count - 1
-    if maximum and maximum > 0 then
-        if is_tool then stack.durability = maximum else stack.ammo = maximum end
+    if stack.health < 1 then stack.health = 1 end
+    if stack.type == "tool" then
+        local maximum = stack.prototype.get_durability(stack.quality)
+        if maximum and maximum > 0 then stack.durability = maximum end
+    elseif stack.type == "ammo" then
+        stack.ammo = stack.prototype.magazine_size
     end
 end
 
@@ -605,14 +680,17 @@ end
 -- One look of a script attempt. The item stays in the input slot until it leaves (mining or taking it back
 -- returns it as it was; the packs already paid for the attempt are spent). Returns false when nothing is
 -- left for the script on this look (the furnace takes over).
-local function script_step(record, entity, ctx, stack, paused, stop)
+local function script_step(record, entity, ctx, stack, paused, stop, force_index)
     local tick = ctx.tick
     local attempt = record.sc
     if attempt and not (stack and stack.valid_for_read and stack.name == attempt.item
-        and stack.quality.name == attempt.from) then
+        and stack.quality.name == attempt.from and (not attempt.identity or attempt.identity == stack.item_number)
+        and (not attempt.wear or attempt.wear == stack.health)
+        and (not attempt.rounds or (stack.is_ammo and attempt.rounds == stack.ammo))
+        and (not attempt.remaining or (stack.is_tool and attempt.remaining == stack.durability))) then
         record.sc, attempt = nil, nil
     end
-    if not attempt and not stateful(stack) then return false end
+    if not attempt and (not stateful(stack) or not M.refinable(stack.name)) then return false end
     -- The furnace never takes these items; an attempt of the furnace itself waits meanwhile.
     if not entity.disabled_by_script then entity.disabled_by_script = true end
     local full = machine_power(record)
@@ -623,15 +701,16 @@ local function script_step(record, entity, ctx, stack, paused, stop)
         record.next_tick = tick + M.WORK_LOOK
         return true
     end
-    local force_index = entity.force.index
     if not attempt then
         attempt = new_attempt(record, stack.name, stack.quality.name, force_index)
+        attempt.identity, attempt.wear = stack.item_number, stack.health
+        if stack.is_ammo then attempt.rounds = stack.ammo end
+        if stack.is_tool then attempt.remaining = stack.durability end
         attempt.last_tick = tick
         if attempt.kind == "pass" then attempt.progress = 1 end
         record.sc = attempt
     end
-    local dt = math.max(0, tick - attempt.last_tick)
-    attempt.last_tick = tick
+    settle_script(attempt, tick)
     local supply, rate = 1, 0
     if attempt.progress < 1 then
         supply = power.satisfaction(record.interface)
@@ -643,12 +722,10 @@ local function script_step(record, entity, ctx, stack, paused, stop)
                 rules.RESET_MAX_SECONDS * 60)
             rate = 1 / math.max(ticks, 1)
         end
-        -- Progress of the interval since the last look, if the attempt was running then.
-        if attempt.running then attempt.progress = math.min(1, attempt.progress + dt * rate * math.min(1, supply)) end
     end
     local paid = attempt.paid >= 1 or attempt.kind ~= "refine" or (not paused and pay(record, attempt, ctx, force_index))
 
-    if attempt.progress >= 1 - 1e-9 and paid then
+    if not paused and attempt.progress >= 1 - 1e-9 and paid then
         local quality = attempt.kind == "refine" and model.quality_name(attempt.grade)
             or attempt.kind == "reset" and "normal" or attempt.from
         if deliver(record, stack, quality) then
@@ -657,6 +734,7 @@ local function script_step(record, entity, ctx, stack, paused, stop)
             alert(record, false)
             publish(record, false, tick)
             record.next_tick = tick + 1
+            report_refinement(entity, attempt)
             return false
         end
         attempt.running, attempt.speed = false, nil
@@ -691,13 +769,12 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Idle workshop
 ---------------------------------------------------------------------------------------------------
-local function idle_step(record, entity, tick, inv, disable)
+local function idle_step(record, entity, tick, inv, stack, disable, available)
     record.craft = nil
-    local stack = inv.source[1]
     local item = stack.valid_for_read
     -- Without packs a defective item stays in the input slot: the furnace would take it into an attempt at
     -- once and it seemed to vanish. Standard and positive items pass without packs.
-    local hold = (not item or model.grade_of(stack.quality.name) < 0) and resource(inv.fuel) <= 1e-9
+    local hold = (not item or model.grade_of(stack.quality.name) < 0) and (available or resource(inv.fuel)) <= 1e-9
     record.held = hold or nil
     -- An item without a refinement recipe (a material left from a save before 2026-10-29) can never be taken:
     -- the workshop stays stopped and says so, instead of being looked at every tick.
@@ -738,8 +815,20 @@ end
 
 function M.step(record, ctx)
     local entity = record.entity
+    observe_completion(record)
+    if not entity.valid then return end
     local tick = ctx.tick
-    if (record.drive_tick or 0) <= tick then
+    local force_index = entity.force_index
+    local check_drive = (record.drive_tick or 0) <= tick
+    local moved = false
+    if check_drive then
+        local position = entity.position
+        moved = entity.surface_index ~= record.surface_index or not record.position
+            or position.x ~= record.position.x or position.y ~= record.position.y
+    end
+    if moved or force_index ~= record.force_index or not (record.interface and record.interface.valid)
+        or (record.settings.circuit and not (record.emitter and record.emitter.valid)) then M.reanchor(record) end
+    if check_drive then
         ensure_drive(entity)
         record.drive_tick = tick + 600
     end
@@ -747,27 +836,29 @@ function M.step(record, ctx)
     local crafting = entity.is_crafting()
     -- Circuit control: pause holds the current attempt; "stop" lets it finish first.
     local paused, stop = false, false
-    if record.settings.circuit then
-        paused = emitter.read(entity, S.cmd_pause) > 0
-        stop = emitter.read(entity, S.cmd_stop) > 0
-    end
+    if record.settings.circuit then paused, stop = emitter.commands(entity) end
     -- The resource total is needed only for the circuit signal; the GUI counts it itself.
     record.available = record.emitter and record.emitter.valid and resource(inv.fuel) or nil
-    local input = inv.source[1]
+    local input, available = inv.source[1], record.available
     if record.sc or stateful(input) then
-        if script_step(record, entity, ctx, input, paused, stop) then return end
+        if script_step(record, entity, ctx, input, paused, stop, force_index) then return end
+        if not entity.valid then return end
+        -- A completed script refinement may have raised an external event.
+        input, available, force_index = inv.source[1], nil, entity.force_index
         -- Delivered: the next used item is handled on the next look, a whole one by the furnace now.
         if stateful(input) then
             record.next_tick = tick + 1
             return
         end
     end
-    local recipe, quality = entity.get_recipe()
-    if not (crafting and recipe and quality) then
-        idle_step(record, entity, tick, inv, paused or stop)
-        return
+    if crafting then
+        local recipe, quality = entity.get_recipe()
+        if recipe and quality then
+            furnace_step(record, entity, recipe, quality, ctx, paused, force_index)
+            return
+        end
     end
-    furnace_step(record, entity, recipe, quality, ctx, paused)
+    idle_step(record, entity, tick, inv, input, paused or stop, available)
 end
 
 function M.on_tick(ctx)

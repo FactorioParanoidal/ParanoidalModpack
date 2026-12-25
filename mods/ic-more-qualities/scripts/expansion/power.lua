@@ -28,7 +28,7 @@ end
 
 -- 1 = fully supplied (buffer at least half full), 0 = no power at all.
 function M.satisfaction(interface)
-    if not (interface and interface.valid) then return 1 end
+    if not (interface and interface.valid) then return 0 end
     if interface.power_usage <= 0 then return 1 end
     return math.max(0, math.min(1, interface.energy / (interface.electric_buffer_size * 0.5)))
 end

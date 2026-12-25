@@ -1,6 +1,13 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.6.1
+  Graphics:
+    - Paranoidal: use compact C1 animations for assembling machines 8 and 9.
+  Features:
+    - Paranoidal: connect electronics machines 4 and 5 and the electric steel furnace to the circuit network.
   Bugfixes:
+    - Define the five assemblers with 2.1 module slots, dedicated connector tables and native graphics sets. Reuse Bob's electronics skin without overwriting status indicators. The pack's separate late slot and recipe overrides still take precedence.
+    - Keep the predecessor's categories and module filters on upgrade. Omit a family if its optional gear or wire supplier is missing.
+    - Paranoidal: electronics tiers 4 and 5 follow Bob's electronics-machine setting; the independent electric steel furnace uses Automation 2 when the family is off.
     - Electronics machines 4 and 5 require chemical science packs again, preserving the science tier of electronics machine 3.
     - Assembling machines 7-9 and electronics machines 4-5: pipe connections rewritten in the 2.0
       format (flow_direction, mandatory direction, position on the machine edge); the old 1.1 entries

@@ -1,6 +1,6 @@
 -- The Pharaoh's Pyramid: a spiral of corridors with pressure plates (darts across the corridor,
 -- jets of fire, a collapsing ceiling). The idol in the burial chamber is the relic itself: lift it and
--- the pyramid collapses - 45 seconds to get out with it, mummies awake, the entrance closes. Escape
+-- the pyramid collapses - 45 seconds to escape with it before the entrance closes. Escape
 -- and the treasury at the entrance opens; stay inside and the pyramid lets you out by a secret
 -- passage, but the treasury is sealed forever.
 local C = require("legendary.config")
@@ -11,7 +11,8 @@ local RINGS = { 40, 36, 32, 28, 24, 20, 16, 12, 8 }
 
 function KIND.layout(plan, site)
   local rng, d = plan.rng, site.data
-  plan:fill(function() return rng.pick({ "sand-1", "sand-2", "sand-3" }) end, -48, -48, 47, 47)
+  local sand = { "sand-1", "sand-2", "sand-3" }
+  plan:fill(function() return rng.pick(sand) end, -48, -48, 47, 47)
   plan:fill("stone-path", -40, -40, 40, 40)
   d.plates = {}
   for k, r in ipairs(RINGS) do
@@ -107,11 +108,13 @@ function KIND.step(site, p, K)
   local key = math.floor(p.rx) .. "," .. math.floor(p.ry)
   local plate = d.plates[key]
   if plate then trigger(site, K, plate, p, game.tick) end
-  if d.collapse and not d.done then
+  if d.collapse and not d.done and game.tick < d.deadline then
     local outside = math.abs(p.rx) > 41.5 or math.abs(p.ry) > 41.5
-    if outside and p.player.get_item_count(KIND.relic) > 0 then
+    if outside and p.char.get_item_count(KIND.relic) > 0 then
       d.done = true
-      K.say(site, { "pd-legendary-pyramid.escaped", p.player.name })
+      local name = p.player.name
+      K.say(site, name ~= "" and { "pd-legendary-pyramid.escaped", name }
+        or { "pd-legendary-pyramid.escaped-anonymous" })
       if d.deadline - game.tick < 300 then K.feat(site, "pyramid-last-second", p.player) end
       K.solve(site, p.player)
     end
@@ -137,10 +140,8 @@ end
 local function secret_passage(site, K)
   local surface = K.surface(site)
   for _, r in ipairs(RINGS) do
-    for y = -1, 1 do
-      local area = { { site.x + r + 0.1, site.y + y + 0.1 }, { site.x + r + 0.9, site.y + y + 0.9 } }
-      for _, w in pairs(surface.find_entities_filtered({ area = area, name = C.WALL })) do w.destroy() end
-    end
+    local area = { { site.x + r + 0.1, site.y - 0.9 }, { site.x + r + 0.9, site.y + 1.9 } }
+    for _, w in pairs(surface.find_entities_filtered({ area = area, name = C.WALL })) do w.destroy() end
   end
 end
 
@@ -158,8 +159,8 @@ function KIND.tick(site, ctx, K)
       end
     end
   end
-  local altar = K.get(site, "altar")
-  if not d.collapse and altar and altar.get_item_count(KIND.relic) == 0 then
+  local altar = not d.collapse and K.get(site, "altar")
+  if altar and altar.get_item_count(KIND.relic) == 0 then
     d.collapse = ctx.tick
     d.deadline = ctx.tick + K.ticks(45)
     K.say(site, { "pd-legendary-pyramid.collapse", math.floor(K.ticks(45) / 60) })

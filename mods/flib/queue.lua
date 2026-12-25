@@ -72,17 +72,17 @@ end
 --- ```lua
 --- local my_queue = queue.new()
 --- for i = 1, 10 do
----   queue.push_back(my_queue, 1)
+---   queue.push_back(my_queue, i)
 --- end
 ---
 --- -- 1 2 3 4 5 6 7 8 9 10
---- for num in queue.iter(my_queue) do
----   log(i)
+--- for _, num in queue.iter(my_queue) do
+---   log(num)
 --- end
 --- ```
 --- @generic T
 --- @param self flib.Queue<T>
---- @return fun(self: flib.Queue<T>, index: integer): T
+--- @return fun(): integer?, T?
 function flib_queue.iter(self)
   local i = self.first - 1
   return function()
@@ -100,17 +100,17 @@ end
 --- ```lua
 --- local my_queue = queue.new()
 --- for i = 1, 10 do
----   queue.push_back(my_queue, 1)
+---   queue.push_back(my_queue, i)
 --- end
 ---
 --- -- 10 9 8 7 6 5 4 3 2 1
---- for num in queue.iter_rev(my_queue) do
----   log(i)
+--- for _, num in queue.iter_rev(my_queue) do
+---   log(num)
 --- end
 --- ```
 --- @generic T
 --- @param self flib.Queue<T>
---- @return fun(self: flib.Queue<T>, index: integer): T
+--- @return fun(): integer?, T?
 function flib_queue.iter_rev(self)
   local i = self.last + 1
   return function()

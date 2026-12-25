@@ -1,319 +1,313 @@
--------------------------------------------------------------------------------
---[[roboport-interface]]
--------------------------------------------------------------------------------
 local events = require('scripts/events')
 local interface = require('interface')
 local Queue = require('scripts/hash_queue-old')
-local queue
-
-local floor = math.floor
-
-local function expand_to_area(pos, radius)
-    return {left_top = {x = pos.x - radius, y = pos.y - radius}, right_bottom = {x = pos.x + radius, y = pos.y + radius}}
-end
-
--- First value for which func(value, key) is true.
-local function find(tbl, func)
-    for k, v in pairs(tbl) do
-        if func(v, k) then
-            return v, k
-        end
-    end
-end
-
-local params_to_check = {
-    ['nano-signal-chop-trees'] = {
-        action = 'mark_items_or_trees',
-        find_type = 'tree',
-        item_name = 'wood'
-    },
-    ['nano-signal-item-on-ground'] = {
-        action = 'mark_items_or_trees',
-        find_type = 'item-entity'
-    },
-    ['nano-tile'] = {
-        action = 'tile_ground'
-    },
-    ['nano-signal-deconstruct-finished-miners'] = {
-        action = 'deconstruct_finished_miners',
-        find_type = 'mining-drill'
-    },
-    --[[['nano-signal-landfill-the-world'] = {
-        action = 'landfill_the_world'
-    },
-    ['nano-signal-remove-tiles'] = {
-        action = 'remove_tiles'
-    },]] -- signals removed
-    ['nano-signal-catch-fish'] = {
-        action = 'mark_items_or_trees',
-        find_type = 'fish',
-        item_name = 'raw-fish'
-    }
+local queue, ready
+local CAP = 5000
+local MAIN, PROGRAM, RADAR = 'roboport-interface-main', 'roboport-interface-cc', 'roboport-interface-scanner'
+local NEAREST = 'nano-signal-closest-roboport'
+local MINERS = 'nano-signal-deconstruct-finished-miners'
+local signals = {
+    ['nano-signal-chop-trees']={action='mark_items_or_trees', type='tree', item='wood'},
+    ['nano-signal-item-on-ground']={action='mark_items_or_trees', type='item-entity'},
+    [MINERS]={action='deconstruct_finished_miners', type='mining-drill'},
+    ['nano-signal-catch-fish']={action='mark_items_or_trees', type='fish', item='raw-fish'},
 }
+local auto_mining = script.active_mods.AutoDeconstruct
 
---[[
-raw-wood-cutting, scan for trees, if value is negative only scan for trees if wood in network is less then that amount
-tile-item, scan for tiles, only checks first signal, if negative, will not place tiles unless that many are in network.
-item-on-ground-sig, Scan for items on ground, if found cell will check for items-ground and mark for pickup if no enemies in range
-networks-sig
+local function same_position(a, b)
+    return a.x == b.x and a.y == b.y
+end
 
-parameters ={
-    {
-        count = 1,
-        index = 1,
-        signal = {
-            name = "nano-signal-item-on-ground",
-            type = "virtual"
-        }
-    },
-    {
-        count = 1,
-        index = 2,
-        signal = {
-            type = "item"
-        }
-    },
-}
---]]
-local function get_parameters(params)
-    local parameters = {}
-    for _, param in pairs(params) do
-        if param.signal.name then
-            parameters[param.signal.name] = param.count
-        end
+local function part(surface, position, force, name)
+    for _, entity in pairs(surface.find_entities_filtered{name=name, position=position, force=force}) do
+        if same_position(entity.position, position) then return entity end
     end
-    return parameters
 end
 
-local function get_entity_info(entity)
-    return entity.surface, entity.force, entity.position
-end
-
---- Items of this name in the network. In 2.0 get_contents() is an array, so indexing it by name
---- always gave nil. The name is checked first: tasks queued before the 2.0 names (raw-wood,
---- fish) may still be in a save.
---- @param network LuaLogisticNetwork
---- @param item_name string
---- @return uint
-local function network_item_count(network, item_name)
-    if prototypes.item[item_name] then
-        return network.get_item_count(item_name)
-    end
-    return 0
-end
-
-Queue.mark_items_or_trees =
-    function(data)
-    if data.logistic_cell.valid and data.logistic_cell.construction_radius > 0 and data.logistic_cell.logistic_network then
-        local surface, force, position = get_entity_info(data.logistic_cell.owner)
-        if not (data.find_type or data.find_name) then
-            data.find_type = 'NIL'
-        end
-        if not surface.find_nearest_enemy {position = position, max_distance = data.logistic_cell.construction_radius * 1.5 + 40, force = force} then
-            local filter = {
-                area = expand_to_area(position, data.logistic_cell.construction_radius),
-                name = data.find_name,
-                type = data.find_type,
-                limit = 300
-            }
-            local config = settings['global']
-            local available_bots = floor(data.logistic_cell.logistic_network.available_construction_robots - (data.logistic_cell.logistic_network.all_construction_robots * (config['nanobots-free-bots-per'].value / 100)))
-            local limit = -99999999999
-            if data.value < 0 and data.item_name then
-                limit = network_item_count(data.logistic_cell.logistic_network, data.item_name) + data.value
-            end
-
-            for _, item in pairs(surface.find_entities_filtered(filter)) do
-                if available_bots > 0 and (limit < 0) then
-                    if not item.to_be_deconstructed(force) then
-                        item.order_deconstruction(force)
-                        available_bots = available_bots - 1
-                        limit = limit + 1
+-- Use the local program, not the wire contents. Multiple active sections
+-- can cancel one another or multiply a signed threshold.
+local function commands(cc)
+    local behavior = cc.get_control_behavior()
+    if not (behavior and behavior.enabled) then return end
+    local result = {}
+    for _, section in ipairs(behavior.sections) do
+        if section.active then
+            local multiplier = section.multiplier
+            for _, filter in pairs(section.filters) do
+                local signal = filter.value
+                if signal and signal.type == 'virtual' then
+                    local name = signal.name
+                    if name == NEAREST or signals[name] and not (auto_mining and name == MINERS) then
+                        result[name] = (result[name] or 0) + (filter.min or 0) * multiplier
                     end
-                else
-                    break
                 end
             end
         end
     end
+    return result
+end
+
+local function closest(port)
+    local cell = port.logistic_cell
+    if not (cell and cell.valid) then return end
+    local pos, best, dist, number = port.position
+    for _, other in pairs(cell.neighbours) do
+        if other.valid and not other.mobile and other.construction_radius > 0 then
+            local owner = other.owner
+            if owner and owner.valid and owner.force == port.force then
+                local p = owner.position
+                local d = (p.x-pos.x)^2 + (p.y-pos.y)^2
+                local id = owner.unit_number or 0
+                if not best or d < dist or (d == dist and id < number) then best, dist, number = other, d, id end
+            end
+        end
+    end
+    return best
+end
+
+local function budget(network)
+    local reserve = math.ceil(network.all_construction_robots * settings.global['nanobots-free-bots-per'].value / 100)
+    return network.available_construction_robots - reserve
+end
+
+local function missing(network, name, wanted)
+    if not prototypes.item[name] then return 0 end
+    for quality in pairs(prototypes.quality) do
+        wanted = wanted - network.get_item_count{name=name, quality=quality}
+        if wanted <= 0 then return 0 end
+    end
+    return math.ceil(wanted)
+end
+
+-- Batches can wait many seconds. A program disabled in the meantime, an
+-- isolated port, a new owner or a moved cell cannot authorise the old order.
+local function authorize(data)
+    local port, cc, cell = data.port, data.program, data.logistic_cell
+    if not (port and port.valid and cc and cc.valid and cell and cell.valid and not cell.mobile) then return end
+    local owner, network = cell.owner, cell.logistic_network
+    if not (owner and owner.valid and owner == data.entity and owner.force_index == data.force_index
+        and network and network.valid and network == port.logistic_network and cell.construction_radius > 0
+        and port.force == owner.force and port.force == cc.force and port.surface == cc.surface and port.surface == owner.surface
+        and same_position(port.position, cc.position) and not port.to_be_deconstructed()) then return end
+    local values = commands(cc)
+    local value = values and values[data.queue_key]
+    if not value or value == 0 or ((values[NEAREST] or 0) > 0 and closest(port) ~= cell) then return end
+    local count = budget(network)
+    local spec = signals[data.queue_key]
+    if count <= 0 or not spec then return end
+    if value < 0 and spec.item then
+        count = math.min(count, missing(network, spec.item, -value))
+        if count <= 0 then return end
+    end
+    local radius, pos = cell.construction_radius, owner.position
+    if owner.surface.find_nearest_enemy{position=pos, max_distance=radius*1.5+40, force=owner.force} then return end
+    return count, {area={{pos.x-radius, pos.y-radius}, {pos.x+radius, pos.y+radius}}, type=spec.type, to_be_deconstructed=false},
+        network, pos, radius, value, values[NEAREST]
 end
 
 local function has_resources(miner)
-    local _find = function(v, _)
-        return v.prototype.resource_category == 'basic-solid' and (v.amount > 0 or v.prototype.infinite_resource)
+    if miner.mining_target then return true end
+    local categories = miner.prototype.resource_categories
+    local area = miner.mining_area
+    if not categories or not area then return true end
+    for _, resource in pairs(miner.surface.find_entities_filtered{area=area, type='resource'}) do
+        local prototype = resource.prototype
+        if categories[prototype.resource_category] and (prototype.infinite_resource or resource.amount > 0) then return true end
     end
-    local filter = {area = expand_to_area(miner.position, miner.prototype.mining_drill_radius), type = 'resource'}
-    if miner.mining_target then
-        return (miner.mining_target.amount or 0) > 0
-    else
-        return find(miner.surface.find_entities_filtered(filter), _find)
-    end
+    return false
 end
 
-Queue.deconstruct_finished_miners = function(data)
-    if not script.active_mods['AutoDeconstruct'] then
-        if data.logistic_cell.valid and data.logistic_cell.construction_radius > 0 and data.logistic_cell.logistic_network then
-            local surface, force, position = get_entity_info(data.logistic_cell.owner)
-            local filter = {area = expand_to_area(position, data.logistic_cell.construction_radius), type = data.find_type or 'error', force = force}
-            for _, miner in pairs(surface.find_entities_filtered(filter)) do
-                if not miner.to_be_deconstructed(force) and miner.minable and not miner.has_flag('not-deconstructable') and not has_resources(miner) then
-                    miner.order_deconstruction(force)
-                end
+local function execute(data)
+    local count, filter, network, origin, radius, command, nearest = authorize(data)
+    if not count then return end
+    local owner, cell, port, cc = data.entity, data.logistic_cell, data.port, data.program
+    local surface, force = owner.surface, owner.force
+    local issued = false
+    local miners = data.queue_key == MINERS
+    if miners then filter.force = force else filter.limit = 300 end
+    for _, target in pairs(surface.find_entities_filtered(filter)) do
+        if target.valid and target.surface == surface and not target.to_be_deconstructed() and (not miners or
+            (target.force == force and target.minable and not target.has_flag('not-deconstructable') and not has_resources(target))) then
+            -- Marking raises an immediate event. Stop a stale batch without
+            -- repeating the area, enemy and stock searches for every target.
+            if issued then
+                if not (owner.valid and owner.force == force and owner.surface == surface and same_position(owner.position, origin)
+                    and cell.valid and cell.owner == owner and cell.construction_radius == radius
+                    and network.valid and cell.logistic_network == network and port.valid and port.logistic_network == network
+                    and cc.valid and port.force == force and cc.force == force and port.surface == surface and cc.surface == surface
+                    and same_position(port.position, cc.position) and not port.to_be_deconstructed()) then break end
+                local values = commands(cc)
+                if not values or values[data.queue_key] ~= command or values[NEAREST] ~= nearest then break end
+                count = math.min(count, budget(network))
+                if count <= 0 then break end
+            end
+            if target.order_deconstruction(force) then
+                issued = true
+                count = count - 1
+                if count <= 0 then break end
             end
         end
     end
 end
+Queue.mark_items_or_trees = execute
+Queue.deconstruct_finished_miners = execute
 
-local function find_network_and_cell(interface)
-    local port = interface.surface.find_entities_filtered {name = 'roboport-interface-main', position = interface.position}[1]
-    if port and port.valid then
-        local network = port.logistic_network
-        local cell =
-            find(
-            port.logistic_cell.neighbours,
-            function(v)
-                return v.construction_radius > 0
-            end
-        ) or port.logistic_cell
-        return network, cell
+local function prepare(tick)
+    if ready then return end
+    if not queue then queue = Queue(); storage.cell_queue = queue end
+    -- A joining peer also runs on_load. Never prune live rows solely because
+    -- that peer's local references were restored on this tick.
+    if not queue._bound then
+        queue:discard_elapsed(tick)
+        if queue:length() == 0 then
+            for _, state in pairs(storage.forces or {}) do state._next_cell_tick = nil end
+        end
+        queue._bound = true
     end
+    ready = true
 end
 
-local function run_interface(interface)
-    local behaviour = interface.get_control_behavior()
-    if behaviour and behaviour.enabled then
-        local logistic_network, logistic_cell = find_network_and_cell(interface)
-        if logistic_network and logistic_network.available_construction_robots > logistic_network.all_construction_robots * (settings['global']['nanobots-free-bots-per'].value / 100) then
-            local tick_spacing = settings['global']['nanobots-cell-queue-rate'].value
-            local parameters = get_parameters(behaviour.parameters)
-            --game.print(serpent.block(parameters, {comment=false, sparse=false}))
-            -- If the closest roboport signal is present and > 0 then just run on the attached cell
-            local just_cell = (parameters['nano-signal-closest-roboport'] or 0) > 0 and logistic_cell and {logistic_cell} or nil
-            local fdata = storage.forces[logistic_cell.owner.force.name]
-            local next_tick = queue:next(fdata._next_cell_tick or game.tick, tick_spacing, true)
-            for param_name, param_table in pairs(params_to_check) do
-                if (parameters[param_name] or 0) ~= 0 then
-                    for _, cell in pairs(just_cell or logistic_network.cells) do
-                        local hash = queue:get_hash(cell.owner)
-                        if not cell.mobile and cell.construction_radius > 0 and queue:count() < 5000 and not (hash and hash[param_table.action]) then
-                            local data = {
-                                position = cell.owner.position,
-                                logistic_cell = cell,
-                                entity = cell.owner,
-                                logistic_network = logistic_network,
-                                name = param_name,
-                                action = param_table.action,
-                                find_type = param_table.find_type,
-                                find_name = param_table.find_name,
-                                item_name = param_table.item_name,
-                                value = parameters[param_name],
-                                unit_number = cell.owner.unit_number
-                            }
-                            queue:insert(data, next_tick())
-                        end
+local function scan(radar, tick)
+    local surface, pos, force = radar.surface, radar.position, radar.force
+    local cc = part(surface, pos, force, PROGRAM)
+    local values = cc and commands(cc)
+    if not values then return end
+    local active = {}
+    for key in pairs(signals) do
+        if (values[key] or 0) ~= 0 then active[#active+1] = key end
+    end
+    if not active[1] then return end
+    prepare(tick)
+    local slots = CAP - queue:length()
+    if slots <= 0 then return end
+    local port = part(surface, pos, force, MAIN)
+    local network = port and port.logistic_network
+    if not (network and network.valid) or port.to_be_deconstructed() or budget(network) <= 0 then return end
+    local cells
+    if (values[NEAREST] or 0) > 0 then
+        local cell = closest(port)
+        if not cell then return end
+        cells = {cell}
+    else cells = network.cells end
+    local total = #cells * #active
+    if total == 0 then return end
+    local state = storage.forces[force.name]
+    if not state then state = {index=force.name, name=force.name}; storage.forces[force.name] = state end
+    local spacing = settings.global['nanobots-cell-queue-rate'].value
+    local cursors = storage.nano_interface_cursors or {}
+    local start = cursors[port.unit_number] or 0
+    local next_tick, last
+    -- Interleave active signals by cell; resume after the last scheduled
+    -- cell/signal pair if a large network hits the shared queue cap.
+    for step = 0, total - 1 do
+        local slot = (start + step) % total
+        local name = active[slot % #active + 1]
+        local spec = signals[name]
+        local cell = cells[math.floor(slot / #active)+1]
+        if cell.valid and not cell.mobile and cell.construction_radius > 0 then
+            local owner = cell.owner
+            if owner and owner.valid and owner.force == force then
+                local hash = queue:get_hash(owner)
+                if not (hash and (hash[name] or hash[spec.action])) then
+                    next_tick = next_tick or queue:next(state._next_cell_tick or tick, spacing, true)
+                    last = next_tick()
+                    queue:insert({entity=owner, program=cc, port=port, logistic_cell=cell, force_index=force.index,
+                        queue_key=name, action=spec.action}, last)
+                    slots = slots - 1
+                    if slots == 0 then
+                        cursors[port.unit_number] = (slot+1) % total
+                        storage.nano_interface_cursors = cursors
+                        break
                     end
                 end
             end
-            fdata._next_cell_tick = queue:count() > 0 and next_tick() or game.tick
+        end
+    end
+    if last then state._next_cell_tick = last end
+    if slots > 0 then cursors[port.unit_number] = nil end
+end
+
+local function install(port, clone)
+    if not (port and port.valid and port.name == MAIN) then return end
+    local pos, force, surface = port.position, port.force, port.surface
+    local parts, ghosts = {}, {}
+    for _, entity in pairs(surface.find_entities_filtered{position=pos, force=force, name={PROGRAM, RADAR, 'entity-ghost'}}) do
+        if same_position(pos, entity.position) then
+            if entity.type == 'entity-ghost' then ghosts[entity.ghost_name] = entity
+            else parts[entity.name] = entity end
+        end
+    end
+    for _, name in ipairs{PROGRAM, RADAR} do
+        local child, ghost = parts[name], ghosts[name]
+        if not child and ghost and ghost.valid then
+            local _, revived = ghost.revive()
+            child = revived
+        end
+        if not (child and child.valid) then
+            child = surface.create_entity{name=name, position=pos, force=force, quality=port.quality}
+        end
+        if child and child.valid then
+            child.destructible = false
+            if name == RADAR then child.backer_name = port.backer_name
+            elseif not clone then child.direction = defines.direction.north end
+        end
+    end
+    if not clone then port.energy = 0 end
+end
+
+local function remove(event)
+    local port = event.entity
+    if not (port and port.valid and port.name == MAIN) then return end
+    local pos = port.position
+    if storage.nano_interface_cursors then storage.nano_interface_cursors[port.unit_number] = nil end
+    local died = event.name == defines.events.on_entity_died
+    for _, part in pairs(port.surface.find_entities_filtered{position=pos, force=port.force, name={PROGRAM, RADAR}}) do
+        if part.valid and same_position(part.position, pos) then
+            if died then part.die() end
+            if part.valid then part.destroy() end
         end
     end
 end
 
-local function execute_interface_queue(event)
-    queue:execute(event)
-end
-events.on(defines.events.on_tick, execute_interface_queue)
+events.on(defines.events.on_entity_died, remove)
+events.on(events.mined_events, remove)
+events.on(events.build_events, function(event)
+    local port = event.destination or event.entity
+    if not (port and port.valid and port.name == MAIN) then return end
+    if event.destination then
+        -- Area cloning may deliver the main body before either of its two
+        -- companions. Reuse cloned circuits rather than creating a duplicate.
+        local pending = storage.nano_interface_clones or {}
+        pending[port.unit_number] = {port=port, tick=event.tick+1}
+        storage.nano_interface_clones = pending
+    else install(port, false) end
+end)
 
---[Roboport Interface Scanner]--
- local function kill_or_remove_interface_parts(event, destroy)
-    if event.entity.name == 'roboport-interface-main' then
-        destroy = destroy or event.mod == 'creative-mode'
-        local interface = event.entity
-        for _, entity in pairs(interface.surface.find_entities_filtered {position = interface.position, force = interface.force}) do
-            if entity ~= interface and entity.name:find('^roboport%-interface') then
-                _ = (destroy and entity.destroy()) or entity.die()
-            end
+events.on(defines.events.on_sector_scanned, function(event)
+    local radar = event.radar
+    if radar and radar.valid and radar.name == RADAR then scan(radar, event.tick) end
+end)
+
+events.on(defines.events.on_tick, function(event)
+    local pending = storage.nano_interface_clones
+    if pending then
+        for number, row in pairs(pending) do
+            if row.tick <= event.tick then pending[number] = nil; install(row.port, true) end
         end
+        if not next(pending) then storage.nano_interface_clones = nil end
     end
-end
-events.on(defines.events.on_entity_died, kill_or_remove_interface_parts)
-events.on(
-    events.mined_events,
-    function(event)
-        kill_or_remove_interface_parts(event, true)
-    end
-)
+    if not ready then prepare(event.tick) end
+    if queue[event.tick] then queue:execute(event, events.report_error) end
+end)
 
---Build the interface, after built check the area around it for interface components to revive or create.
-local function build_roboport_interface(event)
-    local interface = event.entity or event.destination -- on_entity_cloned carries the copy as destination
-    if interface and interface.name == 'roboport-interface-main' then
-        local pos, force = interface.position, interface.force
-        local cc, ra = {}, {} -- Don't listen the masses.... a little gc churn later is two less type() calls now.
-        for _, entity in pairs(interface.surface.find_entities_filtered {position = pos, force = force}) do
-            if entity ~= interface then
-                --If we have ghosts either via blueprint or something killed them
-                if entity.name == 'entity-ghost' then
-                    if entity.ghost_name == 'roboport-interface-cc' then
-                        _, cc = entity.revive()
-                    elseif entity.ghost_name == 'roboport-interface-scanner' then
-                        _, ra = entity.revive()
-                    end
-                elseif entity.name == 'roboport-interface-cc' then
-                    cc = entity
-                elseif entity.name == 'roboport-interface-scanner' then
-                    ra = entity
-                end
-            end
-        end
-        --If neither CC or RA are valid at this point then let us create them.
-        if not cc.valid then
-            cc = interface.surface.create_entity {name = 'roboport-interface-cc', position = pos, force = force}
-        end
-        if not ra.valid then
-            ra = interface.surface.create_entity {name = 'roboport-interface-scanner', position = pos, force = force}
-        end
-
-        --roboports start with a buffer of energy. Lets take that away!
-        interface.energy = 0
-        --Use the same backer name for the interface and radar
-        ra.backer_name = interface.backer_name
-        cc.direction = defines.direction.north
-        cc.destructible = false
-        ra.destructible = false
-    end
+local function reset()
+    queue, ready = Queue(), true
+    queue._bound = true
+    storage.cell_queue, storage.nano_interface_cursors = queue, nil
+    for _, state in pairs(storage.forces or {}) do state._next_cell_tick = nil end
 end
-events.on(events.build_events, build_roboport_interface)
 
-local function on_sector_scanned(event)
-    if event.radar.name == 'roboport-interface-scanner' then
-        local entity = event.radar
-        local interface = entity.surface.find_entities_filtered {name = 'roboport-interface-cc', position = entity.position, limit = 1}[1]
-        if interface and interface.valid then
-            run_interface(interface)
-        end
-    end
-end
-events.on(defines.events.on_sector_scanned, on_sector_scanned)
-
-local function on_init()
-    storage.cell_queue = Queue()
-    queue = storage.cell_queue
-end
-events.on('on_init', on_init)
-
-local function on_load()
-    queue = Queue(storage.cell_queue)
-end
-events.on('on_load', on_load)
-
-local function reset_cell_queue()
-    storage.cell_queue = nil
-    queue = nil
-    storage.cell_queue = Queue()
-    queue = storage.cell_queue
-    for _, fdata in pairs(storage.forces) do
-        fdata._next_cell_tick = game and game.tick or 0
-    end
-end
-interface.queue_resets.cell_queue = reset_cell_queue
+events.on('on_init', reset)
+events.on('on_load', function() queue, ready = storage.cell_queue and Queue(storage.cell_queue), false end)
+interface.queue_resets.cell_queue = reset
+interface.queue_counts.cell_queue = function() prepare(game.tick); return queue:count() end

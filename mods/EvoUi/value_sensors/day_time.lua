@@ -1,20 +1,26 @@
 require "template"
 
 local sensor = ValueSensor.new("day_time")
-
-if remote.interfaces.MoWeather then
-    -- assume MoWeather's getdaytime is sane
-    function get_day_time(player) return remote.call("MoWeather", "getdaytime", player.surface.index) end
-else
+local calendar = require("value_sensors.calendar")
+local function get_day_time(player, samples)
+    local weather = samples and samples.weather
+    if weather == nil then
+        weather = remote.interfaces.MoWeather or false
+        if samples then samples.weather = weather end
+    end
+    if weather and weather.getdaytime then
+        local ok, time = pcall(remote.call, "MoWeather", "getdaytime", player.surface.index)
+        if ok and type(time) == "number" and time > -math.huge and time < math.huge then return time end
+    end
     -- 0.5 is midnight; let's make days *start* at midnight instead.
-    function get_day_time(player) return player.surface.daytime + 0.5 end
+    return player.surface.daytime + 0.5
 end
 
 sensor.show_day_number = sensor:make_on_click_checkbox_handler("show_day_number")
 sensor.minute_rounding = sensor:make_on_click_checkbox_handler("minute_rounding")
 
-function sensor:get_line(player)
-    local day_time = math.fmod(get_day_time(player), 1)
+function sensor:get_line(player, samples)
+    local day_time = get_day_time(player, samples) % 1
 
     local day_time_minutes = math.floor(day_time * 24 * 60)
     local day_time_hours = math.floor(day_time_minutes / 60)
@@ -29,13 +35,8 @@ function sensor:get_line(player)
     if self.settings.show_day_number then
         -- Paranoidal: the calendar day of NightBrightness (midnights since the landing, day 1 is the
         -- landing day) is the one count shared with the season sensor and the RPG statistics.
-        local day_number
-        local api = remote.interfaces["NightBrightness"]
-        if api and api.get_state then
-            local ok, state = pcall(remote.call, "NightBrightness", "get_state")
-            if ok and type(state) == "table" then day_number = state.day end
-        end
-        day_number = day_number or math.floor(1 + (game.tick + 12500) / 25000)
+        local state = calendar(samples)
+        local day_number = state and state.day or math.floor(1 + (game.tick + 12500) / 25000)
         return {"sensor.day_time.day_format",
                 string.format("%d:%02d", day_time_hours, display_minutes % 60),
                 string.format("%d", day_number),

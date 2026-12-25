@@ -344,32 +344,32 @@ local icon_piece_sizes = {
   },
 }
 
-local icon_piece_counts = { 15, 18, 13, 20, 16 }
 local layer_shift_directions = { { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } }
 
-function bobmods.lib.resource.get_random_icon_layer(type, tint, layer)
-  local piece = math.random(icon_piece_counts[type])
-  local width = icon_piece_sizes[type][piece].width
-  local height = icon_piece_sizes[type][piece].height
-  local scale = 0.5
-
-  local icon_size = width
-  local size_shift = { 0, 0 }
-  if width > height then
-    size_shift[2] = (width - height) / 2
-  elseif height > width then
-    icon_size = height
-    size_shift[1] = (height - width) / 2
+-- Draw exactly once per layer. Cache only the immutable filename, not the
+-- prototype or its tint; callers can change returned layers independently.
+local function pick_piece(kind)
+  local pieces = icon_piece_sizes[kind]
+  local index = math.random(#pieces)
+  local piece = pieces[index]
+  if not piece.filename then
+    piece.filename = string.format("__boblibrary__/graphics/icons/ore/%d/%d.png", kind, index)
   end
+  return piece.filename, piece.width, piece.height
+end
 
+function bobmods.lib.resource.get_random_icon_layer(kind, tint, layer)
+  local filename, width, height = pick_piece(kind)
+  local size = math.max(width, height)
+  local direction = layer_shift_directions[layer]
   return {
-    icon = string.format("__boblibrary__/graphics/icons/ore/%d/%d.png", type, piece),
-    icon_size = icon_size,
+    icon = filename,
+    icon_size = size,
     tint = tint,
-    scale = scale,
+    scale = 0.5,
     shift = {
-      ((32 - width / 2) + size_shift[1]) * layer_shift_directions[layer][1] * scale,
-      ((32 - height / 2) + size_shift[2]) * layer_shift_directions[layer][2] * scale,
+      (32 - width + size / 2) * direction[1] * 0.5,
+      (32 - height + size / 2) * direction[2] * 0.5,
     },
   }
 end
@@ -384,37 +384,29 @@ function bobmods.lib.resource.get_random_icon(type, tint)
   }
 end
 
-function bobmods.lib.resource.get_icon_variation_layer(type, tint, layer)
-  local piece = math.random(icon_piece_counts[type])
-  local width = icon_piece_sizes[type][piece].width
-  local height = icon_piece_sizes[type][piece].height
-  local scale = 0.25
-  local shift = util.by_pixel(4 * layer_shift_directions[layer][1], 4 * layer_shift_directions[layer][2]) -- middle of the quadrant.
+function bobmods.lib.resource.get_icon_variation_layer(kind, tint, layer)
+  local filename, width, height = pick_piece(kind)
+  local direction = layer_shift_directions[layer]
+  local x, y = 4, 4
   if width > 32 or height > 32 then
-    shift = util.by_pixel(
-      (32 - (width * 0.5)) * layer_shift_directions[layer][1] * 0.25,
-      (32 - (height * 0.5)) * layer_shift_directions[layer][2] * 0.25
-    ) -- hard to the corner of the quadrant, overlap into the middle of the icon
+    -- Keep large pieces against the corner, overlapping in the middle.
+    x, y = (32 - width / 2) / 4, (32 - height / 2) / 4
   end
   return {
-    filename = string.format("__boblibrary__/graphics/icons/ore/%d/%d.png", type, piece),
+    filename = filename,
     width = width,
     height = height,
     tint = tint,
-    scale = scale,
-    shift = shift,
+    scale = 0.25,
+    shift = util.by_pixel(x * direction[1], y * direction[2]),
   }
 end
 
-function bobmods.lib.resource.get_icon_variation_single(type, tint)
-  local piece = math.random(icon_piece_counts[type])
-  local width = icon_piece_sizes[type][piece].width
-  local height = icon_piece_sizes[type][piece].height
+function bobmods.lib.resource.get_icon_variation_single(kind, tint)
+  local filename, width, height = pick_piece(kind)
   local scale = math.min(32.0 / width, 32.0 / height, 1.0)
-  --  if width > 32 or height > 32 then
-  --  end
   return {
-    filename = string.format("__boblibrary__/graphics/icons/ore/%d/%d.png", type, piece),
+    filename = filename,
     width = width,
     height = height,
     tint = tint,

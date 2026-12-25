@@ -37,14 +37,14 @@ local emissions = {
   ["tiberium-slurry-blue"] = 3,
 }
 
-for k, fluid in pairs (data.raw.fluid) do
-  if not fluid.fuel_value or fluid.fuel_value == "0J" then --All fluids have 0J fuel value by default
-    fluid.fuel_value = fuel_values[fluid.name]
+-- Only fill the named defaults. Unrelated explicit zero fuel and existing emission policies survive.
+for name, value in pairs(fuel_values) do
+  local fluid = data.raw.fluid[name]
+  if fluid and (not fluid.fuel_value or fluid.fuel_value == "0J") then fluid.fuel_value = value end
 end
-if not    
-      fluid.emissions_multiplier and fluid.emissions_multiplier ~= 1.0 then --All fluids have 1.0 multiplier by default
-    fluid.emissions_multiplier = emissions[fluid.name]
-  end
+for name, value in pairs(emissions) do
+  local fluid = data.raw.fluid[name]
+  if fluid and fluid.emissions_multiplier == nil then fluid.emissions_multiplier = value end
 end
 
 ---------------------------------------------------------------------------------------------------

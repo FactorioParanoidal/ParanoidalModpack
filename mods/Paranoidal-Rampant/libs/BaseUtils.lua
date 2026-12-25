@@ -10,7 +10,11 @@ local constants = require("Constants")
 local chunkPropertyUtils = require("ChunkPropertyUtils")
 local mapUtils = require("MapUtils")
 local aiBrain = require("AIBrain")
+local colonyLife = require("ColonyLife")
 local superHives = require("SuperHives")
+local chunkQueue = require("ChunkQueue")
+local unitUtils = require("UnitUtils")
+local foreignEnemies = require("ForeignEnemies")
 
 -- constants
 
@@ -26,22 +30,14 @@ local GLOBAL_EVOLVE_COOLDOWN = constants.GLOBAL_EVOLVE_COOLDOWN
 
 local FACTION_SET = constants.FACTION_SET
 
-local BASE_DEADZONE_TTL = constants.BASE_DEADZONE_TTL
-
-local BASE_AI_MIN_STATE_DURATION = constants.BASE_AI_MIN_STATE_DURATION
-local BASE_AI_MAX_STATE_DURATION = constants.BASE_AI_MAX_STATE_DURATION
-
 local HIVE_BUILDINGS_COST = constants.HIVE_BUILDINGS_COST
 
 local BASE_DISTANCE_THRESHOLD = constants.BASE_DISTANCE_THRESHOLD
 local BASE_DISTANCE_LEVEL_BONUS = constants.BASE_DISTANCE_LEVEL_BONUS
 local BASE_DISTANCE_TO_EVO_INDEX = constants.BASE_DISTANCE_TO_EVO_INDEX
 
-local BASE_COLLECTION_THRESHOLD = constants.BASE_COLLECTION_THRESHOLD
-
 local CHUNK_SIZE = constants.CHUNK_SIZE
 local BASE_DETECTION_PHEROMONE = constants.BASE_DETECTION_PHEROMONE
-local RAIDING_MINIMUM_BASE_THRESHOLD = constants.RAIDING_MINIMUM_BASE_THRESHOLD
 
 local highEvo = constants.highEvo
 local growPheromones_min = constants.growPheromones_min
@@ -49,7 +45,6 @@ local growPheromones_max = constants.growPheromones_max
 
 -- imported functions
 
-local randomTickEvent = mathUtils.randomTickEvent
 local euclideanDistancePoints = mathUtils.euclideanDistancePoints
 
 local getChunkByPosition = mapUtils.getChunkByPosition
@@ -62,7 +57,6 @@ local mFloor = math.floor
 
 local mMin = math.min
 local mMax = math.max
-local distort = mathUtils.distort
 
 local getChunkBase = chunkPropertyUtils.getChunkBase
 local setChunkBase = chunkPropertyUtils.setChunkBase
@@ -70,7 +64,6 @@ local getResourceGenerator = chunkPropertyUtils.getResourceGenerator
 local getNestCount = chunkPropertyUtils.getNestCount
 local getHiveCount = chunkPropertyUtils.getHiveCount
 local getTurretCount = chunkPropertyUtils.getTurretCount
-local getEnemyStructureCount = chunkPropertyUtils.getEnemyStructureCount
 local getNestActiveness = chunkPropertyUtils.getNestActiveness
 
 local next = next
@@ -100,10 +93,6 @@ local function evoToTierNorandom(universe, evolutionFactor, gameTick)
     return mMax(tier, tierByTime)
 end
 
-function baseUtils.evoToTier(universe, evolutionFactor, gameTick)
-	return evoToTierNorandom(universe, evolutionFactor, gameTick)
-end
-
 local evoToBuildingLvl = {}
 evoToBuildingLvl[1] = 0.14
 evoToBuildingLvl[2] = 0.26
@@ -125,6 +114,16 @@ function baseUtils.evoToBuildingLvl(evolutionFactor)
 	return 10
 end
 
+local function baseBelongsToMap(base, map)
+    if base.mapGeneration ~= map.baseGeneration then return false end
+    if map.baseGeneration then return true end
+    -- Legacy saves have no generation; compare the actual chunk objects, not their coordinates.
+    for chunk in pairs(base.chunks) do
+        if chunkQueue.isLive(map, chunk) then return true end
+    end
+    return false
+end
+
 function baseUtils.findNearbyBase(map, chunk, maxDistance, baseChangingChance)	
     local x = chunk.x
     local y = chunk.y
@@ -136,20 +135,16 @@ function baseUtils.findNearbyBase(map, chunk, maxDistance, baseChangingChance)
 			return nil
 		else
 			local bases = map.universe.bases
-			local basesScanned = 0
 			local mapIndex = map.surface.index
-			for i, base in pairs(bases) do
-				if base.mapIndex == mapIndex then
-					basesScanned = basesScanned + 1
+			for _, base in pairs(bases) do
+				if base.mapIndex == mapIndex and base.mapGeneration == map.baseGeneration then
 					local distance = euclideanDistancePoints(base.x, base.y, x, y)
-					if (distance <= base.distanceThreshold) and (distance < closest) then
+					if distance <= base.distanceThreshold and distance < closest
+						and (not maxDistance or distance <= maxDistance) and baseBelongsToMap(base, map) then
 						closest = distance
-						foundBase = bases[i]	--base
+						foundBase = base
 					end
-				end	
-			end
-			if maxDistance and (closest > maxDistance) then
-				foundBase = nil
+				end
 			end
 		end	
 	end
@@ -162,29 +157,22 @@ local function getFactionFromAligment(baseAlignment)
 	if not baseAlignment then
 		return "neutral"
 	end	
-	local factions = {}
-	local factionTotal = 0
-	local ratesTotal = 0
-	for faction, rate in pairs(baseAlignment) do
-		factionTotal = factionTotal + 1
-		factions[factionTotal] = faction
-		ratesTotal = ratesTotal + mMax(rate,0)
-	end
-	if factionTotal == 0 then
-		return "neutral"
-	end	
-	if factionTotal == 1 then
-		return factions[1]
-	end
-	
-    local roll = mRandom()*ratesTotal
-	for faction, rate in pairs(baseAlignment) do
-		roll = roll - mMax(rate,0)
-        if (roll <= 0) then
-			return faction
-		end	
-	end
-	return factions[1]
+    local first = next(baseAlignment)
+    if not first then return "neutral" end
+    if not next(baseAlignment, first) then return first end
+    local total = 0
+    for _, rate in pairs(baseAlignment) do total = total + mMax(rate, 0) end
+    local roll = mRandom() * total
+    local last = first
+    for faction, rate in pairs(baseAlignment) do
+        -- A zero draw must not select an obsolete faction before a positive one.
+        if rate > 0 then
+            last = faction
+            roll = roll - rate
+            if roll <= 0 then return faction end
+        end
+    end
+    return last
 end
 -- - !КДА 2021.11
 
@@ -266,7 +254,6 @@ local function findBaseMutations(map, targetEvolution, targetTier, mutationCount
 			roll = mRandom()*ratesSum
 		end	
 		for faction, rate in pairs(filteredAligments) do
-			local alignment = alignments[i]
 			roll = roll - filteredAligments[faction]
 			if (roll <= 0) then
 				if mutationRates and mutationRates[u] then
@@ -468,12 +455,13 @@ local function findEntityUpgrade(faction, originalEntity, map, evolve, entityTyp
 		local makeHive = false
 		-- Paranoidal: a nest (also of the first scan of a chunk, not registered yet) may become a super-hive
 		-- (libs/SuperHives.lua: chance, resources near it, spacing, limit). Worms stay worms
-		if (entityType ~= "turret") and superHives.rollPlacement(universe, map, originalEntity.position) then
-			local superHiveName = superHives.prototypeName(universe, faction, map.buildingsLvl)
-			if superHiveName then
-				return superHiveName
-			end
-		end
+        if entityType ~= "turret" then
+            local accepted, roll = superHives.rollPlacement(universe, map, originalEntity.position)
+            if accepted then
+                local name = superHives.prototypeName(universe, faction, map.buildingsLvl)
+                if name then return name, roll end
+            end
+        end
 		-- Paranoidal: was "not chunk == -1", always false: no hive was ever rolled
 		if (chunk ~= -1) and (entityType ~= "turret") then
 			if getResourceGenerator(map, chunk) > 0 then
@@ -493,7 +481,6 @@ local function findEntityUpgrade(faction, originalEntity, map, evolve, entityTyp
 end
 
 local function findBaseInitialAlignment(map, evoIndex)
-    local dev = evoIndex * 0.3
 	local evoTop = evoIndex
 
     local result
@@ -511,9 +498,9 @@ function baseUtils.recycleBases(universe)
 		return
 	end
     local bases = universe.bases
-	local id = universe.recycleBaseIterator
-    if not id then
-        id = next(bases, nil)
+    local id = universe.recycleBaseIterator
+    if not (id and bases[id]) then
+        id = next(bases)
     end
     if not id then
         universe.recycleBaseIterator = nil
@@ -522,56 +509,93 @@ function baseUtils.recycleBases(universe)
 		base = bases[id]
 		if base then
 			local map = universe.maps[base.mapIndex]
-			if not map then
-				universe.growingBases[id] = nil
-				if universe.growingBasesIterator == id then
-					universe.growingBasesIterator = nil
-				end
-				bases[id] = nil
-				return
-			end	
-			for chunk, _ in pairs(base.chunks) do
-				local chunkBase = getChunkBase(map, chunk)
-				if (not chunkBase) then
-					setChunkBase(map, chunk, base)
-					--game.print("restore lost chunk [gps=" .. chunk.x .. "," .. chunk.y .."] to base [gps=" .. base.x .. "," .. base.y .."]")	-- debug
-				elseif chunkBase.id ~= base.id then
-					base.chunks[chunk] = nil
-					chunkBase.chunks[chunk] = true
-					--game.print("reassign chunk [gps=" .. chunk.x .. "," .. chunk.y .."]".." from [gps=" .. base.x .. "," .. base.y .."] to [gps=" .. chunkBase.x .. "," .. chunkBase.y .."]")	-- debug
-				end
-			end
-			
-			local chunk = next(base.chunks, nil)
-			if not chunk then
-				--game.print("recycled base [gps=" .. base.x .. "," .. base.y .."]".. serpent.dump(base.chunks)) 	-- debug
-				universe.growingBases[id] = nil
-				if universe.growingBasesIterator == id then
-					universe.growingBasesIterator = nil
-				end
-				map.basesToGrow[id] = nil
-				bases[id] = nil
-			end
+            local belongs = map and base.mapGeneration == map.baseGeneration
+            -- Disabling new enemies stops assignment, not retirement. Do not
+            -- repair or reassign a live base while that feature is disabled.
+            if belongs and universe.NEW_ENEMIES then
+                chunkPropertyUtils.primaryCounts(base)
+                for chunk in pairs(base.chunks) do
+                    local owner = getChunkBase(map, chunk)
+                    if not chunkQueue.isLive(map, chunk) then
+                        chunkPropertyUtils.removeChunkBase(map, chunk, base)
+                    elseif not owner then
+                        setChunkBase(map, chunk, base)
+                    elseif owner ~= base then
+                        chunkPropertyUtils.removeChunkBase(map, chunk, base)
+                        setChunkBase(map, chunk, owner)
+                    end
+                end
+            end
+            if not belongs or not next(base.chunks) then
+                if belongs and base.brood then colonyLife.retire(map,base) end
+                universe.growingBases[id] = nil
+                if universe.growingBasesIterator == id then universe.growingBasesIterator = nil end
+                if map and map.basesToGrow[id] == base then map.basesToGrow[id] = nil end
+                universe.recycleBaseIterator = next(bases, id)
+                bases[id] = nil
+                return
+            end
 		end	
         universe.recycleBaseIterator = next(bases, id)
     end
 end
 
 
-local function deleteAssociatedUnits(entity)
-	if entity.valid and (entity.type == "unit-spawner") then
-		if entity.units then
-			for i, unit in pairs(entity.units) do
-				if unit and unit.valid and (unit.type == "unit") and (not unit.commandable.parent_group) then
-					unit.destroy()		--unit.die(unit.force)
-				end
-			end
-		end
-	end		
+local function deleteAssociatedUnits(units, universe)
+    local packs = universe.compressedUnits
+    local champions = unitUtils.championUnits(universe)
+    for _, unit in pairs(units) do
+        local commandable = unit.valid and unit.type == "unit" and unit.commandable
+        if commandable and not commandable.parent_group
+                and not (packs and packs[unit.unit_number]) and not (champions and champions[unit.unit_number])
+                and not foreignEnemies.isForeign(unit.name) then
+            unit.destroy()
+        end
+    end
+end
+
+local function finishReplacement(entity, newEntity, universe, keepUnits)
+    if not (newEntity and newEntity.valid) then return nil end
+    local associated = not keepUnits and entity.type == "unit-spawner" and entity.units
+    if not entity.destroy() then
+        unitUtils.rollbackReplacement(universe, entity, newEntity)
+        return nil
+    end
+    if associated then deleteAssociatedUnits(associated, universe) end
+    return newEntity
+end
+
+-- Do not delete the source to find out if we can place the replacement. Chunk scans and
+-- faction totals account for the source's chunk, so never move its replacement across an edge.
+local function replaceNest(entity, map, name, position, keepUnits, roll)
+    local surface, universe = map.surface, map.universe
+    if unitUtils.replacementBlocked(universe, entity) then return nil end
+    local force, quality = entity.force, entity.quality
+    local x, y = mapUtils.positionToChunkXY(entity.position)
+    if not surface.can_place_entity{name = name, position = position, force = force} then
+        position = surface.find_non_colliding_position_in_box(name, {{x, y}, {x + CHUNK_SIZE, y + CHUNK_SIZE}}, 1, true)
+    end
+    if not position or position.x < x or position.y < y or position.x >= x + CHUNK_SIZE
+            or position.y >= y + CHUNK_SIZE then return nil end
+    if superHives.isSuperHive(universe, name) and not superHives.isSuperHive(universe, entity.name)
+            and not superHives.acceptMoved(universe, map, position, roll) then return nil end
+    local newEntity = surface.create_entity{name = name, position = position, force = force, quality = quality}
+    return finishReplacement(entity, newEntity, universe, keepUnits)
+end
+
+local function registerUpgrade(map, entity)
+    if not (entity and entity.valid) then return nil end
+    local creep = remote.interfaces["kr-creep"]
+    if creep and creep.spawn_creep_at_position then
+        remote.call("kr-creep", "spawn_creep_at_position", map.surface, entity.position)
+        if not entity.valid then return nil end
+    end
+    superHives.register(map.universe, entity)
+    return entity
 end
 
 -- baseAlignment{fire = 0.8, acid = 0.2,...}
-function baseUtils.upgradeEntity(entity, baseAlignment, map, disPos, evolve, addEntity)	
+function baseUtils.upgradeEntity(entity, baseAlignment, map, disPos, evolve, addEntity, keepUnits)
     local surface = map.surface
     local position = entity.position
     local universe = map.universe
@@ -592,14 +616,9 @@ function baseUtils.upgradeEntity(entity, baseAlignment, map, disPos, evolve, add
 		end
 	end
 
-	if not faction then
-		if not addEntity then
-			entity.destroy()
-		end	
-		return nil
-    end
+	if not faction then return nil end
 
-    local spawnerName = findEntityUpgrade(faction,
+    local spawnerName, placementRoll = findEntityUpgrade(faction,
                                           entity,
                                           map,
                                           evolve,
@@ -607,50 +626,21 @@ function baseUtils.upgradeEntity(entity, baseAlignment, map, disPos, evolve, add
 										  )
  	
 
-   if spawnerName and (addEntity or (spawnerName~=entity.name)) then   
-		-- game.print(entity.name.."->"..spawnerName.." [gps=" .. entity.position.x .. "," .. entity.position.y .."]")	-- debug
-		if not addEntity then
-			deleteAssociatedUnits(entity)
-			entity.destroy()
-		end	
-        local name = universe.buildingSpaceLookup[spawnerName] or spawnerName
-        local query = universe.upgradeEntityQuery		
-        query.name = name		
-        query.position = disPos or position
-        if addEntity or (not surface.can_place_entity(query)) then
-			local addEntityPrototype = "chunk-scanner-nest-rampant"
-			if addEntity and (universe.buildingHiveTypeLookup[name] == "turret") then
-				addEntityPrototype = "chunk-scanner-turret-rampant"
-			elseif universe.buildingHiveTypeLookup[name] == "super-hive" then
-				addEntityPrototype = name	-- larger than the nest scanner
-			end
-            local newPosition = surface.find_non_colliding_position(
-                (addEntity and addEntityPrototype) or name,
-                disPos or position,
-				CHUNK_SIZE,
-                1,
-                true
-            )
-			-- if addEntity then
-				-- game.print(entity.name.."baseUtils.upgradeEntity: add source = "..entity.name .." [gps=" .. entity.position.x .. "," .. entity.position.y .."]")	-- debug			
-			-- end
-			if addEntity and not newPosition then
-				return nil
-			end	
-            query.position = newPosition or disPos or position
-        end
-
-		query.name = spawnerName
-        if remote.interfaces["kr-creep"] then
-            remote.call("kr-creep", "spawn_creep_at_position", surface, query.position)
-        end
-
-        local newEntity = surface.create_entity(query)
-		superHives.register(universe, newEntity)
-		return newEntity
-
+    if not spawnerName or (not addEntity and spawnerName == entity.name) then return nil end
+    position = disPos or position
+    if not addEntity then
+        return registerUpgrade(map, replaceNest(entity, map, spawnerName, position, keepUnits, placementRoll))
     end
-    return nil
+    local name = universe.buildingSpaceLookup[spawnerName] or spawnerName
+    local kind = universe.buildingHiveTypeLookup[name]
+    local scanner = (kind == "super-hive" and name) or (kind == "turret" and "chunk-scanner-turret-rampant")
+        or "chunk-scanner-nest-rampant"
+    local newPosition = surface.find_non_colliding_position(scanner, position, CHUNK_SIZE, 1, true)
+    if not newPosition then return nil end
+    if superHives.isSuperHive(universe, spawnerName)
+            and not superHives.acceptMoved(universe, map, newPosition, placementRoll) then return nil end
+    return registerUpgrade(map, surface.create_entity{name = spawnerName, position = newPosition,
+        force = entity.force, quality = entity.quality})
 end
 
 function baseUtils.evolveEntity(entity, map)
@@ -662,7 +652,6 @@ function baseUtils.evolveEntity(entity, map)
     local spawnerName = entityEvolve(entity, map)
     if spawnerName and (spawnerName~=oldName)then
 		-- game.print("evolve "..entity.name.."-->"..spawnerName)  -- debug
-		local surface = map.surface
 		local position = entity.position
 		local universe = map.universe
 		-- a hive grows into a super-hive only when libs/SuperHives.lua allows it (chance, spacing, limit)
@@ -670,31 +659,7 @@ function baseUtils.evolveEntity(entity, map)
 			return nil
 		end
 
-		deleteAssociatedUnits(entity)
-        entity.destroy()
-        local name = universe.buildingSpaceLookup[spawnerName] or spawnerName
-        local query = universe.upgradeEntityQuery
-        query.name = name
-        query.position = position
-
-        if not surface.can_place_entity(query) then
-            local newPosition = surface.find_non_colliding_position(
-                name,
-                position,
-                CHUNK_SIZE,
-                1,
-                true
-            )
-            query.position = newPosition or position
-        end
-
-		query.name = spawnerName
-        if remote.interfaces["kr-creep"] then
-            remote.call("kr-creep", "spawn_creep_at_position", surface, query.position)
-        end
-       local newEntity = surface.create_entity(query)
-       superHives.register(universe, newEntity)
-       return newEntity
+        return registerUpgrade(map, replaceNest(entity, map, spawnerName, position))
 	else   
 		--game.print("cant evolve "..entity.name)
 	end
@@ -704,6 +669,7 @@ function baseUtils.evolveEntity(entity, map)
 end
 
 function baseUtils.changeEntityLvl(entity, lvl, map)
+    if unitUtils.replacementBlocked(map.universe, entity) then return nil end
     local surface = map.surface
     local position = entity.position
     local universe = map.universe
@@ -721,14 +687,11 @@ function baseUtils.changeEntityLvl(entity, lvl, map)
         query.name = name
         query.position = position	--position
 		query.move_stuck_players = true
+		query.quality, query.force = entity.quality, entity.force
 
-		local NewEntity = surface.create_entity(query)  
-		if NewEntity then
-			deleteAssociatedUnits(entity)
-			entity.destroy()
-			superHives.register(universe, NewEntity)
-			return NewEntity		
-		end	
+        local replacement = finishReplacement(entity, surface.create_entity(query), universe)
+        if replacement then superHives.register(universe, replacement) end
+        return replacement
 	end
 	return nil
 end
@@ -736,6 +699,7 @@ end
 
 -- keepUnits (Paranoidal): the units of a replaced spawner are left alive
 function baseUtils.changeEntityAligment(entity, newAlignments, map, allowTierChanging, keepUnits)
+    if unitUtils.replacementBlocked(map.universe, entity) then return nil end
 	if not entity.valid then
 		return nil	
 	end
@@ -772,16 +736,20 @@ function baseUtils.changeEntityAligment(entity, newAlignments, map, allowTierCha
         query.name = name
         query.position = position	--position
 		query.move_stuck_players = true
+		query.quality, query.force = entity.quality, entity.force
 
-		local NewEntity = surface.create_entity(query)  
-		if NewEntity then
-			if not keepUnits then
-				deleteAssociatedUnits(entity)
-			end
-			entity.destroy()
-			superHives.register(universe, NewEntity)
-			return NewEntity		
-		end	
+        local wasSpawner = entity.type == "unit-spawner"
+        local replacement = finishReplacement(entity, surface.create_entity(query), universe, keepUnits)
+        if replacement then
+            local chunk = getChunkByPosition(map, position)
+            local base = chunk ~= -1 and getChunkBase(map, chunk)
+            if wasSpawner then chunkPropertyUtils.adjustFaction(base, chunk, oldFaction, -1) end
+            if replacement.type == "unit-spawner" then
+                chunkPropertyUtils.adjustFaction(base, chunk, universe.enemyAlignmentLookup[replacement.name], 1)
+            end
+            superHives.register(universe, replacement)
+        end
+        return replacement
 	end
    return nil
 	
@@ -809,14 +777,6 @@ local function replaceDeletedFactions(baseAlignment, map)
 	end
 end
 
-local function baseAlignmentAsString(baseAlignment)
-	local baseAlignmentAsString = ""
-	for faction, rate in pairs(baseAlignment) do
-		baseAlignmentAsString = baseAlignmentAsString..faction.."="..rate.."%, "
-	end
-	return baseAlignmentAsString
-end
-
 -- base.baseAlignment{troll = 0.7, acid = .3}
 -- upgradeType = 0 - change rates: instant changes (changing base.alignment)
 --	1 - change rates, allow change lowest rated faction: instant changes 
@@ -832,14 +792,7 @@ local function upgradeBase(map, base, upgradeType)
 	else
 		oldAlignment = base.alignment
 	end
-	local baseAlignment = base.alignment
 	local baseTier = base.tier
-	-- debug
-	-- local alignmentStr = ""
-	-- for faction, rate in pairs(oldAlignment) do
-		-- alignmentStr = alignmentStr .. faction .. ": "..rate.."," 
-	-- end
-	--
 	if (upgradeType == 0) or (upgradeType == 1) then		-- not used since v1.3. So, mistakes possible
 		local factions = {}
 		local factionTotal = 0
@@ -934,6 +887,7 @@ local function upgradeBase(map, base, upgradeType)
 		local faction = next(newAlignment, nil)
 		if faction then
 			newAlignment[faction] = newAlignment[faction] + (1 - finalRatesTotal)
+            aiBrain.adaptRates(map,base,newAlignment)
 			base.newAlignmentAndSteps = newAlignmentAndSteps
 			result = true		
 		end
@@ -964,7 +918,7 @@ end
 local function updateBaseFactionsTotal(base)
 	local factionsTotal = {}
 	local totalCount = 0
-	for chunk, counts in pairs(base.chunkFactions) do
+	for chunk, counts in pairs(chunkPropertyUtils.primaryCounts(base)) do
 		for faction,count in pairs(counts) do
 			if count>0 then			
 				factionsTotal[faction] = (factionsTotal[faction] or 0) + count
@@ -1014,10 +968,10 @@ end
 -- => dynamicRatesTable["dynamicRate"] = {acid = 8-7=1, troll = 2 - 0 = 2, fire = 0-3 =>0 } , totalDynamicRate = 1+2=3 
 -- => 33% acid, 67% troll, 0% fire  
 function baseUtils.getDynamicRates(base)	
-	local msgSting = "baseUtils.getDynamicRates: ("..tostring(base.x)..","..tostring(base.y)..")" 	-- + !КДА 2021.11
-
-	local aligments
-	aligments = base.alignment
+    if not base.countsByCentre then chunkPropertyUtils.primaryCounts(base) end
+    if base.pendingCentres then return nil end
+    if not base.factionsTotal then updateBaseFactionsTotal(base) end
+    local aligments = base.alignment
 	local totalRate = 0
 	local dynamicRates = {totalRate = 0, totalDynamicRate = 0, changesCnt = 0, obsoleteCnt = 0, dynamicRatesTable={}}
 	local dynamicRatesTable = {rate={}}
@@ -1028,12 +982,7 @@ function baseUtils.getDynamicRates(base)
 	end	
 	if totalRate == 0 then totalRate = 1 end
 	
-	local totalCount
-	if not(base.factionsTotal) or (base.factionsTotal[1]==0) then 
-		totalCount = 0
-	else
-		totalCount = base.factionsTotal[1]
-	end	
+    local totalCount = base.factionsTotal[1]
 	local factionsTotal = base.factionsTotal[2]	
 	for faction,rate in pairs(factionsTotal) do
 		if not fieldRate[faction] then
@@ -1057,7 +1006,6 @@ end
 
 function baseUtils.changeEntityAndUpdateDynamicRates(entity, dynamicRates, map, base)
 	local universe = map.universe
-	local oldCnt = 0
 	local newFaction
 
 	if not universe.buildingHiveTypeLookup[entity.name] then
@@ -1068,7 +1016,6 @@ function baseUtils.changeEntityAndUpdateDynamicRates(entity, dynamicRates, map, 
 	if not oldFaction then		
 		return nil
 	end
-	local dynamicRatesTable = dynamicRates.dynamicRatesTable
 	if (dynamicRates.dynamicRatesTable.dynamicRate[oldFaction] or 0)>0 then
 		return nil
 	end
@@ -1079,39 +1026,14 @@ function baseUtils.changeEntityAndUpdateDynamicRates(entity, dynamicRates, map, 
 	end
 	
 	if entity.type =="unit-spawner" then
-		oldCnt = 1
 		newFaction = getFactionFromAligment(dynamicRates.dynamicRatesTable.dynamicRate)
 		 
 	else	
 		newFaction = getFactionFromAligment(dynamicRates.dynamicRatesTable.rate)
 	end	
-	if oldFaction == newFaction then
-		return nil
-	end
-	
-	local newEntity = baseUtils.changeEntityAligment(entity, newFaction, map, true)
-		
-	if newEntity then
-		if base and base.factionsTotal then 	
-			local factionsTotal = base.factionsTotal[2]	
-			local newCnt = 0
-			if newEntity.type =="unit-spawner" then
-				newCnt = 1
-			end	
-			if oldCnt > 0 then
-				factionsTotal[oldFaction] = (factionsTotal[oldFaction] or 0) - oldCnt
-			end	
-			if newCnt > 0 then
-				factionsTotal[newFaction] = (factionsTotal[newFaction] or 0) - newCnt
-			end	
-			base.factionsTotal[1] = base.factionsTotal[1] + newCnt - oldCnt 
-			if oldCnt>0  or newCnt>0 then
-				calculateDynamicRates(dynamicRates, factionsTotal)
-			end	
-		end	
-		return newEntity
-	end	
-    return nil
+    if not newFaction or oldFaction == newFaction then return nil end
+    -- One success ends this pass. The next consumer rebuilds invalidated totals once.
+    return baseUtils.changeEntityAligment(entity, newFaction, map, true)
 end
 
 local function updateBaseStats(base)
@@ -1121,11 +1043,8 @@ local function updateBaseStats(base)
 		return false
 	end	
 	
-	-- base.factionsTotal = {totalCount, factionsTotal}
-	
-	updateBaseFactionsTotal(base)
-	local dynamicRates = baseUtils.getDynamicRates(base)	-- => {totalRate=N, totalDynamicRate=N, changesCnt=N, obsoleteCnt=N, dynamicRatesTable=Table)
-			
+    local dynamicRates = baseUtils.getDynamicRates(base)
+    if not dynamicRates then return end
 	base.changingEntities = false
 	-- if dynamicRates.obsoleteCnt > 0 then
 		-- base.changingEntities = true
@@ -1186,6 +1105,7 @@ local function convertAlignment(alignment, alignmentAndStep, writeToalignment)
 end
 
 function baseUtils.chunkCanGrow(map, chunk)
+    if chunk.noGrowthSource or not chunkQueue.isLive(map, chunk) then return false end
 	if chunk.growFails and (chunk.growFails > 5) then
 		return false
 	end
@@ -1205,7 +1125,7 @@ function baseUtils.processBase(chunk, map, tick, base)
 	if not tick then
         return
     end
-	if not chunk then
+    if not chunk or base.mapGeneration ~= map.baseGeneration or getChunkBase(map, chunk) ~= base then
         return
     end
 	if not base.thisIsRampantEnemy then		
@@ -1240,6 +1160,7 @@ function baseUtils.processBase(chunk, map, tick, base)
 	end
 	
 	updateBaseStats(base)
+    if universe.colonyOrders then colonyLife.visit(map,base,chunk,tick) end
 	------- growing
 	local baseCanGrow = false
 	if base.forcedGrowthTick and (base.forcedGrowthTick > tick) then
@@ -1253,6 +1174,7 @@ function baseUtils.processBase(chunk, map, tick, base)
 					baseCanGrow = baseCanGrow or baseUtils.chunkCanGrow(map, chunk)
 				end
 				chunksCount = chunksCount + 1
+                if chunksCount > 5 then break end
 			end
 		else
 			for chunk, _ in pairs(base.chunks) do
@@ -1260,6 +1182,7 @@ function baseUtils.processBase(chunk, map, tick, base)
 					activeChunks = activeChunks + 1
 				end
 				chunksCount = chunksCount + 1
+                if chunksCount > 5 then break end
 			end
 			if (activeChunks > 0) and (chunksCount <= 5) then
 				for chunk, _ in pairs(base.chunks) do
@@ -1294,9 +1217,11 @@ function baseUtils.processBase(chunk, map, tick, base)
 		if base.newAlignmentAndSteps[1] == 0 then base.newAlignmentAndSteps = nil end 
 	end
 	if (universe.evolveTick <=tick) and (not base.changingEntities) and (not base.newAlignmentAndSteps) and ((base.evolveTick or 0) <= tick) then
-        local entities = surface.find_entities_filtered(universe.filteredEntitiesPointQueryLimited)
-        if #entities ~= 0 then
-            local entity = entities[1]
+        local query = universe.filteredEntitiesPointQueryLimited
+        query.position.x, query.position.y = chunk.x + CHUNK_SIZE / 2, chunk.y + CHUNK_SIZE / 2
+        local entity = surface.find_entities_filtered(query)[1]
+        if entity and entity.valid and not foreignEnemies.isForeign(entity.name)
+                and getChunkByPosition(map, entity.position) == chunk then
             local cost = universe.costLookup[entity.name]
 			if cost then
 				local newEntity = baseUtils.evolveEntity(entity, map)
@@ -1311,13 +1236,8 @@ function baseUtils.processBase(chunk, map, tick, base)
     base.tick = tick
 end
 
-function baseUtils.createBase(map, chunk, tick, thisIsRampantEnemy)
-	if not tick then
-        return nil
-    end
-	if not chunk then
-        return nil
-    end
+function baseUtils.createBase(map, chunk, tick, thisIsRampantEnemy, preparing)
+    if not tick or not chunkPropertyUtils.canAssign(map, chunk, preparing) then return nil end
 		
 	local universe = map.universe
     local x = chunk.x
@@ -1376,18 +1296,39 @@ function baseUtils.createBase(map, chunk, tick, thisIsRampantEnemy)
         points = 0,
 		thisIsRampantEnemy = thisIsRampantEnemy,
 		mapIndex = map.surface.index,
+		mapGeneration = map.baseGeneration,
 		chunks = {},
 		basesToGrow = {},
 		geneRandomizer = game.create_random_generator(geneSeed),
         id = universe.baseId
-		, chunkFactions = {}, factionsTotal = nil, changingEntities = false, tier = tier, tierHandicap = tierHandicap, newAlignmentAndSteps = nil 
+		, chunkFactions = {}, countsByCentre = true, factionsTotal = nil, changingEntities = false, tier = tier, tierHandicap = tierHandicap, newAlignmentAndSteps = nil
     }
+    if not setChunkBase(map, chunk, base, preparing, base) then return nil end
     universe.baseId = universe.baseId + 1
-
-    setChunkBase(map, chunk, base)
-
     universe.bases[base.id] = base
     return base
+end
+
+-- All three discovery paths make exactly one choice. An existing base joins
+-- a build only at registration, after any replacement of the actual entity.
+function baseUtils.resolveBase(map, chunk, tick, origin, factions, preparing)
+    if not chunkPropertyUtils.canAssign(map, chunk, preparing) then return end
+    local base = baseUtils.findNearbyBase(map, chunk, constants.MAXIMUM_BASE_RADIUS, constants.BASE_CHANGING_CHANCE)
+    if base then
+        if origin == "build" then return base end
+        return setChunkBase(map, chunk, base, preparing)
+    end
+    local rampant
+    if origin == "scan" then
+        rampant = factions ~= nil or chunkPropertyUtils.thisIsNewEnemyPosition(map.universe, chunk.x, chunk.y)
+    else
+        rampant = map.hasNonmoddedBiters and chunkPropertyUtils.thisIsNewEnemyPosition(map.universe, chunk.x, chunk.y)
+    end
+    local created = baseUtils.createBase(map, chunk, tick, rampant, preparing)
+    if created and rampant and origin=='build' and colonyLife.enabled(map) then
+        created.offshootEpoch=map.universe.colonyEpoch
+    end
+    return created
 end
 
 function baseUtils.findNewBaseAligment(map, chunk)
@@ -1580,17 +1521,40 @@ function baseUtils.setRandomBaseToMutate(universe)
 		return
 	end
 	
-	local basesId = {}
-	for _,base in pairs(universe.bases) do
-		if base and base.thisIsRampantEnemy and base.alignment and (base.state ~= BASE_AI_STATE_MUTATE) and (base.tier > 1) then	
-			basesId[#basesId + 1] = base.id
-		end		
-	end
-	if #basesId == 0 then
-		return
-	end
-	local base = universe.bases[basesId[mRandom(1, #basesId)]]
-	base.state = BASE_AI_STATE_MUTATE
+    local basesId,open={},{}
+    local active=aiBrain.active(universe)
+    local tick,priority,pressure=game.tick,nil,0
+    for _,base in pairs(universe.bases) do
+        if base and base.thisIsRampantEnemy and base.alignment and base.state~=BASE_AI_STATE_MUTATE and base.tier>1 then
+            basesId[#basesId+1]=base.id
+            if active and base.damageAt and (base.dmgTotal or 0)>=40 then
+                local map=universe.maps[base.mapIndex]
+                local score=aiBrain.mutationPressure(map,base,tick,pressure)
+                if score>pressure then
+                    if open[map]==nil then open[map]=map.surface.valid and not aiBrain.field.breachTruce(map,tick) end
+                    if open[map] then priority,pressure=base,score end
+                end
+            end
+        end
+    end
+    local n=#basesId
+    if n==0 then return end
+    -- Keep one roll and one slot per clock. Half the draw remains fully
+    -- random even under pressure. No surface-wide fallback can win priority.
+    local roll=mRandom(1,priority and 2*n or n)
+    local base=roll>n and priority or universe.bases[basesId[roll]]
+    if base==priority then base.responsePeriod=base.damageAt end
+    base.state=BASE_AI_STATE_MUTATE
+end
+
+function baseUtils.currentLowering(universe, base)
+    if not (tierByEvolutionOnly and universe.NEW_ENEMIES and base and base.thisIsRampantEnemy
+            and base.tier and base.alignment and universe.evolutionTableAlignment) then return nil end
+    -- Rare retry only: even the same tier can have new rules after a configuration change.
+    local allowed = {}
+    for _, row in pairs(universe.evolutionTableAlignment[base.tier] or {}) do allowed[row[2]] = true end
+    for faction in pairs(base.alignment) do if not allowed[faction] then return nil end end
+    return allowed
 end
 
 -- Paranoidal: with "rampantFixed--tierByEvolutionOnly" a base above the tier it would get now without the game time
@@ -1610,7 +1574,7 @@ function baseUtils.lowerTiersToEvolution(universe)
 	local replaced = 0
 	for _, base in pairs(universe.bases) do
 		local map = universe.maps[base.mapIndex]
-		if map and map.surface and map.surface.valid and base.thisIsRampantEnemy and base.alignment and base.tier then
+		if map and base.mapGeneration == map.baseGeneration and map.surface and map.surface.valid and base.thisIsRampantEnemy and base.alignment and base.tier then
 			local surface = map.surface
 			local distanceIndex = mMin(1, euclideanDistancePoints(base.x, base.y, 0, 0) * BASE_DISTANCE_TO_EVO_INDEX)
 			local evo = game.forces.enemy.get_evolution_factor(surface)
@@ -1645,6 +1609,8 @@ function baseUtils.lowerTiersToEvolution(universe)
 					base.state = BASE_AI_STATE_ACTIVE
 				end
 				for chunk in pairs(base.chunks) do
+                    if chunkQueue.isLive(map, chunk) and getChunkBase(map, chunk) == base then
+                    chunk.retryLowering = nil
 					area[1][1] = chunk.x
 					area[1][2] = chunk.y
 					area[2][1] = chunk.x + CHUNK_SIZE
@@ -1653,12 +1619,16 @@ function baseUtils.lowerTiersToEvolution(universe)
 					for i = 1, #entities do
 						local entity = entities[i]
 						local faction = entity.valid and enemyAlignmentLookup[entity.name]
-						if faction and not allowed[faction] then
-							if baseUtils.changeEntityAligment(entity, base.alignment, map, false, true) then
-								replaced = replaced + 1
-							end
-						end
-					end
+                        if faction and not allowed[faction] and getChunkByPosition(map, entity.position) == chunk then
+                            if baseUtils.changeEntityAligment(entity, base.alignment, map, false, true) then
+                                replaced = replaced + 1
+                            else
+                                -- Retry only the failed chunk on its normal background scan.
+                                chunk.retryLowering = true
+                            end
+                        end
+                    end
+                    end
 				end
 			end
 		end

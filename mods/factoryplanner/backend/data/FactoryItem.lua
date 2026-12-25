@@ -95,10 +95,12 @@ function FactoryItem:paste(object)
     if object.class == "FactoryItem" or object.class == "SimpleItem" or object.class == "Fuel" then
         local proto
         if object.class == "Fuel" then  -- need an Item prototype here, not Fuel
+            if not object:is_temperature_configured() then return false, "temperature_not_set" end
             proto = prototyper.util.find("items", object:get_name_with_temperature(), object.proto.type)
         else
             proto = object.proto
         end
+        if not proto or proto.simplified then return false, "incompatible" end
         ---@cast proto FPItemPrototype
 
         -- Avoid duplicate items, but allow pasting over the same item proto
@@ -165,6 +167,7 @@ local function unpack(packed_self)
 
     unpacked_self.definition = lib.flib.deep_copy(packed_self.definition)
     unpacked_self.active = packed_self.active
+    unpacked_self.amount = packed_self.amount or 0
 
     return unpacked_self
 end

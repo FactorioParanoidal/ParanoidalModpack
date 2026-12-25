@@ -8,7 +8,7 @@
 -- Пока в турели есть вода, scripts/fire-safety.lua держит защиту в её зоне (в ней ничего не загорается
 -- и не взрывается), а при целях в зоне стреляет струями воды: гасит огонь
 -- и кислоту на земле, рассеивает вражеские облака, снимает вредные стикеры со своих.
--- Зона = дальность и сектор attack_parameters: движок сам рисует её при установке.
+-- Движок рисует фиксированный круг защиты из radius_visualisation_specification.
 -- Параметры турелей и списки целей передаются в control через mod-data "pd-fire-safety".
 local TIERS = {
 	{
@@ -34,7 +34,7 @@ local TIERS = {
 		-- Уровень огнемётной турели; всё открыто до «Транспортировки и хранения жидкостей 2».
 		energy_required = 15,
 		ingredients = {
-			{type = "item", name = "pd-fire-safety-turret", amount = 1},
+			{type = "item", name = "pd-fire-safety-turret", amount = 2},
 			{type = "item", name = "steel-plate", amount = 25},
 			{type = "item", name = "bob-steel-gear-wheel", amount = 15},
 			{type = "item", name = "bob-steel-pipe", amount = 15},
@@ -84,7 +84,9 @@ local stream = {
 	target_initial_position_only = true,
 	initial_action = {
 		type = "direct",
-		action_delivery = {type = "instant", target_effects = {{type = "script", effect_id = "pd-fire-safety-hit"}}},
+		action_delivery = {type = "instant", target_effects = {
+			{type = "script", effect_id = "pd-fire-safety-hit", custom_event = "on_pd_fire_safety_hit"},
+		}},
 	},
 	particle = {
 		filename = "__base__/graphics/entity/acid-projectile/acid-projectile-head.png",
@@ -129,18 +131,17 @@ local CHAIN_TYPES = {"stream", "projectile", "artillery-projectile", "explosion"
 
 local function scan(roots)
 	local found = {sticker = {}, ["smoke-with-trigger"] = {}}
-	local seen_tables, seen_protos = {}, {}
+	local seen_tables, followed = {}, {}
 	local walk
 	local function follow(name)
+		-- All referenced entity classes are resolved together, including misses and cycles.
+		if followed[name] then return end
+		followed[name] = true
 		for _, kind in ipairs(CHAIN_TYPES) do
 			local proto = data.raw[kind] and data.raw[kind][name]
 			if proto then
 				if found[kind] then found[kind][name] = true end
-				local key = kind .. "/" .. name
-				if not seen_protos[key] then
-					seen_protos[key] = true
-					walk(proto)
-				end
+				walk(proto)
 			end
 		end
 	end
@@ -192,13 +193,13 @@ local function harmful(s)
 	local damage = s.damage_per_tick
 	if damage and (damage.amount or 0) > 0 then return true end
 	if s.spread_fire then return true end
-	for _, key in ipairs({"target_movement_modifier", "target_movement_modifier_from", "vehicle_speed_modifier",
-		"vehicle_speed_modifier_from"}) do
-		if s[key] and s[key] < 1 then return true end
-	end
-	for _, key in ipairs({"vehicle_friction_modifier", "vehicle_friction_modifier_from"}) do
-		if s[key] and s[key] > 1 then return true end
-	end
+	-- The base modifier supplies a missing endpoint; two explicit endpoints override it.
+	local movement = s.target_movement_modifier or 1
+	local speed = s.vehicle_speed_modifier or 1
+	local friction = s.vehicle_friction_modifier or 1
+	if math.min(s.target_movement_modifier_from or movement, s.target_movement_modifier_to or movement) < 1 then return true end
+	if math.min(s.vehicle_speed_modifier_from or speed, s.vehicle_speed_modifier_to or speed) < 1 then return true end
+	if math.max(s.vehicle_friction_modifier_from or friction, s.vehicle_friction_modifier_to or friction) > 1 then return true end
 	return false
 end
 
@@ -294,6 +295,7 @@ data:extend(gun_prototypes)
 
 data:extend({
 	{type = "trigger-target-type", name = "pd-fire-safety-no-target"},
+	{type = "custom-event", name = "on_pd_fire_safety_hit"},
 	stream,
 	steam,
 	sound("pd-fire-safety-activate", "flamethrower-turret-activate", 4, 0.3),
@@ -337,9 +339,14 @@ for index, tier in ipairs(TIERS) do
 	-- Тип цели, которого нет ни у кого: сам движок турелью никогда не стреляет, струи создаёт скрипт.
 	turret.attack_target_mask = {"pd-fire-safety-no-target"}
 	turret.prepare_range = tier.range + PREPARE_MARGIN
-	turret.radius_visualisation_specification = nil
-	turret.attack_parameters.range = tier.range
-	turret.attack_parameters.min_range = MIN_RANGE
+	-- Show the scripted protection zone, not the dormant weapon's quality-scaled attack range.
+	turret.radius_visualisation_specification = {
+		distance = tier.range,
+		sprite = {filename = "__paranoidal-flammable-fluids__/graphics/fire-safety-radius.png",
+			size = 512, scale = 1 / 16, priority = "medium"},
+	}
+	turret.attack_parameters.range = 0
+	turret.attack_parameters.min_range = 0
 	turret.attack_parameters.turn_range = tier.turn_range
 	turret.attack_parameters.fluids = {{type = "water"}}
 	turret.attack_parameters.ammo_type = {

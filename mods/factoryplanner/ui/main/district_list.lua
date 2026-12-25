@@ -132,6 +132,7 @@ listeners.gui = {
             handler = function(player, tags, _)
                 ---@cast tags SelectDistrictTags
                 local selected_district = OBJECT_INDEX[tags.district_id]  ---@as District
+                if not selected_district or selected_district.parent ~= lib.globals.player_table(player).realm then return end
                 lib.context.set(player, selected_district)
                 lib.gui.run_refresh(player, "all")
             end
@@ -142,7 +143,9 @@ listeners.gui = {
                 ---@cast tags SelectDistrictTags
                 local factory = lib.gui.held_object(player, "factory_list")  ---@as Factory?
                 local district = OBJECT_INDEX[tags.district_id]  ---@as District
-                if not factory or factory.archived or factory.parent == district then return end
+                if not factory or factory.archived or not factory.parent or not district or factory.parent == district
+                        or district.parent ~= lib.globals.player_table(player).realm
+                        or factory.parent.parent ~= district.parent then return end
 
                 local adjacent_factory = lib.context.remove(player, factory)
                 if lib.context.get(player, "Factory") == factory then
@@ -189,10 +192,12 @@ listeners.game = {
             if effect.type == "mining-drill-productivity-bonus"
                     or effect.type == "change-recipe-productivity" then
                 local offset = 1
-                for _, player in pairs(game.players) do
-                    local realm = lib.globals.player_table(player).realm
-                    realm:schedule_solver_updates(game.tick + offset, player)
-                    offset = offset + 2
+                for _, player in pairs(event.research.force.players) do
+                    local state = storage.players[player.index]
+                    if state and state.realm then
+                        state.realm:schedule_solver_updates(game.tick + offset, player)
+                        offset = offset + 2
+                    end
                 end
                 break
             end

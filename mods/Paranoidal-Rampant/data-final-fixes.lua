@@ -1,38 +1,6 @@
 local vanillaBuildings = require("prototypes/buildings/UpdatesVanilla")
 local immunityUpdates = require("prototypes/utils/UpdateImmunities")	
 
-
--- if settings.startup["rampantFixed--removeBloodParticles"].value then
-    -- local explosions = data.raw["explosion"]
-
-    -- for k,v in pairs(explosions) do
-        -- if string.find(k, "blood") then
-            -- v["created_effect"] = nil
-        -- end
-    -- end
--- end
-
---------- assign flying_layer to projectiles
-local function table_contains(table, check)
-  for k,v in pairs(table) do if v == check then return true end end
-  return false
-end
-
--- local collision_mask_util_extended = require("collision-mask-util-extended/data/collision-mask-util-extended")		
--- flying_layer = collision_mask_util_extended.get_make_named_collision_mask("flying-layer")
-
--- for _, prototype in pairs(data.raw.projectile) do	
-	-- if prototype.collision_box then
-		-- if not prototype.hit_collision_mask then
-			-- prototype.hit_collision_mask = collision_mask_util_extended.get_default_hit_mask("projectile")
-		-- else
-			-- if not table_contains(prototype.hit_collision_mask, flying_layer) then
-			  -- table.insert(prototype.hit_collision_mask, flying_layer)
-			-- end		
-		-- end
-	-- end	
--- end
-
 if settings.startup["rampantFixed--newEnemies"].value then
 	if data.raw["damage-type"]["bob-plasma"] then
 		immunityUpdates.setPlasmaImmunities()
@@ -109,30 +77,48 @@ if settings.startup["rampantFixed--fireSafety-flamethrower"].value then
 	
 end
 
+local function rebalanceFlamethrowerTurret()
+    local raw = data.raw
+    local turrets = raw["fluid-turret"]
+    local turret = turrets and turrets["flamethrower-turret"]
+    local attack = turret and turret.attack_parameters
+    local ammoAction = attack and attack.ammo_type and attack.ammo_type.action
+    local delivery = ammoAction and ammoAction.action_delivery
+    if not (delivery and delivery.type == "stream") then return end
+
+    local fire = raw.fire and raw.fire["fire-flame"]
+    local stream = raw.stream and raw.stream["flamethrower-fire-stream"]
+    local actions = stream and stream.action
+    local impact = actions and actions[1] and actions[1].action_delivery
+    local ground = actions and actions[2] and actions[2].action_delivery
+    local damage = impact and impact.target_effects and impact.target_effects[2]
+    local flame = ground and ground.target_effects and ground.target_effects[1]
+    -- Skip the vanilla rebalance if a mod replaced or removed any of its inputs.
+    if not (fire and damage and damage.type == "damage" and damage.damage and flame and flame.type == "create-fire") then return end
+
+    local shortFire = table.deepcopy(fire)
+    shortFire.name = "fire-flame-shortlife-rampant"
+    shortFire.maximum_damage_multiplier = 7
+    shortFire.damage_multiplier_increase_per_added_fuel = 3
+    shortFire.damage_multiplier_decrease_per_tick = 0.01
+    shortFire.lifetime_increase_by = 150
+    shortFire.maximum_lifetime = 300
+    shortFire.lifetime_increase_cooldown = 12
+
+    local shortStream = table.deepcopy(stream)
+    shortStream.name = "flamethrower-fire-stream2"
+    shortStream.action[1].action_delivery.target_effects[2].damage.amount = 4
+    shortStream.action[2].action_delivery.target_effects[1].entity_name = shortFire.name
+    data:extend({shortFire, shortStream})
+
+    attack.cooldown = 12
+    attack.fluid_consumption = 0.6
+    attack.gun_barrel_length = 0.6
+    delivery.stream = shortStream.name
+end
+
 if settings.startup["rampantFixed--flamethrowerTurretsRebalance"].value then
-    local fireFlameShortLife = table.deepcopy(data.raw["fire"]["fire-flame"])
-	fireFlameShortLife.name = "fire-flame-shortlife-rampant"
-	fireFlameShortLife.maximum_damage_multiplier = 7
-	fireFlameShortLife.damage_multiplier_increase_per_added_fuel = 3
-	fireFlameShortLife.damage_multiplier_decrease_per_tick = 0.01
-	fireFlameShortLife.lifetime_increase_by = 150
-	fireFlameShortLife.maximum_lifetime = 300
-	fireFlameShortLife.lifetime_increase_cooldown = 12,
-	data:extend({fireFlameShortLife})
-		
-    local flamethrowerStream2 = table.deepcopy(data.raw["stream"]["flamethrower-fire-stream"])
-    local flamethrowerTurret = data.raw["fluid-turret"]["flamethrower-turret"]
-	
-	flamethrowerStream2.name = "flamethrower-fire-stream2"
-	flamethrowerStream2.action[1].action_delivery.target_effects[2].damage.amount = 4
-	flamethrowerStream2.action[2].action_delivery.target_effects[1].entity_name = "fire-flame-shortlife-rampant"
-	data:extend({flamethrowerStream2})
-		
-	flamethrowerTurret.attack_parameters.cooldown = 12
-	flamethrowerTurret.attack_parameters.fluid_consumption = 0.6
-	flamethrowerTurret.attack_parameters.ammo_type.action.action_delivery.stream = "flamethrower-fire-stream2"
-	flamethrowerTurret.attack_parameters.gun_barrel_length = 0.6	
-	
+    rebalanceFlamethrowerTurret()
 end
 	-- -- debug
 	
@@ -165,10 +151,14 @@ for k, unit in pairs(data.raw["unit"]) do
             }
         end
 
-        unit.ai_settings = {
-            destroy_when_commands_fail = false,
-            allow_try_return_to_spawner = true
-        }
+        -- Other mods can opt their units out of attacks or provide extra AI flags.
+        local ai = unit.ai_settings
+        if not ai or ai.destroy_when_commands_fail ~= false or ai.allow_try_return_to_spawner ~= true then
+            ai = ai and table.deepcopy(ai) or {}
+            ai.destroy_when_commands_fail = false
+            ai.allow_try_return_to_spawner = true
+            unit.ai_settings = ai
+        end
     end
 end
 

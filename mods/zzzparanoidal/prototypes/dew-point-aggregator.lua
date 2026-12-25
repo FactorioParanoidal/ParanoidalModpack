@@ -14,6 +14,10 @@ local function pipe_connections()
 	return connections
 end
 
+-- Solid front bracket between the outputs; the eight water ports are untouched.
+local connector = circuit_connector_definitions.create_single(universal_connector_template,
+	{variation = 26, main_offset = util.by_pixel(0, 57), shadow_offset = util.by_pixel(4, 60)})
+
 data:extend({
 	{
 		type = "recipe-category",
@@ -22,6 +26,8 @@ data:extend({
 	{
 		type = "assembling-machine",
 		name = "dpa",
+		circuit_connector = {connector, connector, connector, connector},
+		circuit_wire_max_distance = default_circuit_wire_max_distance,
 		icon = GRAPHICS .. "dpa-entity-icon.png",
 		icon_size = 128,
 		flags = { "placeable-neutral", "placeable-player", "player-creation" },

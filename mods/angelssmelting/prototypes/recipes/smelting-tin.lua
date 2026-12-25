@@ -175,7 +175,7 @@ data:extend({
     },
     results = {
       { type = "item", name = "angels-roll-tin", amount = 4 },
-      { type = "fluid", name = "angels-liquid-coolant-used", amount = 40, temperature = 300 },
+      { type = "fluid", name = "angels-liquid-coolant-used", amount = 40, temperature = 200 },
     },
     main_product = "angels-roll-tin",
     icons = angelsmods.functions.add_number_icon_layer(
@@ -290,7 +290,7 @@ data:extend({
     name = "angels-wire-tin",
     localised_name = { "item-name.angels-wire-tin" },
     subgroup = "angels-tin-casting",
-    order = "m",
+    order = "j[angels-wire-tin]-a",
     enabled = false,
     categories = {"crafting"},
     energy_required = 0.5,
@@ -308,7 +308,6 @@ data:extend({
       { -10, -10 },
       0.4375
     ),
-    order = "j[angels-wire-tin]-a",
   },
   {
     type = "recipe",

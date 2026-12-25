@@ -1,16 +1,19 @@
---when satellite tracking tech is researched the mod's payloads get added to the UI for payloads launched
-
-script.on_event(defines.events.on_research_finished, function(event)
-    if event.research.name == 'satellite-tracking' then
-        if not remote.interfaces["silo_script"] or not remote.interfaces["silo_script"]["add_tracked_item"] then return end
-         remote.call("silo_script", "add_tracked_item", "advanced-probe")
-         remote.call("silo_script", "add_tracked_item", "space-lab")
-         remote.call("silo_script", "add_tracked_item", "space-telescope")
-         remote.call("silo_script", "add_tracked_item", "space-shuttle")
-         remote.call("silo_script", "add_tracked_item", "spy-shuttle")
-         remote.call("silo_script", "add_tracked_item", "mining-shuttle")
-         remote.call("silo_script", "add_tracked_item", "orbital-solar-collector")
-         remote.call("silo_script", "add_tracked_item", "observation-satellite")
-         remote.call("silo_script", "add_tracked_item", "fabricator-shuttle")
-    end
-end)
+-- Factorio 2.1 freeplay no longer offers the old tracked-items interface.
+-- Keep this bridge for scenarios that still expose it, without emulating a
+-- second victory or counting launch orders as successful deliveries.
+local payloads = {
+    'advanced-probe', 'space-lab', 'space-telescope', 'space-shuttle', 'spy-shuttle',
+    'mining-shuttle', 'orbital-solar-collector', 'observation-satellite', 'fabricator-shuttle',
+}
+local tracking = prototypes.technology['satellite-tracking']
+if tracking and not tracking.hidden then
+    script.on_event(defines.events.on_research_finished, function(event)
+        if event.research.name ~= 'satellite-tracking' then return end
+        local api = remote.interfaces.silo_script
+        if not (api and api.add_tracked_item) then return end
+        for _, name in ipairs(payloads) do
+            local item = prototypes.item[name]
+            if item and not item.hidden then remote.call('silo_script', 'add_tracked_item', name) end
+        end
+    end)
+end

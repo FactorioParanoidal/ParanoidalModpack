@@ -165,18 +165,9 @@ data.raw.technology["factory-upgrade-greenhouse"].unit = {
     time = 60
 }
 
-data.raw["storage-tank"]["factory-1"].surface_conditions = {{
-    property = "gravity",
-    min = 0.1
-}}
-data.raw["storage-tank"]["factory-2"].surface_conditions = {{
-    property = "gravity",
-    min = 0.1
-}}
-data.raw["storage-tank"]["factory-3"].surface_conditions = {{
-    property = "gravity",
-    min = 0.1
-}}
+for tier = 1, 4 do
+    data.raw["storage-tank"]["factory-" .. tier].surface_conditions = {{property = "gravity", min = 0.1}}
+end
 data.raw["electric-pole"]["factory-circuit-connector"].surface_conditions = {{
     property = "gravity",
     min = 0.1

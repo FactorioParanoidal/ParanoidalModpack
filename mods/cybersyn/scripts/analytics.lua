@@ -312,8 +312,7 @@ end
 ---@param train_id uint
 ---@param item_hash string
 ---@param fulfillment_time uint?
----@param r_station_id uint? Requester station ID (to clear active failure)
-function analytics.record_delivery_start(map_data, train_id, item_hash, fulfillment_time, r_station_id)
+function analytics.record_delivery_start(map_data, train_id, item_hash, fulfillment_time)
 	if not analytics.is_enabled() then return end
 	if not map_data.analytics then return end
 
@@ -330,21 +329,18 @@ function analytics.record_delivery_start(map_data, train_id, item_hash, fulfillm
 		arrive_r_tick = nil,
 	}
 
-	-- Clear any active failure for this item+station since delivery is now in progress
-	if r_station_id then
-		analytics.clear_active_failure(map_data, r_station_id, item_hash)
-	end
 end
 
 ---Record delivery completion for time tracking
 ---@param map_data MapData
 ---@param train_id uint
 function analytics.record_delivery_complete(map_data, train_id)
-	if not analytics.is_enabled() then return end
 	local data = map_data.analytics
 	if not data then return end
 	local phases = data.delivery_phases and data.delivery_phases[train_id]
 	if not phases then return end
+	data.delivery_phases[train_id] = nil
+	if not analytics.is_enabled() then return end
 	local item_hash = phases.item_hash
 
 	if not data.completed_deliveries then data.completed_deliveries = {} end
@@ -374,7 +370,6 @@ function analytics.record_delivery_complete(map_data, train_id)
 		table.remove(completed_list, 1)
 	end
 
-	data.delivery_phases[train_id] = nil
 end
 
 ---Record train arriving at provider
@@ -486,6 +481,16 @@ function analytics.clear_active_failure(map_data, r_station_id, item_hash)
 	data.active_failures[key] = nil
 end
 
+--- A removed requester cannot have active failures. No scan on the hot polling path or in saves without analytics.
+function analytics.station_removed(map_data, id)
+	local failures = map_data.analytics and map_data.analytics.active_failures
+	if failures then
+		for key, failure in pairs(failures) do
+			if failure.r_station_id == id then failures[key] = nil end
+		end
+	end
+end
+
 ---Get active failures for display, filtering out stale ones
 ---@param map_data MapData
 ---@param oldest_tick number Only used for stale check reference, not filtering (active failures always shown)
@@ -500,8 +505,10 @@ function analytics.get_active_failures(map_data, oldest_tick)
 	local stale_keys = {}
 
 	for key, failure in pairs(data.active_failures) do
-		-- Check if stale (not updated recently) - consider resolved
-		if (current_tick - failure.last_tick) > FAILURE_STALE_TICKS then
+		-- Older saves can still hold a row after the poll cleared its wait or the requester left the network.
+		local station = map_data.stations[failure.r_station_id]
+		local waits = station and station.request_start_ticks
+		if not (waits and waits[failure.item_hash]) or (current_tick - failure.last_tick) > FAILURE_STALE_TICKS then
 			stale_keys[#stale_keys + 1] = key
 		else
 			-- Active failure - always show regardless of time range filter

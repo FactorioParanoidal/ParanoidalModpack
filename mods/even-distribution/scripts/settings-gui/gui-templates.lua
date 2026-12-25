@@ -1,7 +1,6 @@
 -- GUI templates for the Even Distribution settings
 
 local this = {templates = {}}
-local util = scripts.util
 local config = require("config")
 local gui = scripts["gui-tools"]
 local protocache = require("scripts.protocache")
@@ -60,19 +59,18 @@ local function updateLimiter(flow, profiles, action) -- switch to next type
 		if action == "enable" then enabled = flow[name.."_checkbox"].state end
 	end
 
-	-- clamp value to bounds
-	local decimal = (profile.step < 1)
+	-- Text may exceed the slider range, but inventory counts are uint32.
+	if not value or value ~= value or value == math.huge then return end
+	local decimal = profile.step < 1
 	if not decimal then value = math.floor(value) end
-	-- if value > profile.max then value = profile.max end
-	if value < profile.min then value = profile.min end
+	value = math.max(profile.min, math.min(value, 4294967295))
 	
 	-- update GUI
 	flow[name.."_textfield"].allow_decimal = decimal
 	flow[name.."_slider"].set_slider_minimum_maximum(profile.min, profile.max)
 	flow[name.."_slider"].set_slider_value_step(profile.step)
 	
-	flow[name.."_slider"].slider_value = 0
-	flow[name.."_slider"].slider_value = math.max(math.min(value, profile.max), profile.min)
+	flow[name.."_slider"].slider_value = math.min(value, profile.max)
 	flow[name.."_type"].caption        = {profiles.typeLocale.."."..type}
 	if action ~= "text" then 
 		flow[name.."_textfield"].text  = tostring(value) 
@@ -103,10 +101,35 @@ local function updateIgnoredEntities(self)
 	for __,child in pairs(self.children) do gui.forgetElement(child) end
 	self.clear()
 		
+	local names = {}
 	for name in pairs(player:setting("ignoredEntities")) do
+		if prototypes.entity[name] then names[#names+1] = name end
+	end
+	table.sort(names)
+	for _, name in ipairs(names) do
 		gui.create(player, this.templates.ignoredEntityChooser, { name = name }, self)
 	end
 	gui.create(player, this.templates.ignoredEntityChooser, {}, self)
+end
+
+local function configureRange(slider)
+	local max = settings.global["global-max-inventory-cleanup-range"].value
+	-- Zero disables the range without passing a degenerate interval to the GUI.
+	slider.set_slider_minimum_maximum(0, math.max(1, math.min(100, max)))
+	slider.enabled = max > 0
+	return max
+end
+
+local function setDelay(field, confirm)
+	local player = _(field.gui.player)
+	local value = tonumber(field.text)
+	if value and value >= 0 and value < math.huge then
+		value = math.min(value, 4294967295 / 60)
+		field.parent.delay_slider.slider_value = math.min(value, 5)
+		player:changeSetting("distributionDelay", value)
+	end
+	-- Do not remove the decimal separator while the player is still typing.
+	if confirm then field.text = tostring(player:setting("distributionDelay")) end
 end
 
 this.templates.settingsWindow = {
@@ -133,7 +156,7 @@ this.templates.settingsWindow = {
 					type = "label",
 					name = "frame_caption",
 					style = "frame_title",
-					caption = "Равномерное распределение",
+					caption = {"settings-gui.window-title"},
 				},
 				{
 					type = "empty-widget",
@@ -805,22 +828,12 @@ this.templates.settingsWindow = {
 											value_step = 0.1,
 											onCreated = function(self)
 												local player = _(self.gui.player)
-												self.slider_value = player:setting("distributionDelay")
+												self.slider_value = math.min(5, player:setting("distributionDelay"))
 											end,
 											onChanged = function(self, event)
 												local player = _(self.gui.player)
-												local value = self.slider_value
-
-												if type(value) == "number" then
-													-- clamp value to bounds
-													-- if value > 5 then value = 5 end
-													if value < 0 then value = 0 end
-
-													self.slider_value = value
-													self.parent.delay_textfield.text = tostring(value)
-
-													player:changeSetting("distributionDelay", value)
-												end
+												self.parent.delay_textfield.text = tostring(self.slider_value)
+												player:changeSetting("distributionDelay", self.slider_value)
 											end,
 										},
 										{
@@ -838,27 +851,14 @@ this.templates.settingsWindow = {
 												local player = _(self.gui.player)
 												self.text = tostring(player:setting("distributionDelay"))
 											end,
-											onChanged = function(self, event)
-												local player = _(self.gui.player)
-												local value = tonumber(self.text)
-
-												if type(value) == "number" then
-													-- clamp value to bounds
-													-- if value > 5 then value = 5 end
-													if value < 0 then value = 0 end
-
-													self.text = tostring(value)
-													self.parent.delay_slider.slider_value = value
-
-													player:changeSetting("distributionDelay", value)
-												end
-											end,
+											onChanged = function(self) setDelay(self, false) end,
+											onConfirmed = function(self) setDelay(self, true) end,
 										},
 										{
 											type = "button",
 											name = "delay_type",
 											enabled = false,
-											caption = "с",
+											caption = {"settings-gui.seconds"},
 											style = {
 												padding = 0,
 												width = 56, -- 38,
@@ -893,14 +893,13 @@ this.templates.settingsWindow = {
 											value_step = 1,
 											onCreated = function(self)
 												local player = _(self.gui.player)
-												self.set_slider_minimum_maximum(0, math.min(100, settings.global["global-max-inventory-cleanup-range"].value))
-												self.slider_value = player:setting("cleanupDropRange")
+												local max = configureRange(self)
+												self.slider_value = math.min(100, max, player:setting("cleanupDropRange"))
 											end,
 											onChanged = function(self, event)
 												local player = _(self.gui.player)
 												local value = self.slider_value
-												local max = settings.global["global-max-inventory-cleanup-range"].value
-												self.set_slider_minimum_maximum(0, math.min(100, settings.global["global-max-inventory-cleanup-range"].value))
+												local max = configureRange(self)
 												
 												if type(value) == "number" then
 													-- clamp value to bounds
@@ -928,7 +927,9 @@ this.templates.settingsWindow = {
 											lose_focus_on_confirm = true,
 											onCreated = function(self)
 												local player = _(self.gui.player)
-												self.text = tostring(player:setting("cleanupDropRange"))
+												local max = settings.global["global-max-inventory-cleanup-range"].value
+												self.enabled = max > 0
+												self.text = tostring(math.min(max, player:setting("cleanupDropRange")))
 											end,
 											onChanged = function(self, event)
 												local player = _(self.gui.player)
@@ -942,7 +943,7 @@ this.templates.settingsWindow = {
 													if value < 0 then value = 0 end
 
 													self.text = tostring(value)
-													self.parent.range_slider.slider_value = value
+													self.parent.range_slider.slider_value = math.min(value, 100)
 
 													player:changeSetting("cleanupDropRange", value)
 												end
@@ -952,7 +953,7 @@ this.templates.settingsWindow = {
 											type = "button",
 											name = "range_type",
 											enabled = false,
-											caption = "клеток",
+											caption = {"settings-gui.tiles"},
 											style = {
 												padding = 0,
 												width = 56, -- 38,

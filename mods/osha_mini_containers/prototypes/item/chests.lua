@@ -1,120 +1,74 @@
+local variants = require('prototypes.item.variants')
+local subgroup = 'mini-containers'
+data:extend({{type = 'item-subgroup', name = subgroup, group = 'logistics', order = 'a9[container-1]'}})
 
-local chests = { 
-    { 
-        name = 'steel-chest',
-        technology = {'steel-processing'},
-        entity_type = 'container',
-        order = "a",
-        ingredients = {
-            {type="item", name="steel-plate", amount=2},
-        },
-        copy_from = 'steel-chest'
-    },
-    { 
-        name = 'logistic-chest-passive-provider',
-        technology = {'construction-robotics', 'logistic-robotics'},
-        entity_type = 'logistic-container',
-        order = "b",
-        ingredients = {
-            {type="item", name="mini-steel-chest", amount=1},
-            {type="item", name="electronic-circuit", amount=3},
-            {type="item", name="advanced-circuit", amount=1}
-        },
-        copy_from = 'passive-provider-chest'
-    },
-    { 
-        name = 'logistic-chest-storage',
-        technology = {'construction-robotics', 'logistic-robotics'}, 
-        entity_type = 'logistic-container',
-        order = "d",
-        ingredients = {
-            {type="item", name="mini-steel-chest", amount=1},
-            {type="item", name="electronic-circuit", amount=3},
-            {type="item", name="advanced-circuit", amount=1}
-        },
-        copy_from = 'storage-chest'
-    },
-    { 
-        name = 'logistic-chest-active-provider',
-        technology = {'logistic-system'},
-        entity_type = 'logistic-container',
-        order = "c",
-        ingredients = {
-            {type="item", name="mini-steel-chest", amount=1},
-            {type="item", name="electronic-circuit", amount=3},
-            {type="item", name="advanced-circuit", amount=1}
-        },
-        copy_from = 'active-provider-chest'
-    },
-    {   
-        name = 'logistic-chest-buffer',
-        technology = {'logistic-system'},
-        entity_type = 'logistic-container',
-        order = "e",
-        ingredients = {
-            {type="item", name="mini-steel-chest", amount=1},
-            {type="item", name="electronic-circuit", amount=3},
-            {type="item", name="advanced-circuit", amount=1}
-        },
-        copy_from = 'buffer-chest'
-    },
-    { 
-        name = 'logistic-chest-requester',
-        technology = {'logistic-system'},
-        entity_type = 'logistic-container',
-        order = "f",
-        ingredients = {
-            {type="item", name="mini-steel-chest", amount=1},
-            {type="item", name="electronic-circuit", amount=3},
-            {type="item", name="advanced-circuit", amount=1}
-        },
-        copy_from = 'requester-chest'
-    }
-}
+local function ingredient(name, amount) return {type = 'item', name = name, amount = amount} end
+local function ingredients(logistic)
+    if not logistic then return {ingredient('steel-plate', 2)} end
+    return {ingredient('mini-steel-chest', 1), ingredient('electronic-circuit', 3), ingredient('advanced-circuit', 1)}
+end
 
-data:extend({
-    {
-    type = "item-subgroup",
-    name = "mini-containers",
-    group = "logistics",
-    order = "a9[container-1]"
-  },
-});
+local function copy(kind, spec)
+    local prototype = table.deepcopy(data.raw[kind][spec.base])
+    prototype.name = spec.id
+    -- Inherited layers take precedence over icon. Names and descriptions likewise
+    -- belong to the mini prototype, not to the full-size chest it was copied from.
+    prototype.icons, prototype.icon, prototype.icon_size = nil, spec.icon, 64
+    prototype.icon_mipmaps = nil
+    prototype.localised_name, prototype.localised_description = nil, nil
+    return prototype
+end
 
-for _, chest in pairs(chests) do
-    local newChestItem   = table.deepcopy(data.raw.item[chest.copy_from])
-    local newChestEntity = table.deepcopy(data.raw[chest.entity_type][chest.copy_from])
-    local newRecipe      = table.deepcopy(data.raw.recipe[chest.copy_from])
-
-    newChestItem.name             = "mini-" .. chest.name
-    newChestItem.subgroup         = "mini-containers"
-    newChestItem.place_result     = "mini-" .. chest.name
-    newChestItem.order            = "a[storage]-" .. chest.order .. "[" .. newChestItem.name .. "]"
-    newChestItem.icon             = "__osha_mini_containers__/graphics/icons/" .. newChestItem.name .. ".png"
-    newChestItem.icon_size        = 64
-    newChestItem.icon_mipmaps     = 4
-    newChestItem.icons            = nil
-    newRecipe.name                = "mini-" .. chest.name
-    newRecipe.results = {
-        { type="item", name="mini-" .. chest.name, amount=1 }
-    }
-    
-    newRecipe.ingredients         = chest.ingredients
-    newRecipe.icon                = "__osha_mini_containers__/graphics/icons/" .. newChestItem.name .. ".png"
-    newRecipe.icon_size           = 64
-    newRecipe.icon_mipmaps        = 4
-    newChestEntity.name           = "mini-" .. chest.name
-    newChestEntity.inventory_size = 1
-    newChestEntity.minable.result = newChestItem.name
-    newChestEntity.icon             = "__osha_mini_containers__/graphics/icons/" .. newChestItem.name .. ".png"
-    newChestEntity.icon_size        = 64
-    newChestEntity.icon_mipmaps     = 4
-
-    for _, t in pairs(chest.technology) do
-        table.insert(data.raw.technology[t].effects,{type = "unlock-recipe", recipe = newRecipe.name})    
+local function unlock(technology, name)
+    if not technology then return false end
+    local effects = technology.effects or {}
+    for _, effect in pairs(effects) do
+        if effect.type == 'unlock-recipe' and effect.recipe == name then return true end
     end
-    
-    data:extend({newChestItem});
-    data:extend({newChestEntity});
-    data:extend({newRecipe});
+    effects[#effects + 1] = {type = 'unlock-recipe', recipe = name}
+    technology.effects = effects
+    return true
+end
+
+for _, spec in ipairs(variants) do
+    local item = copy('item', spec)
+    item.place_result, item.subgroup = spec.id, subgroup
+    item.order = 'a[storage]-' .. spec.order .. '[' .. spec.id .. ']'
+    item.pictures = nil
+    local entity = copy(spec.kind, spec)
+    entity.inventory_size = 1
+    -- Preserve the owner's quality and logistic rules, including a separate trash
+    -- inventory. Do not pipette, mine or automatically upgrade into a full-size chest.
+    entity.next_upgrade = nil
+    entity.placeable_by = {item = spec.id, count = 1}
+    entity.minable = entity.minable or {mining_time = 0.2}
+    entity.minable.results = nil
+    entity.minable.result, entity.minable.count = spec.id, 1
+
+    local recipe = copy('recipe', spec)
+    recipe.results = {ingredient(spec.id, 1)}
+    recipe.main_product = spec.id
+    recipe.ingredients = ingredients(spec.mode)
+    recipe.subgroup, recipe.order = nil, nil
+    recipe.recycle_to_ingredients_of = nil
+    recipe.enabled = false
+    data:extend({item, entity, recipe})
+    local unlocked = false
+    for _, name in ipairs(spec.tech) do
+        if unlock(data.raw.technology[name], spec.id) then unlocked = true end
+    end
+    if not unlocked then
+        -- Do not grant early access if an overhaul retired both normal unlocks.
+        -- Follow the full-size chest's actual unlocks instead, if any remain.
+        for _, tech in pairs(data.raw.technology) do
+            for _, effect in pairs(tech.effects or {}) do
+                if effect.type == 'unlock-recipe' and effect.recipe == spec.base then
+                    unlock(tech, spec.id)
+                    unlocked = true
+                    break
+                end
+            end
+        end
+        if not unlocked then log('OSHA Mini Containers: no unlock for ' .. spec.id) end
+    end
 end

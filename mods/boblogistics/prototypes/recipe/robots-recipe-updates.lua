@@ -148,7 +148,6 @@ if data.raw.recipe["bob-robot-tool-construction"] then
       { type = "item", name = "bob-cobalt-steel-bearing", amount = 2 }
     )
     bobmods.lib.tech.add_prerequisite("bob-robots-1", "bob-cobalt-processing")
-    bobmods.lib.tech.add_prerequisite("bob-robots-1", "bob-cobalt-processing")
   else
     bobmods.lib.recipe.add_ingredient(
       "bob-robot-tool-construction-2",

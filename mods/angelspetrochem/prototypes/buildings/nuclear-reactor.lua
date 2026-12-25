@@ -15,6 +15,9 @@ data:extend({
   {
     type = "reactor",
     name = "angels-burner-reactor",
+    circuit_connector = circuit_connector_definitions.create_single(universal_connector_template,
+      {variation = 18, main_offset = util.by_pixel(85, 77), shadow_offset = util.by_pixel(89, 81)}),
+    circuit_wire_max_distance = 12,
     icon = "__angelspetrochemgraphics__/graphics/icons/fast-reactor-icon.png",
     icon_size = 64,
     flags = { "placeable-neutral", "player-creation" },

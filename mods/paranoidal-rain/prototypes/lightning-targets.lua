@@ -57,8 +57,10 @@ local function flagged(entity, flag)
 end
 
 local wooden = {}
-for kind, entities in pairs(data.raw) do
-  if kind ~= "tree" then
+-- Only actual entity families can be passed as a runtime search filter.
+for kind in pairs(defines.prototypes.entity) do
+  local entities = data.raw[kind]
+  if entities and kind ~= "tree" then
     for name, entity in pairs(entities) do
       if type(entity) == "table" and not vanilla[name] and type(entity.max_health) == "number" and entity.max_health > 0
           and entity.selection_box and wooden_name(name) and not flagged(entity, "not-flammable") then
@@ -85,6 +87,7 @@ local function coordinate(point, axis)
   return point[axis] or point[axis == "x" and 1 or 2]
 end
 
+local directions = { "north", "east", "south", "west" }
 local function sprite_info(sprite)
   -- returns height (tiles) and top (y offset) of the tallest non-shadow layer
   if type(sprite) ~= "table" or sprite.draw_as_shadow then return 0, nil end
@@ -100,7 +103,7 @@ local function sprite_info(sprite)
   if sprite.animation then return sprite_info(sprite.animation) end
   if sprite.north or sprite.east or sprite.south or sprite.west then
     local height, top = 0, nil
-    for _, direction in ipairs({ "north", "east", "south", "west" }) do
+    for _, direction in ipairs(directions) do
       local h, t = sprite_info(sprite[direction])
       if h > height then height = h end
       if t and (not top or t < top) then top = t end
@@ -108,17 +111,18 @@ local function sprite_info(sprite)
     return height, top
   end
   local size = sprite.size
-  local pixels = type(size) == "table" and size[2] or size or sprite.height
+  local pixels = type(size) == "table" and coordinate(size, "y") or type(size) == "number" and size or sprite.height
   if type(pixels) ~= "number" then return 0, nil end
   local scale = sprite.scale or 1
-  local shift = sprite.shift or { 0, 0 }
+  local shift_y = sprite.shift and coordinate(sprite.shift, "y") or 0
   local h = pixels * scale / 32
-  return h, coordinate(shift, "y") - pixels * scale / 64
+  return h, shift_y - h / 2
 end
 
 local tops = {}
-for kind, entities in pairs(data.raw) do
-  if BUILDING_TYPES[kind] then
+for kind in pairs(BUILDING_TYPES) do
+  local entities = data.raw[kind]
+  if entities then
     for name, entity in pairs(entities) do
       local box = entity.selection_box
       if type(entity.max_health) == "number" and entity.max_health > 0 and box then

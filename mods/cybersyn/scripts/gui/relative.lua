@@ -1480,8 +1480,10 @@ local function event_caption(ev, now, d)
 	local caption = alert and { "", short_age(now - ev.tick), "  ", alert }
 		or rtext.event_row(ev, now)
 	local hash = ev.item ~= 0 and d and d.item_hash[ev.item] or nil
-	local _, _, item_tooltip = hash and util.item_sprite_and_tooltip(hash)
-	if item_tooltip then caption = { "", caption, "  ", item_tooltip } end
+	if hash then
+		local _, _, item_tooltip = util.item_sprite_and_tooltip(hash)
+		if item_tooltip then caption = { "", caption, "  ", item_tooltip } end
+	end
 	return caption
 end
 
@@ -1967,7 +1969,9 @@ local function render_banner(state, panel)
 	banner.visible = paused
 	if paused then
 		local who = by and by > 0 and game.get_player(by)
-		banner.banner_label.caption = who and { "cybersyn-gui.dispatch-paused-by", who.name } or { "cybersyn-gui.dispatch-paused" }
+		local name = who and who.name
+		banner.banner_label.caption = name and name ~= "" and { "cybersyn-gui.dispatch-paused-by", name }
+			or { "cybersyn-gui.dispatch-paused" }
 		banner.banner_label.tooltip = { "cybersyn-gui.dispatch-paused-tooltip" }
 	end
 	-- The banner takes height from the train panel's body, which is capped to stay above the hotbar.

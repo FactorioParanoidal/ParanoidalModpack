@@ -124,19 +124,30 @@ end
 
 local function core_opts(opts)
   if not opts then return nil end
-  local out, any = {}, false
+  local out
   for k, v in pairs(opts) do
-    if not BUILDER_ONLY[k] then out[k] = v any = true end
+    if not BUILDER_ONLY[k] then
+      out = out or {}
+      out[k] = v
+    end
   end
-  return any and out or nil
+  return out
+end
+
+-- All builder grids use the same local coordinates, [-half, half).
+-- Keep numeric keys private: the exported positions remain {x=..., y=...}.
+local function cell_key(self, x, y)
+  local half = self.half
+  return (x + half) * (2 * half) + y + half + 1
 end
 
 function Builder:is_free(tx, ty, w, h)
   local half = self.half
   if tx < -half or ty < -half or tx + w > half or ty + h > half then return false end
   for x = tx, tx + w - 1 do
-    for y = ty, ty + h - 1 do
-      if self.occ[x .. "," .. y] then return false end
+    local first = cell_key(self, x, ty)
+    for i = first, first + h - 1 do
+      if self.occ[i] then return false end
     end
   end
   return true
@@ -144,25 +155,31 @@ end
 
 function Builder:mark(tx, ty, w, h)
   for x = tx, tx + w - 1 do
-    for y = ty, ty + h - 1 do self.occ[x .. "," .. y] = true end
+    local first = cell_key(self, x, ty)
+    for i = first, first + h - 1 do self.occ[i] = true end
   end
+end
+
+local function place(self, name, tx, ty, opts, w, h)
+  if not self:is_free(tx, ty, w, h) then return false end
+  self:mark(tx, ty, w, h)
+  self.entities[#self.entities + 1] = { name, { x = tx + w / 2, y = ty + h / 2 }, core_opts(opts) }
+  return true
 end
 
 ---Place an entity by its top-left tile (tx, ty). Errors when it overlaps or leaves the ruin.
 function Builder:put(name, tx, ty, opts)
   local w, h = footprint(name, opts)
-  assert(self:is_free(tx, ty, w, h), string.format("%s: %s в точке %d,%d (%dx%d) перекрывает другие объекты или выходит за границы", self.name, tostring(type(name) == "table" and name.list and name.list[1] or name), tx, ty, w, h))
-  self:mark(tx, ty, w, h)
-  self.entities[#self.entities + 1] = { name, { x = tx + w / 2, y = ty + h / 2 }, core_opts(opts) }
+  if not place(self, name, tx, ty, opts, w, h) then
+    local id = type(name) == "table" and name.list and name.list[1] or name
+    error(string.format("%s: %s в точке %d,%d (%dx%d) перекрывает другие объекты или выходит за границы", self.name, tostring(id), tx, ty, w, h), 2)
+  end
   return self
 end
 
 ---Like put(), but silently skips occupied places. Returns true when placed.
 function Builder:try_put(name, tx, ty, opts)
-  local w, h = footprint(name, opts)
-  if not self:is_free(tx, ty, w, h) then return false end
-  self:put(name, tx, ty, opts)
-  return true
+  return place(self, name, tx, ty, opts, footprint(name, opts))
 end
 
 ---Off-grid decoration (trees, corpses, scorch marks) at an exact position, no footprint check
@@ -171,7 +188,7 @@ function Builder:deco(name, x, y, opts)
   local half = self.half
   x = math.max(-half + 0.5, math.min(half - 0.5, x))
   y = math.max(-half + 0.5, math.min(half - 0.5, y))
-  self.occ[math.floor(x) .. "," .. math.floor(y)] = true
+  self.occ[cell_key(self, math.floor(x), math.floor(y))] = true
   self.entities[#self.entities + 1] = { name, { x = x, y = y }, core_opts(opts) }
   return self
 end
@@ -189,7 +206,11 @@ function Builder:scatter(names, count, opts, area)
     local w, h = footprint(name, opts)
     local tx = self.rng.next(area[1], area[3] - w)
     local ty = self.rng.next(area[2], area[4] - h)
-    if self:try_put(name, tx, ty, opts) then placed = placed + 1 end
+    -- Keep both draws even when this particular footprint cannot fit.
+    if tx >= area[1] and ty >= area[2] and tx + w <= area[3] and ty + h <= area[4]
+        and place(self, name, tx, ty, opts, w, h) then
+      placed = placed + 1
+    end
   end
   return self
 end
@@ -203,7 +224,10 @@ function Builder:scatter_deco(names, count, opts, area)
     if type(names) == "table" and names.type == nil then name = self.rng.pick(names) end
     local x = area[1] + self.rng.next() * (area[3] - area[1])
     local y = area[2] + self.rng.next() * (area[4] - area[2])
-    if not self.occ[math.floor(x) .. "," .. math.floor(y)] then self:deco(name, x, y, opts) end
+    if x >= -half and x < half and y >= -half and y < half
+        and not self.occ[cell_key(self, math.floor(x), math.floor(y))] then
+      self:deco(name, x, y, opts)
+    end
   end
   return self
 end
@@ -213,12 +237,19 @@ end
 function Builder:ring(name, x1, y1, x2, y2, opts)
   opts = opts or {}
   local gap = opts.gap or 0
-  local doors = {}
-  for _, d in ipairs(opts.door or {}) do doors[d[1] .. "," .. d[2]] = true end
+  local doors
+  if opts.door then
+    doors = {}
+    for _, d in ipairs(opts.door) do
+      if d[1] >= -self.half and d[1] < self.half and d[2] >= -self.half and d[2] < self.half then
+        doors[cell_key(self, d[1], d[2])] = true
+      end
+    end
+  end
   local entity_opts = {}
   for k, v in pairs(opts) do if k ~= "gap" and k ~= "door" then entity_opts[k] = v end end
   local function wall(x, y)
-    if doors[x .. "," .. y] then return end
+    if doors and doors[cell_key(self, x, y)] then return end
     if gap > 0 and self.rng.next() < gap then return end
     self:try_put(name, x, y, entity_opts)
   end
@@ -227,26 +258,34 @@ function Builder:ring(name, x1, y1, x2, y2, opts)
   return self
 end
 
+-- First write wins except for an explicit overlay. Keep one record per tile
+-- and perform all density rolls before the overlap decision.
+local function paint(self, tile, x, y, overlay)
+  local key = cell_key(self, x, y)
+  local cell = self.tile_set[key]
+  if not cell then
+    cell = { tile, { x = x, y = y } }
+    self.tile_set[key] = cell
+    self.tiles[#self.tiles + 1] = cell
+  elseif overlay then
+    cell[1] = tile
+  end
+end
+
 ---Fill a tile rectangle [x1, x2] x [y1, y2] (inclusive) with a tile, optional density 0..1.
 function Builder:tiles_rect(tile, x1, y1, x2, y2, density)
   density = density or 1
   local half = self.half
   for x = math.max(x1, -half), math.min(x2, half - 1) do
     for y = math.max(y1, -half), math.min(y2, half - 1) do
-      if density >= 1 or self.rng.next() < density then
-        local key = x .. "," .. y
-        if not self.tile_set[key] then
-          self.tile_set[key] = true
-          self.tiles[#self.tiles + 1] = { tile, { x = x, y = y } }
-        end
-      end
+      if density >= 1 or self.rng.next() < density then paint(self, tile, x, y) end
     end
   end
   return self
 end
 
 ---Roughly round blob of tiles around (cx, cy) with radius r.
-function Builder:tiles_blob(tile, cx, cy, r, density)
+function Builder:tiles_blob(tile, cx, cy, r, density, overlay)
   density = density or 1
   local half = self.half
   for x = math.floor(cx - r), math.ceil(cx + r) do
@@ -254,11 +293,7 @@ function Builder:tiles_blob(tile, cx, cy, r, density)
       local d = math.sqrt((x + 0.5 - cx) ^ 2 + (y + 0.5 - cy) ^ 2)
       local edge = d > r - 1 and 0.55 or 1
       if d <= r and x >= -half and x < half and y >= -half and y < half and self.rng.next() < density * edge then
-        local key = x .. "," .. y
-        if not self.tile_set[key] then
-          self.tile_set[key] = true
-          self.tiles[#self.tiles + 1] = { tile, { x = x, y = y } }
-        end
+        paint(self, tile, x, y, overlay)
       end
     end
   end
@@ -267,7 +302,10 @@ end
 
 ---Mark tiles as occupied so later scatter() does not put entities there (e.g. water).
 function Builder:reserve(x1, y1, x2, y2)
-  for x = x1, x2 do for y = y1, y2 do self.occ[x .. "," .. y] = true end end
+  local half = self.half
+  x1, y1 = math.max(x1, -half), math.max(y1, -half)
+  x2, y2 = math.min(x2, half - 1), math.min(y2, half - 1)
+  if x1 <= x2 and y1 <= y2 then self:mark(x1, y1, x2 - x1 + 1, y2 - y1 + 1) end
   return self
 end
 
@@ -301,6 +339,7 @@ function Meta:far(distance) self.ruin.min_distance = distance return self end
 function Meta:safe_distance(distance) self.ruin.safe_distance = distance return self end
 function Meta:chance(chance) self.ruin.spawn_chance = chance return self end
 function Meta:tag(tag) self.ruin.pd_tag = tag return self end
+function Meta:requires_enemy_bases() self.ruin.requires_enemy_bases = true return self end
 
 ---Collects ruins of one size. Returns def(name, fn) and the list.
 ---@param size string

@@ -1,23 +1,48 @@
-name: No LFS files
+name: Select repository checks
 on:
-  push:
-    branches:
-      - '**'
-      - '!master'
-  pull_request:
-    branches:
-      - '**'
+  workflow_call:
+    outputs:
+      lfs:
+        value: ${{ jobs.lint.outputs.lfs }}
+      catalog:
+        value: ${{ jobs.lint.outputs.catalog }}
+      tools:
+        value: ${{ jobs.lint.outputs.tools }}
+      smoke:
+        value: ${{ jobs.lint.outputs.smoke }}
+
+permissions:
+  contents: read
+  actions: read
 
 jobs:
   lint:
+    name: Select LFS, tools and smoke checks; validate workflows
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.event.pull_request.base.repo.full_name
+    timeout-minutes: 7
+    outputs:
+      lfs: ${{ steps.scope.outputs.lfs }}
+      catalog: ${{ steps.scope.outputs.catalog }}
+      tools: ${{ steps.scope.outputs.tools }}
+      smoke: ${{ steps.scope.outputs.smoke }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Check for LFS files
-        run: |
-          if git lfs ls-files | grep -q '.'; then
-            echo "LFS files found in repo, failing check"
-            exit 1
-          fi
-          echo "No LFS files found"
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          # No second full checkout: Linux checks LFS on the same tree it can launch.
+          sparse-checkout: .github
+          fetch-depth: 2
+      - name: Select affected checks
+        id: scope
+        env:
+          GH_TOKEN: ${{ (github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && github.token || '' }}
+          BEFORE: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REUSE_HEAD: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' }}
+        run: bash .github/ci-scope.sh
+      - name: Test CI selection and reuse
+        if: steps.scope.outputs.lint == 'true'
+        run: bash .github/tests/ci-scope.sh
+      - name: Validate GitHub Actions workflows
+        if: ${{ !cancelled() && steps.scope.outputs.lint != 'false' }}
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12 -color

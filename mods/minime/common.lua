@@ -1,4 +1,3 @@
-log("Entered file "..debug.getinfo(1).source)
 require("util")
 
 
@@ -117,16 +116,7 @@ local common = require("__Pi-C_lib__/common")(mod_data)
   common.inventory_list_move_to_corpse = script and
                                           {"main", "guns", "ammo", "trash", "armor"}
 
-  ----------------------------------------------------------------------------------
-  -- Names of GUI types we may try to reopen
-  if script then
-    common.gui_types = {}
-    common.writeDebugNewBlock("Составление обратного списка соответствия типов GUI!")
-    for k, v in pairs(defines.gui_type) do
-common.show(k, v)
-      common.gui_types[v] = k
-    end
-  end
+  -- Pi-C_lib already provides the reverse lookup common.gui_types at runtime.
 
   ----------------------------------------------------------------------------------
   -- Number of dummy's bonus trash slots
@@ -153,11 +143,6 @@ common.show(k, v)
   common.minime_character_scale = common.minime_character_scale and
                                   common.minime_character_scale / 100
 
-
-  common.scenarios_without_character = {
-    ["base"]            = "sandbox",
-    ["brave-new-world"] = "bnw",
-  }
 
   ----------------------------------------------------------------------------------
   -- List of custom events
@@ -200,8 +185,6 @@ common.show(k, v)
     common.SE_player_char = function(player)
       player = common.ascertain_player(player)
       local args = player and player.valid and {player = player}
-minime.show("player", player)
-minime.show("args", args)
       if args then
         return common.remote_call("space-exploration", "get_player_character", args)
       end
@@ -243,5 +226,4 @@ minime.show("args", args)
 
 
   ----------------------------------------------------------------------------------
-  log("End of common.lua!")
   return common

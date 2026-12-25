@@ -7,22 +7,29 @@ local util = require("util")
 -- Locomotives that must keep working alone (dummy or scripted entities of other mods).
 local EXCLUDED = {}
 
+-- Build once, rather than rescanning the item prototypes for each locomotive.
+-- An explicit placeable_by still takes precedence, including multi-item costs.
+local placing = {}
+for kind in pairs(defines.prototypes.item) do
+  for item_name, item in pairs(data.raw[kind] or {}) do
+    local result = item.place_result
+    if result and data.raw.locomotive[result] then
+      local rank = (kind == "item-with-entity-data" and 1 or kind == "item" and 2 or 3) + (item.hidden and 3 or 0)
+      local known = placing[result]
+      if not known or rank < known.rank or (rank == known.rank and item_name < known.item) then
+        placing[result] = {item = item_name, rank = rank}
+      end
+    end
+  end
+end
+
 local function placing_item(name, locomotive)
   local by = locomotive.placeable_by
   if by then
     local first = by.item and by or by[1]
     if first and first.item then return first.item end
   end
-  local fallback
-  for _, item_type in ipairs({"item-with-entity-data", "item"}) do
-    for item_name, item in pairs(data.raw[item_type] or {}) do
-      if item.place_result == name then
-        if not item.hidden then return item_name end
-        fallback = fallback or item_name
-      end
-    end
-  end
-  return fallback
+  return placing[name] and placing[name].item
 end
 
 local function watts(power)
@@ -37,7 +44,12 @@ for name, locomotive in pairs(locomotives) do
   if not (is_twin or locomotive.hidden or EXCLUDED[name] or locomotives[name .. shared.suffix]) then
     local item = placing_item(name, locomotive)
     if item then
-      sources[#sources + 1] = {name = name, item = item}
+      local power = watts(locomotive.max_power)
+      if power > 0 then
+        sources[#sources + 1] = {name = name, item = item, power = power}
+      else
+        log("MUTC: unpowered locomotive " .. name .. ", no MU twin")
+      end
     else
       log("MUTC: no item places locomotive " .. name .. ", no MU twin")
     end
@@ -52,8 +64,8 @@ for _, source in ipairs(sources) do
   twin.name = source.name .. shared.suffix
   twin.hidden = true
   twin.factoriopedia_alternative = source.name
-  twin.placeable_by = base.placeable_by or {item = source.item, count = 1}
-  local power = watts(base.max_power) * shared.power_multiplier
+  twin.placeable_by = twin.placeable_by or {item = source.item, count = 1}
+  local power = math.max(1, math.floor(source.power * shared.power_multiplier + 0.5))
   twin.max_power = string.format("%.0fW", power)
   twin.localised_name = {"mutc.mu-name", base.localised_name or {"entity-name." .. source.name}}
   local description = base.localised_description or {"entity-description." .. source.name}
@@ -61,7 +73,7 @@ for _, source in ipairs(sources) do
   data:extend({twin})
   catalog[source.name] = {
     mu = twin.name,
-    bonus = math.floor((power / watts(base.max_power) - 1) * 100 + 0.5),
+    bonus = math.floor((power / source.power - 1) * 100 + 0.5),
   }
   created[#created + 1] = twin.name
 end

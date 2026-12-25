@@ -2,7 +2,7 @@ data:extend({
     {
         type = "tool",
         name = "station-science",
-        localised_description = {"item-description.science-pack"},
+        localised_description = {"", {"item-description.science-pack"}, "\n", {"erp-payload.station-data"}},
         icon = "__expanded-rocket-payloads-continued__/graphic/data.png",
         icon_size = 32,
         subgroup = "satellite-data",

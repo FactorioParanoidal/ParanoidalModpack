@@ -212,7 +212,7 @@ if data.raw.fluid["gas-nitrogen"] and data.raw.fluid["gas-compressed-air"] and m
 end
 
 -- If Angels, replace icons for biomass-conversion-2 and bi_basic_gas_processing
-if mods["angelspetrochem"] then
+if mods["angelspetrochem"] and BI.Settings.BI_Bio_Fuel then
   local conversion = data.raw.recipe["bi-biomass-conversion-2"]
   conversion.icon = ICONPATH_BA .. "bio_conversion_2_angels.png"
   conversion.icons[1].icon = ICONPATH_BA .. "bio_conversion_2_angels.png"
@@ -226,7 +226,7 @@ if mods["angelspetrochem"] then
 end
 
 -- If Angels, replace water with angels-water-yellow-waste
-if data.raw.fluid["angels-water-yellow-waste"] and mods["angelspetrochem"] then
+if data.raw.fluid["angels-water-yellow-waste"] and mods["angelspetrochem"] and BI.Settings.BI_Bio_Fuel then
   -- Replace water with angels-water-yellow-waste in Algae Biomass conversion 4
   thxbob.lib.recipe.remove_result("bi-biomass-conversion-4", "water")
   thxbob.lib.recipe.add_result("bi-biomass-conversion-4", {

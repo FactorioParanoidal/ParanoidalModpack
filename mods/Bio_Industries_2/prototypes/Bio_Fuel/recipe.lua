@@ -250,7 +250,7 @@ if BI.Settings.BI_Bio_Fuel then
       type = "recipe",
       name = "bi-biomass-3",
       localised_name = {"recipe-name.bi-biomass-3"},
-      localised_description = {"recipe-description.bi-biomass-3"},
+      localised_description = {"recipe-description.bi-biomass-3", "[img=item/bi-ash]"},
 	  icons = { {icon = ICONPATH .. "biomass_3.png", icon_size = 64, } }, 
       categories = {"biofarm-mod-bioreactor"},
       energy_required = 10,

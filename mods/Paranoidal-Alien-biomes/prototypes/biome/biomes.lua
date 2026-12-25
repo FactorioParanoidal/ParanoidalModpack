@@ -1,22 +1,10 @@
 -- note: planet temperature controls could be controlled by altering noise-expression parameters
 -- allow snow decals near snow transition zone
---local noise = require("noise")
 local Particles = require("particles")
 local biomes = {}
 
 local tile_noise_weight = 0.5
-local tile_noise_enabled = true
---local tile_noise_persistence = 0.75
-
---local tile_noise_influence = 2/3
-local size_control_influence = 1
-local plateau_influence = 1
-local beach_influence = 1
 local beach_range = 5
-
-local dimension_influence = nil
-local noise_influence = 0.02 -- 0.05
-local terrain_noise_scale = 4
 
 local tint_matrices = require("prototypes/tint-matrices")
 biomes.transitions = require("prototypes/tile/tile-transitions-static")
@@ -35,6 +23,13 @@ biomes.tiles_all = {}
 
 biomes.all_tiles = function()
   return table.deepcopy(biomes.tiles_all)
+end
+
+-- Internal tag filters only delete keys. Keep the public all_tiles() copy fully independent.
+biomes.tile_index = function()
+  local tiles = {}
+  for name, tile in pairs(biomes.tiles_all) do tiles[name] = tile end
+  return tiles
 end
 
 biomes.add_tag = function(tile, tag)
@@ -114,7 +109,6 @@ end
 
 
 local function scaled_noise_layer_expression(noise_name, scale)
-  --if tile_noise_enabled == false then return noise.to_noise_expression(0) end
   return "multioctave_noise{x = x,\z
                             y = y,\z
                             persistence = 0.75,\z
@@ -123,20 +117,6 @@ local function scaled_noise_layer_expression(noise_name, scale)
                             octaves = 5,\z
                             input_scale = 1/6/"..scale..",\z
                             output_scale = 0.666}"
-  --[[
-  return noise.function_application("factorio-multioctave-noise",
-    {
-      x = noise.var("x") / scale,
-      y = noise.var("y") / scale,
-      persistence = tile_noise_persistence,
-      seed0 = noise.var("map_seed"),
-      seed1 = noise.noise_layer_name_to_id(noise_name),
-      input_scale = noise.fraction(1, 6),
-      output_scale = tile_noise_influence,
-      octaves = 5,
-    }
-  )
-  ]]
 end
 
 local function terrain_noise_layer_expression(i)
@@ -149,19 +129,6 @@ local function terrain_noise_layer_expression(i)
                             octaves = 6,\z
                             input_scale = 1/6/4,\z
                             output_scale = 0.666}"
-  --[[
-  return noise.function_application("factorio-multioctave-noise",
-    {
-      x = noise.var("x") / terrain_noise_scale + 1000 * i,
-      y = noise.var("y") / terrain_noise_scale,
-      persistence = tile_noise_persistence,
-      seed0 = noise.var("map_seed"),
-      seed1 = noise.noise_layer_name_to_id("terrain-variation"),
-      input_scale = noise.fraction(1, 6),
-      output_scale = tile_noise_influence,
-      octaves = 6,
-    }
-  )]]
 end
 
 data:extend({
@@ -179,41 +146,25 @@ data:extend({
   },
 })
 
---[[
-local function peak_to_noise_expression(variable, optimal, range)
-  local distance_from_optimal = noise.ridge(variable - optimal, 0, math.huge)
-  -- Idea is to have a plateau in the center of the rectangle,
-  -- edges that taper off at a consistent slope for all rectangles (so that interactions between rectangles are predictable),
-  return range - distance_from_optimal
-end
-
-local function plateau_peak_to_noise_expression(variable, optimal, range)
-  -- Clamp rectangle-based peaks so that large rectangles don't become
-  -- super powerful at their centers, because we want to be able to override
-  -- them e.g. with beach peaks or whatever
-  return noise.min(peak_to_noise_expression(variable, optimal, range) * 20, 1) * plateau_influence
-end
-]]
+-- The plateau keeps the centre flat and the slopes consistent. Clamping lets beach peaks override it.
 local function string_min(a, b)
   return "min(" .. a .. ", ".. b .. ")"
 end
 
-local function volume_to_noise_expression(volume)
+local function volume_to_noise_expression(volume, ignore_moisture)
 
   local result = nil
   if (volume["aux_min"] and  volume["aux_max"]) then
     local aux_center = (volume["aux_min"] + volume["aux_max"]) / 2
     local aux_range = math.abs(volume["aux_min"] - volume["aux_max"]) / 2
 
-    --local aux_fitness = plateau_peak_to_noise_expression(noise.var("aux"), aux_center, aux_range)
     local aux_fitness = "plateau_peak_to_noise_expression(aux,"..aux_center..","..aux_range..")"
     result = aux_fitness
   end
 
-  if (volume["moisture_min"] and  volume["moisture_max"]) then
+  if not ignore_moisture and volume["moisture_min"] and volume["moisture_max"] then
     local moisture_center = (volume["moisture_min"] + volume["moisture_max"]) / 2
     local moisture_range = math.abs(volume["moisture_min"] - volume["moisture_max"]) / 2
-    --local water_fitness = plateau_peak_to_noise_expression(noise.var("moisture"), water_center, water_range)
     local moisture_fitness = "plateau_peak_to_noise_expression(moisture,"..moisture_center..","..moisture_range..")"
     if(result == nil) then
       result = moisture_fitness
@@ -225,7 +176,6 @@ local function volume_to_noise_expression(volume)
   if (volume["temperature_min"] and  volume["temperature_max"]) then
     local temperature_center = (volume["temperature_min"] + volume["temperature_max"]) / 2
     local temperature_range = math.abs(volume["temperature_min"] - volume["temperature_max"]) / 2
-    --local temperature_fitness = plateau_peak_to_noise_expression(noise.var("temperature"), temperature_center, temperature_range)
     local temperature_fitness = "plateau_peak_to_noise_expression(temperature,"..temperature_center..","..temperature_range..")"
     if(result == nil) then
       result = temperature_fitness
@@ -237,7 +187,6 @@ local function volume_to_noise_expression(volume)
   if (volume["elevation_min"] and  volume["elevation_max"]) then
     local elevation_center = (volume["elevation_min"] + volume["elevation_max"]) / 2
     local elevation_range = math.abs(volume["elevation_min"] - volume["elevation_max"]) / 2
-    --local elevation_fitness = plateau_peak_to_noise_expression(noise.var("elevation"), elevation_center, elevation_range)
     local elevation_fitness = "plateau_peak_to_noise_expression(elevation,"..elevation_center..","..elevation_range..")"
     if(result == nil) then
       result = elevation_fitness
@@ -261,10 +210,7 @@ local function apply_beach_expression(probability_expression, volume, beach_weig
 
       -- boost at beaches but it must be the right type of terrain.
       -- ignore the moisture axis
-      local volume2 = table.deepcopy(volume)
-      volume2.water_min = nil
-      volume2.water_max = nil
-      local sanswater = volume_to_noise_expression(volume2)
+      local sanswater = volume_to_noise_expression(volume, true)
       local beach = "min(elevation, 0 - elevation) / " .. beach_range
 
       probability_expression = "max(" .. probability_expression .. ", " .. sanswater .. " + " .. beach .. ")"
@@ -447,6 +393,10 @@ biomes.build_tiles = function ()
   --     data.raw.tile[name].autoplace = nil
   --   end
   -- end
+  -- Reuse the text, not the variation seed: the ordinal of each enabled tile matters.
+  local water_noise = scaled_noise_layer_expression("water", 8)
+  local crater_noise = scaled_noise_layer_expression("crater", 1)
+  local slowdown = settings.startup["tile-speed-reduction"].value / 100
   local layer = 0
   for biome_name, biome in pairs(biomes.collapsed) do
     local include_tile = true
@@ -458,9 +408,6 @@ biomes.build_tiles = function ()
     end
     if include_tile then
       layer = layer + 1
-      local control = biome.group
-      if biome.axis then control = control .. "-" .. biome.axis end
-      --local autoplace = { control = control, peaks = table.deepcopy(biome.peaks)}
       local tile = {
         name = biome_name,
         tags = {}
@@ -478,31 +425,12 @@ biomes.build_tiles = function ()
 
       local probability_expression = volume_to_noise_expression(biome.volume)
 
-        -- make larger patches of snow vs ice
-      local snow_bias = 0.4
-      local water_weight = 1
-      local water_scale = 8
-      if (biome.group == "frozen") then
-        if (biome.variant == "snow-5") or
-           (biome.variant == "snow-6") or
-           (biome.variant == "snow-7") or
-           (biome.variant == "snow-8") or
-           (biome.variant == "snow-9") then
-             -- ice
-             probability_expression = probability_expression .. " - " .. (snow_bias - water_weight) .. " * " .. scaled_noise_layer_expression("water", water_scale)
-        else
-             probability_expression = probability_expression .. " + " .. (snow_bias + water_weight) .. " * " .. scaled_noise_layer_expression("water", water_scale)
-        end
-      end
-
-      -- make patches of dirt in grass
-      local grass_bias = 0.6
-      local grass_noise_weight = 0.7
-      local grass_noise_scale = 1
-      if biome.group == "vegetation" then
-        probability_expression = probability_expression .. " + " .. grass_bias .. " - " .. grass_noise_weight .. " * " .. scaled_noise_layer_expression("crater", grass_noise_scale)
-      elseif biome.variant == "dirt-3" or biome.variant == "dirt-4" then  -- the ones in the grass moisture zone
-        probability_expression = probability_expression .. " - " .. grass_bias .. " - " .. grass_noise_weight .. " * " .. scaled_noise_layer_expression("crater", grass_noise_scale)
+      if biome.group == "frozen" then
+        probability_expression = probability_expression .. (tile.tags.ice and " - -0.6 * " or " + 1.4 * ") .. water_noise
+      elseif biome.group == "grass" then
+        probability_expression = probability_expression .. " + 0.6 - 0.7 * " .. crater_noise
+      elseif biome.variant == "dirt-3" or biome.variant == "dirt-4" then
+        probability_expression = probability_expression .. " - 0.6 - 0.7 * " .. crater_noise
       end
 
       probability_expression = apply_beach_expression(probability_expression, biome.volume, biome.beach_weight)
@@ -538,7 +466,7 @@ biomes.build_tiles = function ()
         transitions = biomes.transitions[biome.transition .. "_transitions"](),
         transitions_between_transitions = biomes.transitions[biome.transition .. "_transitions_between_transitions"](),
 
-        walking_sound = table.deepcopy(biomes.sounds.dirt),
+        walking_sound = biomes.sounds.dirt,
         map_color = biomes.colors[biome_name],
         absorptions_per_second={
           pollution = 0.000005,
@@ -556,41 +484,25 @@ biomes.build_tiles = function ()
         tile_data.localised_name = { "tile-name.tile_single", { "alien-biomes."..biome.variant } }
       end
       if biome.group == "grass" then
-        tile_data.walking_sound = table.deepcopy(biomes.sounds.grass)
-        tile_data.walking_speed_modifier = 1
+        tile_data.walking_sound = biomes.sounds.grass
         tile_data.vehicle_friction_modifier = 1.6
-        tile_data.absorptions_per_second={
-          pollution = 0.0000075,
-          --pollen = 0.0000075, --?
-        }
+        tile_data.absorptions_per_second.pollution = 0.0000075
       elseif biome.group == "dirt" then
-        tile_data.walking_sound = table.deepcopy(biomes.sounds.dirt)
-        tile_data.walking_speed_modifier = 1
         tile_data.vehicle_friction_modifier = 1.4
       elseif biome.group == "sand" then
-        tile_data.walking_sound = table.deepcopy(biomes.sounds.sand)
+        tile_data.walking_sound = biomes.sounds.sand
         tile_data.walking_speed_modifier = 0.8
         tile_data.vehicle_friction_modifier = 2
-        tile_data.absorptions_per_second={
-          pollution = 0.0000025,
-          --pollen = 0.0000025, --?
-        }
+        tile_data.absorptions_per_second.pollution = 0.0000025
       elseif biome.group == "frozen" then
-        tile_data.walking_sound = table.deepcopy(biomes.sounds.snow)
-        tile_data.walking_speed_modifier = 0.8
-        tile_data.vehicle_friction_modifier = 2
-        if biome.variant == "snow-5"
-        or biome.variant == "snow-6"
-        or biome.variant == "snow-7"
-        or biome.variant == "snow-9" then -- ice
-          tile_data.walking_sound = table.deepcopy(biomes.sounds.ice)
-        end
+        tile_data.walking_sound = biomes.sounds[tile.tags.ice and "ice" or "snow"]
+        -- The smooth sheet, hard pack and rough ice have distinct, visible textures.
+        local smooth = tile.tags["snow-7"]
+        local firm = tile.tags.ice or tile.tags["snow-2"] or tile.tags["snow-3"]
+        tile_data.walking_speed_modifier = smooth and 1 or firm and 0.9 or 0.8
+        tile_data.vehicle_friction_modifier = smooth and 1.4 or firm and 1.8 or 2
       elseif biome.group == "volcanic" then
-        tile_data.walking_sound = table.deepcopy(biomes.sounds.dirt)
-        tile_data.absorptions_per_second={
-          pollution = 0.0000025,
-          --pollen = 0.0000025, --?
-        }
+        tile_data.absorptions_per_second.pollution = 0.0000025
         if biome.variant == "heat-1" then
           tile_data.walking_speed_modifier = 1
           tile_data.vehicle_friction_modifier = 2
@@ -606,10 +518,11 @@ biomes.build_tiles = function ()
         end
       end
       if tile_data.walking_speed_modifier < 1 then
-        local mult = settings.startup['tile-speed-reduction'].value / 100
-        tile_data.walking_speed_modifier = 1 - (1 - tile_data.walking_speed_modifier) * mult
+        tile_data.walking_speed_modifier = 1 - (1 - tile_data.walking_speed_modifier) * slowdown
       end
 
+      -- Each tile owns its final sound list, not copies of the templates it superseded.
+      tile_data.walking_sound = table.deepcopy(tile_data.walking_sound)
       data:extend({
         tile_data
       })
@@ -635,8 +548,8 @@ if not(settings.startup["alien-biomes-include-inland-shallows"] and settings.sta
   -- inland shallows, high moisture areas, allows decoratives
   data.raw.tile["water-mud"].autoplace = {
     probability_expression = volume_to_noise_expression({
-      water_min = 0.9,
-      water_max = 1.1,
+      moisture_min = 0.9,
+      moisture_max = 1.1,
       temperature_min = 0,
       temperature_max = 100
     })
@@ -715,8 +628,8 @@ if settings.startup["alien-biomes-include-coastal-shallows"].value ~= "Disabled"
   local rc = "(0.05 * " .. ra .. " + 0.95 * min(" .. ra .. ", " .. rb .. "))"
   local rivers =
      "2 * (" .. volume_to_noise_expression({
-       water_min = 0.66,
-       water_max = 1.5,
+       moisture_min = 0.66,
+       moisture_max = 1.5,
        temperature_min = -20,
        temperature_max = 100
      }) .. " - 1)"

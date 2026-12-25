@@ -10,6 +10,7 @@
 local util = require("prototypes.util")
 local kinds = require("prototypes.kinds")
 local naming = require("prototypes.naming")
+local selection = require("prototypes.entity-selection")
 
 local LOG_PREFIX = "paranoidal-achievements: "
 
@@ -147,7 +148,13 @@ local function build_catalog_entry(entry, index, context, output)
     return
   end
 
-  local product = entry.fluid and util.fluid(entry.fluid) or util.item(entry[2] or prefix)
+  local product
+  if entry.fluid then
+    if entry.quality then return skip(prefix, "fluids cannot have a quality filter") end
+    product = util.fluid(entry.fluid)
+  else
+    product = util.item(entry[2] or prefix)
+  end
   if not util.available(product) then return skip(prefix, "product missing or hidden") end
 
   local quality = entry.quality
@@ -252,8 +259,10 @@ local builder = {}
 
 -- themes: array of {key, entries} in display order.
 function builder.build(base_series, catalog, themes)
-  local qualities = quality_variants()
-  local context = {qualities = qualities, normal = #qualities > 0 and "normal" or nil}
+  -- Base defines normal even without the Quality mod. Do not infer the available
+  -- default from the four optional ladder names, or add badges to a non-Quality game.
+  local normal = mods.quality and util.available(util.quality("normal")) and "normal" or nil
+  local context = {qualities = normal and quality_variants() or {}, normal = normal}
 
   local output, base_updates = {}, {}
   for _, series in ipairs(base_series) do
@@ -269,7 +278,8 @@ function builder.build(base_series, catalog, themes)
     end
   end
 
-  data:extend(output)
+  selection.release()
+  if #output > 0 then data:extend(output) end
   local changed_fields = {"name", "amount", "icon", "icon_size", "icons", "order", "localised_name",
     "item_product", "fluid_product", "localised_description", "limited_to_one_game"}
   for _, update in ipairs(base_updates) do

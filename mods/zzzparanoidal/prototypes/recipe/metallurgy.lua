@@ -86,23 +86,6 @@ data:extend({
 
 	{
 		type = "recipe",
-		name = "bob-tungsten-carbide-2x",
-		enabled = false,
-		hidden = false,
-		categories = {"bob-mixing-furnace"},
-		energy_required = 25.6,
-		ingredients = {
-			{ type = "item", name = "carbon", amount = 1 },
-			{ type = "item", name = "bob-powdered-tungsten", amount = 1 },
-		},
-		results = {
-			{ type = "item", name = "tungsten-carbide", amount = 1 },
-		},
-		allow_decomposition = false,
-	},
-
-	{
-		type = "recipe",
 		name = "gunmetal-alloy-x",
 		enabled = false,
 		hidden = false,
@@ -150,21 +133,6 @@ data:extend({
 		results = {
 			{ type = "item", name = "bob-nitinol-alloy", amount = 1 },
 		},
-		allow_decomposition = false,
-	},
-
-	{
-		type = "recipe",
-		name = "bob-cobalt-steel-alloy-x",
-		enabled = false,
-		hidden = false,
-		categories = {"bob-mixing-furnace"},
-		energy_required = 32,
-		ingredients = {
-			{ type = "item", name = "iron-plate", amount = 14 },
-			{ type = "item", name = "bob-cobalt-plate", amount = 1 },
-		},
-		results = { { type = "item", name = "bob-cobalt-steel-alloy", amount = 1 } },
 		allow_decomposition = false,
 	},
 

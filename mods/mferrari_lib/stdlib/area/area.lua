@@ -1,244 +1,135 @@
---- Area module
--- @module Area
-
-require 'stdlib/core'
-require 'stdlib/area/position'
-
+--- Area module. Continuous dimensions, inclusive point iterators.
+local Position = require '__mferrari_lib__/stdlib/area/position'
 Area = {}
+local Area = Area
+local floor, min, max = math.floor, math.min, math.max
 
---- Creates an area from the 2 positions p1 and p2
--- @param x1 x-position of left_top, first point
--- @param y1 y-position of left_top, first point
--- @param x2 x-position of right_bottom, second point
--- @param y2 y-position of right_bottom, second point
--- @return Area tabled area
-function Area.construct(x1, y1, x2, y2)
-    return { left_top = Position.construct(x1, y1), right_bottom = Position.construct(x2, y2) }
+local function bounds(box)
+    if not box then error('missing area value', 3) end
+    local x, y = Position.xy(box.left_top or box[1])
+    local u, v = Position.xy(box.right_bottom or box[2])
+    return x, y, u, v
 end
 
---- Returns the size of the space contained in the 2d area </br>
--- <b>Deprecated</b>, Area.area is misleading. See: Area.size
--- @param area the area
--- @return size of the area
-function Area.area(area)
-    return Area.size(area)
+function Area.construct(x, y, u, v, orientation)
+    return {left_top = Position.construct(x, y), right_bottom = Position.construct(u, v), orientation = orientation}
 end
 
---- Returns the size of the space contained in the 2d area
--- @param area the area
--- @return size of the area
-function Area.size(area)
-    fail_if_missing(area, "missing area value")
-    area = Area.to_table(area)
-
-    local left_top = Position.to_table(area.left_top)
-    local right_bottom = Position.to_table(area.right_bottom)
-
-    local dx = math.abs(left_top.x - right_bottom.x)
-    local dy = math.abs(left_top.y - right_bottom.y)
-    return dx * dy
+function Area.to_table(box)
+    local x, y, u, v = bounds(box)
+    if box.left_top and box.left_top.x and box.right_bottom and box.right_bottom.x then return box end
+    return Area.construct(x, y, u, v, box.orientation)
 end
 
---- Tests if a position {x, y} is inside (inclusive) of area
--- @param area the area
--- @param pos the position to check
--- @return true if the position is inside of the area
-function Area.inside(area, pos)
-    fail_if_missing(pos, "missing pos value")
-    fail_if_missing(area, "missing area value")
-    pos = Position.to_table(pos)
-    area = Area.to_table(area)
+function Area.size(box)
+    local x, y, u, v = bounds(box)
+    return math.abs((u - x) * (v - y))
+end
+Area.area = Area.size
 
-    local left_top = Position.to_table(area.left_top)
-    local right_bottom = Position.to_table(area.right_bottom)
-    return pos.x >= left_top.x and pos.y >= left_top.y and pos.x <= right_bottom.x and pos.y <= right_bottom.y
+function Area.inside(box, pos)
+    local left, top, right, bottom = bounds(box)
+    local x, y = Position.xy(pos)
+    if box.orientation and box.orientation ~= 0 then
+        local angle = box.orientation * 2 * math.pi
+        local cos, sin = math.cos(angle), math.sin(angle)
+        local cx, cy = (left + right) / 2, (top + bottom) / 2
+        local dx, dy = x - cx, y - cy
+        x, y = cx + dx * cos + dy * sin, cy - dx * sin + dy * cos
+    end
+    return x >= left and y >= top and x <= right and y <= bottom
 end
 
---- Shrinks the size of an area by the given amount
--- @param area the area
--- @param amount to shrink each edge of the area inwards by
--- @return the shrunk area
-function Area.shrink(area, amount)
-    fail_if_missing(area, "missing area value")
-    fail_if_missing(amount, "missing amount value")
-    if amount < 0 then error("Нельзя уменьшить область на отрицательную величину (см. Area.expand)!", 2) end
-    area = Area.to_table(area)
-
-    local left_top = Position.to_table(area.left_top)
-    local right_bottom = Position.to_table(area.right_bottom)
-    return {left_top = {x = left_top.x + amount, y = left_top.y + amount}, right_bottom = {x = right_bottom.x - amount, y = right_bottom.y - amount}}
+local function inset(box, offset)
+    local x, y, u, v = bounds(box)
+    return Area.construct(x + offset, y + offset, u - offset, v - offset, box.orientation)
 end
 
---- Expands the size of an area by the given amount
--- @param area the area
--- @param amount to expand each edge of the area outwards by
--- @return the expanded area
-function Area.expand(area, amount)
-    fail_if_missing(area, "missing area value")
-    fail_if_missing(amount, "missing amount value")
-    if amount < 0 then error("Нельзя расширить область на отрицательную величину (см. Area.shrink)!", 2) end
-    area = Area.to_table(area)
-
-    local left_top = Position.to_table(area.left_top)
-    local right_bottom = Position.to_table(area.right_bottom)
-    return {left_top = {x = left_top.x - amount, y = left_top.y - amount}, right_bottom = {x = right_bottom.x + amount, y = right_bottom.y + amount}}
+function Area.shrink(box, amount)
+    if amount < 0 then error('Нельзя уменьшить область на отрицательную величину (см. Area.expand)!', 2) end
+    return inset(box, amount)
 end
 
---- Calculates the center of the area and returns the position
--- @param area the area
--- @return area to find the center for
-function Area.center(area)
-    fail_if_missing(area, "missing area value")
-    area = Area.to_table(area)
-
-    local dist_x = area.right_bottom.x - area.left_top.x
-    local dist_y = area.right_bottom.y - area.left_top.y
-
-    return {x = area.left_top.x + (dist_x / 2), y = area.left_top.y + (dist_y / 2)}
+function Area.expand(box, amount)
+    if amount < 0 then error('Нельзя расширить область на отрицательную величину (см. Area.shrink)!', 2) end
+    return inset(box, -amount)
 end
 
---- Offsets the area by the {x, y} values
--- @param area the area
--- @param pos the {x, y} amount to offset the area
--- @return offset area by the position values
-function Area.offset(area, pos)
-    fail_if_missing(area, "missing area value")
-    fail_if_missing(pos, "missing pos value")
-    area = Area.to_table(area)
-
-    return {left_top = Position.add(area.left_top, pos), right_bottom = Position.add(area.right_bottom, pos)}
+function Area.center(box)
+    local x, y, u, v = bounds(box)
+    return {x = (x + u) / 2, y = (y + v) / 2}
 end
 
---- Converts an area to the integer representation, by taking the floor of the left_top and the ceiling of the right_bottom
--- @param area the area
--- @return the rounded integer representation
-function Area.round_to_integer(area)
-    fail_if_missing(area, "missing area value")
-    area = Area.to_table(area)
-
-    local left_top = Position.to_table(area.left_top)
-    local right_bottom = Position.to_table(area.right_bottom)
-    return {left_top = {x = math.floor(left_top.x), y = math.floor(left_top.y)},
-            right_bottom = {x = math.ceil(right_bottom.x), y = math.ceil(right_bottom.y)}}
+function Area.offset(box, pos)
+    local x, y, u, v = bounds(box)
+    local dx, dy = Position.xy(pos)
+    return Area.construct(x + dx, y + dy, u + dx, v + dy, box.orientation)
 end
 
---- Iterates an area.
--- @usage
----for x,y in Area.iterate({{0, -5}, {3, -3}}) do
------...
----end
--- @param area the area
--- @return iterator
-function Area.iterate(area)
-    fail_if_missing(area, "missing area value")
+function Area.round_to_integer(box)
+    local x, y, u, v = bounds(box)
+    return Area.construct(floor(x), floor(y), math.ceil(u), math.ceil(v), box.orientation)
+end
 
-    local iterator = {idx = 0}
-    function iterator.iterate(area)
-        local rx = area.right_bottom.x - area.left_top.x + 1
-        local dx = iterator.idx % rx
-        local dy = math.floor(iterator.idx / rx)
-        iterator.idx = iterator.idx + 1
-        if (area.left_top.y + dy) > area.right_bottom.y  then
-            return
+function Area.normalize(box)
+    local x, y, u, v = bounds(box)
+    return Area.construct(min(x, u), min(y, v), max(x, u), max(y, v), box.orientation)
+end
+Area.adjust = Area.normalize
+
+-- Start at the supplied corner even for fractional coordinates. Reversed axes
+-- have no points; callers that want sorted bounds may explicitly normalize.
+function Area.iterate(box)
+    local left, top, right, bottom = bounds(box)
+    local x, y = left, top
+    local function step()
+        if y > bottom or x > right then return end
+        local a, b = x, y
+        x = x + 1
+        if x > right then x, y = left, y + 1 end
+        return a, b
+    end
+    return step, Area.to_table(box), 0
+end
+
+-- Emit clockwise rings, beginning east of the centre. Clip each side before
+-- visiting it. A 1 x N strip takes linear time and no table of future points.
+function Area.spiral_iterate(box)
+    local left, top, right, bottom = bounds(box)
+    local width, height = floor(right - left) + 1, floor(bottom - top) + 1
+    local cx, cy = floor(width / 2), floor(height / 2)
+    local last = max(cx, cy)
+    local radius, side, at, stop, stride = 0, 4, 0, -1, 1
+    local function step()
+        if width <= 0 or height <= 0 then return end
+        if radius == 0 then
+            radius, side = 1, 0
+            return left + cx, top + cy
         end
-        return (area.left_top.x + dx), (area.left_top.y + dy)
-    end
-    return iterator.iterate, Area.to_table(area), 0
-end
-
---- Iterates an area in a spiral inner-most to outer-most fashion.
----<p><i>Example:</i></p>
----<pre>
----for x, y in Area.spiral_iterate({{-2, -1}, {2, 1}}) do
-----  print("(" .. x .. ", " .. y .. ")")
----end
---- prints: (0, 0) (1, 0) (1, 1) (0, 1) (-1, 1) (-1, 0) (-1, -1) (0, -1) (1, -1) (2, -1) (2, 0) (2, 1) (-2, 1) (-2, 0) (-2, -1)
----</pre>
--- iterates in the order depicted:<br/>
--- ![](http://i.imgur.com/EwfO0Es.png)
--- @param area the area
--- @return iterator
-function Area.spiral_iterate(area)
-    fail_if_missing(area, "missing area value")
-    area = Area.to_table(area)
-
-    local rx = area.right_bottom.x - area.left_top.x + 1
-    local ry = area.right_bottom.y - area.left_top.y + 1
-    local half_x = math.floor(rx / 2)
-    local half_y = math.floor(ry / 2)
-    local center_x = area.left_top.x + half_x
-    local center_y = area.left_top.y + half_y
-
-    local x = 0
-    local y = 0
-    local dx = 0
-    local dy = -1
-    local iterator = {list = {}, idx = 1}
-    for i = 1, math.max(rx, ry) * math.max(rx, ry) do
-        if -(half_x) <= x and x <= half_x and -(half_y) <= y and y <= half_y then
-            table.insert(iterator.list, {x, y})
+        while true do
+            if (stride > 0 and at <= stop) or (stride < 0 and at >= stop) then
+                local p = at
+                at = at + stride
+                if side == 1 then return left + cx + radius, top + p end
+                if side == 2 then return left + p, top + cy + radius end
+                if side == 3 then return left + cx - radius, top + p end
+                return left + p, top + cy - radius
+            end
+            if side == 4 then radius, side = radius + 1, 0 end
+            if radius > last then return end
+            side = side + 1
+            if side == 1 and cx + radius < width then
+                at, stop, stride = max(0, cy - radius + 1), min(height - 1, cy + radius), 1
+            elseif side == 2 and cy + radius < height then
+                at, stop, stride = min(width - 1, cx + radius - 1), max(0, cx - radius), -1
+            elseif side == 3 and cx >= radius then
+                at, stop, stride = min(height - 1, cy + radius - 1), max(0, cy - radius), -1
+            elseif side == 4 and cy >= radius then
+                at, stop, stride = max(0, cx - radius + 1), min(width - 1, cx + radius), 1
+            end
         end
-        if x == y or (x < 0 and x == -y) or (x > 0 and x == 1 - y) then
-            local temp = dx
-            dx = -(dy)
-            dy = temp
-        end
-        x = x + dx
-        y = y + dy
     end
-
-    function iterator.iterate(area)
-        if #iterator.list < iterator.idx then return end
-        local x, y = unpack(iterator.list[iterator.idx])
-        iterator.idx = iterator.idx + 1
-
-        return (center_x + x), (center_y + y)
-    end
-    return iterator.iterate, Area.to_table(area), 0
+    return step, Area.to_table(box), 0
 end
-
---- Creates a new area, a modified copy of the original, such that left and right x, up and down y are normalized, where left.x < right.x, left.y < right.y order
--- @param area the area to adjust
--- @return a normalized area, always { left_top = {x = ..., y = ...}, right_bottom = {x = ..., y = ...} }
-function Area.normalize(area)
-    fail_if_missing(area, "missing area value")
-    area = Area.to_table(area)
-
-    local left_top = Position.copy(area.left_top)
-    local right_bottom = Position.copy(area.right_bottom)
-
-    if right_bottom.x < left_top.x then
-        local x = left_top.x
-        left_top.x = right_bottom.x
-        right_bottom.x = x
-    end
-    if right_bottom.y < left_top.y then
-        local y = left_top.y
-        left_top.y = right_bottom.y
-        right_bottom.y = y
-    end
-
-    return Area.construct(left_top.x, left_top.y, right_bottom.x, right_bottom.y)
-end
-
---- Creates a new area, a modified copy of the original, such that left and right x, up and down y are normalized, where left.x < right.x, left.y < right.y order
--- <b>Deprecated</b>, Area.adjust is ambigious. See: Area.normalize
--- @param area the area to adjust
--- @return a adjusted area, always { left_top = {x = ..., y = ...}, right_bottom = {x = ..., y = ...} }
-function Area.adjust(area)
-    return Area.normalize(area)
-end
-
---- Converts an area in the array format to an array in the table format
--- @param area_arr the area to convert
--- @return a converted area, { left_top = area_arr[1], right_bottom = area_arr[2] }
-function Area.to_table(area_arr)
-    fail_if_missing(area_arr, "missing area value")
-    if #area_arr == 2 then
-        return { left_top = Position.to_table(area_arr[1]), right_bottom = Position.to_table(area_arr[2]) }
-    end
-    return area_arr
-end
-
 
 return Area

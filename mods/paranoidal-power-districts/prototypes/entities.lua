@@ -10,23 +10,26 @@ local empty_mask = { layers = {} }
 local HIDDEN_FLAGS = { "placeable-off-grid", "not-on-map", "not-blueprintable", "not-deconstructable",
   "hide-alt-info", "not-flammable", "not-repairable", "not-upgradable", "no-copy-paste" }
 
--- One view for every transformer, it does not rotate: the tall brown bushing (input) on the left, the short grey one
--- (output) on the right. 0.2.1 art and shadow from tools/make_graphics.py, which also prints these shifts: the front
--- edge of the base plate is the front of the 4x2 footprint.
-local function transformer_sprite(key)
-  return { layers = {
-    { filename = S.GFX .. "entity/transformer-" .. key .. ".png", width = 259, height = 211,
-      shift = { 0, -0.6219 }, scale = 0.5, priority = "high" },
-    { filename = S.GFX .. "entity/transformer-shadow.png", width = 345, height = 74,
-      shift = { 0.6639, 0.4584 }, scale = 0.5, priority = "high", draw_as_shadow = true },
-  } }
+local function transformer_sprites(t)
+  local function layer(name, tint)
+    return { filename = S.GFX .. "entity/transformer-" .. name .. ".png", width = 259, height = 211,
+      shift = { 0, -0.6219 }, scale = 0.5, priority = "high", tint = tint }
+  end
+  local function view(side)
+    return { layers = { layer(side), layer("tier-lines", t.color),
+      { filename = S.GFX .. "entity/transformer-shadow.png", width = 345, height = 74,
+        shift = { 0.6639, 0.4584 }, scale = 0.5, priority = "high", draw_as_shadow = true },
+    } }
+  end
+  local left, right = view("l"), view("r")
+  return { north = left, east = left, south = right, west = right }
 end
 
 local function wcp(x, y)
   return { wire = { red = { x - 0.1, y }, green = { x + 0.1, y } },
     shadow = { red = { x + 0.3, y + 0.4 }, green = { x + 0.5, y + 0.4 } } }
 end
--- circuit wires attach at the green lamp on the right of the front face (the transformer does not rotate)
+-- The circuit wires stay on the front panel in both layouts.
 local CP = { wire = { red = { 1.42, 0.23 }, green = { 1.62, 0.23 } },
   shadow = { red = { 2.34, 1.0 }, green = { 2.54, 1.0 } } }
 local CIRCUIT_POINTS = { CP, CP, CP, CP }
@@ -34,26 +37,33 @@ local CIRCUIT_POINTS = { CP, CP, CP, CP }
 local function mw(n)
   return { "", n, " ", { "ppd-unit.mw" } }
 end
-local function num(whole, frac)
-  if not frac then return tostring(whole) end
-  return { "", tostring(whole), { "ppd-unit.dec" }, tostring(frac) }
+local function num(value)
+  local hundredths = math.floor(value * 100 + 0.5)
+  local whole, frac = math.floor(hundredths / 100), hundredths % 100
+  if frac == 0 then return tostring(whole) end
+  return { "", tostring(whole), { "ppd-unit.dec" }, (string.format("%02d", frac):gsub("0$", "")) }
 end
+
+local width = settings.startup["ppd-zone-half-width"].value / 100
+local multiplier = settings.startup["ppd-bonus-multiplier"].value
 
 local function tooltip_fields(t)
   local n = t.nominal / 1e6
   local idle = n * S.IDLE
-  local idle_whole = math.floor(idle)
-  local idle_frac = math.floor((idle - idle_whole) * 10 + 0.5)
   return {
     { name = { "ppd-tooltip.nominal" }, value = mw(tostring(n)) },
-    { name = { "ppd-tooltip.zone" }, value = { "", tostring(math.floor(n * 0.9 + 0.5)), "–", tostring(math.floor(n * 1.1 + 0.5)), " ", { "ppd-unit.mw" } } },
-    { name = { "ppd-tooltip.bonus" }, value = { "", "+", tostring(math.floor(t.bonus * 100 + 0.5)), " %" } },
+    { name = { "ppd-tooltip.zone" }, value = { "", num(n * (1 - width)), "–", num(n * (1 + width)), " ", { "ppd-unit.mw" } } },
+    { name = { "ppd-tooltip.bonus" }, value = { "", "+", num(t.bonus * 100 * multiplier), " %" } },
     { name = { "ppd-tooltip.limit" }, value = mw(tostring(math.floor(n * S.LIMIT + 0.5))) },
-    { name = { "ppd-tooltip.idle" }, value = { "", num(idle_whole, idle_frac ~= 0 and idle_frac or nil), " ", { "ppd-unit.mw" } } },
+    { name = { "ppd-tooltip.idle" }, value = mw(num(idle)) },
   }
 end
 
-local protos = {}
+-- A vanilla quarter-turn would turn the 4x2 footprint into 2x4. Handle only half-turns on placed bodies.
+local protos = {
+  { type = "custom-input", name = "ppd-rotate", linked_game_control = "rotate", key_sequence = "" },
+  { type = "custom-input", name = "ppd-reverse-rotate", linked_game_control = "reverse-rotate", key_sequence = "" },
+}
 
 for _, t in ipairs(S.TIERS) do
   local icon = { { icon = S.GFX .. "icons/transformer-" .. t.key .. ".png", icon_size = 64, mipmap_count = 4 } }
@@ -66,6 +76,8 @@ for _, t in ipairs(S.TIERS) do
     icons = icon,
     flags = { "placeable-neutral", "player-creation", "not-rotatable" },
     minable = { mining_time = 0.5, result = t.name },
+    fast_replaceable_group = "ppd-transformer",
+    next_upgrade = S.TIERS[t.index + 1] and S.TIERS[t.index + 1].name,
     max_health = 350,
     corpse = "medium-remnants",
     dying_explosion = "medium-explosion",
@@ -73,10 +85,12 @@ for _, t in ipairs(S.TIERS) do
     selection_box = { { -2, -1 }, { 2, 1 } },
     open_sound = open_sound,
     close_sound = close_sound,
-    sprites = transformer_sprite(t.key),
+    sprites = transformer_sprites(t),
     activity_led_light_offsets = { { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } },
     circuit_wire_connection_points = CIRCUIT_POINTS,
     circuit_wire_max_distance = 9,
+    localised_description = {"ppd-tooltip.connection", num(t.nominal / 1e6 * (1 - width)),
+      num(t.nominal / 1e6 * (1 + width)), num(t.bonus * 100 * multiplier)},
     custom_tooltip_fields = tooltip_fields(t),
     resistances = { { type = "fire", percent = 80 } },
     -- the hum of the vanilla substation
@@ -271,11 +285,8 @@ protos[#protos + 1] = {
   },
 }
 
--- status lamp of the transformer (0.2.1): a white lens with the glass shading, tinted by the script in the status
--- colour over the unlit glass of the body, and a soft additive halo around it
-protos[#protos + 1] = { type = "sprite", name = "ppd-lamp-lens", filename = S.GFX .. "entity/transformer-lamp.png",
-  size = 48, scale = S.LENS_SCALE, priority = "high" }
+-- Lens and halo share one tint and blink cycle. Keep the 19.2 px diameter of the old halo.
 protos[#protos + 1] = { type = "sprite", name = "ppd-lamp-halo", filename = S.GFX .. "entity/transformer-lamp-halo.png",
-  size = 64, scale = 0.3, priority = "high", blend_mode = "additive" }
+  size = 128, scale = 0.15, priority = "high", blend_mode = "additive" }
 
 data:extend(protos)

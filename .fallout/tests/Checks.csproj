@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <!-- Exercise the production helpers without loading Fallout, the portal or a game profile. -->
+  <ItemGroup>
+    <Compile Include="../ModDescriptions/ModDescriptionsChecker.cs;../OutputFiles.cs;../OwnedUdpSocket.cs;../Shims.cs;../SmokeEvidence.cs;../SmokeReport.cs;../Utils.cs" />
+    <Compile Include="../ModProvenance/ModFileComparer.cs;../ModProvenance/Models/ArchiveFileSet.cs;../ModProvenance/Models/FileChange.cs;../ModProvenance/Models/ChangeKind.cs" />
+  </ItemGroup>
+</Project>

@@ -4,6 +4,11 @@ local M = {}
 
 M.CHAT_COLOR = {r = 1, g = 0.72, b = 0.25}
 
+function M.display_name(player)
+    local name = player and player.valid and player.name
+    return name and name ~= "" and name or {"bnl.fallback-player-name"}
+end
+
 function M.pos(p)
     return {x = p.x or p[1], y = p.y or p[2]}
 end
@@ -25,7 +30,7 @@ end
 
 function M.int(range)
     if type(range) == "number" then return range end
-    if range[2] <= range[1] then return range[1] end
+    if not range[2] or range[2] <= range[1] then return range[1] end
     return math.random(range[1], range[2])
 end
 
@@ -79,6 +84,34 @@ function M.entity_exists(name)
     return prototypes.entity[name] ~= nil
 end
 
+-- Plain rewards only. Never change a pre-rolled reward in storage, and
+-- never silently truncate it if a mod changes the item or chest stack size.
+function M.deliver(surface, position, name, count, quality, inventory)
+    if count <= 0 or not prototypes.item[name] then return 0 end -- missing mods are skipped
+    if not (surface and surface.valid and position) then return count end
+    local stack = {name = name, count = count, quality = quality and prototypes.quality[quality] and quality or "normal"}
+    local left = count - (inventory and inventory.insert(stack) or 0)
+    if left <= 0 then return 0 end
+    stack.count = left
+    local dropped = surface.spill_item_stack({position = position, stack = stack,
+        enable_looted = true, allow_belts = false, use_start_position_on_failure = true})
+    for _, item in ipairs(dropped) do
+        if item.valid and item.stack.valid_for_read then left = left - item.stack.count end
+    end
+    return math.max(0, left)
+end
+
+function M.supply(entity, name, count, quality, inventory)
+    return M.deliver(entity.surface, entity.position, name, count, quality, inventory or entity)
+end
+
+function M.body(player)
+    local character = player.character
+    if character and character.valid then return character end
+    character = player.cutscene_character
+    if character and character.valid then return character end
+end
+
 -- Rotating texts: a message has several variants "bnl.<base>-1..n" (locale), one is picked at random
 -- (math.random: the same in multiplayer). Lines of the objectives window pick once per stage.
 M.JOKES = {
@@ -123,27 +156,6 @@ function M.language(force)
         return player.locale == "ru" and "ru" or "en"
     end
     return "en"
-end
-
-M.TAGS = {
-    beacon = {ru = "Аварийный маяк BnL", en = "BnL emergency beacon"},
-    reactor = {ru = "Реакторный отсек", en = "Reactor compartment"},
-    medbay = {ru = "Медотсек", en = "Medical bay"},
-    armory = {ru = "Оружейная", en = "Armory"},
-    hydroponics = {ru = "Гидропонный отсек", en = "Hydroponics bay"},
-    engineering = {ru = "Инженерный отсек (в озере)", en = "Engineering bay (in the lake)"},
-    recorder = {ru = "Сигнал бортового самописца", en = "Flight recorder signal"},
-    expedition = {ru = "Corpse: Инженер №7; Time: 6666:06", en = "Corpse: Engineer #7; Time: 6666:06"},
-    pod = {ru = "Капсула BnL", en = "BnL pod"},
-    turret = {ru = "Ветеран крушения", en = "Crash veteran"},
-    escape = {ru = "Спасательная капсула", en = "Escape pod"},
-}
-
-function M.tag_text(force, key, suffix)
-    local texts = M.TAGS[key]
-    local text = texts and texts[M.language(force)] or key
-    if suffix then text = text .. " " .. suffix end
-    return text
 end
 
 function M.chart(force, surface, position, radius)

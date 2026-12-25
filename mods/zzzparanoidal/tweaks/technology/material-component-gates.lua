@@ -36,9 +36,4 @@ local moves = {
 	{ "bob-copper-tungsten-pipe", "angels-nitinol-smelting-1", "angels-copper-tungsten-smelting-1" },
 	{ "bob-copper-tungsten-pipe-to-ground", "angels-nitinol-smelting-1", "angels-copper-tungsten-smelting-1" },
 }
-for _, move in ipairs(moves) do
-	if data.raw.recipe[move[1]] and data.raw.technology[move[2]] and data.raw.technology[move[3]] then
-		tech.remove_recipe_unlock(move[2], move[1])
-		tech.add_recipe_unlock(move[3], move[1])
-	end
-end
+require("tweaks.technology.unlock-batch").transfer(moves)

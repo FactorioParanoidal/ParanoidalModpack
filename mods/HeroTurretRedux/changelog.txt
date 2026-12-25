@@ -1,15 +1,27 @@
 ﻿---------------------------------------------------------------------------------------------------
 Version: 1.0.38
+  Optimizations:
+    - Build rank bonus indexes only for technologies with turret attack effects. Keep live item lookup while reusing the ordered item types.
+  Bugfixes:
+    - Limit fluid rollback to actual withdrawals and the segment shortfall. Guard both bodies during destruction, stop on a changed owner or site, and keep unconfirmed native magazines for manual reconciliation.
+    - Restore exact counters from the matching turret item, including robot and platform stacks, not arbitrary blueprint tags. Do not invent damage from the rank's kill floor.
+    - Pass the old unit number to the priority panel during replacement. Bind the deployment exemption to the new unit, including nested build callbacks.
+    - Hand off a replaced ranked ghost to the team preset owner. Do not return a turret moved or reassigned by an upgrade or deconstruction listener.
+    - Reject partial magazine extraction before committing. Keep physical stacks, prefer other compatible slots to dropping ammunition and report failed wire connections or fluid rollback.
   Locale:
     - Russian hardcoded player-facing text: 2 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 03/11/2026
   Changes:
+    - Removed unused high-resolution and item badges 5–10 and two obsolete technology icons. All ten droid insignia remain.
+    - Remove migrations for saves from before the Factorio 2.1 port.
+    - Remove uncraftable rank placeholder recipes. Ranked items, entities, eligibility and recycling remain.
     - Paranoidal: the rank recipes are hidden from the signal selection window only when the zzzparanoidal setting "Show recipes in signal selection" is off (on by default).
     - Paranoidal: the research bonuses of the turret ranks (physical projectile damage, refined flammables) are hidden; the technologies show only the base turrets, the rank bonuses still apply.
     - Paranoidal: ranks with built-in ammo (electric and fluid turrets: laser, flamethrower) are hidden prototypes, so the laser and refined flammables research tooltips list only the base turrets; the ammo category bonuses still apply. Item-fed ranks stay visible.
     - Paranoidal: remote "HeroTurretRedux".turn(entity, direction) replaces a turret by the same turret in another direction, keeping kills, damage, ammo, wires, circuit settings and priority targets (zzzparanoidal turret rotation by R / Shift+R).
     - Paranoidal: a rank change or demotion of a working turret does not restart the zzzparanoidal turret deployment delay (remote "paranoidal_turret_deploy".skip_next); a turret that is still deploying gets the full delay again.
   Fixes:
+    - Carry both fluid ammunition storages, including their temperature, through turret replacement; a short transfer leaves the old turret intact.
     - Paranoidal: turret replacement creates the candidate before destroying the original. A failed creation leaves the original turret and its ammo/state untouched; build events are raised only after successful replacement, following the original destroy event.
     - Paranoidal: a rank change, a demotion and a dying ranked turret keep the whole priority target list; it was cut at 1000 entries (the zzzparanoidal panel "Priority by groups" fills lists of a few thousand).
     - Paranoidal: turrets of the legendary ruins (AbandonedRuins-paranoidal: relics "pd-relic-*", guardians "pd-legend-*") get no ranks; a ranked copy would lose the relic.

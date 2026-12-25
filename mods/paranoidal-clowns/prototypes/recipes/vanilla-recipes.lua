@@ -210,7 +210,6 @@ data:extend(
     {
       {type = "item", name = "clowns-plate-depleted-uranium", amount = 12}
     },
-    icons = angelsmods.functions.get_object_icons("clowns-plate-depleted-uranium"),
     order = "f",
   },
   --------------------------
@@ -469,7 +468,6 @@ data:extend(
     {
       {type = "item", name = "clowns-plate-osmium", amount = 12}
     },
-    icons = angelsmods.functions.get_object_icons("clowns-plate-osmium"),
 		order = "b",
   },
   ---------------------------

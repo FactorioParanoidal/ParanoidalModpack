@@ -1,7 +1,22 @@
 ---------------------------------------------------------------------------------------------------
 Version: 7.4.1
 Date: 2026-02-04
+  Bugfixes:
+    - Apply a remote preset once per distinct machine or ghost, preserving the first occurrence and its surface.
+    - Distinguish imported layouts with the same normalized machine name but different capacities, including fixed-slot aliases. Report a conflict if the editor cannot express the distinction.
+  Changes:
+    - Restrict cancellation and removal to the selecting force and surface, including after a proxy build event. Keep the original surface of each queued remote target without splitting the selection.
+    - Match actual machine and ghost module capacity, including quality. Evaluate alternate sets only on applicable slots and preserve item delivery plans outside the module inventory.
+    - Import the selected page of a blueprint book. Report conflicting layouts and invalid module slots rather than silently selecting a different layout.
+    - Scope queued applications to their original force and area surface. Snapshot remote presets and update the GUI once per JSON batch.
   Optimizations:
+    - Removed two unused private helpers for module lists and ghost properties. Target checks and the remote interface are unchanged.
+    - Resume large module selections at the next surviving target instead of restarting each tick at the cleared prefix. Keep the visit budget, job order and later selections' precedence.
+    - Resolve the message recipient only on job completion. Keep pending work when a player is deleted, but do not send its notices to a new owner of the index.
+    - Read module groups once for consecutive request and remote slots; preserve empty slots and quality.
+    - Cancel module orders without reading installed module stacks when no slot changes are requested.
+    - Count skipped targets against the per-tick module work limit. Repeated selections of numbered entities use a lazy index of earlier jobs without changing FIFO order or the last selection's precedence.
+    - Do not index the new selection for supersession when there are no older module jobs.
     - Paranoidal: use one conditional nth-tick interval of 1 for queued work instead of re-registering an absolute period every step; restore saved queues without changing their budget or order.
   Locale:
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
@@ -9,9 +24,16 @@ Date: 2026-02-04
     - Russian hardcoded player-facing text: 1 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Changes:
+    - Drop pre-port storage upgrade paths while retaining current initialization and configuration handling.
+    - JSON import results appear in the existing window: rejected input is kept, empty results are distinct, successful input is cleared and the appended preset count is shown. Validation details remain in the message tooltip and engine log, without duplicate chat.
+    - Blueprint imports give one private result, distinguishing presets with no configured targets; preset loading no longer calls chat output twice. Preset normalization, module qualities, selection and exported formats are unchanged.
     - Local Paranoidal patch: remote function toggle_gui(player_index) opens or closes the configuration window; used by the GUI Unifyer button.
     - Removed "Clear All" button (was causing a crash)
   Bugfixes:
+    - Keep the current cursor item if it cannot be put away when requesting the module inserter.
+    - Keep equipment-grid requests when editing module plans, including plans without inventory positions.
+    - Later selections supersede queued module applications only for the machines selected again.
+    - Paranoidal: notify GUI Unifier on opening and closing the configuration window, including pinned windows toggled by shortcut.
     - Paranoidal: reject malformed imported arrays, module entries, counts and prototype identifiers without Lua errors; retain legacy module lists and default omitted quality to normal.
     - Paranoidal: preserve and validate slot-count targets and expanded target details when importing an exported preset.
     - Paranoidal: return a fresh per-slot module list from the remote getter without truncating saved presets; use the actual module inventory size for built entities.

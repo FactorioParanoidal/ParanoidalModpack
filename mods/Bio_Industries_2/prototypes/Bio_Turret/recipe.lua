@@ -1,7 +1,6 @@
 local BioInd = require('common')('Bio_Industries_2')
 
 local ICONPATH = BioInd.modRoot .. "/graphics/icons/weapons/"
-local ICONPATH_W = BioInd.modRoot .. "/graphics/icons/weapons/"
 
 data:extend({
   --- Basic Dart Ammo

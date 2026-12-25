@@ -139,11 +139,6 @@
       "source_file": "graphics/entity/modules/beacon/slots/5-lights/1/hr-beacon-module-lights-1.png",
       "sha256": "03eeebdafc58cc0c41f6348a60a51522bec6161819204eeed03ed34108721350"
     },
-    "__base__/graphics/entity/beacon/beacon-radius-visualization.png": {
-      "source_mod": "base",
-      "source_file": "graphics/entity/beacon/beacon-radius-visualization.png",
-      "sha256": "737b45b504fa84f2baafd58dc36d03164792ead93031ad268e3487220fc0e618"
-    },
     "__reskins-library__/graphics/icons/tiers/rounded-rectangle/2.png": {
       "source_mod": "reskins-library",
       "source_file": "graphics/icons/tiers/rounded-rectangle/2.png",
@@ -1068,11 +1063,6 @@
       "source_mod": "KaoExtended",
       "source_file": "graphics/lab/lab-module-base.png",
       "sha256": "3a429d29be58dcdf4939017de04d6bd7ad4a269bad8438a7c01fbe15e2bb2dd7"
-    },
-    "__base__/sound/lab.ogg": {
-      "source_mod": "base",
-      "source_file": "sound/lab.ogg",
-      "sha256": "af9a442313064c41ad0d1f01e00c2b9fafff50ba85a837bbd2e29e269fee3804"
     }
   }
 }

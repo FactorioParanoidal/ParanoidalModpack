@@ -117,13 +117,4 @@ data:extend({
 		order = "p-g6",
 		subgroup = "y_parts_e",
 	},
-	{
-		type = "item",
-		name = "y-heat-pipe",
-		icon_size = 64,
-		icon = "__Yuoki__/graphics/icons/heat_pipe_icon.png",
-		order = "p-g6",
-		subgroup = "y_parts_e",
-		stack_size = 100,
-	},
 })

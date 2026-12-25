@@ -1,124 +1,22 @@
-if settings.startup["bobmods-power-accumulators"].value == true then
-  data:extend({
-    {
-      type = "recipe",
-      name = "bob-fast-accumulator",
-      energy_required = 10,
-      enabled = false,
-      ingredients = {
-        { type = "item", name = "iron-plate", amount = 2 },
-        { type = "item", name = "electronic-circuit", amount = 4 },
-        { type = "item", name = "battery", amount = 4 },
-      },
-      results = { { type = "item", name = "bob-fast-accumulator", amount = 1 } },
-    },
-
-    {
-      type = "recipe",
-      name = "bob-slow-accumulator",
-      energy_required = 10,
-      enabled = false,
-      ingredients = {
-        { type = "item", name = "iron-plate", amount = 2 },
-        { type = "item", name = "electronic-circuit", amount = 4 },
-        { type = "item", name = "battery", amount = 4 },
-      },
-      results = { { type = "item", name = "bob-slow-accumulator", amount = 1 } },
-    },
-
-    {
-      type = "recipe",
-      name = "bob-large-accumulator-2",
-      energy_required = 10,
-      enabled = false,
-      ingredients = {
-        { type = "item", name = "accumulator", amount = 1 },
-        { type = "item", name = "steel-plate", amount = 2 },
-        { type = "item", name = "advanced-circuit", amount = 2 },
-        { type = "item", name = "battery", amount = 10 },
-      },
-      results = { { type = "item", name = "bob-large-accumulator-2", amount = 1 } },
-    },
-
-    {
-      type = "recipe",
-      name = "bob-fast-accumulator-2",
-      energy_required = 10,
-      enabled = false,
-      ingredients = {
-        { type = "item", name = "bob-fast-accumulator", amount = 1 },
-        { type = "item", name = "steel-plate", amount = 2 },
-        { type = "item", name = "advanced-circuit", amount = 4 },
-        { type = "item", name = "battery", amount = 4 },
-      },
-      results = { { type = "item", name = "bob-fast-accumulator-2", amount = 1 } },
-    },
-
-    {
-      type = "recipe",
-      name = "bob-slow-accumulator-2",
-      energy_required = 10,
-      enabled = false,
-      ingredients = {
-        { type = "item", name = "bob-slow-accumulator", amount = 1 },
-        { type = "item", name = "steel-plate", amount = 2 },
-        { type = "item", name = "advanced-circuit", amount = 4 },
-        { type = "item", name = "battery", amount = 4 },
-      },
-      results = { { type = "item", name = "bob-slow-accumulator-2", amount = 1 } },
-    },
-
-    {
-      type = "recipe",
-      name = "bob-large-accumulator-3",
-      energy_required = 10,
-      enabled = false,
-      ingredients = {
-        { type = "item", name = "bob-large-accumulator-2", amount = 1 },
-        { type = "item", name = "steel-plate", amount = 2 },
-        { type = "item", name = "processing-unit", amount = 2 },
-        { type = "item", name = "battery", amount = 10 },
-      },
-      results = { { type = "item", name = "bob-large-accumulator-3", amount = 1 } },
-    },
-
-    {
-      type = "recipe",
-      name = "bob-fast-accumulator-3",
-      energy_required = 10,
-      enabled = false,
-      ingredients = {
-        { type = "item", name = "bob-fast-accumulator-2", amount = 1 },
-        { type = "item", name = "steel-plate", amount = 2 },
-        { type = "item", name = "processing-unit", amount = 4 },
-        { type = "item", name = "battery", amount = 4 },
-      },
-      results = { { type = "item", name = "bob-fast-accumulator-3", amount = 1 } },
-    },
-
-    {
-      type = "recipe",
-      name = "bob-slow-accumulator-3",
-      energy_required = 10,
-      enabled = false,
-      ingredients = {
-        { type = "item", name = "bob-slow-accumulator-2", amount = 1 },
-        { type = "item", name = "steel-plate", amount = 2 },
-        { type = "item", name = "processing-unit", amount = 4 },
-        { type = "item", name = "battery", amount = 4 },
-      },
-      results = { { type = "item", name = "bob-slow-accumulator-3", amount = 1 } },
-    },
-  })
-
-  if mods["space-age"] then
-    bobmods.lib.recipe.add_additional_category("bob-fast-accumulator", "electromagnetics")
-    bobmods.lib.recipe.add_additional_category("bob-slow-accumulator", "electromagnetics")
-    bobmods.lib.recipe.add_additional_category("bob-large-accumulator-2", "electromagnetics")
-    bobmods.lib.recipe.add_additional_category("bob-fast-accumulator-2", "electromagnetics")
-    bobmods.lib.recipe.add_additional_category("bob-slow-accumulator-2", "electromagnetics")
-    bobmods.lib.recipe.add_additional_category("bob-large-accumulator-3", "electromagnetics")
-    bobmods.lib.recipe.add_additional_category("bob-fast-accumulator-3", "electromagnetics")
-    bobmods.lib.recipe.add_additional_category("bob-slow-accumulator-3", "electromagnetics")
+if not settings.startup['bobmods-power-accumulators'].value then return end
+local series = require('prototypes.accumulator-series')
+local function item(name, amount) return {type = 'item', name = name, amount = amount} end
+local recipes = {}
+for tier, circuit in ipairs({'electronic-circuit', 'advanced-circuit', 'processing-unit'}) do
+  for _, row in ipairs(series) do
+    local name = series.name(row, tier)
+    if name ~= 'accumulator' then
+      local inputs = {}
+      if tier > 1 then inputs[1] = item(series.name(row, tier - 1), 1) end
+      inputs[#inputs + 1] = item(tier == 1 and 'iron-plate' or 'steel-plate', 2)
+      inputs[#inputs + 1] = item(circuit, row.circuits)
+      inputs[#inputs + 1] = item('battery', row.batteries)
+      recipes[#recipes + 1] = {type = 'recipe', name = name, enabled = false, energy_required = 10,
+        ingredients = inputs, results = {item(name, 1)}}
+    end
   end
+end
+data:extend(recipes)
+if mods['space-age'] then
+  for _, recipe in ipairs(recipes) do bobmods.lib.recipe.add_additional_category(recipe.name, 'electromagnetics') end
 end

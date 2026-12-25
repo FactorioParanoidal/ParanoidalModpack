@@ -1,35 +1,14 @@
-minime.entered_file()
-------------------------------------------------------------------------------------
-
-if not minime.get_startup_setting("minime_remove-armor-animations") then
-  minime.entered_file("leave", "keeping character armor animations")
-  return
-end
-
+if not minime.get_startup_setting("minime_remove-armor-animations") then return end
 minime.ignore_chars = minime.ignore_chars or minime.get_ignore_characters()
-minime.show("Won't remove animations of these characters", minime.ignore_chars)
 
-------------------------------------------------------------------------------------
-------------------------------------------------------------------------------------
---                             Remove armor animations                            --
-------------------------------------------------------------------------------------
-------------------------------------------------------------------------------------
-
-for name, char in pairs(data.raw["character"]) do
-  if not minime.ignore_chars[name] then
-    minime.writeDebug("Trying to remove armor animations from %s!",
-                      {minime.enquote(name)})
-
-    for a, anim in pairs(char.animations) do
-      if anim.armors then
-        minime.writeDebug("Removing animation %s (armors: %s)",
-                          {a, anim.armors}, "line")
-        char.animations[a] = nil
-      end
+for name, char in pairs(data.raw.character) do
+  if char.animations and not (minime.ignore_chars[name] or char.minime_ignore_me) then
+    -- Keep armor-independent levels in their original order. Never leave a
+    -- sparse array or remove the only available animation from a modded skin.
+    local basic = {}
+    for _, level in ipairs(char.animations) do
+      if not level.armors then basic[#basic + 1] = level end
     end
+    if #basic > 0 and #basic < #char.animations then char.animations = basic end
   end
 end
-
-
-------------------------------------------------------------------------------------
-minime.entered_file("leave")

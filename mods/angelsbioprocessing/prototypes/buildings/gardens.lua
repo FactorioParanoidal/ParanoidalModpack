@@ -1,8 +1,6 @@
 local simulations = require("prototypes.factoriopedia-simulations")
 
-data.raw.planet.nauvis.map_gen_settings.autoplace_settings.entity.settings["angels-temperate-garden"] = {}
-data.raw.planet.nauvis.map_gen_settings.autoplace_settings.entity.settings["angels-desert-garden"] = {}
-data.raw.planet.nauvis.map_gen_settings.autoplace_settings.entity.settings["angels-swamp-garden"] = {}
+require("prototypes.buildings.nauvis-placement")("angels-temperate-garden", "angels-desert-garden", "angels-swamp-garden")
 
 data:extend({
   {

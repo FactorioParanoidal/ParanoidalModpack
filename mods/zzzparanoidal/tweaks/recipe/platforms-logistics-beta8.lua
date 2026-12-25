@@ -1,5 +1,5 @@
 -- Beta 8 normal: обычные боевые платформы, лаборатория II и шесть тиров miniloader → погрузчики.
--- После ПР-033 обе старые цены каждого loader-тиpa совпадают; отдельной наценки здесь нет.
+-- Сохраняем объединённые погрузчики по ПР-033; в старших тирах — по два погрузчика предыдущего тира.
 -- После Bob/Angels/OV.execute. Категории, свойства и оформление остаются 2.0.
 local function item(name, amount)
 	return { type = "item", name = name, amount = amount }
@@ -34,34 +34,34 @@ local ingredients = {
 		item("bob-basic-underground-belt", 1), item("burner-inserter", 12),
 	},
 	["loader"] = {
-		item("bob-basic-loader", 1), item("underground-belt", 1), item("steel-plate", 8), item("inserter", 8),
+		item("bob-basic-loader", 2), item("underground-belt", 1), item("steel-plate", 8), item("inserter", 8),
 	},
 	["fast-loader"] = {
-		item("loader", 1), item("fast-underground-belt", 1), item("long-handed-inserter", 8),
+		item("loader", 2), item("fast-underground-belt", 1), item("long-handed-inserter", 8),
 	},
 	["express-loader"] = {
-		item("fast-loader", 1), item("express-underground-belt", 1), item("fast-inserter", 6),
+		item("fast-loader", 2), item("express-underground-belt", 1), item("fast-inserter", 6),
 	},
 	["bob-turbo-loader"] = {
-		item("express-loader", 1), item("turbo-underground-belt", 1), item("bob-turbo-inserter", 6),
+		item("express-loader", 2), item("turbo-underground-belt", 1), item("bob-turbo-inserter", 6),
 	},
 	["bob-ultimate-loader"] = {
-		item("bob-turbo-loader", 1), item("bob-ultimate-underground-belt", 1), item("bob-express-inserter", 6),
+		item("bob-turbo-loader", 2), item("bob-ultimate-underground-belt", 1), item("bob-express-inserter", 6),
 	},
 	["bob-lab-2"] = {
 		-- Финальная цена Oberhaul/scienceoberhaul, не ранняя цена Bob.
 		item("bob-turbo-bulk-inserter", 10), item("turbo-transport-belt", 10), item("processing-unit", 25), item("lab", 2),
 	},
 	["bob-gun-turret-3"] = {
-		item("bob-gun-turret-2", 1), item("bob-steel-bearing", 10), item("bob-invar-alloy", 20), item("bob-brass-gear-wheel", 10),
+		item("bob-gun-turret-2", 2), item("bob-steel-bearing", 10), item("bob-invar-alloy", 20), item("bob-brass-gear-wheel", 10),
 	},
-	-- Снайперские МК2–3: решение пользователя 2026-10-29 (МК1 — tweaks/entity/warfare.lua).
+	-- Материалы снайперских МК2–3 — решение от 2026-10-29 (МК1 — tweaks/entity/warfare.lua).
 	["bob-sniper-turret-2"] = {
-		item("bob-sniper-turret-1", 1), item("bob-cobalt-steel-gear-wheel", 10), item("bob-glass", 10),
+		item("bob-sniper-turret-1", 2), item("bob-cobalt-steel-gear-wheel", 10), item("bob-glass", 10),
 		item("bob-cobalt-steel-bearing", 10), item("bob-invar-alloy", 10),
 	},
 	["bob-sniper-turret-3"] = {
-		item("bob-sniper-turret-2", 1), item("bob-titanium-gear-wheel", 20), item("bob-glass", 20),
+		item("bob-sniper-turret-2", 2), item("bob-titanium-gear-wheel", 20), item("bob-glass", 20),
 		item("bob-titanium-bearing", 20), item("bob-titanium-plate", 20),
 	},
 	["bob-robot-brain-combat"] = {
@@ -90,12 +90,21 @@ local ingredients = {
 	},
 }
 
-for name, list in pairs(ingredients) do
-	local recipe = data.raw.recipe[name]
-	if recipe then
-		recipe.ingredients = list
-	end
+local bill = require("tweaks.recipe.fixed-bill")
+bill.inputs(ingredients)
+
+-- Здесь цены Bob остаются в силе, кроме количества турелей предыдущего тира.
+local turret_predecessors = {
+	["bob-gun-turret-2"] = "gun-turret",
+	["bob-gun-turret-4"] = "bob-gun-turret-3",
+	["bob-gun-turret-5"] = "bob-gun-turret-4",
+	["bob-artillery-turret-2"] = "artillery-turret",
+	["bob-artillery-turret-3"] = "bob-artillery-turret-2",
+}
+for name, predecessor in pairs(turret_predecessors) do
+	bill.replace_items(name, { [predecessor] = predecessor }, { [predecessor] = 2 })
 end
+
 for _, name in ipairs({ "bob-basic-loader", "loader", "fast-loader", "express-loader", "bob-turbo-loader", "bob-ultimate-loader" }) do
 	if data.raw.recipe[name] then data.raw.recipe[name].energy_required = 1 end
 end

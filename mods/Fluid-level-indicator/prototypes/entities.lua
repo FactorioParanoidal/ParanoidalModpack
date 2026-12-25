@@ -4,8 +4,6 @@ empty_sprite = {
   frame_count = 1 
 }
 
-local pipe = data.raw["pipe"]["pipe"]
-
 -- Subgroup based on mods
 
 local pipe_subgroup = "energy-pipe-distribution"

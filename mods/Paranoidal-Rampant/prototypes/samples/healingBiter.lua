@@ -2,6 +2,7 @@ local smallbiterscale = 0.5
 local small_biter_tint1 = {r=0.56, g=0.46, b=0.42, a=0.65}
 local small_biter_tint2 = {r=1, g=0.63, b=0, a=0.4}
 require("__base__.prototypes.entity.biter-animations")
+local cloudAnimation = require("__Paranoidal-Rampant__/prototypes/utils/cloud-animation")
 
 data:extend({
 	{ -- this defines a damage type so resistances don't effect this damage
@@ -13,18 +14,7 @@ data:extend({
 	    name = "healing-cloud-overlord",
 	    flags = {"not-on-map"},
 	    show_when_smoke_off = true,
-	    animation =
-		{
-		    filename = "__Paranoidal-Rampant__/graphics/entities/cloud/cloud-45-frames.png",
-		    flags = { "always-compressed" },
-		    priority = "low",
-		    width = 256,
-		    height = 256,
-		    frame_count = 45,
-		    animation_speed = 0.5,
-		    line_length = 7,
-		    scale = 3,
-		},
+	    animation = cloudAnimation(3),
 	    slow_down_factor = 0,
 	    affected_by_wind = false,
 	    cyclic = true,

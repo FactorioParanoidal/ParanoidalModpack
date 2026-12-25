@@ -26,6 +26,20 @@ local tier_map = {
 	["angels-hydro-plant-4"] = { tier = 4 }, -- Extended Angels
 }
 
+-- Keep the two original anchors and playback conditions, but draw one strip per bank.
+local function combine_rows(graphics)
+	local visuals = graphics.working_visualisations
+	local function bank(index, file, width, height, dy)
+		local animation = table.deepcopy(visuals[index].animation.layers[1])
+		animation.filename = "__reskins-angels__/graphics/entity/refining/hydro-plant/" .. file
+		animation.width, animation.height = width, height
+		animation.shift = util.by_pixel(0, dy)
+		visuals[index].animation = animation
+	end
+	bank(1, "fan-row.png", 107, 269, 0)
+	bank(2, "dynamo-row.png", 41, 228, 0.25)
+end
+
 -- Reskin entities, create and assign extra details
 for name, map in pairs(tier_map) do
 	---@type data.AssemblingMachinePrototype
@@ -40,11 +54,13 @@ for name, map in pairs(tier_map) do
 	reskins.lib.setup_standard_entity(name, tier, inputs)
 
 	-- Reskin entities
+	combine_rows(entity.graphics_set)
+	combine_rows(entity.graphics_set_flipped)
 	entity.graphics_set.animation = {
 		layers = {
 			-- Base
 			{
-				filename = "__angelsrefininggraphics__/graphics/entity/hydro-plant/hydro-plant-base.png",
+				filename = "__reskins-angels__/graphics/entity/refining/hydro-plant/hydro-plant-base-baked.png",
 				priority = "extra-high",
 				width = 459,
 				height = 491,
@@ -59,16 +75,7 @@ for name, map in pairs(tier_map) do
 				height = 491,
 				shift = util.by_pixel(0, 0),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-angels__/graphics/entity/refining/hydro-plant/hydro-plant-highlights.png",
-				priority = "extra-high",
-				width = 459,
-				height = 491,
-				shift = util.by_pixel(0, 0),
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 		},
@@ -77,7 +84,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__angelsrefininggraphics__/graphics/entity/hydro-plant/hydro-plant-base.png",
+				filename = "__reskins-angels__/graphics/entity/refining/hydro-plant/hydro-plant-base-baked.png",
 				priority = "extra-high",
 				width = 459,
 				height = 491,
@@ -92,16 +99,7 @@ for name, map in pairs(tier_map) do
 				height = 491,
 				shift = util.by_pixel(0, 0),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-angels__/graphics/entity/refining/hydro-plant/hydro-plant-highlights.png",
-				priority = "extra-high",
-				width = 459,
-				height = 491,
-				shift = util.by_pixel(0, 0),
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 		},

@@ -189,10 +189,13 @@ end
 ------------------------------------------------------------------------------------
 --  Remove entries for disabled compound entities. Do this before making copies!  --
 ------------------------------------------------------------------------------------
+local catalogues = {}
 ret.get_HE_list = function(get_complete_list)
-  if get_complete_list or script then
-
-  else
+  local mode = script and 'runtime' or (get_complete_list and 'complete' or 'startup')
+  if catalogues[mode] then return catalogues[mode] end
+  -- A startup filter must not permanently remove entries from the full list.
+  local selected = table.deepcopy(ret.compound_entities)
+  if mode == 'startup' then
 
     local settings = settings.startup
     local function get_settings(name)
@@ -201,20 +204,20 @@ ret.get_HE_list = function(get_complete_list)
 
     -- Bio Cannon
         if not get_settings("BI_Bio_Cannon") then
-            ret.compound_entities["bi-bio-cannon"] = nil
+            selected["bi-bio-cannon"] = nil
           end
 
     -- Solar additions
         if not get_settings("BI_Solar_Additions") then
             for e, entry in ipairs({"bi-bio-solar-farm", "bi-solar-boiler"}) do
-        ret.compound_entities[entry] = nil
+        selected[entry] = nil
               end
     end
 
     -- Easy Bio gardens: We only need the hidden pole if the setting is enabled. (But we
     -- want to keep the rest of the table even if the setting is disabled.)
         if not get_settings("BI_Easy_Bio_Gardens") then
-            ret.compound_entities["bi-bio-garden"].hidden.pole = nil
+            selected["bi-bio-garden"].hidden.pole = nil
           end
   end
 
@@ -226,10 +229,10 @@ ret.get_HE_list = function(get_complete_list)
     ["bi-bio-cannon"] = { name = "bi-bio-cannon-area", type = ret.HE_map.ammo_turret },
   }
   for old, new in pairs(make_copies) do
-    if ret.compound_entities[old] then
-      ret.compound_entities[new.name] = util.table.deepcopy(ret.compound_entities[old])
-      ret.compound_entities[new.name].base.type = new.type
-      ret.compound_entities[new.name].base.name = new.name
+    if selected[old] then
+      selected[new.name] = table.deepcopy(selected[old])
+      selected[new.name].base.type = new.type
+      selected[new.name].base.name = new.name
           end
   end
 
@@ -238,14 +241,14 @@ ret.get_HE_list = function(get_complete_list)
   -- panel and lamp of MK1 (the same prototypes) and share its table, so the farm keeps
   -- its roof panel, light and pole connection after an upgrade. Only bases whose
   -- prototype exists are used at runtime. Not added in the data stage: no new prototypes.
-  if script and ret.compound_entities["bi-bio-farm"] then
+  if mode == 'runtime' and selected["bi-bio-farm"] then
     for _, tier in ipairs({"bi-bio-farm-2", "bi-bio-farm-3"}) do
-      ret.compound_entities[tier] = util.table.deepcopy(ret.compound_entities["bi-bio-farm"])
-      ret.compound_entities[tier].base.name = tier
+      selected[tier] = table.deepcopy(selected["bi-bio-farm"])
+      selected[tier].base.name = tier
     end
   end
-
-  return ret.compound_entities
+  catalogues[mode] = selected
+  return selected
 end
 
 return ret

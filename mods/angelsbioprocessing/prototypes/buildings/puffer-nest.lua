@@ -1,7 +1,7 @@
 local def_shift = { 0.75, -2 }
 local simulations = require("prototypes.factoriopedia-simulations")
 
-data.raw.planet.nauvis.map_gen_settings.autoplace_settings.entity.settings["angels-puffer-nest"] = {}
+require("prototypes.buildings.nauvis-placement")("angels-puffer-nest")
 
 data:extend({
   {

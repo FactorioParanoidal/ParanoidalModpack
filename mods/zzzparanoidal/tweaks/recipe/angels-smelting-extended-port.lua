@@ -40,14 +40,12 @@ local alloy_subgroups = {
 do
 	local new_subgroups = {}
 	for _, s in ipairs(alloy_subgroups) do
-		table.insert(new_subgroups, {
-			type = "item-subgroup",
-			name = "angels-" .. s.metal .. "-casting",
-			group = "angels-casting",
-			order = s.order,
-		})
+		local name = "angels-" .. s.metal .. "-casting"
+		if not data.raw["item-subgroup"][name] then
+			new_subgroups[#new_subgroups + 1] = { type = "item-subgroup", name = name, group = "angels-casting", order = s.order }
+		end
 	end
-	data:extend(new_subgroups)
+	if new_subgroups[1] then data:extend(new_subgroups) end
 end
 
 -- Миграция существующих прототипов из angels-alloys-casting в per-metal.
@@ -81,15 +79,24 @@ migrate_alloys_subgroup(data.raw.fluid)
 -- Recipes molten-X-alloy-mixing* живут в собственных subgroup'ах
 -- aragas-X-alloy-mixing → визуально отрываются от своих металлов. Переносим
 -- в angels-<metal>-casting на хвост через "z[alloy-mixing]-N".
-for name, recipe in pairs(data.raw.recipe) do
-	local metal, suffix = name:match("^molten%-(.+)%-alloy%-mixing%-?(.*)$")
-	if metal then
-		local target = "angels-" .. metal .. "-casting"
-		-- Защита: если subgroup для нового сплава ещё не создан, оставляем
-		-- original (иначе Factorio упадёт при prototype validation).
-		if data.raw["item-subgroup"][target] then
-			recipe.subgroup = target
-			recipe.order = "z[alloy-mixing]-" .. (suffix ~= "" and suffix or "1")
+-- Только исходные семейства Remelting. Не захватывать одноимённые процессы
+-- других модов / производные рецепты по совпадению префикса.
+local mixers = require("tweaks.recipe.alloy-mixer-tiers")
+mixers.configure()
+local mixer_tiers = {
+	steel = { 1, 2, 2, 4 }, solder = { 1, 2, 2 }, bronze = { 1, 2, 2 }, brass = { 1, 2, 3 },
+	["cobalt-steel"] = { 1 }, nitinol = { 1 }, gunmetal = { 1 }, invar = { 1 },
+}
+for metal, tiers in pairs(mixer_tiers) do
+	local target = "angels-" .. metal .. "-casting"
+	for variant, tier in ipairs(tiers) do
+		local suffix = metal == "steel" and variant == 1 and "" or "-" .. variant
+		local recipe = data.raw.recipe["molten-" .. metal .. "-alloy-mixing" .. suffix]
+		if recipe then
+			if data.raw["item-subgroup"][target] then
+				recipe.subgroup, recipe.order = target, "z[alloy-mixing]-" .. variant
+			end
+			mixers.assign(recipe, tier)
 		end
 	end
 end
@@ -101,14 +108,12 @@ end
 -- с chrome+tungsten на этом тире) + для cobalt+nickel вообще не было пары.
 -- Alloy-mixer имеет 3 fluid input → cobalt идёт как powder (паттерн как у -4
 -- с tungsten powder), nickel остаётся fluid'ом.
-table.insert(recipes, {
+local cobalt_nickel = {
 	type = "recipe",
 	name = "molten-steel-alloy-mixing-cobalt-nickel",
 	-- T2 mixer (MK2+, синяя наука): ингредиенты на уровне alloy-mixing -2/-3.
-	-- Категорию ставим здесь, а не через recipe_tier_overrides ниже: рецепт
-	-- добавляется в data.raw через data:extend(recipes) в конце файла —
-	-- override-loop его не догонит.
-	categories = {"molten-alloy-mixing-2"},
+	-- Отдельная пара для кобальта, вне исходного каталога Remelting.
+	categories = {mixers.categories[2]},
 	subgroup = "angels-steel-casting",
 	order = "z[alloy-mixing]-3-cobalt",
 	enabled = false,
@@ -130,71 +135,36 @@ table.insert(recipes, {
 		},
 	},
 	icon_size = 64,
-})
+}
 
 do
 	local OV = angelsmods.functions.OV
-	OV.remove_unlock("angels-steel-smelting-3", "molten-steel-alloy-mixing-4")
-	OV.add_unlock("angels-steel-smelting-4", "molten-steel-alloy-mixing-4")
-	OV.add_unlock("angels-steel-smelting-3", "molten-steel-alloy-mixing-cobalt-nickel")
-end
-
--- Alloy-mixer tiers: default — все 4 mixer'а с одной категорией molten-alloy-
--- mixing → MK1 и MK4 craftят то же самое, тиры теряют смысл. Делаем как у
--- angels-induction-furnace: per-tier категории + cumulative по тиру здания.
--- Сами категории определены в prototypes/recipe-category/alloy-mixing-tiers.lua
--- (требуют data-stage). Здесь только привязка к зданиям и recipe-categorization.
-data.raw["assembling-machine"]["alloy-mixer"].crafting_categories = {
-	"molten-alloy-mixing",
-}
-data.raw["assembling-machine"]["alloy-mixer-2"].crafting_categories = {
-	"molten-alloy-mixing", "molten-alloy-mixing-2",
-}
-data.raw["assembling-machine"]["alloy-mixer-3"].crafting_categories = {
-	"molten-alloy-mixing", "molten-alloy-mixing-2", "molten-alloy-mixing-3",
-}
-data.raw["assembling-machine"]["alloy-mixer-4"].crafting_categories = {
-	"molten-alloy-mixing", "molten-alloy-mixing-2", "molten-alloy-mixing-3", "molten-alloy-mixing-4",
-}
-
--- Tier = science-tier техи, в которой unlock'ается рецепт (а не суффикс -N).
--- Default rule: суффикс -N → tier N. Без суффикса → base T1.
--- Overrides для рецептов где tier по науке расходится с суффиксом:
---   steel-3 на steel-smelting-2 (RG) → T2
---   solder-3 на solder-smelting-3 (RG+chemical) → T2 (а не T3)
---   bronze-3 на bronze-smelting-3 (RG+chemical) → T2 (а не T3)
--- brass-3 на brass-smelting-3 (RG+chemical+production) → T3 (по rule, OK).
-local tier_special = {
-	["molten-steel-alloy-mixing-3"]  = 2,
-	["molten-solder-alloy-mixing-3"] = 2,
-	["molten-bronze-alloy-mixing-3"] = 2,
-}
-for name, recipe in pairs(data.raw.recipe) do
-	if name:match("^molten%-.*%-alloy%-mixing") then
-		local tier = tier_special[name] or tonumber(name:match("-(%d+)$"))
-		if tier and tier >= 2 and tier <= 4 then
-			bobmods.lib.recipe.set_main_category(recipe, "molten-alloy-mixing-" .. tier) -- Factorio 2.1: categories[1]
-		end
+	local steel4 = data.raw.technology["angels-steel-smelting-4"]
+	if steel4 and not steel4.hidden and steel4.enabled ~= false and data.raw.recipe["molten-steel-alloy-mixing-4"] then
+		OV.remove_unlock("angels-steel-smelting-3", "molten-steel-alloy-mixing-4")
+		OV.add_unlock(steel4.name, "molten-steel-alloy-mixing-4")
+	end
+	-- OV has not yet finished replacing material IDs; at this stage require
+	-- the actual prototypes, not their final visibility.
+	local available = mixers.supports(2) and data.raw.fluid[cobalt_nickel.results[1].name]
+	for _, row in ipairs(cobalt_nickel.ingredients) do
+		if not data.raw[row.type][row.name] then available = false; break end
+	end
+	if available and not data.raw.recipe[cobalt_nickel.name] then
+		table.insert(recipes, cobalt_nickel)
+		OV.add_unlock("angels-steel-smelting-3", cobalt_nickel.name)
 	end
 end
+
+-- Первичные тиры заданы в mixer_tiers. Окончательный перенос отдельных пар
+-- выполняет alloy-mixing-molten после OV вместе с переназначением открытия.
 
 -- Build cost: tier-N alloy-mixer требует 2× tier-(N-1) (default было 1×).
 -- Поддерживаем оба формата ingredient'ов: long {name=,amount=} и short {n,a}.
-for _, m in ipairs({
-	{ recipe = "alloy-mixer-2", prev = "alloy-mixer" },
-	{ recipe = "alloy-mixer-3", prev = "alloy-mixer-2" },
-	{ recipe = "alloy-mixer-4", prev = "alloy-mixer-3" },
-}) do
-	local r = data.raw.recipe[m.recipe]
-	if r and r.ingredients then
-		for _, ing in ipairs(r.ingredients) do
-			if ing.name == m.prev then
-				ing.amount = 2
-			elseif ing[1] == m.prev then
-				ing[2] = 2
-			end
-		end
-	end
+local bill = require("tweaks.recipe.fixed-bill")
+for tier = 2, 4 do
+	local previous = tier == 2 and "alloy-mixer" or "alloy-mixer-" .. (tier - 1)
+	bill.replace_items("alloy-mixer-" .. tier, {[previous] = previous}, {[previous] = 2})
 end
 
 -- =============================================================================
@@ -242,7 +212,7 @@ for _, m in ipairs(pipe_metals) do
 		energy_required = 4,
 		enabled = false,
 		auto_recycle = false,
-		ingredients = { { type = "fluid", name = molten, amount = 40 } },
+		ingredients = { { type = "fluid", name = molten, amount = 80 } },
 		results = { { type = "item", name = pipe_item, amount = 4 } },
 		order = pipe_order(ml, metal, "a"),
 		crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint(molten),
@@ -271,12 +241,12 @@ end
 -- их не портируем, повторяя поведение 1.1 modpack.
 -- Subgroup — общая angels-alloys-casting.
 local special_pipe_recipes = {
-	-- Plastic: 10 liquid per regular pipe; underground casting keeps its own batch.
+	-- Plastic: 20 liquid per pipe; 1000 per underground pair instead of 4000 via cast pipes and bars.
 	{
 		name = "angels-plastic-pipe-casting",
 		pipe_item = "bob-plastic-pipe",
 		category = "angels-casting",
-		ingredients = { { type = "fluid", name = "angels-liquid-plastic", amount = 10 } },
+		ingredients = { { type = "fluid", name = "angels-liquid-plastic", amount = 20 } },
 		results_amount = 1,
 		tint_fluid = "angels-liquid-plastic",
 	},
@@ -284,7 +254,7 @@ local special_pipe_recipes = {
 		name = "angels-plastic-pipe-to-ground-casting",
 		pipe_item = "bob-plastic-pipe-to-ground",
 		category = "angels-casting",
-		ingredients = { { type = "fluid", name = "angels-liquid-plastic", amount = 170 } },
+		ingredients = { { type = "fluid", name = "angels-liquid-plastic", amount = 1000 } },
 		results_amount = 2,
 		energy_required = 2,
 		tint_fluid = "angels-liquid-plastic",
@@ -440,7 +410,7 @@ for metal, p in pairs(roll_alloys) do
 	table.insert(recipes, {
 		type = "recipe",
 		name = roll .. "-casting",
-		localised_name = { "item-name." .. roll },
+		localised_name = { "", { "item-name." .. roll }, " (", { "fluid-name.water" }, ")" },
 		categories = {"angels-strand-casting"},
 		subgroup = p.subgroup,
 		energy_required = 4,
@@ -451,7 +421,7 @@ for metal, p in pairs(roll_alloys) do
 			{ type = "fluid", name = "water", amount = 10 },
 		},
 		results = { { type = "item", name = roll, amount = 2 } },
-		icons = icons,
+		icons = table.deepcopy(icons),
 		order = roll_order(p.metal_letter, metal, "a"),
 	})
 
@@ -476,7 +446,7 @@ for metal, p in pairs(roll_alloys) do
 	table.insert(recipes, {
 		type = "recipe",
 		name = roll .. "-casting-fast",
-		localised_name = { "item-name." .. roll },
+		localised_name = { "", { "item-name." .. roll }, " (", { "fluid-name.angels-liquid-coolant" }, ")" },
 		categories = {"angels-strand-casting-2"},
 		subgroup = p.subgroup,
 		energy_required = 2,
@@ -491,7 +461,7 @@ for metal, p in pairs(roll_alloys) do
 			{ type = "fluid", name = "angels-liquid-coolant-used", amount = 40, temperature = 300 },
 		},
 		main_product = roll,
-		icons = icons,
+		icons = table.deepcopy(icons),
 		order = roll_order(p.metal_letter, metal, "b"),
 	})
 end

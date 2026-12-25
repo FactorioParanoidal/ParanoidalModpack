@@ -6,7 +6,53 @@ Date: 8 June 2026
   Changes:
     - Paranoidal packaging: moved the upstream publication workflow out of the distributed mod into the local development workspace.
   Bugfixes:
+    - Clear results once per force change, keep the selected order across restarts and disable sorting until new pages arrive.
+    - Keep a local highlight when a later all-surfaces search excludes its renamed surface. Recheck the viewer's surface after opening the result window.
+    - Allow recipe signals as chart tag icons when circuit signal search is disabled.
+  Changes:
+    - Removed unused target flags in blocking search. Signal matching and quality filtering are unchanged.
+    - Invalidate pending observations even when a player returns to the original force between scan slices. Restart only the unfinished surface if its chunk iterator expires while the surface stays valid.
+    - Create handler tags with the result buttons, keeping template tags private. Reject stale drag targets and events addressed to another player.
+    - Draw large selections in batches of 96 boxes with one shared expiry, retaining the immediate chart outline and direction arrow. Rotate waiting viewers, release expired handles and reset the surface scope on a change of force.
+    - Distinguish pipe and tank temperature outputs from local and segment contents. Look up drill yields instead of comparing resource and signal names. Identify an offshore pump by its source tile even while its output is empty.
+    - Publish one completed surface at a time. Show the current surface, allow sorting the available pages during the search and release each finished spatial index.
+    - Use one scan for charted chunks and entire surfaces. Keep ordinary resource matches and do not filter fluid sources by item quality.
+    - Count dropped stacks and their contents separately from stored inventory. Show the requested item quantity rather than labelling it as a number of requests.
+    - Share a logistic network reading within a query. Match nonzero readings by quality instead of cancelling different qualities against one another.
+    - Page large result categories in groups of 80. Keep the selection and previous pages while other surfaces finish. Sort a category without running a new search.
+    - Remove results and pending observations for cleared or deleted surfaces without shifting other page addresses. Update linked inventory totals and remove that surface's highlights.
+    - Retain pages on ordinary renames, refresh search eligibility after sandbox callbacks and skip duplicate recent selections. Keep item and fluid lookups separate when categories share a query.
+    - Fit the filters and results to the display scale and resolution, with independent scrolling and a tooltip for long selections.
+    - Keep location data in the result view rather than copying all selection boxes into button tags. Use chart icon types and show up to ten recipes plus the remaining count.
+    - Preserve the optional item_type in interop selections and recent buttons. Untyped v1 notifications still prefer an item over a fluid of the same name.
+    - Paranoidal: build GUI elements without stripping or restoring fields on shared definitions. Keep nested refs local, return the first tab and ignore events on destroyed elements.
+  Locale:
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
+    - Russian hardcoded player-facing text: 6 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
+  Changes:
+    - Paranoidal packaging: moved the upstream publication workflow out of the distributed mod into the local development workspace.
+  Bugfixes:
+    - Keep renamed Blueprint Sandboxes out of all-surface searches. Resolve selections and mined products by kind instead of assuming item names are unique across kinds.
+    - Include silo recipes and actual module inventories. Match fluid ingredients independently of recipe quality, read ingredient signals from the active recipe and group multiple requested qualities at one location.
+    - Reorder published results immediately without another world search. Preserve selection, original distance samples and stable ties inside each category.
+    - Refresh the all-surfaces control and separator after surface renames as well as creation and deletion.
+    - Keep every linked storage location but count its stock once per group, surface and displayed cross-surface total. Separate infinite yield percentages from finite units and clarify configured constant signals.
+    - Fluid outputs no longer count as consumers. Fluid turrets are counted once, based on their actual contents.
+    - Concurrent ready searches take turns without raising the shared chunk budget. A short search no longer waits for a large search on another player's surface to finish.
+    - Queued searches retire with the player, restart with the current force and no longer wait for another player's debounce. Player removal also clears recent selections.
+    - Search results use the viewed position for distance and cannot navigate to a replacement surface or expose results from a former force.
+    - Fixed the Name and Count sort choices, item captions and selection notifications, reactor signal discovery and signal matching across qualities.
+    - Stale search results can no longer open or highlight a deleted surface.
+    - Non-blocking searches advance even at a saved chunk budget of zero and count boundary entities and map tags only in their own chunk.
+    - Search excludes auto-trash-only requests and zero-count combinator rules; any-quality item searches include qualities below normal.
+    - Blocking entity search respects charted chunks, like background search.
     - Fixed crash when searching on Gleba in 'Module' search mode
+  Optimizations:
+    - Run the tick handler only while searches are pending. Reuse entity lookup results within each chunk batch and skip empty result scans.
+    - Stop checking group buckets when the first group already matches. Keep recipe counts local to the result and read each infinite resource prototype once.
+    - Count matching inventory items with one quality filter. Read the recipe once when looking for both producers and consumers.
+    - Stop the surface-presence check at the first nonempty category, and stop counting tooltip recipes when the eleventh already suppresses the list.
+    - Non-blocking searches show a loading indicator without pre-counting the map, budget uncharted chunks too, and find the first matching result group with a spatial index.
   Compatibility:
     - Paranoidal Space Age branch: no optional dependency on space-age, so with Space Age enabled the mod loads in the same order as without it; paranoidal-space-age-filter hides the expansion from it in any case.
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.

@@ -1,5 +1,6 @@
-if mods["quality"] then
-  data.raw["tips-and-tricks-item"]["quality-probabilities"].simulation = {
+local tip = (data.raw["tips-and-tricks-item"] or {})["quality-probabilities"]
+if mods["quality"] and tip then
+  tip.simulation = {
     init_update_count = 120,
     init = [[
       player = game.simulation.create_test_player{name = "Quality Manager"}
@@ -17,43 +18,62 @@ if mods["quality"] then
         position = {-8, 2}
       }
 
-      show_probabilities = function()
-
-        local quality_prototypes = prototypes.quality
-        local quality_levels = {}
-        local current_quality = prototypes.quality["normal"];
-        while true do
-           table.insert(quality_levels, current_quality);
-           current_quality = current_quality.next;
-           if current_quality == nil then
-             break
-           end
+      local function show_probabilities()
+        local levels, index, quality = {}, {}, prototypes.quality.normal
+        while quality and not index[quality.name] do
+          levels[#levels + 1] = quality
+          index[quality.name] = #levels
+          quality = quality.next
         end
 
-        local frame = game.players[1].gui.screen.add{type = "frame", caption = {"tips-and-tricks-simulation.quality-calculation"}, direction = "vertical"}
+        local frame = player.gui.screen.add{type = "frame", caption = {"tips-and-tricks-simulation.quality-calculation"}, direction = "vertical"}
         frame.auto_center = true
         local inner = frame.add{type = "frame", style = "inside_shallow_frame_with_padding", direction = "vertical"}
-        -- Factorio 2.1: chances from the engine roll (LuaQualityPrototype::get_roll_chances), as in the 2.1 vanilla
-        -- simulation; the 2.0 code multiplied the module effect by next_probability of every tier.
-        local quality_table = inner.add{type = "table", column_count = table_size(quality_levels) + 1, style = "bordered_table"}
-        quality_table.add{type = "label", caption = {"tips-and-tricks-simulation.input"}, style = "bold_label"}
-
-        for k, quality in pairs (quality_levels) do
-          quality_table.add{type = "label", caption = {"tips-and-tricks-simulation.chance", "[item=iron-gear-wheel,quality=" .. quality.name .. "]"}, style = "bold_label"}
+        -- Keep the five-grade grid for Quality. On a longer ladder use
+        -- relative gains and page through the input grades in the same grid.
+        local columns, rows = math.min(5, #levels), math.min(8, #levels)
+        local relative = #levels > columns
+        local grid = inner.add{type = "table", column_count = columns + 1, style = "bordered_table"}
+        grid.add{type = "label", caption = {"tips-and-tricks-simulation.input"}, style = "bold_label"}
+        local gains = {"+0", "+1", "+2", "+3", "≥ +4"}
+        for j = 1, columns do
+          local label = relative and gains[j] or {"tips-and-tricks-simulation.chance", "[item=iron-gear-wheel,quality=" .. levels[j].name .. "]"}
+          grid.add{type = "label", caption = label, style = "bold_label"}
         end
-
-        local quality_effect = prototypes.item["bob-quality-module-5"].get_module_effects("normal").quality * 6
-        local row_header = string.rep("[item=bob-quality-module-5]", 6)
-        for k, base_quality in pairs (quality_levels) do
-          quality_table.add{type = "label", caption = row_header.. " [item=iron-plate,quality="..base_quality.name.."]"}
-          local chances = base_quality.get_roll_chances(quality_effect)
-          for j, output_quality in pairs(quality_levels) do
-            if chances[output_quality.name] and chances[output_quality.name] > 0 then
-              quality_table.add{type = "label", caption = string.format("%.2f%%", chances[output_quality.name] * 100)}
-            else
-              quality_table.add{type = "label", caption = ""}
+        local effect = (prototypes.item["bob-quality-module-5"].get_module_effects("normal").quality or 0) * 6
+        local header = string.rep("[item=bob-quality-module-5]", 6)
+        local data, cells = {}, {}
+        for i, base in ipairs(levels) do
+          local sums = {}
+          for name, chance in pairs(base.get_roll_chances(effect)) do
+            local j = index[name]
+            if j and j >= i then
+              local col = relative and math.min(columns, j - i + 1) or j
+              sums[col] = (sums[col] or 0) + chance
             end
           end
+          local row = {header .. " [item=iron-plate,quality=" .. base.name .. "]"}
+          for col = 1, columns do
+            local p = sums[col] or 0
+            row[col + 1] = p <= 0 and "" or p < 0.0001 and "<0.01%" or string.format("%.2f%%", p * 100)
+          end
+          data[i] = row
+        end
+        for i = 1, rows do
+          local row = {}
+          for j = 1, columns + 1 do row[j] = grid.add{type = "label", caption = data[i][j]} end
+          cells[i] = row
+        end
+        if #levels > rows then
+          local offset = 0
+          script.on_nth_tick(300, function()
+            offset = offset + rows
+            if offset >= #levels then offset = 0 end
+            for i, row in ipairs(cells) do
+              local values = data[offset + i]
+              for j, cell in ipairs(row) do cell.caption = values and values[j] or "" end
+            end
+          end)
         end
       end
 

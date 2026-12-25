@@ -1,12 +1,22 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
   Locale:
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
     - Russian hardcoded player-facing text: 4 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-10-30
+  Bugfixes:
+    - Use both wreck slots for bulky cargo, defer ground deconstruction orders until transfers finish and stop crash processing after an ownership change. Refresh per-player panels on a bulk settings change. Retain undelivered repairs in the tips scene.
+    - Pick placing items across all item types in stable order. Ignore recycling and impossible products for repair unlocks and preserve offsets inside repair pack icons.
+  Optimizations:
+    - Apply the pack's recipe signal rule during the producer scan and when making the repair recipes.
+    - Reuse cumulative charging queue lengths within a multi-robot draw on large networks, with the same queue weights, random draws and retries.
+    - Index producers and research unlocks only for the selected logistic robot items when building wreck repair recipes.
+    - Refresh the Air traffic readings in place when the row count stays the same. Keep the per-panel calculations after each scan and rebuild the labels when the network appears or disappears.
   Major Features:
     - First version, written for Factorio Paranoidal from scratch; replaces Robot Attrition (robot_attrition), which is removed from the build. Only the idea of the mechanic is repeated: no code, graphics or texts of that mod.
   Features:
+    - Explosive-cargo and flammable-cargo crashes have contextual EN/RU alerts and separate 30-second cooldowns per force and surface, independent of the ordinary 5-minute crash alert. Player opt-outs and wreck targets are retained; crash rates, cargo losses, fire, damage and safety coverage are unchanged.
     - Logistic networks with more than 50 busy logistic robots lose robots now and then. Expected crashes per tick = (busy × 0.5 + robots waiting to charge × 5) × risk × map setting × multipliers × 1e-6, where the risk is the moving average of speed × (carried items + 0.5) of the robots picked so far (start 0.1). A robot waiting in a charging queue counts 10 times as much as a flying one; with 10% of the busy robots waiting the rate equals busy × risk. Construction robots never crash.
     - Victims come from the charging queues (a queue drawn by its length, a random logistic robot in it) with the share the queues have in that load, otherwise from all flying logistic robots.
     - Reliability: crash chance of a picked robot = min(1, health of the vanilla logistic robot / its health) × 10 / (10 + quality level). Bob tiers 2–4 crash 80% / 67% / 57% as often, legendary robots 67%.
@@ -22,6 +32,8 @@ Date: 2026-10-30
     - The damage rings of the crash and cargo explosions moved to shared.lua (the same numbers), so the animations draw them from the same place.
     - Remote interface "paranoidal-robot-attrition": get_event_ids (custom event on_robot_crashed before the robot dies: robot, force, surface_index, busy, wreck, detonated, ignited), get_crash_count, get_force_summary, set_surface_multiplier, get_surface_multiplier, set_force_enabled (check a force without players or skip one). Extension points in scripts/hooks.lua: rate multipliers, spare checks, victim selection.
     - The repair recipes are hidden from the signal selection window only when the zzzparanoidal setting "Show recipes in signal selection" is off (on by default).
+  Bugfixes:
+    - Merge both total crashes and the last hour's crash history when forces merge. Retire cargo alert cooldowns for removed surfaces and forces.
   Optimizations:
     - One check per second (on_nth_tick) with a Poisson draw per busy network; no state per network or per surface name. Charging queues are read from cell counters; the list of all flying robots is fetched only when a victim must come from it.
   Compatibility:

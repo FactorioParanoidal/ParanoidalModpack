@@ -6,14 +6,33 @@ Date: 2026-07-23
   Graphics:
     - Added thumbnail.png (144x144): the picture of the mod in the mod list, made from the mod and base game graphics.
   Changes:
+    - Removed unregistered input descriptors, a disconnected event wrapper and unused movement helpers. Existing bindings and saved job states are unchanged.
+    - Separate revival overflow from the reserved placement stack. Preserve condition before notifying subscribers, pass the paid instance to fast replacement and skip unsupported instance payments.
+    - Keep pending returns with the original player through force mergers, controller restoration and respawn.
+    - Tie commands to the original character, surface, force and driver's seat. Read rather than change the scenario's diplomacy. Keep native spider routes and other drivers' controls separate.
+    - Restrict automatic collection to own buildings and natural sources. Move real stacks to the fuel inventory and hold any undelivered placement refund for the original player and force.
+    - Recheck upgrade orders, ghost ownership, deconstruction marks and repair cursors. Stop handcrafting an alternative that made no progress.
     - Added the ability to change cancel command keybind.
     - Added a setting to apply a short brake input when canceling autopathing while in a vehicle 
   Optimizations:
+    - Route path requests by ID, defer covered results and bound immediate parent resumptions. Visit active characters in their stored order and index recipe outputs on first demand.
+    - Consume long walking and driving paths from the tail and trim obsolete prefixes in a single pass.
+    - Suspend character ticks and skip path-event scans while all command stacks are empty. Restore active jobs from saved stacks in the original character order.
+    - Skip idle character validity checks on ticks and path events, and release client records when a player is permanently removed.
+    - Compact driving waypoints once per multi-node advance and once per collinear merge pass. Keep the saved path dense and preserve the order of segment and arrow updates.
     - Batch jobs (tree/rock/resource mining, building, repair, fuel) search nearby first (8, 16, 32 tiles) and widen up to the full radius only when nothing new is found.
     - Entities without a unit number are no longer registered with register_on_object_destroyed; the tried-entities cache uses name and position instead.
     - Batch job target selection rebuilds a compact list instead of clearing holes in a large table.
     - Mining caches the prototype minability check and writes the entity selection view setting only when it changes.
   Bugfixes:
+    - Route the fuel_entities helper through the existing fuel batch instead of a missing state.
+    - Batch upgrades retain the initiating force when searching and before each paid upgrade.
+    - Jobs stop after an unsuccessful approach; batches and item searches skip unusable targets. Belt pickup and chest transfers stop without progress.
+    - Cancelling a Spidertron command retracts a still-matching Kruise Kontrol route, without overwriting an existing native route.
+    - Check ammunition slots when selecting a weapon. Build and upgrade using the requested quality and charge only matching items from the main inventory.
+    - Skip auto-repair targets that remain out of reach after one bounded approach.
+    - Manual movement cancels on-foot autopilot. Auto-repair cancellation stops repairing and returns the tool it took when there is room in the inventory.
+    - Fixed crashes after loading a save and leaving the game when the player still referenced a destroyed or replaced character wrapper. Restore its cleanup methods without resuming old jobs.
     - Fixed on_object_destroyed using the removed unit_number field, so destroyed characters were never dropped from storage.
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.

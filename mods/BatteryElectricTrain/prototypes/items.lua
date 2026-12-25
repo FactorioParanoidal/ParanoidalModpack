@@ -57,11 +57,18 @@ end
 
 local vanilla_stacks = 3
 local vloc = data.raw["locomotive"]["locomotive"]
-if vloc and vloc.burner and vloc.burner.fuel_inventory_size and vloc.burner.fuel_inventory_size > 0 then
-	vanilla_stacks = vloc.burner.fuel_inventory_size
+local source = vloc and vloc.energy_source
+if source and source.type == "burner" and (source.fuel_inventory_size or 0) > 0 then
+	vanilla_stacks = source.fuel_inventory_size
 end
 
+-- The empty-pack recipe spends one battery per 4 MJ. Bound the energy and
+-- its cost together if another mod has enlarged the fuel inventory or stacks.
+local maximum_energy = 65535 * 4000000
 local function FullFuel(infuel, output)
+	local requested = settings.startup[setting_capacity_multiplier].value * vanilla_stacks * infuel.stack_size * util.parse_energy(infuel.fuel_value)
+	local energy = math.max(1, math.min(requested, maximum_energy))
+	if requested > maximum_energy then log("BatteryElectricTrain: limiting " .. output .. " to the recipe amount range") end
 	return {
 		type		= "item",
 		name		= output.."-full",
@@ -69,7 +76,7 @@ local function FullFuel(infuel, output)
 		icon_size	= 64,
 		burnt_result	= output.."-empty",
 		fuel_categories	= {name_cat_fuel_battery},
-		fuel_value	= (settings.startup[setting_capacity_multiplier].value * vanilla_stacks * infuel.stack_size * util.parse_energy(infuel.fuel_value)).."J",
+		fuel_value	= string.format("%.0fJ", energy),
 		fuel_acceleration_multiplier = infuel.fuel_acceleration_multiplier,
 		fuel_top_speed_multiplier    = infuel.fuel_top_speed_multiplier,
 		stack_size	= 1,
@@ -83,8 +90,8 @@ local items = data.raw["item"]
 local function AddFuel(input, output, fval, mulacc, multop, stacksize)
 	local infuel = items[input]
 
-	if not infuel then
-		log("Vanilla fuel '"..input.."' not found. Using equivalent dummy item.")
+	if not (infuel and infuel.fuel_value and infuel.stack_size and util.parse_energy(infuel.fuel_value) > 0) then
+		log("BatteryElectricTrain: missing or non-combustible '"..input.."'; using the base fuel reference.")
 		infuel = {
 			fuel_value = fval,
 			fuel_acceleration_multiplier = mulacc,
@@ -99,7 +106,6 @@ local function AddFuel(input, output, fval, mulacc, multop, stacksize)
 	})
 end
 
-AddFuel("coal",		name_fuel1,    "4MJ", nil,  nil, 50)
-AddFuel("solid-fuel",	name_fuel2,   "12MJ", 1.2, 1.05, 50)
-AddFuel("rocket-fuel",	name_fuel3,  "100MJ", 1.8, 1.15, 10)
-AddFuel("nuclear-fuel",	name_fuel4, "1.21GJ", 2.5, 1.15,  1)
+for _, pack in ipairs(require("prototypes.pack-tiers")) do
+	AddFuel(pack.source, pack.name, pack.value, pack.acceleration, pack.speed, pack.stack)
+end

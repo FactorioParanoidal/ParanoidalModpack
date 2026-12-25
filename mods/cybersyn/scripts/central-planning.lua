@@ -7,9 +7,10 @@ local INF = math.huge
 local btest = bit32.btest
 local band = bit32.band
 local table_remove = table.remove
-local table_insert = table.insert
 local random = math.random
 
+local capacity = require("scripts.layout")
+local orders = require("scripts.delivery-orders")
 local analytics = require("scripts.analytics")
 local stats = require("scripts.stats")
 local diag = require("scripts.diag")
@@ -70,9 +71,21 @@ local function clear_request_tracking(station, item_hash)
 	end
 end
 
----@param station Station
-function clear_all_request_tracking(station)
-	station.request_start_ticks = nil
+-- Reconcile only after *all* inventories were polled. A missing signal on the primary is not a withdrawal
+-- when a secondary still requests that quality. A powered, disconnected station has an empty confirmed set.
+local function finish_request_poll(map_data, id, station, primary, inventories)
+	local waits = station.request_start_ticks
+	if waits then
+		for hash in pairs(waits) do
+			if not ((primary and primary[hash]) or (inventories and inventories[hash])) then
+				waits[hash] = nil
+				analytics.clear_active_failure(map_data, id, hash)
+			end
+		end
+		if not primary and not inventories then station.request_start_ticks = nil end
+	end
+	local d = map_data.diag
+	if d and d.unserved[id] then diag.reconcile_requests(d, id, primary, inventories) end
 end
 
 --- A request of `stop` went unserved. The station combinator's red S keeps its old meaning (some request of the
@@ -145,23 +158,6 @@ local function get_network_name_from_item_network_name(item_network_name)
 	return network_name
 end
 
----@param item_network_name Cybersyn.Economy.ItemNetworkName
----@return string network_name
----@return string item_name
----@return string? item_quality
-function parse_item_network_name(item_network_name)
-	local s, e = string.find(item_network_name, ":", 1, true)
-	if not (s and e) then
-		error(item_network_name.." не является ItemNetworkName")
-	end
-
-	local network_name = string.sub(item_network_name, 1, s - 1)
-	local item_hash = string.sub(item_network_name, e + 1)
-	local item_name, item_quality = unhash_signal(item_hash)
-
-	return network_name, item_name, item_quality
-end
-
 ---Trains are not allowed to move further than one surface away from their home surface.
 ---This only checks if the train would be allowed to travel, not if travel is actually possible.
 ---@param train_surface uint surface index of the train
@@ -190,6 +186,9 @@ function is_delivery_allowed_for_train(train_surface, provider_surface, requeste
 		return train_surface == requester_surface and home_surface == requester_surface
 	end
 
+	-- A saved surface connection cannot build an itinerary on its own.
+	-- Do not prefer an unsupported connection over another local provider.
+	if not IS_SE_PRESENT then return false end
 	if provider_surface == home_surface then -- from the home surface
 		return train_surface == home_surface
 	end
@@ -205,32 +204,73 @@ end
 ---@return boolean base_schedule_valid
 function validate_train_base_schedule(map_data, train_id, train)
 	local schedule = train.entity.get_schedule()
-	if schedule.get_record_count() > 0 then return true end
+	if orders.has_base(schedule) then return true end
 
+	local group = schedule.group
 	remove_train(map_data, train_id, train)
-	if schedule.group and schedule.group ~= "" then
-		send_alert_train_group_base_schedule_broken(map_data, train.entity, schedule.group)
+	if not train.entity.valid then return false end
+	if group and group ~= "" then
+		send_alert_train_group_base_schedule_broken(map_data, train.entity, group)
 	else
 		send_alert_train_base_schedule_broken(map_data, train.entity)
 	end
 	return false
 end
 
----Move serviced stations to the end of the station polling list.
----@param map_data MapData
----@param p_station_id integer?
----@param r_station_id integer?
-local function move_stations_to_end_of_polling_queue(map_data, p_station_id, r_station_id)
-	if p_station_id == r_station_id then r_station_id = nil end
-	local next_station_ids = {}
-	for _, id in ipairs(map_data.active_station_ids) do
-		if id ~= p_station_id and id ~= r_station_id then
-			table_insert(next_station_ids, id)
-		end
+-- Dispatch does not poll stations. Defer the stable move-to-tail until the next poll: untouched stations keep
+-- their order, and a repeatedly serviced station takes its LAST position (provider before requester).
+local function defer_poll_move(map_data, p_id, r_id)
+	local moves = map_data.poll_moves
+	if not moves then moves = { last = {} }; map_data.poll_moves = moves end
+	local i = #moves + 1
+	moves[i], moves.last[p_id] = p_id, i
+	moves[i + 1], moves.last[r_id] = r_id, i + 1
+end
+
+local function apply_poll_moves(map_data)
+	local moves = map_data.poll_moves
+	if not moves then return end
+	local ids, last, n = map_data.active_station_ids, moves.last, 0
+	local old_size = #ids
+	for i = 1, old_size do
+		local id = ids[i]
+		if not last[id] then n = n + 1; ids[n] = id end
 	end
-	if p_station_id then table_insert(next_station_ids, p_station_id) end
-	if r_station_id then table_insert(next_station_ids, r_station_id) end
-	map_data.active_station_ids = next_station_ids
+	for i, id in ipairs(moves) do
+		if last[id] == i then n = n + 1; ids[n] = id end
+	end
+	for i = n + 1, old_size do ids[i] = nil end
+	map_data.poll_moves = nil
+end
+
+-- The provider count already includes reservations present WHEN POLLED. Deduct only later dispatches, including
+-- a primary item bundled by a second request before the next poll. Do not mutate the manager's poll snapshot.
+local function stock_left(station, stop, hash)
+	local count = stop.item_p_counts[hash]
+	return count and count - (station.provided_since_poll and station.provided_since_poll[hash] or 0)
+end
+
+local NO_TANKS = { [0] = 0 }
+local function fluid_caps(train)
+	if not train.fluid_wagon_capacities and train.fluid_capacity > 0 then
+		train_capacity(train.entity, train) -- a registered train from an older save
+	end
+	return train.fluid_wagon_capacities or NO_TANKS
+end
+
+local function fluid_space(train, reserve)
+	if reserve <= 0 or train.fluid_capacity == 0 then return train.fluid_capacity end
+	local total = 0
+	for _, cap in ipairs(fluid_caps(train)) do total = total + max(cap - reserve, 0) end
+	return total
+end
+
+local function current_stop(station, stop)
+	if stop.unit then
+		local comb = station.secondary_inv_combs[stop.unit]
+		return comb and comb.valid and station.inv_stops and station.inv_stops[stop.unit] == stop
+	end
+	return station.primary_stop == stop
 end
 
 ---@param map_data MapData
@@ -265,20 +305,26 @@ end
 ---@param r_stop StopInfo? the matched requester stop; its networks can differ from the station's
 ---@param p_stop StopInfo? the matched provider stop
 function create_delivery(map_data, r_station_id, p_station_id, train_id, manifest, surface_connections, r_stop, p_stop)
+	-- The explicit remote API can pass its own create_manifest result straight back, including an empty preview.
+	if not (manifest and manifest[1]) or r_station_id == p_station_id then return end
 	local economy = map_data.economy
 	local r_station = map_data.stations[r_station_id]
 	local p_station = map_data.stations[p_station_id]
 	local train = map_data.trains[train_id]
+	if not (r_station and p_station and train and train.is_available) or train.manifest or train.refueler_id
+		or r_station.removing or p_station.removing or train.removing or train.dispatching
+		or train.se_is_being_teleported or train.in_interrupt then return end
 	local depot = map_data.depots[train.depot_id]
+	if depot and depot.removing then return end
 
-	if not train.entity.valid then
+	if not (train.entity and train.entity.valid) then
 		on_train_broken(map_data, train_id, train)
 		interface_raise_train_dispatch_failed(train_id)
 		diag.dispatch_failed(DIAG_DISPATCH_TRAIN_INVALID, train_id, r_station_id, p_station_id, manifest)
 		return
 	end
-	if not depot.entity_stop.valid then
-		on_depot_broken(map_data, train.depot_id, depot)
+	if not depot or not depot.entity_stop.valid or not depot.entity_comb.valid then
+		if depot then on_depot_broken(map_data, train.depot_id, depot) else remove_train(map_data, train_id, train) end
 		interface_raise_train_dispatch_failed(train_id)
 		diag.dispatch_failed(DIAG_DISPATCH_DEPOT_INVALID, train_id, r_station_id, p_station_id, manifest)
 		return
@@ -296,16 +342,42 @@ function create_delivery(map_data, r_station_id, p_station_id, train_id, manifes
 		return
 	end
 
+	local stock = get_any_train_entity(train.entity)
+	if not stock or train.entity.manual_mode or stock.force ~= depot.entity_stop.force
+		or stock.force ~= r_station.entity_stop.force or stock.force ~= p_station.entity_stop.force then return end
+	if train.status == STATUS_D and (depot.available_train_id ~= train_id or train.entity.station ~= depot.entity_stop) then return end
+	if not r_stop and not validate_train_base_schedule(map_data, train_id, train) then return end
+
 	local is_at_depot = remove_available_train(map_data, train_id, train)
-	--NOTE: we assume that the train is not being teleported at this time
-	--NOTE: set_manifest_schedule is allowed to cancel the delivery at the last second if applying the schedule to the train makes it lost and is_at_depot == false
+	train.dispatching = true
 	local dispatched, why = set_manifest_schedule(map_data, train, depot.entity_stop, not train.use_any_depot, p_station.entity_stop, p_station, r_station.entity_stop, r_station, manifest, surface_connections, is_at_depot)
+	train.dispatching = nil
+	-- Schedule events are synchronous. Nothing may be booked against a retired train or a replacement station.
+	if map_data.trains[train_id] ~= train then return end
+	if not train.entity.valid then
+		on_train_broken(map_data, train_id, train)
+		return
+	end
+	if map_data.stations[p_station_id] ~= p_station or map_data.stations[r_station_id] ~= r_station
+		or p_station.removing or r_station.removing or depot.removing
+		or map_data.depots[train.depot_id] ~= depot or not depot.entity_stop.valid or not depot.entity_comb.valid
+		or not p_station.entity_stop.valid or not r_station.entity_stop.valid or not stock.valid
+		or stock.force ~= depot.entity_stop.force or stock.force ~= p_station.entity_stop.force or stock.force ~= r_station.entity_stop.force then
+		lock_train(train.entity)
+		remove_train(map_data, train_id, train)
+		if train.entity.valid then send_alert_station_of_train_broken(map_data, train.entity) end
+		return
+	end
 	if dispatched then
+		train.skip_path_checks_until = nil
+		if r_stop then defer_poll_move(map_data, p_station_id, r_station_id) end
 		local old_status = train.status
 		train.status = STATUS_TO_P
 		train.p_station_id = p_station_id
 		train.r_station_id = r_station_id
 		train.manifest = manifest
+		train.provider_fluid_reserve = (p_stop and p_stop.reserved_fluid_capacity) or p_station.reserved_fluid_capacity or 0
+		train.provider_locked_slots = capacity.manifest_reserve(p_station, manifest)
 		train.last_manifest_tick = map_data.total_ticks
 		stats.record_dispatch(train)
 		local d = map_data.diag
@@ -332,7 +404,8 @@ function create_delivery(map_data, r_station_id, p_station_id, train_id, manifes
 				if d then diag.dispatched(d, train_id, train, r_station_id, p_station_id, manifest, item_hash) end
 			end
 			clear_request_tracking(r_station, item_hash)
-			if d then diag.served(d, r_station_id, item_hash, p_station_id, train_id, train.delivery_id) end
+			analytics.clear_active_failure(map_data, r_station_id, item_hash)
+			if d or map_data.acks then diag.served(d, r_station_id, item_hash, p_station_id, train_id, train.delivery_id) end
 		end
 
 		-- A secondary inventory on a signal-each station carries its own networks, which are the ones it was listed under.
@@ -345,6 +418,9 @@ function create_delivery(map_data, r_station_id, p_station_id, train_id, manifes
 
 			local item_hash = hash_item(item.name, item.quality)
 
+			local booked = p_station.provided_since_poll
+			if not booked then booked = {}; p_station.provided_since_poll = booked end
+			booked[item_hash] = (booked[item_hash] or 0) + item.count
 			r_station.deliveries[item_hash] = (r_station.deliveries[item_hash] or 0) + item.count
 			p_station.deliveries[item_hash] = (p_station.deliveries[item_hash] or 0) - item.count
 
@@ -386,17 +462,28 @@ function create_delivery(map_data, r_station_id, p_station_id, train_id, manifes
 		color_train_by_stop(train.entity, p_station.entity_stop)
 		interface_raise_train_status_changed(train_id, old_status, STATUS_TO_P)
 	else
+		local state = train.entity.state
+		train.skip_path_checks_until = game.tick + NO_PATH_SKIP_TIME
+		-- A bypass is returned by tick_poll_entities. A parked train has no corresponding poll path.
+		if is_at_depot and train.status == STATUS_D then
+			if not train.entity.manual_mode and not train.in_interrupt and train.entity.station == depot.entity_stop
+				and not depot.available_train_id and depot.entity_stop.get_stopped_train() == train.entity then
+				depot.available_train_id = train_id
+				add_available_train(map_data, train_id, train)
+			else
+				remove_train(map_data, train_id, train)
+			end
+		end
+		diag.dispatch_failed(why or DIAG_DISPATCH_SCHEDULE_REJECTED, train_id, r_station_id, p_station_id, manifest, state)
 		interface_raise_train_dispatch_failed(train_id)
-		diag.dispatch_failed(why or DIAG_DISPATCH_SCHEDULE_REJECTED, train_id, r_station_id, p_station_id, manifest,
-			train.entity.state)
 	end
 end
 ---@param map_data MapData
 ---@param r_stop StopInfo
 ---@param p_stop StopInfo
 ---@param train_id uint
----@param primary_item_name string?
-function create_manifest(map_data, r_stop, p_stop, train_id, primary_item_name)
+---@param primary_hash string? exact item and quality selected by dispatch; the remote preview has no primary
+function create_manifest(map_data, r_stop, p_stop, train_id, primary_hash)
 	--trains and stations expected to be of the same network
 	local r_station = map_data.stations[r_stop.station_id]
 	local p_station = map_data.stations[p_stop.station_id]
@@ -421,13 +508,14 @@ function create_manifest(map_data, r_stop, p_stop, train_id, primary_item_name)
 		local wanted = item_hash and item_name ~= network_name and (item_type == "item" or item_type == "fluid")
 			and (inventory or requested ~= nil and requested[item_hash] ~= nil)
 		local r_item_count = v.count
-		local r_effective_adjustment = r_station.enable_manual_inventory and 0 or (r_station.deliveries[item_hash] or 0)
-		local r_effective_item_count = r_item_count + r_effective_adjustment
-		if wanted and r_effective_item_count < 0 and r_item_count < 0 then
+		local r_reserved = r_station.deliveries[item_hash] or 0
+		local r_effective_item_count = r_item_count + (r_station.enable_manual_inventory and 0 or r_reserved)
+		if wanted and r_item_count < 0 and r_effective_item_count < 0 and r_reserved >= 0
+			and (p_station.deliveries[item_hash] or 0) <= 0 then
 			local r_threshold = get_item_threshold(map_data, r_station, item_hash, item_name, item_type,
 				r_stop.r_threshold, r_stop.r_fluid_threshold) --[[@as int]]
 
-			local p_effective_item_count = p_stop.item_p_counts[item_hash]
+			local p_effective_item_count = stock_left(p_station, p_stop, item_hash)
 			--could be an item that is not present at the station
 			local effective_threshold
 			local override_threshold = get_item_threshold(map_data, p_station, item_hash, item_name, item_type)
@@ -444,7 +532,7 @@ function create_manifest(map_data, r_stop, p_stop, train_id, primary_item_name)
 					count = min(-r_effective_item_count,
 						p_effective_item_count),
 				}
-				if item_name == primary_item_name then
+				if item_hash == primary_hash then
 					manifest[#manifest + 1] = manifest[1]
 					manifest[1] = item
 				else
@@ -454,34 +542,29 @@ function create_manifest(map_data, r_stop, p_stop, train_id, primary_item_name)
 		end
 	end
 
-	--locked slots is only taken into account after the train is already approved for dispatch
-	local locked_slots = p_station.locked_slots
-	local total_item_slots = train.item_slot_capacity
-	if locked_slots > 0 and total_item_slots > 0 then
-		if mod_settings.locked_slots_per_item then
-			-- Each item type loaded needs its own spare slots for surplus to transfer into.
-			local item_types = 0
-			for _, item in ipairs(manifest) do
-				if item.type ~= "fluid" then item_types = item_types + 1 end
+	local locked_slots = p_station.locked_slots or 0
+	local total_item_slots = capacity.cargo_space(train, locked_slots)
+	local types_left
+	if locked_slots > 0 and total_item_slots > 0 and mod_settings.locked_slots_per_item then
+		-- Keep the selected cargo first. Admit another item type only if its additional reserve still leaves
+		-- at least one slot for that type after the preceding entries. Unshipped types reserve nothing.
+		local slots_before = 0
+		types_left = 0
+		for _, item in ipairs(manifest) do
+			if item.type ~= "fluid" then
+				local available = types_left == 0 and total_item_slots or capacity.cargo_space(train, locked_slots * (types_left + 1))
+				if available <= slots_before then break end
+				types_left = types_left + 1
+				total_item_slots = available
+				slots_before = slots_before + ceil(item.count / get_stack_size(map_data, item.name))
 			end
-			locked_slots = locked_slots * item_types
 		end
-		-- TODO: possible subtle bug here with modded wagons if locked_slots is
-		-- bigger than the number of item slots in one wagon but not another. Might need to look
-		-- at individual wagon capacities here.
-		local total_cargo_wagons = #train.entity.cargo_wagons
-		total_item_slots = max(total_item_slots - total_cargo_wagons * locked_slots, 1)
 	end
 	-- account for reserved fluid capacity; actual capacity of each wagon is reduced by reserved_fluid_capacity
-	local total_liquid_left = train.fluid_capacity
-	local reserved_fluid_capacity = p_stop.reserved_fluid_capacity or p_station.reserved_fluid_capacity or 0
-	if reserved_fluid_capacity > 0 and total_liquid_left > 0 then
-		local total_fluid_wagons = #train.entity.fluid_wagons
-		total_liquid_left = max(total_liquid_left - total_fluid_wagons * reserved_fluid_capacity, 1)
-	end
+	local total_liquid_left = fluid_space(train, p_stop.reserved_fluid_capacity or p_station.reserved_fluid_capacity or 0)
 
-	local i = 1
-	while i <= #manifest do
+	local kept = 0
+	for i = 1, #manifest do
 		local item = manifest[i]
 		local keep_item = false
 		if item.type == "fluid" then
@@ -492,7 +575,8 @@ function create_manifest(map_data, r_stop, p_stop, train_id, primary_item_name)
 				total_liquid_left = 0 --no liquid merging
 				keep_item = true
 			end
-		elseif total_item_slots > 0 then
+		elseif total_item_slots > 0 and types_left ~= 0 then
+			if types_left then types_left = types_left - 1 end
 			local stack_size = get_stack_size(map_data, item.name)
 			local slots = ceil(item.count / stack_size)
 			if slots > total_item_slots then
@@ -502,12 +586,11 @@ function create_manifest(map_data, r_stop, p_stop, train_id, primary_item_name)
 			keep_item = true
 		end
 		if keep_item then
-			i = i + 1
-		else --swap remove
-			manifest[i] = manifest[#manifest]
-			manifest[#manifest] = nil
+			kept = kept + 1
+			manifest[kept] = item
 		end
 	end
+	for i = #manifest, kept + 1, -1 do manifest[i] = nil end
 
 	return manifest
 end
@@ -565,14 +648,15 @@ local function flush_no_train_alerts(map_data, d)
 	for key, e in pairs(ad.keys) do
 		local shown = e.shown and stations[e.shown]
 		local shown_stop = shown and shown.entity_stop
-		if shown_stop and shown_stop.valid then remove_alert_about_missing_train(shown_stop, e.shown_text) end
-		e.shown, e.shown_text = nil, nil
+		if shown_stop and shown_stop.valid then remove_alert_about_missing_train(shown_stop, e.shown_text, e.shown_force) end
+		e.shown, e.shown_text, e.shown_force = nil, nil, nil
 		if e.cycle ~= cycle then ad.keys[key] = nil end
 	end
 	for _, e in pairs(ad.keys) do
 		local r, p = stations[e.r_id], stations[e.p_id]
 		local r_stop, p_stop = r and r.entity_stop, p and p.entity_stop
-		if r_stop and p_stop and r_stop.valid and p_stop.valid then
+		if r_stop and p_stop and r_stop.valid and p_stop.valid and r_stop.force == p_stop.force then
+			e.shown_force = r_stop.force
 			e.shown_text = send_alert_about_missing_train(r_stop, p_stop, REQUESTER_ALERT_MESSAGE[e.code])
 			e.shown = e.r_id
 			e.sent = (e.sent or 0) + 1
@@ -649,7 +733,7 @@ local function tick_dispatch(map_data, mod_settings)
 				for i, stop in ipairs(r_stops) do
 					local id = stop.station_id
 					local station = stations[id]
-					if station then
+					if station and current_stop(station, stop) then
 						mark_request_failed(map_data, station, stop)
 						-- Record failed dispatch for analytics
 						local wait_so_far = 0
@@ -672,7 +756,7 @@ local function tick_dispatch(map_data, mod_settings)
 		for i, stop in ipairs(r_stops) do
 			local station = stations[stop.station_id]
 			--NOTE: the station at r_station_id could have been deleted and reregistered since last poll, this check here prevents it from being processed for a delivery in that case
-			if not station or station.deliveries_total >= station.trains_limit then
+			if not station or station.deliveries_total >= station.trains_limit or not current_stop(station, stop) then
 				goto continue
 			end
 
@@ -710,9 +794,10 @@ local function tick_dispatch(map_data, mod_settings)
 		if not r_stop_i then
 			for _, stop in ipairs(r_stops) do
 				local station = stations[stop.station_id]
-				if station then mark_request_failed(map_data, station, stop) end
-				-- Every requester still listed was skipped by the loop above (evaluated ones were removed).
-				if d and station then diag.skipped(d, stop.station_id, station, item_hash) end
+				if station and current_stop(station, stop) then
+					mark_request_failed(map_data, station, stop)
+					if d then diag.skipped(d, stop.station_id, station, item_hash) end
+				end
 			end
 			return false
 		end
@@ -742,6 +827,8 @@ local function tick_dispatch(map_data, mod_settings)
 		end
 
 		local r_surface_id = r_station.entity_stop.surface_index
+		local force = r_station.entity_stop.force
+		local r_flag = get_network_mask(r_stop, network_name)
 
 		---@type uint?
 		local p_stop_i = nil
@@ -749,18 +836,22 @@ local function tick_dispatch(map_data, mod_settings)
 		local best_p_prior = -INF
 		local best_surface_connections = {}
 		local best_dist = INF
+		-- The base schedule belongs to the train, not the provider. Keep successes for this selection only;
+		-- masks, distance, route, interrupts and capacity still belong to each candidate pair.
+		local valid_schedules = trains and #p_stops > 1 and {} or nil
 		--if no available trains in the network, skip search
 		---@type uint
 		local j = 1
 		while j <= #p_stops do
-			local p_flag, r_flag, netand, best_p_train_id, best_t_prior, best_capacity, best_t_to_p_dist, effective_count, override_threshold, p_prior, best_p_to_r_dist, effective_threshold, slot_threshold, item_deliveries, surface_connections, p_surface_id
+			local p_flag, netand, best_p_train_id, best_t_prior, best_capacity, best_t_to_p_dist, effective_count, override_threshold, p_prior, best_p_to_r_dist, effective_threshold, slot_threshold, item_deliveries, surface_connections, p_surface_id
+			local best_t_to_r_is_return_home_surface, best_train_connections, connections_by_mask, wagon_reserve
 
 			local p_stop = p_stops[j]
 			local p_station = stations[p_stop.station_id]
-			if not p_station or p_station.deliveries_total >= p_station.trains_limit then
-				if d and p_station then
-					note_rej(REJ_P_LIMIT, p_stop.station_id, p_station.deliveries_total, p_station.trains_limit)
-				end
+			if not p_station or p_stop.station_id == r_station_id or not current_stop(p_station, p_stop)
+				or not p_station.entity_stop.valid or p_station.entity_stop.force ~= force then goto p_continue end
+			if p_station.deliveries_total >= p_station.trains_limit then
+				if d then note_rej(REJ_P_LIMIT, p_stop.station_id, p_station.deliveries_total, p_station.trains_limit) end
 				goto p_continue
 			end
 
@@ -772,29 +863,23 @@ local function tick_dispatch(map_data, mod_settings)
 			end
 
 			p_flag = get_network_mask(p_stop, network_name)
-			r_flag = get_network_mask(r_stop, network_name)
 			netand = band(p_flag, r_flag)
 			if netand == 0 then
 				if d then note_rej(REJ_MASK, p_stop.station_id, r_flag, p_flag) end
 				goto p_continue
 			end
 
-			-- Verify provider->requester routability. (NOTE: also check validity because station was just pulled from cache.)
-			if not p_station.entity_stop.valid then
-				goto p_continue
-			end
 			p_surface_id = p_station.entity_stop.surface_index
 
 			surface_connections = Surfaces.find_surface_connections_masked(
-				p_station.entity_stop.surface_index,
-				r_station.entity_stop.surface_index,
+				p_surface_id, r_surface_id,
 				network_name, netand)
 			if not surface_connections then
 				if d then note_rej(REJ_SURFACE, p_stop.station_id, p_surface_id, r_surface_id) end
 				goto p_continue
 			end
 
-			effective_count = p_stop.item_p_counts[item_hash] or 0
+			effective_count = stock_left(p_station, p_stop, item_hash) or 0
 			override_threshold = get_item_threshold(map_data, p_station, item_hash, item_name, item_type)
 			if override_threshold and override_threshold <= r_threshold then
 				effective_threshold = override_threshold
@@ -827,17 +912,16 @@ local function tick_dispatch(map_data, mod_settings)
 			end
 
 			-- get_dist() also handles cross-surface distance by penalizing it
-			best_p_to_r_dist =
-					p_station.entity_stop.valid and
-					r_station.entity_stop.valid and
-					(get_dist(p_station.entity_stop, r_station.entity_stop) or INF)
+			best_p_to_r_dist = get_dist(p_station.entity_stop, r_station.entity_stop)
 			if p_prior == best_p_prior and best_p_to_r_dist > best_dist then
 				goto p_continue
 			end
 
 			if is_fluid then
+				wagon_reserve = p_stop.reserved_fluid_capacity or p_station.reserved_fluid_capacity or 0
 				slot_threshold = effective_threshold
 			else
+				wagon_reserve = p_station.locked_slots or 0
 				slot_threshold = ceil(effective_threshold / get_stack_size(map_data, item_name))
 			end
 
@@ -868,6 +952,8 @@ local function tick_dispatch(map_data, mod_settings)
 						goto train_continue
 					end
 
+					if not train.is_available or train.manifest or train.refueler_id or train.removing or train.dispatching
+						or (train.skip_path_checks_until and game.tick < train.skip_path_checks_until) then goto train_continue end
 					-- Check if train is on same Cybersyn network.
 					local train_flag = get_network_mask(train, network_name)
 					if not btest(netand, train_flag) or train.se_is_being_teleported then
@@ -883,9 +969,21 @@ local function tick_dispatch(map_data, mod_settings)
 
 					-- Obtain a reference to the rolling stock of the train.
 					local train_stock = get_any_train_entity(train.entity)
-					if not train_stock or train.entity.manual_mode or not validate_train_base_schedule(map_data, train_id, train) then
+					local home = map_data.depots[train.depot_id]
+					if not train_stock or train_stock.force ~= force or train.entity.manual_mode or not home
+						or not home.entity_stop.valid or home.entity_stop.force ~= force
+						or (train.status == STATUS_D and (home.available_train_id ~= train_id or train.entity.station ~= home.entity_stop)) then
 						if d then diag_rej[REJ_T_MANUAL] = diag_rej[REJ_T_MANUAL] + 1 end
 						goto train_continue
+					end
+					if not valid_schedules or valid_schedules[train_id] ~= train.entity then
+						if not validate_train_base_schedule(map_data, train_id, train) then
+							-- Removal raises synchronous public events: a listener could have changed another schedule.
+							if valid_schedules then valid_schedules = {} end
+							if d then diag_rej[REJ_T_MANUAL] = diag_rej[REJ_T_MANUAL] + 1 end
+							goto train_continue
+						end
+						if valid_schedules then valid_schedules[train_id] = train.entity end
 					end
 
 					local t_surface_id = train_stock.surface_index
@@ -894,16 +992,34 @@ local function tick_dispatch(map_data, mod_settings)
 						goto train_continue
 					end
 
+					local routes = surface_connections
+					if p_surface_id ~= r_surface_id then
+						local mask = band(netand, train_flag)
+						if mask ~= netand then
+							connections_by_mask = connections_by_mask or {}
+							routes = connections_by_mask[mask]
+							if not routes then
+								routes = Surfaces.filter_by_network(surface_connections, network_name, mask)
+								connections_by_mask[mask] = routes
+							end
+							if not routes[1] then
+								if d then diag_rej[REJ_T_SURFACE] = diag_rej[REJ_T_SURFACE] + 1 end
+								goto train_continue
+							end
+						end
+					end
 					if correctness < 2 then
 						correctness = 2
 						closest_to_correct_p_station = p_station
 					end
 
 					--check cargo capabilities
-					local capacity = (is_fluid and train.fluid_capacity) or train.item_slot_capacity
-					if capacity < slot_threshold then
-						--no train with high enough capacity is available
-						if d and capacity > cap_max then cap_max, cap_need = capacity, slot_threshold end
+					local raw_capacity = is_fluid and train.fluid_capacity or train.item_slot_capacity
+					if raw_capacity < slot_threshold or (wagon_reserve > 0 and
+						(is_fluid and fluid_caps(train)[0] or capacity.cargo_caps(train)[0]) <= wagon_reserve) then
+						-- Reservations limit the actual load, not the configured threshold. Reject a train with no usable wagon.
+						local usable = raw_capacity >= slot_threshold and 0 or raw_capacity
+						if d and usable > cap_max then cap_max, cap_need = usable, slot_threshold end
 						goto train_continue
 					end
 					if correctness < 3 then
@@ -933,7 +1049,7 @@ local function tick_dispatch(map_data, mod_settings)
 						goto train_continue
 					end
 
-					if train.priority == best_t_prior and capacity < best_capacity then
+					if train.priority == best_t_prior and raw_capacity < best_capacity then
 						goto train_continue
 					end
 
@@ -941,16 +1057,16 @@ local function tick_dispatch(map_data, mod_settings)
 					local t_to_r_is_return_home_surface =
 							r_surface_id ~= t_surface_id and
 							r_surface_id == train.depot_surface_id
-					if best_t_to_r_is_return_home_surface and not t_to_r_is_return_home_surface then
-						goto train_continue
-					end
-
-					--check if path is shortest so we prioritize locality
-					local t_to_p_dist =
-							train_stock and p_station.entity_stop.valid and
-							((get_dist(train_stock, p_station.entity_stop) - DEPOT_PRIORITY_MULT * train.priority) or INF)
-					if capacity == best_capacity and t_to_p_dist > best_t_to_p_dist then
-						goto train_continue
+					-- Distance and returning home break ties; they must not veto an otherwise higher
+					-- priority or capacity depending on which id happened to be visited first.
+					if not p_station.entity_stop.valid then goto train_continue end
+					local t_to_p_dist = get_dist(train_stock, p_station.entity_stop)
+					if train.priority == best_t_prior and raw_capacity == best_capacity then
+						if best_t_to_r_is_return_home_surface and not t_to_r_is_return_home_surface then goto train_continue end
+						if best_t_to_r_is_return_home_surface == t_to_r_is_return_home_surface and
+							(t_to_p_dist > best_t_to_p_dist or (t_to_p_dist == best_t_to_p_dist and best_p_train_id and train_id > best_p_train_id)) then
+							goto train_continue
+						end
 					end
 
 					-- don't interrupt interrupts; the flag is kept by on_train_schedule_changed
@@ -958,8 +1074,8 @@ local function tick_dispatch(map_data, mod_settings)
 						goto train_continue
 					end
 
-					best_p_train_id = train_id
-					best_capacity = capacity
+					best_p_train_id, best_train_connections = train_id, routes
+					best_capacity = raw_capacity
 					best_t_prior = train.priority
 					best_t_to_p_dist = t_to_p_dist
 					best_t_to_r_is_return_home_surface = t_to_r_is_return_home_surface
@@ -973,7 +1089,7 @@ local function tick_dispatch(map_data, mod_settings)
 			p_stop_i = j
 			best_train_id = best_p_train_id
 			best_p_prior = p_prior
-			best_surface_connections = surface_connections
+			best_surface_connections = best_train_connections
 			best_dist = best_p_to_r_dist
 			::p_continue::
 			j = j + 1
@@ -983,10 +1099,12 @@ local function tick_dispatch(map_data, mod_settings)
 		if best_train_id then
 			local p_stop = p_stops[p_stop_i] --[[@as StopInfo]]
 			local p_station_id = p_stop.station_id
-			move_stations_to_end_of_polling_queue(map_data, p_station_id, r_station_id)
-			local manifest = create_manifest(map_data, r_stop, p_stop, best_train_id, item_name)
-			create_delivery(map_data, r_station_id, p_station_id, best_train_id, manifest, best_surface_connections,
-				r_stop, p_stop)
+			local manifest = create_manifest(map_data, r_stop, p_stop, best_train_id, item_hash)
+			-- A reservation may have filled the selected request since the poll. Never send an empty or unrelated train.
+			if manifest[1] and hash_item(manifest[1].name, manifest[1].quality) == item_hash then
+				create_delivery(map_data, r_station_id, p_station_id, best_train_id, manifest, best_surface_connections,
+					r_stop, p_stop)
+			end
 			return false
 		else
 			-- Record failed dispatch for analytics
@@ -1116,9 +1234,8 @@ end
 ---@param map_data MapData
 ---@param station Station
 ---@param stop StopInfo
----@param inv_requested {[string]: true}? station combinator's stop only: items an inventory requests, whose waits stay
 ---@return {[string]: int}? requested item hash -> threshold, also kept as stop.requested
-local function register_items(map_data, station, stop, inv_requested)
+local function register_items(map_data, station, stop)
 	local economy = map_data.economy
 	local all_r_stops, all_p_stops, all_names = economy.all_r_stops, economy.all_p_stops, economy.all_names
 	local is_r, is_p = station.is_r, station.is_p
@@ -1126,7 +1243,6 @@ local function register_items(map_data, station, stop, inv_requested)
 	local network_name, network_mask = stop.network_name, stop.network_mask
 	local base_item, base_fluid = stop.r_threshold, stop.r_fluid_threshold
 	local item_p_counts = stop.item_p_counts
-	local primary = stop.unit == nil
 	---@type {[string]: int}?
 	local requested = nil
 	for _, v in pairs(stop.tick_signals) do
@@ -1163,9 +1279,6 @@ local function register_items(map_data, station, stop, inv_requested)
 					stops[#stops + 1] = stop
 				end
 			else
-				if is_r and primary and not (inv_requested and inv_requested[item_hash]) then
-					clear_request_tracking(station, item_hash)
-				end
 				if is_p and effective_item_count > 0 and item_count > 0 then
 					local f, a
 					if network_name == NETWORK_EACH then
@@ -1196,7 +1309,6 @@ end
 local function tick_poll_station(map_data, mod_settings)
 	local tick_data = map_data.tick_data
 	local d = map_data.diag
-	local all_r_stops = map_data.economy.all_r_stops
 	local all_p_stops = map_data.economy.all_p_stops
 	local all_names = map_data.economy.all_names
 
@@ -1249,6 +1361,7 @@ local function tick_poll_station(map_data, mod_settings)
 	station.item_priority = nil
 	station.locked_slots = mod_settings.locked_slots
 	station.reserved_fluid_capacity = mod_settings.reserved_fluid_capacity
+	station.item_thresholds = nil
 	local is_each = station.network_name == NETWORK_EACH
 	if is_each then
 		station.network_mask = {}
@@ -1261,7 +1374,9 @@ local function tick_poll_station(map_data, mod_settings)
 	end
 	station.primary_stop = nil
 	station.inv_stops = nil
-	-- Without station combinator input the poll ignores the control combinator and keeps stale item thresholds.
+	station.provided_since_poll = nil
+	-- A powered station with only an inventory wired still has its default settings and an empty primary row.
+	if not comb1_signals and secondary_inv_signals and comb1_working then comb1_signals = {} end
 	station.comb2_signals = comb1_signals and comb2_signals
 
 	-- The S clears when the whole station requests nothing; each inventory's I when that inventory does.
@@ -1291,8 +1406,7 @@ local function tick_poll_station(map_data, mod_settings)
 		end
 		read_settings(station, comb1_signals, is_each, true)
 
-		-- Hashes an inventory combinator requests this poll. The station combinator's pass below and the cleanup after it
-		-- must not clear their waits; nil at a station without inventory requests, so those poll exactly as before.
+		-- Hashes requested by any secondary this poll. Reconcile them with the primary without copying its thresholds.
 		---@type {[string]: true}?
 		local inv_requested = nil
 
@@ -1315,7 +1429,7 @@ local function tick_poll_station(map_data, mod_settings)
 				}
 				read_settings(stop, signals, is_each, false)
 				inv_stops[unit_number] = stop
-				local requested = register_items(map_data, station, stop, nil)
+				local requested = register_items(map_data, station, stop)
 				if requested then
 					is_requesting_nothing = false
 					if not inv_requesting then inv_requesting = {} end
@@ -1338,24 +1452,11 @@ local function tick_poll_station(map_data, mod_settings)
 			item_p_counts = {},
 		}
 		station.primary_stop = stop
-		local requested = register_items(map_data, station, stop, inv_requested)
+		local requested = register_items(map_data, station, stop)
 		if requested then is_requesting_nothing = false end
-
-		local start_ticks = station.request_start_ticks
-		if start_ticks and next(start_ticks) then
-			local requested_items = inv_requested or {}
-			if requested then
-				for item_hash in pairs(requested) do requested_items[item_hash] = true end
-			end
-			for item_hash in pairs(start_ticks) do
-				if not requested_items[item_hash] then
-					clear_request_tracking(station, item_hash)
-				end
-			end
-			if not next(requested_items) then
-				clear_all_request_tracking(station)
-			end
-		end
+		finish_request_poll(map_data, station_id, station, requested, inv_requested)
+	elseif comb1_working then
+		finish_request_poll(map_data, station_id, station, nil, nil)
 	end
 	local inv_failed = station.inv_failed
 	if inv_failed then
@@ -1400,8 +1501,7 @@ function tick_poll_entities(map_data, mod_settings)
 				if (not train.entity or not train.entity.valid) then
 					game.print(
 						"Диспетчерская сеть поездов: при миграции утрачены данные недействительного поезда. Проверьте потерянные поезда вручную. Это сообщение может появиться несколько раз.")
-					stats.train_networks_changed(train, -1)
-					map_data.trains[train_id] = nil
+					remove_train(map_data, train_id, train)
 					return
 				end
 
@@ -1410,7 +1510,8 @@ function tick_poll_entities(map_data, mod_settings)
 						send_alert_stuck_train(map_data, train.entity)
 					end
 					interface_raise_train_stuck(train_id)
-				elseif train.status == STATUS_TO_D_BYPASS and tick >= (train.skip_path_checks_until or 0) then
+				elseif train.status == STATUS_TO_D_BYPASS and not train.is_available and not train.dispatching
+					and not train.manifest and tick >= (train.skip_path_checks_until or 0) then
 					add_available_train(map_data, train_id, train)
 				end
 			end
@@ -1440,7 +1541,8 @@ function tick_poll_entities(map_data, mod_settings)
 				if comb.valid then
 					combinator_update(map_data, comb, true)
 				else
-					map_data.to_comb[comb_id] = nil
+					map_data.to_comb[comb_id], map_data.to_comb_params[comb_id] = nil, nil
+					gui_entity_destroyed(comb_id, true)
 				end
 			end
 		else
@@ -1451,6 +1553,7 @@ end
 ---@param map_data MapData
 ---@param mod_settings CybersynModSettings
 function tick_init(map_data, mod_settings)
+	apply_poll_moves(map_data)
 	map_data.economy.all_p_stops = {}
 	map_data.economy.all_r_stops = {}
 	map_data.economy.all_names = {}

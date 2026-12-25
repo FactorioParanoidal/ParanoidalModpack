@@ -1,10 +1,10 @@
 # Flow Control
 
-This mod has two main features: specific rotatable pipe sections and valves.
+Use restricted pipe connections to build parallel lines. Choose a shape directly in the cursor or craft a separate fitting. Valves are supplied by the optional Valves mod.
 
 ## Specific Rotatable Pipe Sections
 
-Using these three new pipe sections you can build almost any pipe layout without worrying about unwanted connections. Each pipe is crafted from one normal pipe, and when mined drops a normal pipe.
+Each public fitting costs one ordinary pipe. Mining returns that pipe by default; the startup setting below can make a crafted fitting drop itself.
 
 - **Elbow**
 - **T-Junction**
@@ -20,6 +20,8 @@ No separate crafting is required. The held stack is converted 1:1, retaining its
 
 Clearing the cursor returns its remaining fittings to the original pipe before the game's clear action. Cursor fittings transferred into the player's or an opened entity's inventories, or dropped on the ground, are likewise returned to the original pipe. There are no disposable cursor tools or hidden reserves of real items. Construction robots build fitting ghosts using the original pipe. When a held stack runs out, the next stack of the same source pipe and quality is selected if available.
 
+If the destination cannot accept a renamed stack, for example in a filtered slot or an overfull machine input, move it to an ordinary slot or split it. A refused switch does not reconstruct items from a cached count. A change of item or quality cancels a pending refill.
+
 The implementation reacts to input, cursor, inventory and build events; it does not scan the map or run an on-tick loop. The engine supplies the actual placement rotation and preview. This interaction still requires in-game acceptance on the target engine; static tests do not verify the native input ordering or visuals.
 
 ## Valves
@@ -28,8 +30,8 @@ Valves have been moved to the optional [Valves](https://mods.factorio.com/mod/va
 
 ## Settings
 
-- **New subgroup for pipe items** (enabled by default): Moves pipes, pumps and valves to a new line in the crafting menu
-- **Picked up pipes become base pipes** (enabled by default): When picking up T-Junction, elbow or straight pipes, it reverts back to normal pipes.
+- **New subgroup for pipe items** (enabled by default): Groups pipes, pumps and fittings. Paranoidal can subsequently assign recipe rows independently.
+- **Picked up pipes become base pipes** (enabled by default): Affects crafted fittings only. The temporary cursor shapes always mine back to their original pipe.
 
 ## Recommended mods
 - [Flow Control for Bob's Logistics](https://mods.factorio.com/mod/flow-control-expanded-bob) | Compatibility mod to add flow control to Bob's pipes and merge valves.

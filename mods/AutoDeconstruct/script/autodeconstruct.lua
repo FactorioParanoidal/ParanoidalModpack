@@ -1,785 +1,366 @@
-beltutil = require("beltutil")
-pipeutil = require("pipeutil")
-autodeconstruct = {}
-
+local util = require("util")
+local paranoidal_debug = require("paranoidal-debug-chat")
 local math2d = require("math2d")
+local site = require("script.site")
+local beltutil = require("script.beltutil")
+local belt_plan = require("script.belt-plan")
+local pipes = require("script.pipeutil")
+local transit = require("script.transit")
+local fifo = require("script.queue")
+local autodeconstruct = {}
+local RESOURCE_CHECK_TIME, RESOURCE_EJECT_TIME, DECONSTRUCT_TIMEOUT = 15, 30, 1800
+local cancelling_pipe_order
 
-local blacklist_surface_prefixes = prototypes.mod_data["autodeconstruct-blacklist"].data.surfaces
-local RESOURCE_CHECK_TIME = 15
-local RESOURCE_EJECT_TIME = 30
-local DECONSTRUCT_TIMEOUT = 1800
-local BELT_CHECK_TIME = 15
-local BELT_INACTIVITY_TIME = 180
-local BELT_TIMEOUT = 1800
+local valid_job = site.valid_drill
 
-
-local function map_to_string(t)
-  local s = "{"
-  for k,_ in pairs(t) do
-    s = s..tostring(k)..","
-  end
-  s = s.."}"
-  return s
+local function diagnostic(message)
+  table.insert(message, 2, debug.getinfo(2).name or script.mod_name)
+  log(message)
+  if not storage.debug and not paranoidal_debug.enabled() then return end
+  for _, player in pairs(game.connected_players) do player.print(message) end
 end
 
-local function find_all_entities(entity_type)
-  local entities = {}
-  for _, surface in pairs(game.surfaces) do
-    if surface and surface.valid then
-      for _,entity in pairs(surface.find_entities_filtered{type = entity_type}) do
-        table.insert(entities, entity)
-      end
-    end
-  end
-  return entities
+local function debug_message_with_position(entity, msg)
+  if not storage.debug then return end
+  diagnostic({"autodeconstruct-debug", entity.surface.name .. ":" .. util.positiontostr(entity.position) .. " " .. entity.name .. " " .. msg})
 end
 
+local function forget(job)
+  if job.unit and storage.drill_jobs and storage.drill_jobs[job.unit] == job then
+    storage.drill_jobs[job.unit] = nil
+  end
+end
+
+local function enqueue_check(job, due)
+  local queue = storage.drill_queue
+  local tail = fifo.last(queue)
+  -- Group only adjacent checks with the same due tick. Saved legacy entries
+  -- have no scoped flag and are not extended with a different record shape.
+  if not (tail and tail.scoped and tail.tick == due and tail.checks) then
+    tail = {tick=due, scoped=true, checks={}, first=1, last=0}
+    fifo.push(queue, tail)
+  end
+  tail.last = tail.last + 1
+  tail.checks[tail.last] = job
+end
 
 local function check_drill(drill)
-  if storage.blacklist[drill.name] then return end
-
-  if drill.mining_target ~= nil and drill.mining_target.valid and drill.mining_target.amount > 0 then
-    return -- this should also filter out pumpjacks and infinite resources
-  end
-  
-  if drill.to_be_deconstructed() then
+  if not (drill and drill.valid and drill.type == "mining-drill") or storage.blacklist[drill.name] then return end
+  local target = drill.mining_target
+  if (target and target.valid and target.amount > 0) or drill.to_be_deconstructed() then return end
+  local jobs = storage.drill_jobs
+  if not jobs then jobs = {}; storage.drill_jobs = jobs end
+  local unit = drill.unit_number
+  local current = unit and jobs[unit]
+  local due = game.tick + RESOURCE_CHECK_TIME
+  if current and current.drill == drill and valid_job(current) then
+    -- Keep the later signal without adding a second removal job. If the first
+    -- check still finds a working drill, its successor gets its full delay.
+    current.latest = due
     return
   end
-  
-  -- Queue every drill within range of the depleted resource, check for resources in a few ticks
-  table.insert(storage.drill_queue, {tick=game.tick+RESOURCE_CHECK_TIME, check_drill=drill})
+  local job = site.snapshot(drill)
+  if unit then jobs[unit] = job end
+  enqueue_check(job, due)
 end
 
+function autodeconstruct.on_destroyed(event)
+  return transit.destroyed(event, check_drill)
+end
 
-function autodeconstruct.init_globals()
-  -- Update the blacklist with the current setting value (whitespace, comma, and semicolon are valid separators)
-  storage.blacklist = {}
-  for token in string.gmatch(settings.global["autodeconstruct-blacklist"].value,"([^%s,;]+)") do
-    if prototypes.entity[token] then
-      storage.blacklist[token] = true
-    end
+local function names(setting)
+  local found = {}
+  for token in settings.global[setting].value:gmatch("[^%s,;]+") do
+    if prototypes.entity[token] then found[token] = true end
   end
-  
-  -- Update the ore blacklist with the current setting value (whitespace, comma, and semicolon are valid separators)
-  storage.ore_blacklist = {}
-  for token in string.gmatch(settings.global["autodeconstruct-ore-blacklist"].value,"([^%s,;]+)") do
-    if prototypes.entity[token] then
-      storage.ore_blacklist[token] = true
-    end
-  end
-  
-  -- Find largest-range miner in the game (only check drills not on the blacklist)
-  -- New in 2.0.57: Check quality-provided bonus to mining radius
-  local max_quality_radius_bonus = -math.huge
-  local max_quality = nil
-  for _,q in pairs(prototypes.quality) do
-    if q.mining_drill_mining_radius_bonus > max_quality_radius_bonus then
-      max_quality_radius_bonus = q.mining_drill_mining_radius_bonus
-      max_quality = q
-    end
-  end
-  log("Found quality mining radius bonus of "..tostring(max_quality_radius_bonus))
-  local new_max_radius = 1
-  local drill_prototypes = prototypes.get_entity_filtered{{filter="type",type="mining-drill"}}
-  for _, p in pairs(drill_prototypes) do
-    if not storage.blacklist[p.name] then
-      if p.mining_drill_radius then
-        local this_offset = p.radius_visualisation_specification.offset
-        local this_max_offset = math.max(math.abs(this_offset.x or this_offset[1]), math.abs(this_offset.y or this_offset[2]))
-        local this_max_radius = p.get_mining_drill_radius(max_quality) + this_max_offset
-        if this_max_radius > new_max_radius then
-          new_max_radius = this_max_radius
-          log("New max radius found with radius "..tostring(p.get_mining_drill_radius(max_quality)).." and offset "..serpent.line(this_offset).." for total radius of "..tostring(this_max_radius))
-        end
+  return found
+end
+
+local function distance(offset)
+  if not offset then return 0 end
+  return math.max(math.abs(offset.x or offset[1]), math.abs(offset.y or offset[2]))
+end
+
+local function cache_search_bounds()
+  local reach, target_reach = 1, 1
+  local types = {"mining-drill", "inserter", "assembling-machine", "furnace", "loader", "loader-1x1"}
+  for _, proto in pairs(prototypes.get_entity_filtered{{filter="type", type=types}}) do
+    if proto.type == "mining-drill" and not storage.blacklist[proto.name] then
+      local visual = proto.radius_visualisation_specification
+      local offset = distance(visual and visual.offset)
+      for _, quality in pairs(prototypes.quality) do
+        local radius = proto.get_mining_drill_radius(quality)
+        if radius then reach = math.max(reach, radius + offset) end
       end
     end
-  end
-  storage.max_radius = math.ceil(new_max_radius*2)+1
-  log("storage.max_radius updated to " .. tostring(storage.max_radius))
-  if storage.debug then msg_all({"autodeconstruct-debug", "Максимальный радиус обновлён: " .. storage.max_radius}) end
-
-  -- Find the largest drop-distance in the game to search for targeting entities
-  local new_target_radius = 1
-  local targeter_prototypes = prototypes.get_entity_filtered{{filter="type",type={"mining-drill","inserter","assembling-machine","furnace","loader","loader-1x1"}}}
-  for _,p in pairs(targeter_prototypes) do
-    local drop_distance = 0
-    if p.type == "inserter" then
-      local drop_pos = p.inserter_drop_position or {0,0}
-      drop_distance = math.max(math.abs(drop_pos.x or drop_pos[1]), math.abs(drop_pos.y or drop_pos[2]))
-    elseif p.type == "loader" or p.type == "loader-1x1" then
-      drop_distance = math.abs(p.container_distance)
+    if proto.type == "inserter" then
+      target_reach = math.max(target_reach, distance(proto.inserter_drop_position), distance(proto.inserter_pickup_position))
+    elseif proto.type == "loader" or proto.type == "loader-1x1" then
+      target_reach = math.max(target_reach, math.abs(proto.container_distance or 0) + proto.radius)
     else
-      local drop_pos = p.vector_to_place_result or {0,0}
-      drop_distance = math.max(math.abs(drop_pos.x or drop_pos[1]), math.abs(drop_pos.y or drop_pos[2]))
-    end
-    if drop_distance > new_target_radius then
-      new_target_radius = drop_distance
-      log("New target found of "..p.name.." for radius of "..tostring(new_target_radius))
+      target_reach = math.max(target_reach, distance(proto.vector_to_place_result))
     end
   end
-  storage.target_radius = math.ceil(new_target_radius*2)+1
-  log("storage.target_radius updated to " .. tostring(storage.target_radius))
-  if storage.debug then msg_all({"autodeconstruct-debug", "Радиус поиска обновлён: " .. storage.target_radius}) end
-
-  pipeutil.cache_pipe_categories()
-  
-  -- Clear existing deconstruction queue_deconstruction
-  storage.drill_queue = {}
-
-  -- Look for existing depleted miners based on current settings, and re-add them to the queue
-  local drill_entities = find_all_entities('mining-drill')
-  for _, drill_entity in pairs(drill_entities) do
-    check_drill(drill_entity)
-  end
+  -- math2d.create_from_centre takes a width, not a radius.
+  storage.max_radius = math.ceil(reach * 2) + 1
+  storage.target_radius = math.ceil(target_reach * 2) + 1
 end
 
-
--- Find the target entity the miner/inserter/assembler/furnace/loader is dropping in, if any
-local function find_target(entity)
-  if (entity.type == "loader" or entity.type == "loader-1x1") and entity.loader_type == "input" then
-    -- Only care about chests that loaders are filling
-    local container = entity.loader_container
-    if container and container.valid then
-      return container
-    else
-      -- Look for a ghost
-      local ghost = entity.surface.find_entity("entity-ghost", util.moveposition(entity.position, entity.direction, 0.5*math.floor(entity.prototype.radius*4)))
-      if ghost and ghost.valid then
-        return ghost
-      end
-    end
-  elseif entity.drop_target then  -- works when target is a chest
-    if storage.debug then msg_all({"autodeconstruct-debug", "Найдено: " .. entity.drop_target.name .. "; координаты: " .. util.positiontostr(entity.drop_target.position)}) end
-    return entity.drop_target
-  else
-    local entities = entity.surface.find_entities_filtered{position=entity.drop_position, limit=1}  -- works when target is a belt, or when entity is a ghost or hasn't started dropping in chest yet
-    if #entities > 0 then
-      if storage.debug then msg_all({"autodeconstruct-debug", "Найдено: " .. entities[1].name .. "; координаты: " .. util.positiontostr(entities[1].position)}) end
-      return entities[1]
+function autodeconstruct.init_globals(changed)
+  if not changed or changed == "autodeconstruct-blacklist" then
+    storage.blacklist = names("autodeconstruct-blacklist")
+    cache_search_bounds()
+  end
+  if not changed or changed == "autodeconstruct-ore-blacklist" then
+    storage.ore_blacklist = names("autodeconstruct-ore-blacklist")
+  end
+  if not changed or changed == "autodeconstruct-pipe-name" then pipes.cache_pipe_categories() end
+  if changed == "autodeconstruct-pipe-name" or changed == "autodeconstruct-build-pipes" then
+    if transit.mode() ~= "pipes" then return end
+  end
+  transit.rebuild()
+  -- A rescan cannot rediscover an accepted drill order: marked and mined
+  -- drills are skipped. Keep only the still-authorised belt passes.
+  for _, job in pairs(storage.drill_jobs or {}) do job.cancelled = true end
+  storage.drill_queue = belt_plan.rebuild(storage.drill_queue)
+  storage.drill_jobs, storage.drill_check_batch = {}, nil
+  for _, surface in pairs(game.surfaces) do
+    if surface.valid and site.allowed(surface) then
+      for _, drill in pairs(surface.find_entities_filtered{type="mining-drill", to_be_deconstructed=false}) do check_drill(drill) end
     end
   end
 end
-
-local function find_targeting(entity, types)
-  local targeting = {}
-  local found_entities = entity.surface.find_entities_filtered{area=math2d.bounding_box.create_from_centre(entity.position, storage.target_radius), type=types}
-  for _, e in pairs(found_entities) do
-    if find_target(e) == entity then
-      table.insert(targeting, e)
-    end
-  end
-  local found_ghosts = entity.surface.find_entities_filtered{area=math2d.bounding_box.create_from_centre(entity.position, storage.target_radius), ghost_type=types}
-  for _, e in pairs(found_ghosts) do
-    if find_target(e) == entity then
-      table.insert(targeting, e)
-    end
-  end
-  if entity.type == 'loader' or entity.type == 'loader-1x1' then
-    if entity.loader_type == "output" then
-      if entity.loader_container and entity.loader_container.valid then
-        table.insert(targeting, entity.loader_container)
-      else -- Check for any ghost in the pickup spot
-        local ghost = entity.surface.find_entity("entity-ghost", util.moveposition(entity.position, entity.direction, -0.5*math.floor(entity.prototype.radius*4)))
-        if ghost and ghost.valid then
-          table.insert(targeting, ghost)
-        else -- Just assume something is there, checking for all possible rails and rail ghosts is annoying
-          table.insert(targeting, entity)
-        end
-      end
-    end
-  end
-
-  if storage.debug then msg_all({"autodeconstruct-debug", "Объектов, направленных к цели: " .. #targeting}) end
-
-  return targeting
-end
-
-local function find_extracting(entity)
-  local extracting = {}
-
-  for _, e in pairs(entity.surface.find_entities_filtered{area=math2d.bounding_box.create_from_centre(entity.position, storage.target_radius), type="inserter"}) do
-    if e.pickup_target == entity then
-      table.insert(extracting, e)
-    end
-  end
-
-  if storage.debug then msg_all({"autodeconstruct-debug", "Объектов, забирающих предметы: " .. #extracting}) end
-
-  return extracting
-end
-
-local function queue_deconstruction(drill)
-  storage.drill_queue = storage.drill_queue or {}
-  local decon_tick = game.tick + RESOURCE_EJECT_TIME  -- by default, wait just long enough to eject the last item
-  local timeout_tick = decon_tick + DECONSTRUCT_TIMEOUT  -- wait at most 30 seconds for items to clear out
-  -- Drill to deconstruct
-  local target = find_target(drill)
-  -- Belt to deconstruct
-  local target_line = beltutil.find_target_line(drill, target)
-  if target_line then
-    target = nil  -- Don't look for chest stuff if we have a transport line
-  end
-  local lp = nil
-  -- Chest to deconstruct
-  if target then
-    if target.type == "logistic-container" then
-      lp = target.get_logistic_point(defines.logistic_member_index.logistic_container)  -- logistic container means keep target and store logistic point
-    elseif target.type ~= "container" and target.type ~= "linked-container" then
-      target = nil  -- not logistic container and not container means don't keep target, it's something we can't deconstruct
-    end
-  end
-  if target and not lp and #find_extracting(target) == 0 then
-    target = nil  -- No inserters removing from this chest and no logistics, so no point in waiting to deconstruct
-  end
-  table.insert(storage.drill_queue, {tick=decon_tick, timeout=timeout_tick, drill=drill, target=target, target_lp=lp, target_line=target_line})
-end
-
 
 function autodeconstruct.on_resource_depleted(event)
   local resource = event.entity
-  if storage.ore_blacklist[resource.name] or resource.prototype.infinite_resource then
-    if storage.debug then
-      msg_all({"autodeconstruct-debug", "Тик: ".. tostring(game.tick) .. ", количество: " .. resource.amount .. ", категория ресурса: " .. resource.prototype.resource_category .. ", бесконечный ресурс: " .. tostring(resource.prototype.infinite_resource) .. ", ресурс в исключениях: " .. tostring(storage.ore_blacklist[resource.name])})
+  if not (resource and resource.valid) or storage.ore_blacklist[resource.name]
+      or resource.prototype.infinite_resource or not site.allowed(resource.surface) then return end
+  local p = resource.position
+  local area = math2d.bounding_box.create_from_centre(p, storage.max_radius)
+  for _, drill in pairs(resource.surface.find_entities_filtered{area=area, type="mining-drill", to_be_deconstructed=false}) do
+    -- The prototype search bound includes larger and higher-quality drills;
+    -- only wake a drill whose actual mining area contains the event.
+    local bounds = drill.mining_area
+    if p.x >= bounds.left_top.x and p.y >= bounds.left_top.y and p.x < bounds.right_bottom.x and p.y < bounds.right_bottom.y then
+      check_drill(drill)
     end
-    return
-  end
-  local drills = resource.surface.find_entities_filtered{area=math2d.bounding_box.create_from_centre(resource.position, storage.max_radius), type='mining-drill'}
-  
-  if storage.debug then msg_all({"autodeconstruct-debug", "Тик: ".. tostring(game.tick) .. ", найдено буров: " .. #drills}) end
-
-  for _, drill in pairs(drills) do
-    check_drill(drill)
   end
 end
 
 function autodeconstruct.on_cancelled_deconstruction(event)
-  if event.player_index ~= nil then return end  -- Don't override player commands to cancel deconstruction
-
-  if storage.debug then msg_all({"autodeconstruct-debug", util.positiontostr(event.entity.position) .. " — время ожидания сноса истекло, повторная проверка"}) end
-  -- If another mod cancelled deconstruction of a miner, check this miner again
-  check_drill(event.entity)
+  local drill = event.entity
+  if not (drill and drill.valid) or drill == cancelling_pipe_order then return end
+  local job = storage.drill_jobs and storage.drill_jobs[drill.unit_number]
+  if job then job.cancelled = true; forget(job) end
+  belt_plan.cancel(drill)
+  transit.cancel(drill, event.player_index)
+  -- A player cancellation takes precedence over a previously queued check.
+  if not event.player_index then check_drill(drill) end
 end
 
+local function depleted(drill)
+  if drill.status ~= defines.entity_status.no_minable_resources then return false end
+  local target = drill.mining_target
+  return not (target and target.valid and target.amount > 0)
+end
 
-local function deconstruct_tiles(entity)
-  if settings.global["autodeconstruct-remove-tiles"].value then
-    entity.surface.deconstruct_area{area=entity.bounding_box, force=entity.force, super_forced=true}
+local function order_mode(job)
+  local drill = job.drill
+  if not valid_job(job) or not site.allowed(job.surface) or not site.removable(drill, job) or not depleted(drill) then return false end
+  local mode = drill.fluids_count > 0 and transit.mode() or "dry"
+  if mode == "never" then return false end
+  if not settings.global["autodeconstruct-remove-wired"].value then
+    if drill.get_circuit_network(defines.wire_connector_id.circuit_red)
+        or drill.get_circuit_network(defines.wire_connector_id.circuit_green) then return false end
   end
+  if settings.global["autodeconstruct-preserve-inserter-chains"].value and drill.burner and site.has_extractor(drill) then return false end
+  return mode
 end
 
+local function output_ready(job)
+  -- Re-resolve the receiver and its point on every due attempt. No stale
+  -- transport line, logistic point or replaced chest grants a cleanup order.
+  local drop = site.drop_target(job.drill)
+  if not site.owned(drop, job) or drop.to_be_deconstructed() then return true end
+  if beltutil.belt_type_check[drop.type] then return beltutil.drop_is_empty(job.drill, drop) end
+  if not site.containers[drop.type] then return true end
+  local inv = drop.get_inventory(defines.inventory.chest)
+  if not (inv and inv.valid) or inv.is_empty() then return true end
+  if drop.type == "logistic-container" then
+    local point = drop.get_logistic_point(defines.logistic_member_index.logistic_container)
+    if point and point.valid and next(point.targeted_items_pickup) then return false end
+  end
+  return not site.has_extractor(drop)
+end
 
-local function deconstruct_beacons(drill)
-  local beacons = drill.get_beacons()
-  if beacons == nil then return end   -- Drills that don't accept beacons return nil intead of empty list
-  local beacon_busy = false
-  for _,beacon in pairs(drill.get_beacons()) do
-    if not beacon.to_be_deconstructed() and not storage.blacklist[beacon.name] then
-      -- Receiving entities still show up if they are marked for deconstruction, so we have to check them all
-      for _,receiver in pairs(beacon.get_beacon_effect_receivers()) do
-        if receiver ~= drill then
-          if not receiver.to_be_deconstructed() then
-            beacon_busy = true
-            break
-          end
-        end
+local function same_output(job, drop, position)
+  if not site.owned(drop, job) then return false end
+  local p = drop.position
+  if p.x ~= position.x or p.y ~= position.y then return false end
+  return not job.drill.valid or site.drop_target(job.drill) == drop
+end
+
+local function order(job)
+  local mode = order_mode(job)
+  if not mode or (mode == "preserve" and not transit.may_remove(job, order_mode)) then return end
+  local drill, force = job.drill, job.force
+  local name, plan, description = drill.name
+  if mode == "pipes" and settings.global["autodeconstruct-build-pipes"].value then
+    description = {name=name, position=job.position, surface={name=job.surface.name}}
+    local endpoints = pipes.find_pipes_to_build(drill)
+    if not endpoints then
+      debug_message_with_position(description, "неподдерживаемая схема подключений, бур оставлен")
+      return
+    end
+    if #endpoints >= 2 then
+      plan = pipes.build_pipes(drill, endpoints)
+      if not plan then
+        debug_message_with_position(description, "не удалось соединить все точки планом труб, бур оставлен")
+        return
       end
-      if not beacon_busy then
-        local ent_dat = {name=beacon.name, position=beacon.position}
-        if beacon.order_deconstruction(beacon.force) then
-          deconstruct_tiles(beacon)
-          if beacon and beacon.valid then
-            debug_message_with_position(beacon, "помечено для сноса")
-          else
-            debug_message_with_position(ent_dat, "снесено немедленно")
-          end
-        end
-      end
+      -- Another listener may already have removed the drill. Do not remove
+      -- a working bypass in that case or initiate any related cleanup.
+      if not drill.valid or drill.to_be_deconstructed() then return end
+      if order_mode(job) ~= "pipes" then pipes.discard_plan(plan); return end
     end
   end
+  local drop = job.output
+  if not site.owned(drop, job) or site.drop_target(drill) ~= drop then drop = nil end
+  local output_position = drop and drop.position
+  local beacons = settings.global["autodeconstruct-remove-beacons"].value and drill.get_beacons()
+  local ordered = drill.order_deconstruction(force)
+  if not ordered or not site.accepted(job) then
+    if plan and drill.valid and not drill.to_be_deconstructed() then pipes.discard_plan(plan) end
+    if not ordered then diagnostic({"autodeconstruct-err-specific", util.positiontostr(job.position) .. " " .. name}) end
+    return
+  end
+  if plan and not pipes.plan_is_connected(plan) then
+    if drill.valid then
+      cancelling_pipe_order = drill
+      drill.cancel_deconstruction(force)
+      cancelling_pipe_order = nil
+      if drill.valid and not drill.to_be_deconstructed() then pipes.discard_plan(plan) end
+    end
+    debug_message_with_position(description, "план труб нарушен, дополнительные заказы не выданы")
+    return
+  end
+  if settings.global["autodeconstruct-remove-target"].value and same_output(job, drop, output_position)
+      and site.containers[drop.type] and site.removable(drop, job) and not site.has_source(drop) then
+    site.mark(drop, job, plan)
+  end
+  if not site.accepted(job) then return end
+  site.remove_beacons(beacons, job, plan)
+  if not site.accepted(job) then return end
+  if settings.global["autodeconstruct-remove-belts"].value and same_output(job, drop, output_position) then
+    belt_plan.schedule(drop, job)
+  end
+  if not drill.valid then return end
+  if not plan then site.tiles(drill, job) end
+  if site.accepted(job) and drill.valid and drill.burner then site.remove_feeders(drill, job, plan) end
 end
 
-
--- Returns true if the belt is safe to deconstruct and the only targeter (if any) is the to-be-deconstructed drill
-local function check_is_belt_deconstructable(target, drill, deconstruct_wired)
-  if target ~= nil and target.minable and target.prototype.selectable_in_game and 
-     (not storage.blacklist[target.name]) and beltutil.belt_type_check[target.type] and 
-     (deconstruct_wired or not target.get_control_behavior()) then
-    -- This belt is safe to deconstruct if necessary
-    local targeting = find_targeting(target, {'mining-drill', 'inserter', 'assembling-machine', 'furnace'})
-    
-    if #targeting == 0 then
-      debug_message_with_position(target, "Проверена цель "..tostring(target.unit_number).."; направленных к ней объектов: "..tostring(#targeting)..". Действующих связей нет.")
-      return true
-    else
-    
-      for _,targeter in pairs(targeting) do
-        if targeter ~= drill and not targeter.to_be_deconstructed() then
-          debug_message_with_position(target, "Проверена цель "..tostring(target.unit_number).."; направленных к ней объектов: "..tostring(#targeting)..". Есть новая связь: конвейер используется.")
-          return false  -- targeted by a different drill or inserter that is not marked for deconstruction, so it is in use
-        end
-      end
-      
-      debug_message_with_position(target, "Проверена цель "..tostring(target.unit_number)..": к ней направлен только прежний бур.")
-      return true
-    end
+local function dispatch_check(queue, entry, tick)
+  local value = entry.check_drill or entry.checks[entry.first]
+  local drill = entry.scoped and value.drill or value
+  if drill.valid and tick < entry.tick then return false end
+  if entry.checks and entry.first < entry.last then
+    entry.checks[entry.first] = nil
+    entry.first = entry.first + 1
   else
-    return false
+    entry.done = true
   end
-end
-
-
-local function belt_string(belt)
-  return string.format("[%d] %s %s",belt.unit_number, belt.name , util.positiontostr(belt.position))
-end
-
-local function log_belts(belts, label)
-  local log_list = {}
-  for k=1,#belts do
-    log_list[k] = belt_string(belts[k])
+  if not entry.scoped then
+    -- Even an old check must join the per-drill index before becoming an
+    -- order, otherwise cancellation and later depletion signals miss it.
+    if drill.valid then check_drill(drill) end
+    return true
   end
-  log(label..":\n"..serpent.block(log_list))
-end
-
-local function deconstruct_belts(drill)
-  local to_deconstruct_list = {}
-  local to_deconstruct_map = {}
-  local deconstruct_wired = settings.global["autodeconstruct-remove-wired-belts"].value
-  
-  -- 1. Check if the target of this drill is a belt
-  local target = find_target(drill)
-  if not target or not target.valid or not (target.type == "transport-belt" or target.type == "underground-belt" or target.type == "splitter") then
-    return
-  end
-  local starting_belt = target
-  
-  --    Start at the first belt and deconstruct and its upstream belts it if possible.
-  --    Then check the belt downstream of that one in case it has another upstream path, and so on.
-  --    Luckily, once a belt is marked for deconstruction, it no longer appears in belt_neighbours for anything
-  
-  -- 3. Go to each downstream belt and see if everything upstream of it can be removed
-  local downstream_belts_to_check = {starting_belt}
-  local loopcounter = 0
-  while table_size(downstream_belts_to_check) > 0 do
-    loopcounter = loopcounter + 1
-    if #downstream_belts_to_check > 1 then
-      --log_belts(downstream_belts_to_check, "Loop "..tostring(loopcounter).." START downstream_belts_to_check")
-    end
-    local next_start_belt = table.remove(downstream_belts_to_check)
-    --log(string.format("Loop %d Checking next_start_belt = %s", loopcounter, belt_string(next_start_belt)))
-    if check_is_belt_deconstructable(next_start_belt, drill, deconstruct_wired) then
-      local upstream_belts_to_check = beltutil.get_belt_inputs(next_start_belt, to_deconstruct_map)  -- List of belts upstream of the first safe belt
-      local upstream_belts_to_deconstruct = {}
-      local upstream_belts_checked = {}
-      upstream_belts_checked[next_start_belt.unit_number] = true
-      
-      -- 3a. Check if deconstructing this belt will interfere with sideloading downstream
-      --  v
-      -- >>>  bad to remove leftmost but okay to remove upper (input count = 2)  type 2A
-      --
-      --  v
-      -- >>>  okay to remove any one belt  (input count = 3)  type 3
-      --  ^ 
-      --
-      -- >>>  okay to remove any one belt (input count = 1)  type 1A
-      --
-      --  v
-      --  >>  okay to remove any one belt (input count = 1)  type1B
-      --
-      --  v
-      --  >>  bad to remove any belt (input count = 2)  type 2B
-      --  ^
-      --
-      -- Conclusion: If input_count == 2, to be safe don't remove the last belt. It may be removed safely once more miners in the patch are exhausted.
-      local sideload_safe = true
-      local next_start_outputs = beltutil.get_belt_outputs(next_start_belt, to_deconstruct_map)
-      for _,belt in pairs(next_start_outputs) do
-        if belt.type == "transport-belt" and #belt.belt_neighbours.inputs == 2 then
-          -- Check if it's type 2A or 2B
-          -- If the other input belt is directly opposite from the original belt, then it is side-load unsafe
-          for _,input in pairs(belt.belt_neighbours.inputs) do
-            if input ~= next_start_belt then
-              if input.position.x == next_start_belt.position.x or input.position.y == next_start_belt.position.y then
-                sideload_safe = false  -- one of the output belts from this is side-loaded and might reconnect incorrectly if this start_belt were removed
-                break
-              end
-            end
-          end
-          if not sideload_safe then
-            break
-          end
-        end
-      end
-      if sideload_safe then
-        table.insert(upstream_belts_to_deconstruct, next_start_belt)
-      else
-        debug_message_with_position(next_start_belt, "Боковая загрузка небезопасна")
-      end
-      
-      -- 3b. Follow the tree upstream, make a list of all the belts we travel and stop if we find another dropping entity
-      local belt_in_use = false
-      local upstreamloops = 0
-      while table_size(upstream_belts_to_check) > 0 do
-        upstreamloops = upstreamloops + 1
-        local next_belt = table.remove(upstream_belts_to_check)
-        --log(string.format("Loop %d checking upstream belt %s",loopcounter,belt_string(next_belt)))
-        if not check_is_belt_deconstructable(next_belt, drill, deconstruct_wired) then
-          -- Found a belt that has another target.  We can't remove any belts up this tree, including this next_start_belt.
-          -- Also don't check any belts that are downstream of our current next_start_belt because something upstream is in use
-          belt_in_use = true
-          break
-        end
-        
-        -- This belt does not have any other targets
-        table.insert(upstream_belts_to_deconstruct, next_belt)
-        upstream_belts_checked[next_belt.unit_number] = true
-      
-        -- Check if it has any upstream belts to keep traveling on
-        for _,belt in pairs(beltutil.get_belt_inputs(next_belt, to_deconstruct_map)) do
-          -- This is a new one, add it to check in a future iteration
-          if not upstream_belts_checked[belt.unit_number] then
-            table.insert(upstream_belts_to_check, belt)
-          end
-        end
-      end
-      
-      -- 3c. If no other users were found, deconstruct all the upstream belts, 
-      --   including the one we started at if it's sideload-safe, since if we got here we did not find any other users attached
-      --   ALSO need to account for any new downstream belts from splitters found upstream
-      if not belt_in_use then
-        if #upstream_belts_to_deconstruct > 1 then
-          --log_belts(upstream_belts_to_deconstruct, string.format("Loop %d upstream_belts_to_deconstruct",loopcounter))
-        end
-        for _,belt in pairs(upstream_belts_to_deconstruct) do
-          if not to_deconstruct_map[belt.unit_number] then
-            table.insert(to_deconstruct_list, belt)
-            to_deconstruct_map[belt.unit_number] = true
-          end
-          
-        end
-        -- Once all the upstream belts are added to the list of already-checked belts,
-        -- look at their downstream belts to see if there are any new ones
-        
-        for _,belt in pairs(upstream_belts_to_deconstruct) do
-          local outputs = beltutil.get_belt_outputs(belt, to_deconstruct_map)
-          for _,downstreambelt in pairs(outputs) do
-            if downstreambelt ~= next_start_belt then
-              --log(string.format("Loop %d Adding downstream belt found while adding upstream belts %s",loopcounter,belt_string(downstreambelt)))
-              table.insert(downstream_belts_to_check,downstreambelt)
-            end
-          end
-        end
-        
-        -- SKIP THIS PART since we ALWAYS find the belts downstream of the starting belt (it's included in the upstream belts we look downstream from)
-        -- Keep looking downstream, even if this particular isn't sideload safe. If the next belt can be deconstructed then it doesn't matter.
-        --for counter,belt in pairs(next_start_outputs) do
-        --  if belt ~= next_start_belt then
-        --    local found = false
-        --    for _,downstreambelt in pairs(downstream_belts_to_check) do
-        --      if belt == downstreambelt then
-        --        found = true
-        --        break
-        --      end
-        --    end
-        --    if found == false then
-        --      for _,upstreambelt in pairs(upstream_belts_to_deconstruct) do
-        --        if belt == upstreambelt then
-        --          found = true
-        --          break
-        --        end
-        --      end
-        --    end
-        --    if found == false then
-        --      log(string.format("Loop %d Adding downstream belt from next_start_outputs %s",loopcounter,belt_string(belt)))
-        --      table.insert(downstream_belts_to_check, belt)
-        --    end
-        --  end
-        --end
-        
-        upstream_belts_checked = {}
-        upstream_belts_to_deconstruct = {}
-      
-      end
-      --log_belts(to_deconstruct_list, string.format("Loop %d END to_deconstruct_list",loopcounter))
+  local job = value
+  if valid_job(job) and not drill.to_be_deconstructed() and not storage.blacklist[drill.name] then
+    if depleted(drill) then
+      job.tick = tick + RESOURCE_EJECT_TIME
+      job.timeout = job.tick + DECONSTRUCT_TIMEOUT
+      job.output = site.drop_target(drill)
+      job.latest, job.waiting_output = nil, nil
+      fifo.push(queue, job)
+      return true
+    elseif job.latest and job.latest > tick then
+      enqueue_check(job, job.latest)
+      return true
     end
   end
-  
-  -- After all that, we have a list of belts we "virtually deconstructed".
-  -- Add this to the global queue as an entry that gets checked.
-  -- The idea is that we only deconstruct belts before the timeout if they are empty and have no inputs.
-  -- If there are loops or items stuck behind underground belts, those will wait for the timeout.
-  -- Every time we successfully deconstruct an empty belt, extend the timeout a bit.
-  -- Is there any sorting we can do to make it easier to find the next one that will be empty?
-  table.insert(storage.drill_queue, {tick=game.tick+BELT_CHECK_TIME, timeout=game.tick+BELT_TIMEOUT, belt_list=to_deconstruct_list})
-  
+  forget(job)
+  return true
 end
-  
 
-local function deconstruct_target(drill)
-  local target = find_target(drill)
+local function retire_or_repeat(job, tick)
+  if job.latest and job.latest > tick and valid_job(job) and not job.drill.to_be_deconstructed() then
+    job.tick, job.timeout, job.output = nil, nil, nil
+    enqueue_check(job, job.latest)
+  else forget(job) end
+end
 
-  if target ~= nil and target.minable and target.prototype.selectable_in_game and not storage.blacklist[target.name] then
-    if target.type == "logistic-container" or target.type == "container" or target.type == "linked-container" then
-      local targeting = find_targeting(target, {'mining-drill', 'inserter', 'assembling-machine', 'furnace', 'loader', 'loader-1x1'})
-
-      if targeting ~= nil then
-        local chest_is_idle = true
-        for _, e in pairs(targeting) do
-          if not e.to_be_deconstructed(e.force) and e ~= drill then
-            chest_is_idle = false
-            break
-          end
-        end
-
-        if chest_is_idle then
-          -- we are the only one targeting
-          if target.to_be_deconstructed() then
-            target.cancel_deconstruction(target.force)
-          end
-          local ent_dat = {name=target.name, position=target.position}
-          if target.order_deconstruction(target.force) then
-            deconstruct_tiles(target)
-            if target and target.valid then
-              debug_message_with_position(target, "помечено для сноса")
-            else
-              debug_message_with_position(ent_dat, "снесено немедленно")
-            end
-          else
-            msg_all({"autodeconstruct-err-specific", util.positiontostr(ent_dat.position) .. " — не удалось пометить цель для сноса: " .. ent_dat.name})
-          end
-        end
-      end
+-- nil: keep polling this output, false: retire without ordering, true: recheck
+-- and issue the order. Do not spend the timeout polling the belt or chest of a
+-- drill which must stay as a conduit. A future wake starts a fresh check.
+local function ready(job, tick)
+  if tick < job.tick then return end
+  if not depleted(job.drill) then return false end
+  if tick >= job.timeout or output_ready(job) then return true end
+  if not job.waiting_output then
+    job.waiting_output = true
+    if job.drill.fluids_count > 0 then
+      local mode = transit.mode()
+      if mode == "never" then return false end
+      if mode == "preserve" and order_mode(job) and not transit.may_remove(job, order_mode) then return false end
     end
   end
 end
 
-
-local function order_deconstruction(drill)
-  if drill.to_be_deconstructed(drill.force) then
-    debug_message_with_position(drill, "уже помечено для сноса, пропуск")
-    return
-  end
-  
-  local surface_name = drill.surface.name
-  for _,pfx in pairs(blacklist_surface_prefixes) do
-    if string.match(surface_name, pfx) then
-      debug_message_with_position(drill, "поверхность в исключениях: "..surface_name..", пропуск")
-      return
-    end
-  end
-  
-  
-  local has_fluid = false
-  local pipeType = nil
-  local pipesToBuild = nil
-  if drill.fluids_count > 0 then -- Factorio 2.1: LuaEntity::fluidbox removed
-    has_fluid = true
-    if not settings.global['autodeconstruct-remove-fluid-drills'].value then
-      debug_message_with_position(drill, "содержит жидкость, снос таких буров выключен, пропуск")
-      return
-    end
-    -- Select the pipe to use for replacements, based on connection categories, collision masks, and available logistics inventory
-    pipesToBuild = pipeutil.find_pipes_to_build(drill)
-    --pipeType = settings.global['autodeconstruct-pipe-name'].value
-    pipeType = pipeutil.choose_pipe(drill, pipesToBuild)
-    
-    if #pipesToBuild > 0 and not pipeType then
-      debug_message_with_position(drill, "требуются трубы, но их тип не задан, пропуск")
-      return
-    end
-  end
-
-  
-  
-  if not settings.global['autodeconstruct-remove-wired'].value then
-    if drill.get_circuit_network(defines.wire_connector_id.circuit_red) or drill.get_circuit_network(defines.wire_connector_id.circuit_green) then
-      debug_message_with_position(drill, "подключено к логической сети, снос таких объектов выключен, пропуск")
-      return
-    end
-  end
-
-  if not drill.minable then
-    debug_message_with_position(drill, "нельзя разобрать, пропуск")
-    return
-  end
-
-  if not drill.prototype.selectable_in_game then
-    debug_message_with_position(drill, "нельзя выбрать в игре, пропуск")
-    return
-  end
-
-  if drill.has_flag("not-deconstructable") then
-    debug_message_with_position(drill, "снос запрещён, пропуск")
-    return
-  end
-
-  if settings.global['autodeconstruct-preserve-inserter-chains'].value and drill.burner and #find_extracting(drill)>0 then
-    debug_message_with_position(drill, "входит в цепочку манипуляторов, пропуск")
-    return
-  end
-
-  -- end guards
-
-  if settings.global['autodeconstruct-remove-target'].value then
-    deconstruct_target(drill)
-  end
-  
-  if settings.global['autodeconstruct-remove-beacons'].value then
-    deconstruct_beacons(drill)
-  end
-
-  if settings.global['autodeconstruct-remove-belts'].value then
-    deconstruct_belts(drill)
-  end
-  
-  local ent_dat = {name=drill.name, position=drill.position}
-  
-  local pipe_ghosts = {}
-  if has_fluid and settings.global['autodeconstruct-build-pipes'].value then
-    debug_message_with_position(drill, "попытка разместить призраки труб")
-    pipe_ghosts = pipeutil.build_pipes(drill, pipeType, pipesToBuild)
-  end
-  
-  if drill.order_deconstruction(drill.force) then
-    -- tile deconstruction order would also destroy pipe ghosts, so skip fluid drills
-    if #pipe_ghosts == 0 then
-      deconstruct_tiles(drill)
-    end
-    
-    if drill and drill.valid then
-      debug_message_with_position(drill, "помечено для сноса")
-      -- Check for inserters providing fuel to this miner
-      if drill.valid and drill.burner then
-        local targeting = find_targeting(drill, {'inserter'})
-        for _,e in pairs(targeting) do
-          e.order_deconstruction(e.force)
-          deconstruct_tiles(e)
-        end
-      end
-    else
-      if storage.debug then msg_all({"autodeconstruct-err-specific", util.positiontostr(ent_dat.position) .. " " .. ent_dat.name .. " — снесено немедленно, дополнительных действий нет" }) end
-    end
-  else
-    -- If deconstruction fails, delete our preemptive pipe ghosts
-    for _,g in pairs(pipe_ghosts) do
-      g.destroy()
-    end
-    msg_all({"autodeconstruct-err-specific", util.positiontostr(drill.position) .. " " .. drill.name .. " — не удалось пометить для сноса" })
-  end
-end
-
-
--- Queue contents:
--- Drill: {tick=decon_tick, timeout=timeout_tick, drill=drill, target=target, target_lp=lp, target_line=target_line, pipes={}}
 function autodeconstruct.process_queue()
-  if storage.drill_queue and next(storage.drill_queue) then
-    for i, entry in pairs(storage.drill_queue) do
-      
-      if entry.check_drill then
-        if not entry.check_drill.valid then
-          table.remove(storage.drill_queue, i)
-          debug_message_with_position(entry.check_drill, "недействительный бур удалён из очереди проверки")
-          break
-        elseif game.tick >= entry.tick then
-          if entry.check_drill.status == defines.entity_status.no_minable_resources then
-            if storage.debug then msg_all({"autodeconstruct-debug", util.positiontostr(entry.check_drill.position) .. " — подходящих ресурсов нет, снос"}) end
-            queue_deconstruction(entry.check_drill)
-          else
-            if storage.debug then msg_all({"autodeconstruct-debug", util.positiontostr(entry.check_drill.position) .. " — ресурсы ещё есть"}) end
-          end
-          table.remove(storage.drill_queue, i)
-          break
-        end
-        
-      elseif entry.drill then
-        local deconstruct_drill = false
-        
-        if not entry.drill.valid then
-          -- no valid drill, or drill still has resources. purge from queue
-          table.remove(storage.drill_queue, i)
-          break
-        
-        elseif game.tick >= entry.timeout then
-          -- When timeout occurs, deconstruct everything
-          deconstruct_drill = true
-          
-        elseif game.tick >= entry.tick then
-          -- Check conditions to see if we can deconstruct early
-          if entry.target then
-            if entry.target.valid then
-              local inv = entry.target.get_inventory(defines.inventory.chest)
-              if not inv or inv.is_empty() then
-                deconstruct_drill = true  -- chest is empty
-              elseif entry.lp and table_size(entry.lp.targeted_items_pickup)==0 then
-                deconstruct_drill = true  -- no robots coming to pick up
-              end
-            else
-              -- Target is not valid, deconstruct anyways
-              deconstruct_drill = true
-            end
-          elseif entry.target_line then
-            if entry.target_line.valid then
-              if #entry.target_line == 0 then
-                deconstruct_drill = true  -- belt transport line is empty
-              end
-            else
-              deconstruct_drill = true
-            end
-          else
-            deconstruct_drill = true -- no output chest or belt needs to be checked, deconstruct immediately
-          end
-        end
-        
-        if deconstruct_drill then
-          order_deconstruction(entry.drill)
-          table.remove(storage.drill_queue, i)
-          break
-        end
-      
-      elseif entry.belt_list then
-        if not settings.global['autodeconstruct-remove-belts'].value then
-          -- If belts are disabled, clear the queue of belts to remove.
-          entry.belt_list = nil
-        else
-          -- Check the belt network for any that can be deconstructed
-          if game.tick >= entry.timeout then
-            -- When timeout hits, deconstruct everything at once
-            for _,belt in pairs(entry.belt_list) do
-              if belt and belt.valid then
-                belt.order_deconstruction(belt.force)
-                deconstruct_tiles(belt)
-              end
-            end
-            -- Clear the queue entry
-            table.remove(storage.drill_queue, i)
-            break
-          else
-            for k,belt in pairs(entry.belt_list) do
-              if not belt or not belt.valid then
-                table.remove(storage.drill_queue[i].belt_list, k)
-                break
-              elseif #beltutil.get_belt_inputs(belt) == 0 and beltutil.is_belt_empty(belt) then
-                -- Deconstruct this belt that has no inputs and no relevant contents
-                belt.order_deconstruction(belt.force)
-                deconstruct_tiles(belt)
-                table.remove(storage.drill_queue[i].belt_list, k)
-                -- Wait at least 5 seconds after the last empty belt was deconstructed before timing out
-                storage.drill_queue[i].timeout = math.max(storage.drill_queue[i].timeout, game.tick + BELT_INACTIVITY_TIME)
-                break
-              end
-            end
-            -- If we deconstructed or cleared every belt as it emptied, clear queue entry
-            if table_size(storage.drill_queue[i].belt_list) == 0 then
-              table.remove(storage.drill_queue, i)
-              break
-            end
-          end
-        end
-      
-      else
-        -- Corrupted queue entry
-        table.remove(storage.drill_queue, i)
-        break
+  local queue, tick = storage.drill_queue, game.tick
+  if not queue then return end
+  storage.drill_check_batch = nil
+  local previous
+  for i, entry in fifo.items, queue do
+    if entry.check_drill or entry.checks then
+      if dispatch_check(queue, entry, tick) then
+        if entry.done then fifo.remove(queue, i, previous) end
+        return
       end
+    elseif entry.drill then
+      if not entry.force then
+        -- Before scoped jobs existed, a saved order held a line/point but no
+        -- authority for its receiver. Re-evaluate the drill as a new check.
+        fifo.remove(queue, i, previous)
+        if entry.drill.valid then check_drill(entry.drill) end
+        return
+      end
+      if not valid_job(entry) or entry.drill.to_be_deconstructed() then
+        forget(entry)
+        fifo.remove(queue, i, previous)
+        return
+      end
+      local issue = ready(entry, tick)
+      if issue ~= nil then
+        fifo.remove(queue, i, previous)
+        if issue then order(entry) end
+        if storage.drill_queue == queue then retire_or_repeat(entry, tick) end
+        return
+      end
+    elseif entry.belt_list then
+      if belt_plan.step(entry, tick) then
+        belt_plan.retire(entry)
+        fifo.remove(queue, i, previous)
+        return
+      end
+      if storage.drill_queue ~= queue then return end
+    else
+      fifo.remove(queue, i, previous)
+      return
     end
+    previous = i
   end
 end
+
+return autodeconstruct

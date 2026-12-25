@@ -22,7 +22,7 @@ fire_util.create_fire_pictures = function(opts)
   local fire_shift = opts.shift
 
   local pictures = {}
-  for k, def in pairs(flame_defs) do
+  for k, def in ipairs(flame_defs) do
     pictures[k] = util.draw_as_glow
     {
       filename = def.filename,
@@ -34,8 +34,8 @@ fire_util.create_fire_pictures = function(opts)
       blend_mode = fire_blend_mode,
       animation_speed = fire_animation_speed,
       scale = fire_scale,
-      tint = fire_tint,
-      shift = fire_shift or {def.shift[1] * fire_scale, def.shift[2] * fire_scale}
+      tint = table.deepcopy(fire_tint),
+      shift = fire_shift and table.deepcopy(fire_shift) or {def.shift[1] * fire_scale, def.shift[2] * fire_scale}
     }
   end
   return pictures

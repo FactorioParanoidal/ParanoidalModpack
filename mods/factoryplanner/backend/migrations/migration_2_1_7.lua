@@ -31,8 +31,10 @@ local function migrate_recipe(recipe, migration_map)
     if name then recipe.proto = {name=name, data_type="recipes", simplified=true} end
 end
 
-function migration.player_table(player_table)
-    local migration_map = get_migration_map()
+migration.prepare = get_migration_map
+
+function migration.player_table(player_table, _, migration_map)
+    migration_map = migration_map or get_migration_map()
 
     local function iterate_floor(floor)
         for line_object in floor:iterator() do
@@ -54,8 +56,8 @@ function migration.player_table(player_table)
     end
 end
 
-function migration.packed_factory(packed_factory)
-    local migration_map = get_migration_map()
+function migration.packed_factory(packed_factory, _, migration_map)
+    migration_map = migration_map or get_migration_map()
 
     local function iterate_floor(floor)
         for _, line_object in pairs(floor.lines) do

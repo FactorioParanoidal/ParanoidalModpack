@@ -1,258 +1,179 @@
-local import_blueprint = {}
-
-local flib_table = require("__flib__.table")
-
 local util = require("scripts.util")
 local types = require("scripts.types")
+local import_blueprint = {}
 
-
---- @class (exact) ImportRow
---- @field target ImportTargetConfig Target entities to apply these modules to
---- @field modules ImportModuleList set of module configs for this row
-
---- @class (exact) ImportTargetConfig
---- @field entities string[]
---- @field recipes PrototypeWithQuality[]
---- @field slots int
-
---- @alias ImportModuleList [BlueprintItemIDAndQualityIDPair?]
-
-local function is_module_inventory(inventory)
-    return inventory == defines.inventory.crafter_modules or
-        inventory == defines.inventory.beacon_modules or
-        inventory == defines.inventory.lab_modules or
-        inventory == defines.inventory.mining_drill_modules
+-- is_cursor_blueprint() also succeeds for the selected page of a book.
+-- Inventory books and library records use different selection APIs.
+local function selected_blueprint(player)
+    local record = player.cursor_record
+    if record then
+        while record and record.valid and record.type == "blueprint-book" do
+            record = record.get_selected_record(player)
+        end
+        if record and record.valid and record.type == "blueprint" and not record.is_preview then
+            return record
+        end
+        return
+    end
+    local stack = player.cursor_stack
+    while stack and stack.valid and stack.valid_for_read and stack.is_blueprint_book do
+        local index = stack.active_index
+        local items = stack.get_inventory(defines.inventory.item_main)
+        if not (items and index and index >= 1 and index <= #items) then return end
+        stack = items[index]
+    end
+    if stack and stack.valid and stack.valid_for_read and stack.is_blueprint then return stack end
 end
 
---- @param a BlueprintItemIDAndQualityIDPair?
---- @param b BlueprintItemIDAndQualityIDPair?
---- @return boolean
-local function are_modules_equal(a, b)
-    if (a == nil) ~= (b == nil) then return false end
-    if a ~= nil and b ~= nil then
-        if a.name ~= b.name or a.quality ~= b.quality then
-            return false
+local function same_module(a, b)
+    if not a or not b then return a == b end
+    return a.name == b.name and a.quality == b.quality
+end
+
+-- A position describes a quantity *at that slot*, not a run of slots.
+-- Grid items and ingredients have no bearing on the machine's module plan.
+local function read_modules(entity, inventory, slots)
+    local modules = {}
+    for _, request in ipairs(entity.items or {}) do
+        for _, position in ipairs(request.items.in_inventory or {}) do
+            if position.inventory == inventory and position.count ~= 0 then
+                local i = position.stack + 1
+                local id = request.id
+                local item = prototypes.item[id.name]
+                local quality = id.quality or "normal"
+                if i < 1 or i > slots or (position.count or 1) ~= 1 or not item or item.type ~= "module"
+                    or not prototypes.quality[quality] then return end
+                local module = {name = id.name, quality = quality}
+                if modules[i] and not same_module(modules[i], module) then return end
+                modules[i] = module
+            end
         end
+    end
+    return modules
+end
+
+local function same_slots(a, b, slots)
+    for i = 1, slots do
+        if not same_module(a[i], b[i]) then return false end
     end
     return true
 end
 
---- @param table any
---- @param value any
---- @return boolean
-local function table_contains_value(table, value)
-    for _, entry in ipairs(table) do
-        if type(entry) ~= "table" then
-            if entry == value then
-                return true
-            end
-        elseif flib_table.deep_compare(entry, value) then
-            return true
-        end
-    end
-    return false
-end
-
---- @param base table
---- @param additions table add contents of this not already in base to base
-local function combine_tables(base, additions)
-    for _, item in ipairs(additions) do
-        if not table_contains_value(base, item) then
-            table.insert(base, item)
-        end
-    end
-end
-
---- @param modules ImportModuleList
---- @param slots int
---- @return ModuleConfig
-local function normalize_module_list(modules, slots)
-    local conf = types.make_module_config()
-    for i = 1, slots do
-        local entry = types.make_module_config_entry()
-        entry.count = 1
-        entry.module = modules[i]
-        table.insert(conf.module_list, entry)
-    end
-    util.normalize_module_config(slots, conf)
-    return conf
-end
-
---- @param a ImportRow
---- @param b ImportRow
---- @return boolean
-local function are_row_config_modules_compatible(a, b)
-    local slots = math.min(a.target.slots, b.target.slots)
-    a = a.modules
-    b = b.modules
-    for i = 1, slots do
-        if not are_modules_equal(a[i], b[i]) then
-            return false
-        end
-    end
-    return true
-end
-
---- @param preset ImportRow[]
---- @param new_row ImportRow
-local function add_row_config(preset, new_row)
-    for _, row in ipairs(preset) do
-        -- Combine with existing row if same entity and modules
-        if row.target.entities[1] == new_row.target.entities[1] and are_row_config_modules_compatible(row, new_row) then
-            combine_tables(row.target.recipes, new_row.target.recipes)
-            if new_row.target.slots > row.target.slots then
-                row.modules = new_row.modules
-                row.target.slots = new_row.target.slots
-            end
-            return
-        end
-    end
-    table.insert(preset, new_row)
-end
-
---- @param preset ImportRow[]
-local function combine_compatible_rows(preset)
-    -- Combine rows with compatible modules and no recipes
-    -- Could combine some rows with recipes, but that could get complicated
-    for i = #preset, 1, -1 do
-        local config = preset[i]
-        if #config.target.recipes == 0 then
-            for j = i - 1, 1, -1 do
-                local other = preset[j]
-                if #other.target.recipes == 0 and are_row_config_modules_compatible(config, other) then
-                    combine_tables(other.target.entities, config.target.entities)
-                    if config.target.slots > other.target.slots then
-                        other.modules = config.modules
-                        other.target.slots = config.target.slots
+-- Only like machines of like capacity compete for the same rule. Index the
+-- observed recipe and quality separately so names can contain delimiters.
+local function collect(entities)
+    local machines, order = {}, {}
+    for _, entity in ipairs(entities) do
+        local name = util.convert_entity_name(entity.name)
+        local proto = prototypes.entity[entity.name]
+        if proto and storage.name_to_slot_count[name] then
+            local slots = util.prototype_slots(proto, entity.quality)
+            if slots > 0 then
+                local modules = read_modules(entity, util.inventory_defines_map[proto.type], slots)
+                if not modules then return nil, "blueprint-invalid-plan" end
+                local sizes = machines[name] or {}
+                machines[name] = sizes
+                local machine = sizes[slots]
+                if not machine then
+                    machine = {name = name, slots = slots, recipes = {}, patterns = {},
+                        match_slots = storage.use_slot_count_target and proto.quality_affects_module_slots}
+                    -- Grounded aliases can share a rule name but not their capacity.
+                    -- Do not let the first unrestricted row shadow a different layout.
+                    if next(sizes) then
+                        if not storage.use_slot_count_target or slots < storage.min_slot_count or slots > storage.max_slot_count then
+                            return nil, "blueprint-conflict"
+                        end
+                        for size, previous in pairs(sizes) do
+                            if size < storage.min_slot_count or size > storage.max_slot_count then return nil, "blueprint-conflict" end
+                            previous.match_slots = true
+                        end
+                        machine.match_slots = true
                     end
-                    table.remove(preset, i)
-                    goto continue
+                    sizes[slots] = machine
+                    order[#order + 1] = machine
+                end
+                local recipe = entity.recipe or false
+                local quality = entity.recipe_quality or "normal"
+                if recipe and (not prototypes.recipe[recipe] or not prototypes.quality[quality]) then
+                    return nil, "blueprint-invalid-plan"
+                end
+                local by_quality = machine.recipes[recipe] or {}
+                machine.recipes[recipe] = by_quality
+                local existing = by_quality[quality]
+                if existing then
+                    if not same_slots(existing.modules, modules, slots) then return nil, "blueprint-conflict" end
+                else
+                    local pattern
+                    for _, candidate in ipairs(machine.patterns) do
+                        if same_slots(candidate.modules, modules, slots) then pattern = candidate; break end
+                    end
+                    if not pattern then
+                        pattern = {modules = modules, specific = {}, normal = {}}
+                        machine.patterns[#machine.patterns + 1] = pattern
+                    end
+                    by_quality[quality] = pattern
+                    if recipe then
+                        local list = quality == "normal" and pattern.normal or pattern.specific
+                        list[#list + 1] = {name = recipe, quality = quality}
+                    else
+                        pattern.unconditional = true
+                    end
                 end
             end
         end
-        ::continue::
     end
+    return order
 end
 
---- @param preset ImportRow[]
-local function remove_extraneous_recipes(preset)
-    local entity_map = {}
-    for i, row in ipairs(preset) do
-        if next(row.target.entities) ~= nil then
-            local arr = entity_map[row.target.entities[1]] or {}
-            table.insert(arr, i)
-            entity_map[row.target.entities[1]] = arr
-        end
-    end
-
-    for _, indexes in pairs(entity_map) do
-        if #indexes == 1 then
-            preset[indexes[1]].target.recipes = {}
+local function add_rule(rows, machine, pattern, recipes)
+    local row = types.make_row_config()
+    row.target.entities[1] = machine.name
+    if machine.match_slots then row.target.slot_count = machine.slots end
+    row.target.recipes = recipes or {}
+    local list = row.module_configs.configs[1].module_list
+    for slot = 1, machine.slots do
+        local module = pattern.modules[slot]
+        local last = list[#list]
+        if last and same_module(last.module, module) then
+            last.count = last.count + 1
         else
-            local max_count = 0
-            local index_to_clear = 1
-            for _, index in ipairs(indexes) do
-                local recipe_count = #preset[index].target.recipes
-                if recipe_count == 0 then
-                    goto continue
-                end
-                if recipe_count > max_count then
-                    max_count = recipe_count
-                    index_to_clear = index
-                end
-            end
-            preset[index_to_clear].target.recipes = {}
-            ::continue::
+            list[#list + 1] = {count = 1, module = module}
         end
     end
-end
-
---- @param preset ImportRow[]
-local function reorder_rows(preset)
-    -- Go from botton to top, moving any rows with recipes to the top
-    local offset = 0
-    for i = #preset, 1, -1 do
-        local index = i + offset
-        if #preset[index].target.recipes > 0 then
-            local old = table.remove(preset, index)
-            table.insert(preset, 1, old)
-            offset = offset + 1
-        end
-    end
+    rows[#rows + 1] = row
 end
 
 --- @param player LuaPlayer
 --- @return PresetConfig|string
---- @nodiscard
 function import_blueprint.import_blueprint(player)
-    local name
-    local ents
-    local stack = player.cursor_stack
-    if stack and stack.valid_for_read and stack.item then
-        local bp = stack.item
-        if bp then
-            name = bp.label
-            ents = bp.get_blueprint_entities()
-        end
-    elseif player.cursor_record and player.cursor_record.valid then
-        --name = ??? Can't get the label for a record?
-        ents = player.cursor_record.get_blueprint_entities()
-    end
-
-    if not ents then return "Invalid blueprint" end
-
-    name = name or util.generate_random_name()
-    --[[@type ImportRow[] ]]
-    local import_preset = {}
-    for _, ent in ipairs(ents) do
-        local slots = storage.name_to_slot_count[ent.name]
-        if slots ~= nil then
-            --[[@type ImportRow]]
-            local row_config = {
-                target = {
-                    entities = { ent.name },
-                    recipes = {},
-                    slots = slots,
-                },
-                modules = {},
-            }
-            if ent.recipe then
-                table.insert(row_config.target.recipes, {
-                    name = ent.recipe,
-                    quality = ent.recipe_quality or "normal",
-                })
-            end
-
-            if ent.items ~= nil then
-                for _, item in ipairs(ent.items) do
-                    for _, inv in ipairs(item.items.in_inventory) do
-                        if is_module_inventory(inv.inventory) then
-                            local inv_index = inv.stack + 1
-                            row_config.modules[inv_index] = item.id
-                            row_config.modules[inv_index].quality = row_config.modules[inv_index].quality or "normal"
-                        end
-                    end
+    local blueprint = selected_blueprint(player)
+    if not blueprint or not blueprint.is_blueprint_setup() then return "blueprint-unavailable" end
+    local entities = blueprint.get_blueprint_entities()
+    if not entities then return "blueprint-unavailable" end
+    local machines, reason = collect(entities)
+    if not machines then return reason end
+    local name = blueprint.label
+    if not name or name == "" then name = util.generate_random_name() end
+    local preset = types.make_preset_config(name)
+    preset.rows = {}
+    for _, machine in ipairs(machines) do
+        if #machine.patterns == 1 then
+            -- Preserve the traditional machine-wide rule for a single layout.
+            add_rule(preset.rows, machine, machine.patterns[1])
+        else
+            -- Normal recipe quality is a wildcard in the preset editor. Exact
+            -- matches must precede it, and unconfigured machines come last.
+            for _, category in ipairs({"specific", "normal"}) do
+                for _, pattern in ipairs(machine.patterns) do
+                    if #pattern[category] > 0 then add_rule(preset.rows, machine, pattern, pattern[category]) end
                 end
             end
-
-            add_row_config(import_preset, row_config)
+            for _, pattern in ipairs(machine.patterns) do
+                if pattern.unconditional then add_rule(preset.rows, machine, pattern) end
+            end
         end
     end
-
-    remove_extraneous_recipes(import_preset)
-    combine_compatible_rows(import_preset)
-
-    reorder_rows(import_preset)
-
-    local preset = types.make_preset_config(name)
-    for i, row in ipairs(import_preset) do
-        local row_config = types.make_row_config()
-        row_config.target.entities = row.target.entities
-        row_config.target.recipes = row.target.recipes
-        row_config.module_configs.configs[1] = normalize_module_list(row.modules, row.target.slots)
-        table.insert(preset.rows, row_config)
-    end
-    util.normalize_preset_config(preset)
+    -- add_preset normalizes once, including the trailing editable row.
     return preset
 end
 

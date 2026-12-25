@@ -1,3 +1,4 @@
+local preset_loader = {}
 local flib_table = require("__flib__.table")
 
 require("milestones.util")
@@ -6,8 +7,11 @@ require("milestones.presets.presets_pymods")
 require("milestones.presets.preset_addons")
 
 local schema = require("milestones.schema")
-local builtin_presets = flib_table.deep_copy(presets)
-local builtin_addons = flib_table.deep_copy(preset_addons)
+-- Treat catalogue entries as immutable. Only the name maps are rebuilt on load;
+-- defaults() owns the copy that callers may edit.
+local builtin_presets, builtin_addons = {}, {}
+for name, entry in pairs(presets) do builtin_presets[name] = entry end
+for name, entry in pairs(preset_addons) do builtin_addons[name] = entry end
 
 local function ordered_names(values)
     local names = {}
@@ -26,24 +30,13 @@ local function normalize_preset(preset)
     return {required_mods = required, forbidden_mods = forbidden, milestones = milestones}
 end
 
--- Paranoidal (Space Age branch): with paranoidal-space-age-filter the presets see the build as before the rocket,
--- like the build without Space Age: Space Age is hidden from the other mods (the filter), Spidertron Patrols is
--- content after the rocket. Without the filter or without Space Age nothing changes.
-local HIDDEN_WITH_FILTER = {["space-age"] = true, ["SpidertronPatrols"] = true}
-local filtered = script.active_mods["space-age"] ~= nil and script.active_mods["paranoidal-space-age-filter"] ~= nil
-
-local function mod_active(mod_name)
-    if filtered and HIDDEN_WITH_FILTER[mod_name] then return false end
-    return script.active_mods[mod_name] ~= nil
-end
-
 function is_preset_mods_enabled(preset)
     local forbidden_mods = preset.forbidden_mods or {}
     for _, mod_name in pairs(preset.required_mods) do
-        if not mod_active(mod_name) then return false end
+        if not script.active_mods[mod_name] then return false end
     end
     for _, mod_name in pairs(forbidden_mods) do
-        if mod_active(mod_name) then return false end
+        if script.active_mods[mod_name] then return false end
     end
     return true
 end
@@ -61,7 +54,9 @@ local function fetch_provider(interface_name, method, destination)
         end
     end
     for _, name in ipairs(ordered_names(supplied)) do
-        if name ~= "" then
+        if method == "milestones_presets" and (name == "Empty" or name == "Imported") then
+            print_delayed_red({"milestones.message_preset_provider_error", interface_name, name, "reserved preset name"})
+        elseif name ~= "" then
             local preset, err = normalize_preset(supplied[name])
             if preset then
                 if destination[name] then log("Preset " .. name .. " overridden by " .. interface_name) end
@@ -85,10 +80,12 @@ end
 
 local function rebuild_table(destination, builtin, supplied)
     for name in pairs(destination) do destination[name] = nil end
-    for name, preset in pairs(builtin) do destination[name] = flib_table.deep_copy(preset) end
+    for name, preset in pairs(builtin) do destination[name] = preset end
     for _, name in ipairs(ordered_names(supplied or {})) do
-        local preset = normalize_preset(supplied[name])
-        if preset then destination[name] = preset end
+        if destination ~= presets or (name ~= "Empty" and name ~= "Imported") then
+            local preset = normalize_preset(supplied[name])
+            if preset then destination[name] = preset end
+        end
     end
 end
 
@@ -101,68 +98,44 @@ end
 function get_auto_detected_preset_name()
     local chosen_preset_name
     local max_nb_mods_matched = -1
-    for _, preset_name in pairs(storage.valid_preset_names) do
+    for _, preset_name in ipairs(storage.valid_preset_names) do
         local preset = presets[preset_name]
         if preset and #preset.required_mods > max_nb_mods_matched then
             max_nb_mods_matched = #preset.required_mods
             chosen_preset_name = preset_name
         end
     end
-    return chosen_preset_name
+    return chosen_preset_name or "Empty"
+end
+
+local function valid_names()
+    local names = {"Empty"}
+    for name, preset in pairs(presets) do
+        if is_preset_mods_enabled(preset) then names[#names + 1] = name end
+    end
+    table.sort(names)
+    return names
 end
 
 function load_presets()
-    storage.valid_preset_names = {"Empty"}
-
-    for preset_name, preset in pairs(presets) do
-        if is_preset_mods_enabled(preset) then
-            table.insert(storage.valid_preset_names, preset_name)
-        end
-    end
-    table.sort(storage.valid_preset_names)
-    log("Valid presets found: " .. serpent.line(storage.valid_preset_names))
-
-    if storage.current_preset_name == nil then
-        storage.current_preset_name = get_auto_detected_preset_name()
-        log("Auto-detected preset used: " .. storage.current_preset_name)
-        storage.loaded_milestones = flib_table.deep_copy(presets[storage.current_preset_name].milestones)
-    end
+    storage.valid_preset_names = valid_names()
+    -- Initial imports already own their rows. Otherwise load_preset_addons composes
+    -- the base and addons once, including a safe empty fallback.
+    storage.current_preset_name = storage.current_preset_name or get_auto_detected_preset_name()
 end
 
 function load_preset_addons()
-    local preset_addons_loaded = {}
-    for _, preset_addon_name in ipairs(ordered_names(preset_addons)) do
-        local preset_addon = preset_addons[preset_addon_name]
-        if is_preset_mods_enabled(preset_addon) then
-            table.insert(preset_addons_loaded, preset_addon_name)
-            for _, milestone in pairs(preset_addon.milestones) do
-                table.insert(storage.loaded_milestones, flib_table.deep_copy(milestone))
-            end
-        end
-    end
-    log("Preset addons loaded: " .. serpent.line(preset_addons_loaded))
-
+    storage.loaded_milestones = preset_loader.defaults(storage.current_preset_name)
     storage.default_milestones_snapshot = flib_table.deep_copy(storage.loaded_milestones)
 end
 
 function reload_presets()
-    log("Reloading presets")
-    local added_presets = {}
-    local new_valid_preset_names = {"Empty"}
-
-    for preset_name, preset in pairs(presets) do
-        if is_preset_mods_enabled(preset) then
-            table.insert(new_valid_preset_names, preset_name)
-            if not table_contains(storage.valid_preset_names, preset_name) then
-                table.insert(added_presets, preset_name)
-            end
-        end
+    local old, added_presets = {}, {}
+    for _, name in ipairs(storage.valid_preset_names or {}) do old[name] = true end
+    storage.valid_preset_names = valid_names()
+    for _, name in ipairs(storage.valid_preset_names) do
+        if name ~= "Empty" and not old[name] then added_presets[#added_presets + 1] = name end
     end
-    table.sort(new_valid_preset_names)
-    table.sort(added_presets)
-    storage.valid_preset_names = new_valid_preset_names
-    log("New presets found: " .. serpent.line(added_presets))
-    log("New list of valid presets: " .. serpent.line(storage.valid_preset_names))
     if #added_presets == 1 then
         table.insert(storage.delayed_chat_messages, {"milestones.message_reloaded_presets_singular", added_presets[1]})
     elseif #added_presets > 1 then
@@ -172,13 +145,30 @@ function reload_presets()
 end
 
 -- Paranoidal: the milestones a preset loads in on_init: the preset plus every enabled addon.
-local function get_default_milestones_for_preset(preset_name)
-    local milestones = flib_table.deep_copy(presets[preset_name].milestones)
+function preset_loader.defaults(preset_name)
+    local base = presets[preset_name]
+    if not base then return {} end
+    local milestones = flib_table.deep_copy(base.milestones)
+    -- In the Paranoidal Science group its curated rows own these two thresholds (including
+    -- the hidden flag on 1000). Do not deduplicate user rows or other providers by name.
+    local logistic = "bob-advanced-logistic-science-pack"
+    local owned, group = {}, "Other"
+    for _, row in ipairs(milestones) do
+        if row.type == "group" then group = row.name
+        elseif preset_name == "Paranoidal" and group == "Science" and row.type == "item"
+            and row.name == logistic and not row.quality and not row.tooltip
+            and (row.quantity == 1 or row.quantity == 1000) then owned[row.quantity] = row end
+    end
     for _, name in ipairs(ordered_names(preset_addons)) do
-        local preset_addon = preset_addons[name]
-        if is_preset_mods_enabled(preset_addon) then
-            for _, milestone in pairs(preset_addon.milestones) do
-                table.insert(milestones, flib_table.deep_copy(milestone))
+        local addon = preset_addons[name]
+        if is_preset_mods_enabled(addon) then
+            for _, row in ipairs(addon.milestones) do
+                if row.type == "group" then group = row.name end
+                local base_row = name == "Bob's Tech" and group == "Science" and row.type == "item"
+                    and row.name == logistic and not row.quality and not row.tooltip and owned[row.quantity]
+                if not base_row or row.next ~= base_row.next then
+                    milestones[#milestones + 1] = flib_table.deep_copy(row)
+                end
             end
         end
     end
@@ -186,7 +176,7 @@ local function get_default_milestones_for_preset(preset_name)
 end
 
 local function is_unmodified_preset(current_name)
-    local baseline = storage.default_milestones_snapshot or get_default_milestones_for_preset(current_name)
+    local baseline = storage.default_milestones_snapshot or preset_loader.defaults(current_name)
     local current = validate_milestones(storage.loaded_milestones)
     local expected = validate_milestones(baseline)
     return current ~= nil and expected ~= nil and flib_table.deep_compare(current, expected)
@@ -208,9 +198,9 @@ function upgrade_unmodified_preset(added_presets)
     end
 
     log("Switching unmodified preset " .. current_name .. " to " .. best_name)
-    local new_milestones = get_default_milestones_for_preset(best_name)
+    local new_milestones = preset_loader.defaults(best_name)
     storage.current_preset_name = best_name
-    storage.loaded_milestones = flib_table.deep_copy(new_milestones)
+    storage.loaded_milestones = new_milestones
     storage.default_milestones_snapshot = flib_table.deep_copy(new_milestones)
     storage.milestones_revision = (storage.milestones_revision or 0) + 1
     initialize_alias_table()
@@ -227,9 +217,7 @@ function upgrade_unmodified_preset(added_presets)
     if backfilled_anything then
         table.insert(storage.delayed_chat_messages, {"milestones.message_loaded_into_exiting_game"})
     end
-    for _, player in pairs(game.players) do
-        if storage.players[player.index] then
-            refresh_gui_for_player(player)
-        end
-    end
+    -- The configuration handler refreshes players after pruning unavailable targets.
 end
+
+return preset_loader

@@ -16,6 +16,7 @@ local VICTORY_SCENT_BOUND = constants.VICTORY_SCENT_BOUND
 
 local MAGIC_MAXIMUM_NUMBER = constants.MAGIC_MAXIMUM_NUMBER
 
+local CHUNK_SIZE = constants.CHUNK_SIZE
 local CHUNK_ALL_DIRECTIONS = constants.CHUNK_ALL_DIRECTIONS
 local CHUNK_NORTH_SOUTH = constants.CHUNK_NORTH_SOUTH
 local CHUNK_EAST_WEST = constants.CHUNK_EAST_WEST
@@ -38,7 +39,6 @@ local addVictoryGenerator = chunkPropertyUtils.addVictoryGenerator
 
 local getNeighborChunks = mapUtils.getNeighborChunks
 
-local getEnemyStructureCount = chunkPropertyUtils.getEnemyStructureCount
 local getEnemySpawnersCount = chunkPropertyUtils.getEnemySpawnersCount
 local getPlayerTurretCount = chunkPropertyUtils.getPlayerTurretCount
 local getPathRating = chunkPropertyUtils.getPathRating
@@ -69,16 +69,15 @@ end
 function pheromoneUtils.disperseVictoryScent(map)
     local chunk = map.victoryScentIterator
     local chunkToVictory = map.chunkToVictory
-    local pheromone
-    if not chunk then
-        chunk, pheromone = next(chunkToVictory, nil)
-    else
-        pheromone = chunkToVictory[chunk]
-    end
+    -- A saved cursor may refer to a chunk removed before this version.
+    local pheromone = chunk and chunkToVictory[chunk]
+    if not pheromone then chunk, pheromone = next(chunkToVictory) end
     if not chunk then
         map.victoryScentIterator = nil
     else
         map.victoryScentIterator = next(chunkToVictory, chunk)
+        chunkToVictory[chunk] = nil
+        if getChunkByXY(map, chunk.x, chunk.y) ~= chunk then return end
         local chunkX = chunk.x
         local chunkY = chunk.y
         local i = 1
@@ -91,8 +90,6 @@ function pheromoneUtils.disperseVictoryScent(map)
                 i = i + 1
             end
         end
-
-        chunkToVictory[chunk] = nil
     end
 end
 
@@ -156,15 +153,9 @@ end
 -- Scratch data only: fully reset before every call, never stored or returned.
 -- This function has no recursive calls or event-raising engine writes.
 local staticPheromoneScratch = {}
-function pheromoneUtils.processStaticPheromone(map, chunk, parameters)
-    local chunkBase = -MAGIC_MAXIMUM_NUMBER
-	local chunkBaseDetection = -MAGIC_MAXIMUM_NUMBER
-    local chunkResource = -MAGIC_MAXIMUM_NUMBER
-
+function pheromoneUtils.processStaticPheromone(map, chunk, parameters, neighbors)
     local chunkPathRating = getPathRating(map, chunk)
-
-    local tempNeighbors = getNeighborChunks(map, chunk.x, chunk.y, parameters and parameters.recursion)
-	local halveIfDecreasing = (parameters and parameters.halveIfDecreasing) or false
+    local tempNeighbors = neighbors or getNeighborChunks(map, chunk.x, chunk.y, parameters and parameters.recursion)
 
     local neighbor
     local neighborPass
@@ -364,150 +355,65 @@ function pheromoneUtils.processStaticPheromone(map, chunk, parameters)
     
 end
 
+local function cardinalPlayerScent(map, neighbor, direction, current)
+    if neighbor then
+        local pass = getPassable(map, neighbor)
+        if pass == CHUNK_ALL_DIRECTIONS or pass == direction then
+            local scent = neighbor[PLAYER_PHEROMONE]
+            if current < scent then return scent end
+        end
+    end
+    return current
+end
+
+-- Original order: N, S, W, E, then the four diagonals (open only).
+local scentOrder = {2, 7, 4, 5, 1, 3, 6, 8}
+local scentAxis = {CHUNK_NORTH_SOUTH, CHUNK_NORTH_SOUTH, CHUNK_EAST_WEST, CHUNK_EAST_WEST,
+    CHUNK_ALL_DIRECTIONS, CHUNK_ALL_DIRECTIONS, CHUNK_ALL_DIRECTIONS, CHUNK_ALL_DIRECTIONS}
+
 function pheromoneUtils.processPheromone(map, chunk, player)
     local chunkPlayer = -MAGIC_MAXIMUM_NUMBER
     local chunkPathRating = getPathRating(map, chunk)
-
-    local tempNeighbors = getNeighborChunks(map, chunk.x, chunk.y)
-
-    local neighbor
-    local neighborPass
-
     local chunkPass = getPassable(map, chunk)
     local pheromone
-    if (chunkPass == CHUNK_ALL_DIRECTIONS) then
-        neighbor = tempNeighbors[2]
-        if (neighbor ~= -1) then
-            neighborPass = getPassable(map, neighbor)
-            if ((neighborPass == CHUNK_ALL_DIRECTIONS) or (neighborPass == CHUNK_NORTH_SOUTH)) then
-                pheromone = neighbor[PLAYER_PHEROMONE]
-                if chunkPlayer < pheromone then
-                    chunkPlayer = pheromone
+    if chunkPass == CHUNK_ALL_DIRECTIONS then
+        -- Always refresh the shared buffer after CHUNK_TICK, even when quiet.
+        -- A neighbour may already have changed in this same wave. The local
+        -- source is nonnegative, so a nonpositive maximum cannot beat it.
+        local neighbors = getNeighborChunks(map, chunk.x, chunk.y)
+        local quiet = true
+        if not player then chunkPlayer = 0 end
+        for i = 1, 8 do
+            local neighbor = neighbors[scentOrder[i]]
+            if neighbor ~= -1 then
+                local value = neighbor[PLAYER_PHEROMONE]
+                if value ~= 0 then quiet = false end
+                -- getPassable is a pure lookup. A weaker signal cannot win,
+                -- regardless of terrain. Keep the player-local pass complete.
+                if player or not value or chunkPlayer < value then
+                    local pass = getPassable(map, neighbor)
+                    if (pass == CHUNK_ALL_DIRECTIONS or pass == scentAxis[i]) and chunkPlayer < value then
+                        chunkPlayer = value
+                    end
                 end
             end
         end
-
-        neighbor = tempNeighbors[7]
-        if (neighbor ~= -1) then
-            neighborPass = getPassable(map, neighbor)
-            if ((neighborPass == CHUNK_ALL_DIRECTIONS) or (neighborPass == CHUNK_NORTH_SOUTH)) then
-                pheromone = neighbor[PLAYER_PHEROMONE]
-                if chunkPlayer < pheromone then
-                    chunkPlayer = pheromone
-                end
-            end
+        -- A stored zero trace must still decay out of the table.
+        if quiet and not player and chunk[PLAYER_PHEROMONE] == 0 and not map.universe.chunkToPlayerCount[chunk]
+                and map.chunkToDeathGenerator[chunk] == nil and chunkPathRating >= 0 and chunkPathRating <= 1 then
+            return
         end
-
-        neighbor = tempNeighbors[4]
-        if (neighbor ~= -1) then
-            neighborPass = getPassable(map, neighbor)
-            if ((neighborPass == CHUNK_ALL_DIRECTIONS) or (neighborPass == CHUNK_EAST_WEST)) then
-                pheromone = neighbor[PLAYER_PHEROMONE]
-                if chunkPlayer < pheromone then
-                    chunkPlayer = pheromone
-                end
-            end
-        end
-
-        neighbor = tempNeighbors[5]
-        if (neighbor ~= -1) then
-            neighborPass = getPassable(map, neighbor)
-            if ((neighborPass == CHUNK_ALL_DIRECTIONS) or (neighborPass == CHUNK_EAST_WEST)) then
-                pheromone = neighbor[PLAYER_PHEROMONE]
-                if chunkPlayer < pheromone then
-                    chunkPlayer = pheromone
-                end
-            end
-        end
-
-        neighbor = tempNeighbors[1]
-        if (neighbor ~= -1) then
-            neighborPass = getPassable(map, neighbor)
-            if (neighborPass == CHUNK_ALL_DIRECTIONS) then
-                pheromone = neighbor[PLAYER_PHEROMONE]
-                if chunkPlayer < pheromone then
-                    chunkPlayer = pheromone
-                end
-            end
-        end
-
-        neighbor = tempNeighbors[3]
-        if (neighbor ~= -1) then
-            neighborPass = getPassable(map, neighbor)
-            if (neighborPass == CHUNK_ALL_DIRECTIONS) then
-                pheromone = neighbor[PLAYER_PHEROMONE]
-                if chunkPlayer < pheromone then
-                    chunkPlayer = pheromone
-                end
-            end
-        end
-
-        neighbor = tempNeighbors[6]
-        if (neighbor ~= -1) then
-            neighborPass = getPassable(map, neighbor)
-            if (neighborPass == CHUNK_ALL_DIRECTIONS) then
-                pheromone = neighbor[PLAYER_PHEROMONE]
-                if chunkPlayer < pheromone then
-                    chunkPlayer = pheromone
-                end
-            end
-        end
-
-        neighbor = tempNeighbors[8]
-        if (neighbor ~= -1) then
-            neighborPass = getPassable(map, neighbor)
-            if (neighborPass == CHUNK_ALL_DIRECTIONS) then
-                pheromone = neighbor[PLAYER_PHEROMONE]
-                if chunkPlayer < pheromone then
-                    chunkPlayer = pheromone
-                end
-            end
-        end
-    elseif (chunkPass == CHUNK_EAST_WEST) then
-
-        neighbor = tempNeighbors[4]
-        if (neighbor ~= -1) then
-            neighborPass = getPassable(map, neighbor)
-            if ((neighborPass == CHUNK_ALL_DIRECTIONS) or (neighborPass == CHUNK_EAST_WEST)) then
-                pheromone = neighbor[PLAYER_PHEROMONE]
-                if chunkPlayer < pheromone then
-                    chunkPlayer = pheromone
-                end
-            end
-        end
-
-        neighbor = tempNeighbors[5]
-        if (neighbor ~= -1) then
-            neighborPass = getPassable(map, neighbor)
-            if ((neighborPass == CHUNK_ALL_DIRECTIONS) or (neighborPass == CHUNK_EAST_WEST)) then
-                pheromone = neighbor[PLAYER_PHEROMONE]
-                if chunkPlayer < pheromone then
-                    chunkPlayer = pheromone
-                end
-            end
-        end
-    elseif (chunkPass == CHUNK_NORTH_SOUTH) then
-
-        neighbor = tempNeighbors[2]
-        if (neighbor ~= -1) then
-            neighborPass = getPassable(map, neighbor)
-            if ((neighborPass == CHUNK_ALL_DIRECTIONS) or (neighborPass == CHUNK_NORTH_SOUTH)) then
-                pheromone = neighbor[PLAYER_PHEROMONE]
-                if chunkPlayer < pheromone then
-                    chunkPlayer = pheromone
-                end
-            end
-        end
-
-        neighbor = tempNeighbors[7]
-        if (neighbor ~= -1) then
-            neighborPass = getPassable(map, neighbor)
-            if ((neighborPass == CHUNK_ALL_DIRECTIONS) or (neighborPass == CHUNK_NORTH_SOUTH)) then
-                pheromone = neighbor[PLAYER_PHEROMONE]
-                if chunkPlayer < pheromone then
-                    chunkPlayer = pheromone
-                end
-            end
+    -- Restricted chunks only read the two neighbors that can propagate player scent.
+    elseif chunkPass == CHUNK_EAST_WEST then
+        local x, y = chunk.x, chunk.y
+        local west, east = map[x - CHUNK_SIZE], map[x + CHUNK_SIZE]
+        chunkPlayer = cardinalPlayerScent(map, west and west[y], CHUNK_EAST_WEST, chunkPlayer)
+        chunkPlayer = cardinalPlayerScent(map, east and east[y], CHUNK_EAST_WEST, chunkPlayer)
+    elseif chunkPass == CHUNK_NORTH_SOUTH then
+        local column, y = map[chunk.x], chunk.y
+        if column then
+            chunkPlayer = cardinalPlayerScent(map, column[y - CHUNK_SIZE], CHUNK_NORTH_SOUTH, chunkPlayer)
+            chunkPlayer = cardinalPlayerScent(map, column[y + CHUNK_SIZE], CHUNK_NORTH_SOUTH, chunkPlayer)
         end
     end
 

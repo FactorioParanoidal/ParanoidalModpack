@@ -10,7 +10,7 @@ local PUMPS = { { -36, -36 }, { 35, -36 }, { -1, 38 } }
 local NEED = 20
 
 function KIND.layout(plan, site)
-  local rng, d = plan.rng, site.data
+  local d = site.data
   plan:fill(function(x, y) return ((x * y) % 13 == 0) and "nuclear-ground" or "concrete" end, -48, -48, 47, 47)
   plan:disc("nuclear-ground", 0, 0, 18, 0.7)
   plan:wall_ring(-46, -46, 45, 45, { { -1, 45 }, { 0, 45 }, { -46, -1 }, { -46, 0 } })
@@ -39,10 +39,23 @@ function KIND.built(site, K)
   K.light(site, K.abs(site, 0, 0), 4, { 0.3, 1, 0.3 }, true)
 end
 
-local function count(inv, name)
-  local n = 0
-  for _, c in pairs(inv.get_contents()) do if c.name == name then n = n + c.count end end
-  return n
+-- Plan the exact debit before changing any stack. Repair packs of all
+-- qualities are accepted, including partly used tools in the hatch.
+local function pay(inv)
+  local left, payment = NEED, {}
+  for _, c in ipairs(inv.get_contents()) do
+    if c.name == "repair-pack" then
+      local n = math.min(left, c.count)
+      payment[#payment + 1] = { name = c.name, quality = c.quality, count = n }
+      left = left - n
+      if left == 0 then break end
+    end
+  end
+  if left ~= 0 then return false end
+  for _, stack in ipairs(payment) do
+    if inv.remove(stack) ~= stack.count then return false end
+  end
+  return true
 end
 
 function KIND.tick(site, ctx, K)
@@ -80,8 +93,9 @@ function KIND.tick(site, ctx, K)
           site.lists = site.lists or {}
           site.lists.guardian = site.lists.guardian or {}
           table.insert(site.lists.guardian, unit)
-          local target = ctx.players[math.random(#ctx.players)]
-          if target then K.attack(unit, target.char) end
+          if #ctx.players > 0 then
+            K.attack(unit, ctx.players[math.random(#ctx.players)].char)
+          end
         end
       end
     end
@@ -101,19 +115,13 @@ end
 function KIND.lever(site, key, player, entity, K)
   local i = tonumber(key:match("^pump%-(%d)$"))
   local d = site.data
-  if not i or d.pumps[i] then return end
+  if not i or d.pumps[i] or (d.deadline and game.tick >= d.deadline) then return end
   local hatch = K.get(site, "hatch-" .. i)
   local inv = hatch and hatch.get_inventory(defines.inventory.chest)
-  if not inv or count(inv, "repair-pack") < NEED then
+  if not inv or not pay(inv) then
     if player then player.print({ "pd-legendary-reactor.need", NEED }) end
     K.relever(site, key, PUMPS[i][1] - 2.5, PUMPS[i][2] + 2.5)
     return
-  end
-  local left = NEED
-  for _, c in pairs(inv.get_contents()) do
-    if c.name == "repair-pack" and left > 0 then
-      left = left - inv.remove({ name = "repair-pack", count = math.min(left, c.count), quality = c.quality })
-    end
   end
   d.pumps[i] = true
   local running = 0

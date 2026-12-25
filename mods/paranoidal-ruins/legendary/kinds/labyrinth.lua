@@ -5,7 +5,7 @@
 local C = require("legendary.config")
 local MZ = require("legendary.maze")
 
-local KIND = { name = "labyrinth", tier = "trial", size = 128, weight = 1.2, relic = "pd-relic-daedalus-workshop" }
+local KIND = { name = "labyrinth", tier = "trial", size = 128, weight = 1.2, relic = "pd-relic-daedalus-workshop", requires_enemy_bases = true }
 
 local N, CELL, X0 = 30, 4, -60
 local SANCTUM = { 13, 16 }            -- sanctum cells i, j in [13, 16]
@@ -16,30 +16,29 @@ local function sanctum_cell(i, j) return i >= SANCTUM[1] and i <= SANCTUM[2] and
 
 local function cell_center(i, j) return X0 + CELL * i + 2.5, X0 + CELL * j + 2.5 end
 
-local function cell_of(rx, ry)
-  local i, j = math.floor((rx - X0) / CELL), math.floor((ry - X0) / CELL)
-  if i < 0 or j < 0 or i >= N or j >= N then return nil end
-  return i, j
-end
-
--- Wall tiles of an edge (3 tiles between two cells).
-local function edge_tiles(edge)
-  local kind, i, j = edge:match("^(%a):(%d+):(%d+)$")
-  i, j = tonumber(i), tonumber(j)
-  local out = {}
-  for t = 1, 3 do
-    if kind == "h" then
-      out[#out + 1] = { X0 + CELL * (i + 1), X0 + CELL * j + t }
-    else
-      out[#out + 1] = { X0 + CELL * i + t, X0 + CELL * (j + 1) }
-    end
-  end
-  return out, kind, i, j
-end
+local door1, door2 = MZ.edge(14, 16, 14, 17), MZ.edge(15, 16, 15, 17)
 
 local function quadrant(rx, ry)
   if rx < 0 then return ry < 0 and 1 or 3 end
   return ry < 0 and 2 or 4
+end
+
+-- Before the doors open the sanctum is not a shortcut between corridors.
+-- Prefer a dead end; a quadrant with only loops still gets its own lever.
+local function lever_cells(open)
+  local dist, best, fallback = MZ.distances(N, open, ENTRY), {}, {}
+  for i = 0, N - 1 do
+    for j = 0, N - 1 do
+      local k = dist[i * N + j]
+      if k and k > 0 then
+        local q = quadrant(cell_center(i, j))
+        local choice = MZ.degree(N, open, i, j) == 1 and best or fallback
+        if not choice[q] or k > choice[q].k then choice[q] = { k = k, i = i, j = j } end
+      end
+    end
+  end
+  for q = 1, 4 do best[q] = best[q] or fallback[q] end
+  return best
 end
 
 function KIND.layout(plan, site)
@@ -49,9 +48,9 @@ function KIND.layout(plan, site)
   plan:fill("stone-path", X0, X0, X0 + N * CELL, X0 + N * CELL)
   plan:fill(function(x, y) return ((x + y) % 2 == 0) and "black-refined-concrete" or "refined-concrete" end, -7, -7, 7, 7)
   plan:fill("red-refined-concrete", -1, -1, 0, 0)
-  local blocked = function(i, j) return sanctum_cell(i, j) end
-  local open = MZ.generate(N, rng, ENTRY, blocked)
-  MZ.loops(N, open, rng, 0.06, blocked)
+  local open = MZ.generate(N, rng, ENTRY, sanctum_cell)
+  MZ.loops(N, open, rng, 0.06, sanctum_cell)
+  local best = lever_cells(open)
   -- sanctum: one room without inner walls
   for i = SANCTUM[1], SANCTUM[2] do
     for j = SANCTUM[1], SANCTUM[2] do
@@ -60,8 +59,7 @@ function KIND.layout(plan, site)
     end
   end
   -- the door edge is open in the graph but closed by the door walls
-  open[MZ.edge(14, 16, 14, 17)] = true
-  open[MZ.edge(15, 16, 15, 17)] = true
+  open[door1], open[door2] = true, true
   d.open = open
 
   -- walls: pillars, closed edges and the border; the door is a separate list
@@ -94,32 +92,16 @@ function KIND.layout(plan, site)
       end
     end
   end
-  for x = DOOR[1], DOOR[3] do
-    plan:put(C.WALL, x, DOOR[2], { force = "legend", invincible = true, locked = true, list = "door" })
-    plan.walls[x .. "," .. DOOR[2]] = true
-  end
-
-  -- levers in the farthest dead end of each quadrant
-  local dist = MZ.distances(N, open, ENTRY)
-  local best = {}
-  for i = 0, N - 1 do
-    for j = 0, N - 1 do
-      local k = dist[i * N + j]
-      if k and not sanctum_cell(i, j) and MZ.degree(N, open, i, j) == 1 then
-        local cx, cy = cell_center(i, j)
-        local q = quadrant(cx, cy)
-        if not best[q] or k > best[q].k then best[q] = { k = k, i = i, j = j } end
-      end
-    end
-  end
+  for x = DOOR[1], DOOR[3] do plan:wall(x, DOOR[2], C.WALL, "door") end
   d.levers, d.lever_total = {}, 0
   for q = 1, 4 do
     local b = best[q]
     if b then
       local cx, cy = cell_center(b.i, b.j)
-      plan:lever("lever-" .. q, math.floor(cx), math.floor(cy))
-      d.levers[q] = false
-      d.lever_total = d.lever_total + 1
+      if plan:lever("lever-" .. q, math.floor(cx), math.floor(cy)) then
+        d.levers[q] = false
+        d.lever_total = d.lever_total + 1
+      end
     end
   end
 
@@ -166,14 +148,15 @@ local function random_far_cell(site, from_rx, from_ry)
       if not best_d or dd > best_d then best, best_d = { cx, cy }, dd end
     end
   end
-  return best
+  return best or { cell_center(ENTRY[1], ENTRY[2]) }
 end
 
 local function spawn_minotaur(site, K)
   local d = site.data
   local cx, cy = cell_center(d.minotaur_cell[1], d.minotaur_cell[2])
   local unit = K.spawn(site, "big-biter", K.abs(site, cx, cy), C.boss_tier(12))
-  if not unit then return end
+  if not unit then d.retry_spawn = game.tick + 60; return end
+  d.retry_spawn = nil
   site.ents = site.ents or {}
   site.ents.minotaur = unit
   site.lists = site.lists or {}
@@ -205,15 +188,15 @@ local function minotaur_tick(site, ctx, K)
   local mrx, mry = mpos.x - site.x, mpos.y - site.y
   d.last = d.last or {}
   local target, target_p
-  if d.hunt then
-    for _, p in ipairs(ctx.players) do
-      if p.player.index == d.hunt.player then target_p = p end
-    end
-  end
   for _, p in ipairs(ctx.players) do
-    local last = d.last[p.player.index]
-    local moved = last and ((p.pos.x - last.x) ^ 2 + (p.pos.y - last.y) ^ 2) > 0.04
-    d.last[p.player.index] = { x = p.pos.x, y = p.pos.y }
+    local id = p.player.index
+    if d.hunt and id == d.hunt.player then target_p = p end
+    local last = d.last[id]
+    local moved = last and last.tick == ctx.tick - C.TICK_INTERVAL
+      and ((p.pos.x - last.x) ^ 2 + (p.pos.y - last.y) ^ 2) > 0.04
+    last = last or {}
+    last.x, last.y, last.tick = p.pos.x, p.pos.y, ctx.tick
+    d.last[id] = last
     p.moved = moved
     local close = ((p.pos.x - mpos.x) ^ 2 + (p.pos.y - mpos.y) ^ 2) < 30 * 30
     if not d.hunt and moved and close and p.inside and ctx.tick >= (d.calm_until or 0) then
@@ -255,7 +238,9 @@ local function ballista_tick(site, ctx, K)
   local d = site.data
   local aimed = 0
   for _, b in ipairs(d.ballistas) do
-    if b.aim and ctx.tick >= b.aim.at then
+    if d.levers[b.q] then
+      b.aim = nil
+    elseif b.aim and ctx.tick >= b.aim.at then
       local dx, dy = b.aim.x - b.x, b.aim.y - b.y
       local len = math.sqrt(dx * dx + dy * dy)
       if len > 0.5 then
@@ -264,7 +249,7 @@ local function ballista_tick(site, ctx, K)
         K.bolt(site, from, to, 0.8)
       end
       b.aim = nil
-    elseif not b.aim and ctx.tick >= b.next and not d.levers[b.q] and aimed < 5 then
+    elseif not b.aim and ctx.tick >= b.next and aimed < 5 then
       for _, p in ipairs(ctx.players) do
         local dx, dy = p.rx - b.x, p.ry - b.y
         if p.inside and dx * dx + dy * dy < 22 * 22 and not K.blocked(site, b.x, b.y, p.rx, p.ry) then
@@ -281,108 +266,93 @@ end
 
 -- Shifting walls -----------------------------------------------------------------------------
 
-local function occupied(site, K, tiles)
-  local surface = K.surface(site)
-  for _, t in ipairs(tiles) do
-    local area = { { site.x + t[1], site.y + t[2] }, { site.x + t[1] + 1, site.y + t[2] + 1 } }
-    if surface.count_entities_filtered({ area = area, type = { "character", "unit", "car", "spider-vehicle" } }) > 0 then return true end
-  end
-  return false
+local OCCUPANTS = { "character", "unit", "car", "spider-vehicle" }
+local WALL = { force = "legend", invincible = true, locked = true }
+
+-- A horizontal graph edge crosses a vertical strip of three wall tiles.
+local function segment(site, surface, edge)
+  local kind, i, j = edge:match("^(%a):(%d+):(%d+)$")
+  i, j = tonumber(i), tonumber(j)
+  local di, dj = kind == "h" and 1 or 0, kind == "v" and 1 or 0
+  if sanctum_cell(i, j) or sanctum_cell(i + di, j + dj) then return end
+  if dj == 1 and (i == 14 or i == 15) and j == 17 then return end
+  local x, y = X0 + CELL * (i + di) + dj, X0 + CELL * (j + dj) + di
+  local ax, ay = site.x + x, site.y + y
+  local area = { { ax, ay }, { ax + 1 + 2 * dj, ay + 1 + 2 * di } }
+  if surface.count_entities_filtered({ area = area, type = OCCUPANTS, limit = 1 }) > 0 then return end
+  return { edge = edge, x = x, y = y, dx = dj, dy = di, a = i * N + j, b = (i + di) * N + j + dj }
 end
 
-local function set_edge(site, K, edge, opened)
-  local d = site.data
-  local tiles = edge_tiles(edge)
-  local surface = K.surface(site)
-  d.open[edge] = opened or nil
-  for _, t in ipairs(tiles) do
-    local k = t[1] .. "," .. t[2]
-    if opened then
-      local area = { { site.x + t[1] + 0.1, site.y + t[2] + 0.1 }, { site.x + t[1] + 0.9, site.y + t[2] + 0.9 } }
-      for _, w in pairs(surface.find_entities_filtered({ area = area, name = C.WALL, force = C.FORCE })) do w.destroy() end
-      d.walls[k] = nil
-    else
-      K.place(site, C.WALL, t[1] + 0.5, t[2] + 0.5, { force = "legend", invincible = true, locked = true })
-      d.walls[k] = true
+local function mark_segment(site, K, s, wall)
+  for t = 0, 2 do
+    local x, y = s.x + t * s.dx, s.y + t * s.dy
+    site.data.walls[x .. "," .. y] = wall
+    K.effect(site, "explosion-hit", K.abs(site, x + 0.5, y + 0.5))
+  end
+end
+
+local function swap(site, K, surface, opening, closing)
+  -- Do not commit the graph or remove the old wall until all three new
+  -- tiles exist. A failed placement leaves the original passage intact.
+  local placed = {}
+  for t = 0, 2 do
+    local wall = K.place(site, C.WALL, closing.x + t * closing.dx + 0.5, closing.y + t * closing.dy + 0.5, WALL)
+    if not wall then
+      for _, w in ipairs(placed) do w.destroy() end
+      return false
     end
-    K.effect(site, "explosion-hit", K.abs(site, t[1] + 0.5, t[2] + 0.5))
+    placed[#placed + 1] = wall
   end
-end
-
--- Path of edges between two cells avoiding one edge (BFS with parents).
-local function path_edges(open, a, b, skip)
-  local start, goal = a[1] * N + a[2], b[1] * N + b[2]
-  local parent = { [start] = false }
-  local queue, head = { a }, 1
-  while head <= #queue do
-    local c = queue[head]
-    head = head + 1
-    local ck = c[1] * N + c[2]
-    if ck == goal then break end
-    for _, nb in ipairs(MZ.neighbours(N, c[1], c[2])) do
-      local k = nb[1] * N + nb[2]
-      local e = MZ.edge(c[1], c[2], nb[1], nb[2])
-      if parent[k] == nil and e ~= skip and open[e] then
-        parent[k] = c
-        queue[#queue + 1] = nb
-      end
-    end
+  local x, y = site.x + opening.x, site.y + opening.y
+  local area = { { x + 0.1, y + 0.1 }, { x + 2 * opening.dx + 0.9, y + 2 * opening.dy + 0.9 } }
+  for _, wall in pairs(surface.find_entities_filtered({ area = area, name = C.WALL, force = C.FORCE })) do
+    wall.destroy()
   end
-  if parent[goal] == nil then return nil end
-  local edges, cur = {}, b
-  while parent[cur[1] * N + cur[2]] do
-    local p = parent[cur[1] * N + cur[2]]
-    edges[#edges + 1] = MZ.edge(p[1], p[2], cur[1], cur[2])
-    cur = p
-  end
-  return edges
-end
-
-local function movable(edge)
-  local _, kind, i, j = edge_tiles(edge)
-  local a, b
-  if kind == "h" then a, b = { i, j }, { i + 1, j } else a, b = { i, j }, { i, j + 1 } end
-  if sanctum_cell(a[1], a[2]) or sanctum_cell(b[1], b[2]) then return nil end
-  if (a[1] == 14 or a[1] == 15) and a[2] == 17 and kind == "v" then return nil end
-  return a, b, kind
+  site.data.open[opening.edge], site.data.open[closing.edge] = true, nil
+  mark_segment(site, K, opening, nil)
+  mark_segment(site, K, closing, true)
+  return true
 end
 
 local function shift(site, K)
-  local d = site.data
+  local d, surface = site.data, K.surface(site)
   local swaps = 0
   for _ = 1, 60 do
     if swaps >= 10 then break end
-    local i, j = math.random(0, N - 2), math.random(0, N - 2)
-    local e = math.random() < 0.5 and MZ.edge(i, j, i + 1, j) or MZ.edge(i, j, i, j + 1)
-    local a, b = movable(e)
-    if a and not d.open[e] and not occupied(site, K, edge_tiles(e)) then
-      local path = path_edges(d.open, a, b, e)
-      if path and #path > 1 then
-        -- close one edge of the cycle that the new passage creates
-        local candidates = {}
-        for _, pe in ipairs(path) do
-          if movable(pe) and not occupied(site, K, edge_tiles(pe)) then candidates[#candidates + 1] = pe end
+    local horizontal = math.random() < 0.5
+    local i = math.random(0, horizontal and N - 2 or N - 1)
+    local j = math.random(0, horizontal and N - 1 or N - 2)
+    local e = horizontal and MZ.edge(i, j, i + 1, j) or MZ.edge(i, j, i, j + 1)
+    local opening = not d.open[e] and segment(site, surface, e)
+    if opening then
+      local path = MZ.path(N, d.open, opening.a, opening.b, not d.door_open and door1, not d.door_open and door2)
+      -- Sample without replacement. This is uniform among free segments,
+      -- but usually needs only one occupancy query instead of the whole path.
+      while path and #path > 0 do
+        local index = math.random(#path)
+        local closing = segment(site, surface, path[index])
+        if closing then
+          if swap(site, K, surface, opening, closing) then swaps = swaps + 1 end
+          break
         end
-        if #candidates > 0 then
-          local close = candidates[math.random(#candidates)]
-          set_edge(site, K, e, true)
-          set_edge(site, K, close, false)
-          swaps = swaps + 1
-        end
+        path[index] = path[#path]
+        path[#path] = nil
       end
     end
   end
-  K.say(site, { "pd-legendary-labyrinth.shift" })
+  if swaps > 0 then K.say(site, { "pd-legendary-labyrinth.shift" }) end
 end
 
 -- Hooks -------------------------------------------------------------------------------------
 
 function KIND.tick(site, ctx, K)
   local d = site.data
-  if d.minotaur_alive == nil then spawn_minotaur(site, K) end
+  if d.minotaur_alive == nil and ctx.tick >= (d.retry_spawn or 0) then spawn_minotaur(site, K) end
   if not d.next_shift then d.next_shift = ctx.tick + K.ticks(d.shift_every) end
   if not d.warned and ctx.tick >= d.next_shift - 300 then
     d.warned = true
+    -- A site may have slept through the warning window.
+    d.next_shift = math.max(d.next_shift, ctx.tick + 300)
     K.say(site, { "pd-legendary-labyrinth.shift-warning" }, 0)
   end
   if ctx.tick >= d.next_shift then
@@ -397,7 +367,7 @@ end
 function KIND.lever(site, key, player, entity, K)
   local q = tonumber(key:match("^lever%-(%d)$"))
   local d = site.data
-  if not q or d.levers[q] then return end
+  if d.levers[q] ~= false then return end
   d.levers[q] = true
   local pulled = 0
   for _, v in pairs(d.levers) do if v then pulled = pulled + 1 end end
@@ -422,7 +392,7 @@ end
 
 function KIND.step(site, p, K)
   if site.data.door_open and p.rx >= -7 and p.rx < 8 and p.ry >= -7 and p.ry < 8 then
-    if site.data.minotaur_alive ~= false then K.feat(site, "labyrinth-pacifist", p.player) end
+    if K.get(site, "minotaur") then K.feat(site, "labyrinth-pacifist", p.player) end
     K.solve(site, p.player)
   end
 end

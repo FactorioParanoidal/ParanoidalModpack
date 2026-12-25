@@ -63,7 +63,7 @@ function initialize_force_if_needed(force)
         add_flow_statistics_to_storage_force(force)
 
         local current_group = "Other"
-        for i, loaded_milestone in pairs(storage.loaded_milestones) do
+        for i, loaded_milestone in ipairs(storage.loaded_milestones) do
             if loaded_milestone.type == "group" then
                 current_group = loaded_milestone.name
             elseif loaded_milestone.type ~= "alias" then
@@ -125,6 +125,7 @@ function reinitialize_player(player_index)
     end
     local player = game.get_player(player_index)
     if player then
+        player.set_shortcut_toggled("milestones_toggle_gui", false)
         initialize_player(player)
     end
 end

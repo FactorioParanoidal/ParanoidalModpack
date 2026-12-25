@@ -1,0 +1,15 @@
+{
+  "mod": "paranoidal-my-droids",
+  "source": "local",
+  "original": {
+    "name": "Sweepbot",
+    "authors": [
+      "Klaudia"
+    ],
+    "portal": {
+      "name": "Sweepbot",
+      "url": "https://mods.factorio.com/mod/Sweepbot"
+    }
+  },
+  "changeReason": "Собственный мод Paranoidal: объединяет Д-ОК (Sweepbot 2.1.0, Klaudia, MIT, https://mods.factorio.com/mod/Sweepbot), НЯН-Ю (Informatron 0.5.0, Earendel, MIT, https://mods.factorio.com/mod/informatron) и пять дроидов собственной выездной службы BnL 1.0.0. Общее меню и сохранённые имена игровых прототипов. Только для новых карт, переноса состояния прежних модов нет."
+}

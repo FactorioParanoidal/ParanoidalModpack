@@ -56,15 +56,11 @@ function P.refill_available()
 	return refill_ready
 end
 
+-- A table without a quality matches every quality; a string would count only normal.
+local REFILL_FILTER = { name = C.REFILL_ITEM }
 function P.count_filters(inventory)
 	if not (inventory and P.refill_available()) then return 0 end
-	local count = 0
-	for _, entry in pairs(inventory.get_contents()) do
-		if entry.name == C.REFILL_ITEM then
-			count = count + entry.count
-		end
-	end
-	return count
+	return inventory.get_item_count_filtered(REFILL_FILTER)
 end
 
 local function armor_stack(character)
@@ -170,10 +166,18 @@ end
 local function worn_out(player, character, stack, slot, left)
 	local name = stack.name
 	if stack.count > 1 then
-		stack.count = stack.count - 1
-		stack.durability = math.max(1, P.max_resource(stack) + left)
-		play(player, "utility/armor_insert")
-		return
+		-- A single poison hit can exhaust several identical filters. Consume
+		-- the remainder in constant time, including an exact item boundary.
+		local maximum = P.max_resource(stack)
+		if maximum > 0 then
+			local spent = 1 + math.floor(-left / maximum)
+			if spent < stack.count then
+				stack.count = stack.count - spent
+				stack.durability = math.min(maximum, maximum * spent + left)
+				play(player, "utility/armor_insert")
+				return
+			end
+		end
 	end
 	stack.clear()
 	local spare = player.mod_settings["tpr-auto-equip"].value and P.best_protection(character)
@@ -236,11 +240,20 @@ function P.evaluate(player, character, data, pollution, tolerance, level, second
 	local module_share = 0
 	local grid = stack and stack.grid
 	if grid then
-		local best, spec
+		local best, spec, effectiveness
 		for _, equipment in pairs(grid.equipment) do
 			local candidate = MODULES[equipment.name]
-			if candidate and (not spec or candidate.filtration > spec.filtration) then
-				best, spec = equipment, candidate
+			if candidate then
+				local share = candidate.filtration
+				if reaching > tolerance then
+					share = share * math.min(1, equipment.energy / (candidate.power * seconds))
+				end
+				-- Compare what each module can supply this second, not the
+				-- rating of an empty battery. Only the winner draws power.
+				if not spec or share > effectiveness or
+					(share == effectiveness and candidate.filtration > spec.filtration) then
+					best, spec, effectiveness = equipment, candidate, share
+				end
 			end
 		end
 		if best then
@@ -249,7 +262,7 @@ function P.evaluate(player, character, data, pollution, tolerance, level, second
 				local need = spec.power * seconds
 				local part = math.min(1, best.energy / need)
 				if apply then
-					best.energy = best.energy - need * part
+					best.energy = math.max(0, best.energy - need)
 				end
 				module.share = spec.filtration * part
 				module.status = part >= 1 and "working" or (part > 0 and "low" or "empty")

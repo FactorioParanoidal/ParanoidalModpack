@@ -10,7 +10,8 @@ script.on_event(defines.events.on_player_trash_inventory_changed, cursor.invento
 script.on_event(defines.events.on_player_dropped_item, cursor.dropped)
 script.on_event(defines.events.on_player_fast_transferred, cursor.transferred)
 script.on_event(defines.events.on_gui_closed, cursor.closed)
-script.on_event(defines.events.on_pre_player_died, cursor.clear)
+script.on_event({defines.events.on_pre_player_died, defines.events.on_pre_player_left_game}, cursor.clear)
+script.on_event(defines.events.on_player_controller_changed, cursor.cursor_changed)
 script.on_event(defines.events.on_player_removed, cursor.removed)
 script.on_event(defines.events.on_built_entity, cursor.built,
   {{filter = "type", type = "storage-tank"}})

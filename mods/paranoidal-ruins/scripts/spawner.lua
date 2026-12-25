@@ -4,6 +4,7 @@
 local util = require("__core__/lualib/util")
 local expressions = require("scripts.expressions")
 local infected_ship = require("scripts.infected-ship")
+local enemy_mode = require("scripts.enemy-mode")
 
 local M = {}
 
@@ -146,7 +147,13 @@ local function insert_fluids(entity, fluids, vars)
 end
 
 local function insert_items(entity, items, vars)
-  local plain = {}
+  -- Explicit grades take priority in a nearly full container. Avoid an
+  -- intermediate dictionary when the template contains only plain items.
+  local mixed = false
+  for _, expr in pairs(items) do
+    if type(expr) == "table" and expr.count ~= nil then mixed = true; break end
+  end
+  local plain = mixed and {}
   for name, count_expression in pairs(items) do
     if not prototypes.item[name] then
       log("[paranoidal-ruins] item '" .. name .. "' does not exist - skipped")
@@ -158,22 +165,27 @@ local function insert_items(entity, items, vars)
       if count > 0 and entity.valid then entity.insert({ name = name, count = count, quality = quality }) end
     else
       local count = expressions.number(count_expression, vars)
-      if count > 0 then plain[name] = count end
+      if count > 0 then
+        if mixed then plain[name] = count
+        elseif entity.valid then entity.insert({ name = name, count = count }) end
+      end
     end
   end
-  if next(plain) then util.insert_safe(entity, plain) end
+  if plain and next(plain) then util.insert_safe(entity, plain) end
 end
 
-local function spawn_entity(expression, offset, center, surface, opts, vars)
-  local name = expressions.entity(expression, vars)
+local function spawn_entity(expression, offset, center, surface, opts, vars, with_fauna, names_by_type)
+  local name = expressions.entity(expression, vars, names_by_type)
   -- Explicit template fallback only; keep the original when its prototype is available.
   if not prototypes.entity[name] and type(opts.fallback) == "string" and prototypes.entity[opts.fallback] then
     name = opts.fallback
   end
-  if not prototypes.entity[name] then
+  local prototype = prototypes.entity[name]
+  if not prototype then
     log("[paranoidal-ruins] entity '" .. name .. "' does not exist - skipped")
     return
   end
+  if not with_fauna and enemy_mode.is_fauna(prototype) then return end
   local recipe = opts.recipe
   if type(recipe) ~= "string" or not prototypes.recipe[recipe] then recipe = nil end
   local quality = opts.quality
@@ -196,7 +208,7 @@ local function spawn_entity(expression, offset, center, surface, opts, vars)
 
   if opts.dmg then
     local amount = expressions.number(opts.dmg.dmg, vars)
-    if amount > 0 then entity.damage(amount, opts.dmg.force or "neutral", opts.dmg.type or "physical") end
+    if amount > 0 and entity.health then entity.damage(amount, opts.dmg.force or "neutral", opts.dmg.type or "physical") end
   end
   if type(opts.dead) == "number" and opts.dead > 0 and entity.valid and math.random() <= opts.dead then entity.die() end
   if not entity.valid then return end
@@ -223,7 +235,17 @@ local function clear_area(half, center, surface)
     return false
   end
   local tree_chance = half / 14
-  for _, entity in pairs(surface.find_entities_filtered({ area = area, type = "resource", invert = true })) do
+  local entities = surface.find_entities_filtered({ area = area, type = "resource", invert = true })
+  -- Neither queued positions nor RSO mines on generated ground reserve the area.
+  -- Check the entire footprint before the first destroy, even for an instant spawn.
+  for _, entity in pairs(entities) do
+    local kind, force = entity.type, entity.force.name
+    local natural = force == "neutral" and (kind == "tree" or kind == "cliff" or kind == "fish"
+      or kind == "simple-entity" and (entity.prototype.count_as_rock_for_filtered_deconstruction or entity.prototype.autoplace_specification))
+      or force == "enemy" and enemy_mode.is_fauna(entity.prototype)
+    if not natural then return false end
+  end
+  for _, entity in pairs(entities) do
     -- an earlier destroy (cliff correction) may have removed it already
     if entity.valid and (entity.type ~= "tree" or math.random() < tree_chance) then
       entity.destroy({ do_cliff_correction = true, raise_destroy = true })
@@ -234,15 +256,19 @@ end
 
 ---Clears the area and builds the ruin. Returns false when the area holds water or impassable tiles.
 ---@return boolean
+-- Prototypes are immutable for this control stage. Reuse the ordered candidates
+-- across builds; never cache the random selection, expression values or surfaces.
+local names_by_type, NO_OPTIONS = {}, {}
 local function build(ruin, half, center, surface)
   if not clear_area(half, center, surface) then return false end
-  local vars = (ruin.variables and next(ruin.variables)) and expressions.variables(ruin.variables) or {}
+  local vars = (ruin.variables and next(ruin.variables)) and expressions.variables(ruin.variables, names_by_type) or {}
+  local with_fauna = enemy_mode.enabled(surface)
   for _, info in pairs(ruin.entities or {}) do
-    spawn_entity(info[1], info[2], center, surface, info[3] or {}, vars)
+    spawn_entity(info[1], info[2], center, surface, info[3] or NO_OPTIONS, vars, with_fauna, names_by_type)
   end
   if ruin.tiles and next(ruin.tiles) then spawn_tiles(ruin.tiles, center, surface) end
   for _, corpse in pairs(surface.find_entities_filtered({ area = area_of(half, center), type = { "corpse", "rail-remnants" } })) do
-    corpse.corpse_expires = false
+    if corpse.valid then corpse.corpse_expires = false end
   end
   return true
 end
@@ -280,12 +306,13 @@ local function safe_here(ruin, surface, center)
   return true
 end
 
-local function allowed_here(ruin, surface, center)
+local function allowed_here(ruin, surface, center, with_fauna)
+  if ruin.requires_enemy_bases and not with_fauna then return false end
   if not safe_here(ruin, surface, center) then return false end
   if ruin.spawn_on_surfaces ~= nil and not ruin.spawn_on_surfaces[surface.name] then return false end
   if ruin.no_spawning ~= nil and ruin.no_spawning[surface.name] then return false end
   if cfg.distance_matters and type(ruin.min_distance) == "number" then
-    if math.sqrt(center.x * center.x + center.y * center.y) < ruin.min_distance then return false end
+    if ruin.min_distance > 0 and center.x * center.x + center.y * center.y < ruin.min_distance ^ 2 then return false end
   end
   return true
 end
@@ -294,9 +321,7 @@ local function weight(ruin)
   return (type(ruin.weight) == "number" and ruin.weight > 0) and ruin.weight or 1
 end
 
-local function pick_weighted(candidates)
-  local total = 0
-  for _, ruin in ipairs(candidates) do total = total + weight(ruin) end
+local function pick_weighted(candidates, total)
   local roll = math.random() * total
   for _, ruin in ipairs(candidates) do
     roll = roll - weight(ruin)
@@ -312,30 +337,33 @@ end
 
 ---Weighted choice; with "avoid repeats" only among the ruins of the size not used in this cycle.
 local function choose(size, surface, center)
-  local allowed = {}
+  local candidates, total = {}, 0
+  local with_fauna = enemy_mode.enabled(surface)
+  local bag = cfg.avoid_repeats and storage.bags[size]
+  -- Keep used candidates only until the first fresh one. If all are used,
+  -- the same list (in template order) starts the next cycle.
+  local fresh = not bag
   for _, ruin in ipairs(M.set[size] or {}) do
-    if allowed_here(ruin, surface, center) then allowed[#allowed + 1] = ruin end
+    if allowed_here(ruin, surface, center, with_fauna) then
+      local used = bag and bag.used[ruin_name(ruin)]
+      if not fresh and not used then
+        candidates, total, fresh = {}, 0, true
+      end
+      if not used or not fresh then
+        candidates[#candidates + 1] = ruin
+        total = total + weight(ruin)
+      end
+    end
   end
-  if #allowed == 0 then return nil end
-  if not cfg.avoid_repeats then return appearance(pick_weighted(allowed)) end
-
-  local bag = storage.bags[size]
-  if not bag then
-    bag = { used = {}, cycle = 1 }
-    storage.bags[size] = bag
+  if #candidates == 0 then return nil end
+  local ruin = pick_weighted(candidates, total)
+  if cfg.avoid_repeats then
+    if not bag or not fresh then
+      bag = { used = {}, cycle = bag and bag.cycle + 1 or 1 }
+      storage.bags[size] = bag
+    end
+    bag.used[ruin_name(ruin)] = true
   end
-  local fresh = {}
-  for _, ruin in ipairs(allowed) do
-    if not bag.used[ruin_name(ruin)] then fresh[#fresh + 1] = ruin end
-  end
-  if #fresh == 0 then
-    -- everything allowed here was already used: a new cycle
-    bag.used = {}
-    bag.cycle = bag.cycle + 1
-    fresh = allowed
-  end
-  local ruin = pick_weighted(fresh)
-  bag.used[ruin_name(ruin)] = true
   return appearance(ruin)
 end
 
@@ -356,7 +384,7 @@ on_spawn_tick = function()
   if cfg.enabled then
     for _, item in ipairs(queue) do
       local surface = item.surface
-      if surface.valid then
+      if M.surface_allowed(surface) and surface.is_chunk_generated({ math.floor(item.center.x / 32), math.floor(item.center.y / 32) }) then
         local ruin = choose(item.size, surface, item.center)
         if ruin and build(ruin, M.HALF[item.size], item.center, surface) then
           spawned(ruin, item.size, item.center, surface)
@@ -365,6 +393,40 @@ on_spawn_tick = function()
     end
   end
   sync_tick()
+end
+
+-- A regenerated chunk at the same coordinates is not the chunk for which this job was queued.
+function M.discard_queued(index, positions)
+  local q = storage.queue
+  if not (q and q[1]) then return end
+  local only = positions and #positions == 1 and positions[1]
+  local deleted
+  if positions and not only then
+    deleted = {}
+    for _, p in ipairs(positions) do
+      deleted[p.x] = deleted[p.x] or {}
+      deleted[p.x][p.y] = true
+    end
+  end
+  local write = 1
+  for _, job in ipairs(q) do
+    local surface = job.surface
+    if surface.valid then
+      local keep = surface.index ~= index
+      if not keep and positions then
+        local x = math.floor(job.center.x / 32)
+        if only then
+          keep = x ~= only.x or math.floor(job.center.y / 32) ~= only.y
+        else
+          local row = deleted[x]
+          keep = not (row and row[math.floor(job.center.y / 32)])
+        end
+      end
+      if keep then q[write] = job; write = write + 1 end
+    end
+  end
+  for i = #q, write, -1 do q[i] = nil end
+  if not q[1] then sync_tick() end
 end
 
 ---A new spawn interval: move the handler.
@@ -413,8 +475,10 @@ end
 ---@return boolean
 function M.spawn_now(ruin, size, center, surface)
   if not (cfg.enabled and M.HALF[size] and M.surface_allowed(surface)) then return false end
+  if ruin.requires_enemy_bases and not enemy_mode.enabled(surface) then return false end
   if not safe_here(ruin, surface, center) then return false end
   if ruin.spawn_on_surfaces ~= nil and not ruin.spawn_on_surfaces[surface.name] then return false end
+  if ruin.no_spawning and ruin.no_spawning[surface.name] then return false end
   if not build(ruin, M.HALF[size], center, surface) then return false end
   spawned(ruin, size, center, surface)
   return true
@@ -436,7 +500,7 @@ function M.on_selected_area(event)
   end
   if event.name == defines.events.on_player_alt_selected_area then
     for _, remnant in pairs(event.surface.find_entities_filtered({ area = event.area, type = { "corpse", "rail-remnants" } })) do
-      remnant.destroy({ raise_destroy = true })
+      if remnant.valid then remnant.destroy({ raise_destroy = true }) end
     end
   end
 end

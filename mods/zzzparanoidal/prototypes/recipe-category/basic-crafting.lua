@@ -12,6 +12,10 @@ for _, name in ipairs({ "assembling-machine-1", "assembling-machine-2", "assembl
 		for _, category in pairs(machine.crafting_categories or {}) do
 			if category == "basic-crafting" then present = true end
 		end
-		if not present then table.insert(machine.crafting_categories, "basic-crafting") end
+		if not present then
+			local categories = table.deepcopy(machine.crafting_categories or {})
+			categories[#categories + 1] = "basic-crafting"
+			machine.crafting_categories = categories
+		end
 	end
 end

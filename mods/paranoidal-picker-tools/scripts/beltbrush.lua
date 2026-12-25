@@ -5,6 +5,7 @@
 -- The brush is identified by its label, so the label formats below must stay as they are.
 local events = require("utils/events")
 local balancers = require("scripts/balancers")
+local placement = require("scripts/ghost-placement")
 
 local LABEL_PREFIX = "Belt Brush"
 
@@ -47,7 +48,7 @@ end
 local function item_for(entity_name)
     local prototype = prototypes.entity[entity_name]
     local items = prototype and prototype.items_to_place_this
-    return items and items[1] and items[1].name or entity_name
+    return items and items[1] and items[1].name or (prototypes.item[entity_name] and entity_name)
 end
 
 --- A visible prototype of `type_name` with this belt speed: `preferred` if it qualifies, otherwise
@@ -56,16 +57,24 @@ end
 ---@param speed number
 ---@param preferred string?
 ---@return LuaEntityPrototype?
+local by_type = {}
 local function same_speed(type_name, speed, preferred)
-    local function qualifies(prototype)
-        return prototype and prototype.type == type_name and not prototype.hidden and prototype.belt_speed == speed
+    local prototype = preferred and prototypes.entity[preferred]
+    if prototype and prototype.type == type_name and not prototype.hidden and prototype.belt_speed == speed then
+        return prototype
     end
-    if preferred and qualifies(prototypes.entity[preferred]) then return prototypes.entity[preferred] end
-    local best
-    for name, prototype in pairs(prototypes.get_entity_filtered({ { filter = "type", type = type_name } })) do
-        if qualifies(prototype) and (not best or name < best.name) then best = prototype end
+    local speeds = by_type[type_name]
+    if not speeds then
+        speeds = {}
+        for name, candidate in pairs(prototypes.get_entity_filtered({{filter = 'type', type = type_name}})) do
+            local value = candidate.belt_speed
+            if not candidate.hidden and value and (not speeds[value] or name < speeds[value].name) then
+                speeds[value] = candidate
+            end
+        end
+        by_type[type_name] = speeds
     end
-    return best
+    return speeds[speed]
 end
 
 ---@class BeltFamily
@@ -133,7 +142,10 @@ end
 ---@param label string?
 ---@return boolean
 local function is_brush_label(label)
-    return label ~= nil and label:sub(1, #LABEL_PREFIX) == LABEL_PREFIX
+    if not label then return false end
+    local word = label:match('^Belt Brush %((%a+)%) %[%d+%]$')
+    if word then return KIND_BY_WORD[word] ~= nil and word ~= 'Balancer' end
+    return label:match('^Belt Brush %(Balancer%) %[%d+%->%d+%]$') ~= nil
 end
 
 ---@param player LuaPlayer
@@ -168,10 +180,13 @@ local function read_brush(stack)
         local input, output = label:match("%[(%d+)%->(%d+)%]")
         settings.input, settings.output = tonumber(input), tonumber(output)
         settings.width = settings.input
-        if not settings.input or not settings.output then return nil end
+        if not settings.input or not settings.output or not balancers.get_balancer_bpstr(settings.input, settings.output) then return nil end
     else
         settings.width = tonumber(label:match("%[(%d+)%]"))
-        if not settings.width then return nil end
+        -- Labels are editable. A bogus width must not drive a quadratic allocation.
+        if not settings.width or settings.width < 1 then return nil end
+        local size = kind == 'line' and settings.width or settings.width * settings.width
+        if size ~= #entities then return nil end
     end
     return settings
 end
@@ -251,7 +266,8 @@ local function give_brush(player, kind, belt, quality, width)
     if not (stack and stack.set_stack({ name = "blueprint", count = 1 })) then return end
     stack.set_blueprint_entities(brush_entities(kind, belt, width, quality))
     stack.label = string.format("%s (%s) [%d]", LABEL_PREFIX, WORD_BY_KIND[kind], width)
-    stack.preview_icons = { { index = 1, signal = { name = item_for(belt), quality = quality } } }
+    local icon = item_for(belt)
+    if icon then stack.preview_icons = { { index = 1, signal = { name = icon, quality = quality } } } end
     player.cursor_stack_temporary = true
 end
 
@@ -266,7 +282,7 @@ local function give_balancer(player, belt, quality, in_width, out_width)
     local stack = empty_cursor(player)
     if not stack then return end
     -- the template keeps its label, "Belt Brush (Balancer) [in->out]"
-    if stack.import_stack(balancers.get_balancer_bpstr(in_width, out_width)) == 1 then
+    if stack.import_stack(balancers.get_balancer_bpstr(in_width, out_width)) ~= 0 then
         stack.clear()
         return
     end
@@ -285,7 +301,9 @@ local function give_balancer(player, belt, quality, in_width, out_width)
         entity.quality = quality
     end
     stack.set_blueprint_entities(entities)
-    stack.preview_icons = { { index = 1, signal = { name = family.splitter_item, quality = quality } } }
+    if family.splitter_item then
+        stack.preview_icons = { { index = 1, signal = { name = family.splitter_item, quality = quality } } }
+    end
     player.cursor_stack_temporary = true
 end
 
@@ -293,9 +311,9 @@ end
 ---@param player LuaPlayer
 ---@param settings BrushSettings
 local function give_belt(player, settings)
-    player.clear_cursor()
+    if not player.clear_cursor() then return end
     player.cursor_stack_temporary = false
-    player.pipette({ id = prototypes.entity[settings.belt], quality = settings.quality })
+    player.pipette(prototypes.entity[settings.belt], settings.quality, true)
 end
 
 --------------------------------------------------------------------------------------------------
@@ -421,17 +439,7 @@ events.on(defines.events.on_built_entity, function(event)
     if not (player and held_brush(player)) then return end
     if ghost.surface_index ~= player.physical_surface_index or not in_build_range(player, ghost) then return end
 
-    local items = ghost.ghost_prototype.items_to_place_this
-    local place = items and items[1]
-    if not place then return end
-    local inventory = player.get_main_inventory()
-    if not inventory then return end
-    local quality = ghost.quality.name
-    if inventory.get_item_count({ name = place.name, quality = quality }) < place.count then return end
-
-    -- revive first: taking the items before a failed revive used to lose them
-    local _, revived = ghost.silent_revive({ raise_revive = true })
-    if revived then
-        inventory.remove({ name = place.name, quality = quality, count = place.count })
-    end
+    local kind = ghost.ghost_type
+    if ghost.force ~= player.force or (kind ~= 'transport-belt' and kind ~= 'underground-belt' and kind ~= 'splitter') then return end
+    placement.from_inventory(player, ghost, false, true)
 end)

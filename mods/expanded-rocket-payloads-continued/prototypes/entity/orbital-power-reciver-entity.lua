@@ -1,4 +1,6 @@
---representing a satellite in orbit beaming power back down. Produces power 24/7, is on same priority as solar.
+-- A launch returns the physical receiver. Generation and output use the same
+-- rating; the Paranoidal late generator pass replaces both values together.
+local rating = '150MW'
 
 data:extend({
   {
@@ -7,7 +9,7 @@ data:extend({
     icon = "__expanded-rocket-payloads-continued__/graphic/ground-reciver-32.png",
     icon_size = 32,
     flags = {"placeable-neutral", "player-creation"},
-    minable = {hardness = 0.2, mining_time = 0.5, result = "orbital-power-reciver"},
+    minable = {mining_time = 0.5, result = "orbital-power-reciver"},
     max_health = 150,
     corpse = "medium-remnants",
     collision_box = {{-1.5, -1.5}, {1.5, 1.5}},
@@ -19,11 +21,11 @@ data:extend({
       type = "electric",
       buffer_capacity = "1GJ",
       usage_priority = "primary-output",
-      output_flow_limit = "150MW",
+      output_flow_limit = rating,
       render_no_power_icon = false,
     },
 
-    energy_production = "150MW",
+    energy_production = rating,
     energy_usage = "0kW",
     picture =
     {
@@ -33,7 +35,6 @@ data:extend({
       height = 120,
       shift = { 0.001, 0.01}
     },
-    production = "150MW",
     working_sound =
      {
        sound =

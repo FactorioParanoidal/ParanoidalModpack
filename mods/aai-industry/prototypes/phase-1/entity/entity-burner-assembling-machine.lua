@@ -3,11 +3,8 @@
 if not data.raw["recipe-category"]["basic-crafting"] then
   data:extend({{ type = "recipe-category", name = "basic-crafting" }})
 end
-local burner_assembling_machine = table.deepcopy(data.raw["assembling-machine"]["assembling-machine-1"])
-burner_assembling_machine.name = "burner-assembling-machine"
-burner_assembling_machine.icon = "__aai-industry__/graphics/icons/burner-assembling-machine.png"
-burner_assembling_machine.icon_size = 64
-burner_assembling_machine.minable.result = "burner-assembling-machine"
+local derive = require("prototypes.derived-entity")
+local burner_assembling_machine = derive(data.raw["assembling-machine"]["assembling-machine-1"], "burner-assembling-machine")
 burner_assembling_machine.next_upgrade = "assembling-machine-1"
 burner_assembling_machine.crafting_categories = {"crafting", "basic-crafting"}
 burner_assembling_machine.energy_source = {
@@ -34,7 +31,9 @@ burner_assembling_machine.energy_source = {
     }
   }
 }
-burner_assembling_machine.graphics_set.animation.layers[1] = {
+local graphics = burner_assembling_machine.graphics_set
+if not (graphics.animation and graphics.animation.layers) then graphics.animation = {layers = {}} end
+graphics.animation.layers[1] = {
   filename = "__aai-industry__/graphics/entity/burner-assembling-machine/burner-assembling-machine.png",
   priority="high",
   width = 214,

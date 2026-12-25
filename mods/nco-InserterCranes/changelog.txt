@@ -1,11 +1,17 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.0.9
 Date: 2026-09-11
+  Changes:
+    - Share the crane catalogue across data and control, index source unlocks once and reconcile actual crane recipes across all their unlocks without changing unrelated recipes.
+    - Retain ingredient constraints and inherited icon layers. Handle nested, optional, flipped and frozen sprites, declare crane footprints and avoid zero-sized hands from slow providers.
+    - Keep item and entity descriptions blank for all eight Paranoidal cranes in English and Russian. Recipe and technology text, prices and colour-specific performance overrides are independent of these fields.
   Graphics:
     - Halved the wide crane platform sheet and colour icon resolution; adjusted frame and icon sizes to preserve displayed dimensions. Resized PNGs compressed with pingo -s4 -lossless -noalpha; visual and compression-result checks skipped at the user's request.
   Locale:
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Crane names follow the colour of the bulk inserter they are made from, as in the build: fast, express, turbo and ultimate loading crane (ru: быстрый, экспресс, турбо, гипер погрузочный кран) and their wide versions; the crane technologies are "Loading cranes 1-4" (ru: "Погрузочные краны 1–4").
   Bugfixes:
+    - Report missing inserter, item and recipe bases before generating the eight Bob cranes. Their colours, prices and characteristics are unchanged.
     - Restored the non-wide express crane footprint and recipe scale
     - Namespaced the startup setting and removed leftover debug output
     - Crane technologies no longer copy the name of their parent technology; locale keys follow the 2.0 technology names
@@ -14,9 +20,11 @@ Date: 2026-09-11
     - Krastorio 2 crushing recipes use the 2.0 ingredient format and the crushing category that exists
     - Removed 1.1 leftovers: hr_version sprites, icon_mipmaps, normal/expensive recipes
   Optimizations:
+    - Look up the source unlock once for each adjacent pair of wide and regular cranes.
     - Recipe unlock sync on configuration change looks only at crane technologies, collected once from prototypes
     - Removed the redundant on_force_created handler: a new force has nothing researched
   Changes:
+    - Remove migrations for saves from before the Factorio 2.1 port.
     - Cranes are no longer blacklisted in Bob's Adjustable Inserters: pickup/drop range and near/far offset are set with the same grid as inserters
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.

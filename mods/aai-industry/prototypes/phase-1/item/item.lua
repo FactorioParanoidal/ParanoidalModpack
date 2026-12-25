@@ -116,6 +116,7 @@ data:extend({
     type = "item",
     name = "concrete-wall",
     icon = data.raw.item["stone-wall"].icon,
+    icons = table.deepcopy(data.raw.item["stone-wall"].icons),
     icon_size = data.raw.item["stone-wall"].icon_size,
     order = "b[concrete-wall]-a[concrete-wall]",
     place_result = "concrete-wall",
@@ -153,7 +154,7 @@ data:extend({
   {
     type = "item",
     name = "steel-gate",
-    icon = "__aai-industry__/graphics/icons/steel-gate.png",
+    icon = "__base__/graphics/icons/gate.png",
     order = "c[steel-wall]b[steel-gate]",
     place_result = "steel-gate",
     stack_size = 50,
@@ -167,7 +168,7 @@ data:extend({
     name = "burner-lab",
     icon = "__aai-industry__/graphics/icons/burner-lab.png",
     icon_size = 64,
-    flags = data.raw.item.lab.flags,
+    flags = table.deepcopy(data.raw.item.lab.flags),
     subgroup = data.raw.item.lab.subgroup,
     order = data.raw.item.lab.order,
     stack_size = data.raw.item.lab.stack_size,
@@ -181,9 +182,9 @@ data:extend({
     name = "burner-assembling-machine",
     icon = "__aai-industry__/graphics/icons/burner-assembling-machine.png",
     icon_size = 64,
-    flags = data.raw.item["assembling-machine-1"].flags,
+    flags = table.deepcopy(data.raw.item["assembling-machine-1"].flags),
     subgroup = data.raw.item["assembling-machine-1"].subgroup,
-    order = data.raw.item["assembling-machine-1"].order .. "-a",
+    order = (data.raw.item["assembling-machine-1"].order or "") .. "-a",
     stack_size = data.raw.item["assembling-machine-1"].stack_size,
     place_result = "burner-assembling-machine",
     pick_sound = item_sounds.mechanical_inventory_pickup,
@@ -205,6 +206,8 @@ data:extend({
   },
 })
 
-data.raw.item["assembling-machine-1"].order = data.raw.item["assembling-machine-1"].order .. "-b"
+data.raw.item["assembling-machine-1"].order = (data.raw.item["assembling-machine-1"].order or "") .. "-b"
+data.raw.item["gate"].icons = nil
+data.raw.item["gate"].icon_size = 64
 data.raw.item["gate"].icon = "__aai-industry__/graphics/icons/stone-gate.png"
 data.raw.item["gate"].order = "a[stone-wall]-b[stone-gate]"

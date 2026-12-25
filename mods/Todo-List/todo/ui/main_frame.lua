@@ -213,7 +213,7 @@ function todo.add_task_to_table(player, table, task, completed, is_first, is_las
             type = "label",
             style = "todo_label_default",
             name = "todo_main_task_assignee_" .. id,
-            caption = task.assignee
+            caption = todo.display_player_name(task.assignee)
         })
     else
         table.add({
@@ -354,6 +354,7 @@ function todo.add_subtasks_to_task_table(player, table, task)
         type = "textfield",
         style = "todo_textfield_default",
         name = "todo_main_subtask_new_text_" .. task.id,
+        text = todo.get_subtask_draft(player, task.id),
         icon_selector = true
     }
 
@@ -428,7 +429,7 @@ end
 
 function todo.get_main_frame(player)
     local flow = player.gui.screen
-    if flow.todo_main_frame then
+    if flow.todo_main_frame and flow.todo_main_frame.get_mod() == script.mod_name then
         return flow.todo_main_frame
     else
         return nil
@@ -437,11 +438,9 @@ end
 
 function todo.get_task_table(player)
     local main_frame = todo.get_main_frame(player)
-    if (main_frame.todo_task_table) then
-        return main_frame.todo_task_table
-    elseif (main_frame.todo_scroll_pane.todo_task_table) then
-        return main_frame.todo_scroll_pane.todo_task_table
-    end
+    if not main_frame then return end
+    local scroll = main_frame.todo_scroll_pane
+    return main_frame.todo_task_table or (scroll and scroll.todo_task_table)
 end
 
 function todo.add_row_to_main_table(table, values)

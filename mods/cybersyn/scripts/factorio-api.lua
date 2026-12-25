@@ -1,6 +1,7 @@
 --By Mami
 local get_distance = require("__flib__.position").distance
 local diag = require("scripts.diag")
+local orders = require("scripts.delivery-orders")
 local bit_extract = bit32.extract
 local bit_replace = bit32.replace
 
@@ -22,13 +23,6 @@ function get_stack_size(map_data, item_name)
 	return stack_size_cache[item_name]
 end
 
----@param item_order table<string, int>
----@param item1_name string
----@param item2_name string
-function item_lt(item_order, item1_name, item2_name)
-	return item_order[item1_name] < item_order[item2_name]
-end
-
 ---NOTE: does not check .valid
 ---@param entity0 LuaEntity
 ---@param entity1 LuaEntity
@@ -43,14 +37,17 @@ end
 ---@param train LuaTrain
 ---@return LuaEntity?
 function get_any_train_entity(train)
-	return train.valid and (train.front_stock or train.back_stock or train.carriages[1]) or nil
+	return train and train.valid and (train.front_stock or train.back_stock or train.carriages[1]) or nil
 end
 
 ---@param e Station|Refueler|Train|StopInfo
 ---@param network_name string
 ---@return int
 function get_network_mask(e, network_name)
-	return e.network_name == NETWORK_EACH and (e.network_mask[network_name] or 0) or e.network_mask --[[@as int]]
+	if e.network_name == NETWORK_EACH then
+		return type(e.network_mask) == "table" and e.network_mask[network_name] or 0
+	end
+	return e.network_name == network_name and e.network_mask or 0
 end
 
 --- Sets colors of all locomotives of the train to the color of the given station.
@@ -113,6 +110,19 @@ local ID_ITEM_TO_STATUS = {
     [REFUELER_ID_ITEM] = STATUS_F,
 }
 
+-- A stop id is a synthetic wait condition, not necessarily the first condition after a user edit.
+local function stop_marker(record)
+	if not record.temporary or record.created_by_interrupt or not record.station then return end
+	for _, wait in ipairs(record.wait_conditions or {}) do
+		local condition = wait.type == "fuel_item_count_any" and wait.condition
+		local signal = condition and condition.first_signal
+		local status = signal and ID_ITEM_TO_STATUS[signal.name]
+		if status and condition.constant and (condition.comparator == "≤" or condition.comparator == "<=") then
+			return status, condition.constant
+		end
+	end
+end
+
 ---@class ScheduleSearchResult
 ---@field schedule_record ScheduleRecord the record of the Cybersyn stop
 ---@field schedule_index integer the index of the Cybersyn stop in the schedule
@@ -136,24 +146,14 @@ function find_next_cybersyn_stop(schedule_records, options)
 		local record = schedule_records[i]
 		if options.abort_condition and options.abort_condition(record) then	return end
 
-		if record.temporary and not record.created_by_interrupt and record.wait_conditions then
-			local _, wait_condition = next(record.wait_conditions)
-			if wait_condition and wait_condition.condition and wait_condition.type == "fuel_item_count_any" then
-				local signal = wait_condition.condition.first_signal
-				local constant = wait_condition.condition.constant
-				local stop_type = signal and signal.name and ID_ITEM_TO_STATUS[signal.name]
-				if stop_type and constant and (not options.stop_id or options.stop_id == constant) then
-					---@type ScheduleSearchResult
-					return {
-						schedule_record = record,
-						schedule_index = i,
-						stop_type = stop_type,
-						stop_id = constant,
-						rail_stop = i > 1 and schedule_records[i-1].rail and schedule_records[i-1] or nil,
-					}
-				end
-			end
-		elseif options.include_depot and not record.temporary then
+		local stop_type, id = stop_marker(record)
+		if stop_type and (not options.stop_id or options.stop_id == id) then
+			local prev = schedule_records[i - 1]
+			return {
+				schedule_record = record, schedule_index = i, stop_type = stop_type, stop_id = id,
+				rail_stop = prev and not prev.created_by_interrupt and prev.rail and prev or nil,
+			}
+		elseif options.include_depot and not record.temporary and not record.created_by_interrupt and record.station then
 			---@type ScheduleSearchResult
 			return {
 				schedule_record = record,
@@ -282,38 +282,73 @@ end
 
 ---@param train LuaTrain
 ---@param depot_name string
-function set_depot_schedule(train, depot_name)
-	if not train.valid then return end
+---@param still_parked fun():boolean Optional ownership check for an automatic arrival
+function set_depot_schedule(train, depot_name, still_parked)
+	if not train.valid or (still_parked and not still_parked()) then return end
 
-	local schedule = train.get_schedule()
-	local count = schedule.get_record_count()
-	if count > 0 then
-		local record = schedule.get_record({ schedule_index = count }) --[[@as ScheduleRecord ]]
-		local is_depot = record.station == depot_name
-			and record.wait_conditions
-			and #record.wait_conditions == 1
-			and record.wait_conditions[1].type == "inactivity"
-
-		if is_depot then
-			for i=count-1, 1, -1 do
-				schedule.remove_record({ schedule_index = i })
-			end
-		else
-			schedule.clear_records()
+	local schedule, group, manual = train.get_schedule(), train.group, train.manual_mode
+	local records = schedule.get_records() or {}
+	local original_count = #records
+	local function still_ours()
+		return train.valid and schedule.valid and train.group == group and train.manual_mode == manual
+			and (not still_parked or still_parked()) and orders.same_rows(schedule, records)
+	end
+	-- Take over the base order as before, but never turn a temporary visit into the group's base
+	-- or delete interrupt records that the engine is still executing.
+	local keep, retained
+	for i = #records, 1, -1 do
+		local record = records[i]
+		if not record.created_by_interrupt and not record.temporary and record.station == depot_name
+			and record.wait_conditions and #record.wait_conditions == 1 and record.wait_conditions[1].type == "inactivity" then
+			keep, retained = i, record
+			break
 		end
 	end
 
-	if schedule.get_record_count() == 0 then
+	-- Add the replacement before deleting the old base. An empty schedule can
+	-- take the train out of its depot while the callback is still executing.
+	if not keep then
 		local depot_record = {
 			station = depot_name,
 			wait_conditions = conditions_only_inactive,
 			-- the only schedule entry that is not temporary
 		}
-		schedule.add_record(depot_record)
+		local added = schedule.add_record(depot_record)
+		if added ~= original_count + 1 or not train.valid or not schedule.valid then return end
+		local row = schedule.get_record({schedule_index = added})
+		local waits = row and row.wait_conditions
+		if not waits or #waits ~= 1 or waits[1].type ~= "inactivity" or waits[1].ticks ~= INACTIVITY_TIME
+			or row.temporary or row.created_by_interrupt or row.station ~= depot_name then return end
+		records[added] = row
+		if not still_ours() then return end
 		if train.group and train.group ~= "" then
 			game.print({ "cybersyn-messages.control-train-group", train.group, depot_name })
 		end
 	end
+	for i = original_count, 1, -1 do
+		local before = records[i]
+		if i ~= keep and not before.created_by_interrupt then
+			local index = { schedule_index = i }
+			local current = schedule.get_record(index)
+			if not orders.same_record(current, before) then return end
+			schedule.remove_record(index)
+			table.remove(records, i)
+			if not still_ours() then return end
+		end
+	end
+	-- A callback can have edited the one retained row without changing its
+	-- index or the schedule length. Do not announce a depot on a different route.
+	local base
+	for _, row in ipairs(schedule.get_records() or {}) do
+		if not row.created_by_interrupt then
+			if base or row.temporary or row.station ~= depot_name then return end
+			base = row
+		end
+	end
+	if not base then return end
+	if keep then return orders.same_record(base, retained) end
+	local waits = base.wait_conditions
+	return waits and #waits == 1 and waits[1].type == "inactivity" and waits[1].ticks == INACTIVITY_TIME
 end
 
 ---@param train LuaTrain
@@ -324,8 +359,8 @@ function lock_train(train)
 end
 ---@param train LuaTrain
 ---@param depot_name string
-function lock_train_to_depot(train, depot_name)
-	if not train.valid then return end
+function lock_train_to_depot(train, depot_name, owns)
+	if not train.valid or (owns and not owns()) then return end
 
 	local schedule = train.get_schedule()
 	if schedule.get_record_count() == 0 then
@@ -334,50 +369,51 @@ function lock_train_to_depot(train, depot_name)
 	end
 
 	local current = schedule.current
-	schedule.add_record({
+	local record = {
 		station = depot_name,
 		wait_conditions = { { type = "inactivity", compare_type = "and", ticks = LOCK_TRAIN_TIME } },
 		temporary = true,
-		index = { schedule_index = current },
-	})
-	schedule.go_to_station(current)
+	}
+	if not orders.insert_temporary(train, schedule, current, {record}, owns) then return end
+	if schedule.current == current or schedule.current == current + 1 then schedule.go_to_station(current) end
 end
 
 ---@param train LuaTrain
 ---@param stop LuaEntity
 ---@param old_name string
 function rename_manifest_schedule(train, stop, old_name)
-	if train.valid then
-		local new_name = stop.backer_name
-		local schedule = train.get_schedule()
-		local records = schedule.get_records()
-		if not records then return end
-
-		for i, record in ipairs(records) do
-			if record.temporary and record.station == old_name then
-				local new_record = record --[[@as AddRecordData]]
-				new_record.station = new_name
-				new_record.index = { schedule_index = i }
-				-- replace the record in the schedule
-				local is_current = schedule.current == i
-				schedule.remove_record(new_record.index)
-				schedule.add_record(new_record)
-				if is_current and schedule.current ~= i then
-					schedule.go_to_station(i)
+	if not (train and train.valid and stop and stop.valid) or stop.backer_name == old_name then return end
+	local schedule = train.get_schedule()
+	local records = schedule.get_records() or {}
+	for i, record in ipairs(records) do
+		if record.temporary and not record.created_by_interrupt and record.station == old_name then
+			local _, id = stop_marker(record)
+			if id == stop.unit_number or (not id and orders.points_at(records[i - 1], stop)) then
+				local is_current, name = schedule.current == i, stop.backer_name
+				local train_id, group, manual = train.id, train.group, train.manual_mode
+				local owner = storage.trains[train_id]
+				local manifest, fuel = owner and owner.manifest, owner and owner.refueler_id
+				local function retained()
+					return train.valid and train.id == train_id and schedule.valid and train.group == group
+						and train.manual_mode == manual and stop.valid and stop.backer_name == name
+						and storage.trains[train_id] == owner and (not owner or (owner.entity == train
+							and not owner.removing and not owner.se_is_being_teleported
+							and owner.manifest == manifest and owner.refueler_id == fuel))
+						and (id or orders.points_at(records[i - 1], stop)) and orders.same_rows(schedule, records)
 				end
+				-- The old row and its waits must still be ours after the insert.
+				-- A listener can replace it with a different visit to the same station.
+				local replacement = {}
+				for k, value in pairs(record) do replacement[k] = value end
+				replacement.station, replacement.index = name, {schedule_index = i}
+				if not retained() or schedule.add_record(replacement) ~= i then return end
+				table.insert(records, i, replacement)
+				if not retained() or (is_current and schedule.current ~= i and schedule.current ~= i + 1) then return end
+				schedule.remove_record({schedule_index = i + 1})
+				table.remove(records, i + 1)
+				if is_current and not manual and retained() and schedule.current == i + 1 then schedule.go_to_station(i) end
+				return
 			end
-		end
-	end
-end
-
----clean slate; remove all temporary, non-interrupt records from the schedule, including a direct-to-depot record
----@param schedule LuaSchedule
-function clean_temporary_records(schedule)
-	local current_records = schedule.get_records() --[[@as ScheduleRecord[] ]]
-	for i = schedule.get_record_count(), 1, -1 do
-		local current_record = current_records[i]
-		if current_record.temporary and not current_record.created_by_interrupt then
-			schedule.remove_record({ schedule_index = i })
 		end
 	end
 end
@@ -504,7 +540,7 @@ end
 ---@param records AddRecordData[] supports optional entries by skipping falsy ones
 ---@return int insert_index the index of the first inserted record
 ---@return int insert_count the number of records that were truthy and thus inserted
-function add_records_after_interrupt(schedule, records)
+function add_records_after_interrupt(schedule, records, entity, owns)
 	local last_interrupt = 0
 	for i = 1, schedule.get_record_count() do
 		-- read single records to optimize under the assumption there is no interrupt
@@ -514,16 +550,12 @@ function add_records_after_interrupt(schedule, records)
 		last_interrupt = i
 	end
 
-	local i = 1
-	for _, record in pairs(records) do
-		if record then
-			record.index = { schedule_index = last_interrupt + i }
-			schedule.add_record(record)
-			i = i + 1
-		end
+	local first, selected = last_interrupt + 1, {}
+	for _, record in ipairs(records) do
+		if record then selected[#selected + 1] = record end
 	end
-
-	return last_interrupt + 1, i - 1
+	local accepted = orders.insert_temporary(entity, schedule, first, selected, owns)
+	return first, accepted and #selected or 0
 end
 
 ---NOTE: does not check .valid
@@ -552,40 +584,46 @@ function set_manifest_schedule(
 		manifest,
 		surface_connections,
 		start_at_depot)
-	--NOTE: can only return false if start_at_depot is false, it should be incredibly rare that this function returns false
-
+	-- A rejected insertion is not a departure, even when the train was parked at its depot.
 	local train_e = train.entity
 	local schedule = train_e.get_schedule()
+	local id = train_e.id
+	local tracked = map_data.trains and map_data.trains[id] == train
+	local function owns()
+		return train_e.valid and train.entity == train_e and depot_stop.valid and p_stop.valid and r_stop.valid
+			and (not tracked or (map_data.trains[id] == train and not train.removing and not train.se_is_being_teleported))
+	end
 
+	local front = train_e.front_stock
+	if not (front and front.valid) then return false, DIAG_DISPATCH_TRAIN_INVALID end
+	local origin = front.surface_index
+	local all_same_surface = origin == p_stop.surface_index and origin == r_stop.surface_index
+		and origin == depot_stop.surface_index
 
-	-- creates a schedule that cannot be fulfilled, the train will be stuck but it will give the player information what went wrong
-	function train_stuck()
-		add_records_after_interrupt(schedule, {
+	-- Keep local broken-rail diagnostics. Two named orders alone cannot
+	-- carry a train between surfaces or take it back to its depot.
+	local function train_stuck(alert)
+		if not all_same_surface then
+			alert(map_data, train_e)
+			return false, DIAG_DISPATCH_NO_PATH
+		end
+		local _, count = add_records_after_interrupt(schedule, {
 			create_loading_order(p_stop, manifest, p_schedule_settings),
 			create_unloading_order(r_stop, r_schedule_settings),
-		})
+		}, train_e, owns)
+		if count ~= 2 or not owns() then return false, DIAG_DISPATCH_SCHEDULE_REJECTED end
 		lock_train(train_e)
+		if not owns() then return false, DIAG_DISPATCH_TRAIN_INVALID end
+		alert(map_data, train_e)
+		return true
 	end
 
 	if not p_stop.connected_rail or not r_stop.connected_rail then
-		train_stuck()
-		send_alert_station_of_train_broken(map_data, train_e)
-		return true
+		return train_stuck(send_alert_station_of_train_broken)
 	end
 	if same_depot and not depot_stop.connected_rail then
-		train_stuck()
-		send_alert_depot_of_train_broken(map_data, train_e)
-		return true
+		return train_stuck(send_alert_depot_of_train_broken)
 	end
-
-	local t_surface = train_e.front_stock.surface_index
-	local p_surface = p_stop.surface_index
-	local r_surface = r_stop.surface_index
-	local d_surface = depot_stop.surface_index
-	local all_same_surface =
-		t_surface == p_surface and
-		t_surface == r_surface and
-		t_surface == d_surface
 
 	local new_schedule = nil
 
@@ -597,7 +635,7 @@ function set_manifest_schedule(
 			new_schedule:add_direct_to_stop(depot_stop)
 		end
 	else
-		if IS_SE_PRESENT then
+		if IS_SE_PRESENT and surface_connections then
 			new_schedule = ElevatorTravel.se_set_manifest_schedule(
 				train_e,
 				depot_stop,
@@ -625,20 +663,11 @@ function set_manifest_schedule(
 				return false, blocked and DIAG_DISPATCH_PATH_BLOCKED or DIAG_DISPATCH_NO_PATH
 			end
 		end
-		clean_temporary_records(schedule)
-
-		local insert_index = add_records_after_interrupt(schedule, new_schedule.records)
-		if start_at_depot then
-			schedule.go_to_station(schedule.get_record_count() --[[@as int]])
-		elseif schedule.current > insert_index then
-			schedule.go_to_station(insert_index)
-		end
-		if train_e.has_path then return true end
-		return false, DIAG_DISPATCH_NO_PATH_AFTER_WRITE
+		return orders.install(train, depot_stop, new_schedule.records, start_at_depot, not all_same_surface, owns)
 	end
 
-	train_stuck()
-	return true
+	if not all_same_surface then send_alert_cannot_path_between_surfaces(map_data, train_e) end
+	return false, DIAG_DISPATCH_NO_PATH
 end
 
 ---@class RefuelSchedulingData
@@ -665,7 +694,8 @@ function add_refueler_schedule(map_data, data)
 		return false
 	end
 
-	local schedule = data.t_schedule
+	local depot = map_data.depots[data.train.depot_id]
+	if not (depot and depot.entity_stop.valid) then return false end
 	local new_schedule = nil
 
 	if data.all_same_surface then
@@ -681,23 +711,20 @@ function add_refueler_schedule(map_data, data)
 	end
 
 	if new_schedule and next(new_schedule.records) then
-		-- not checking for an available pathe here, current train.status is always STATUS_R
-
-		if not data.all_same_surface then
-			-- inter-surface travel has to provide a completely new Cybersyn schedule
-			clean_temporary_records(schedule)
+		local function owns()
+			return data.t_entity.valid and map_data.trains[data.t_id] == data.train and data.train.entity == data.t_entity
+				and not data.train.removing and not data.train.se_is_being_teleported and not data.train.manifest
+				and not data.train.refueler_id and data.train.status == STATUS_R
 		end
-
-		local refueler_index = add_records_after_interrupt(schedule, new_schedule.records)
-		if schedule.current >= refueler_index then
-			schedule.go_to_station(refueler_index)
+		if orders.refuel(data, new_schedule.records, depot.entity_stop, owns) then return true end
+		if owns() then
+			lock_train(data.t_entity)
+			if data.t_entity.valid then send_alert_refueler_of_train_broken(map_data, data.t_entity) end
 		end
-		return true
+		return false
 	end
 
-	--create an order that probably cannot be fulfilled and alert the player
-	add_records_after_interrupt(schedule, { create_inactivity_order(data.f_stop.backer_name) })
-	lock_train(data.t_entity)
+	-- A named stop on another surface is not a route. Leave the return leg intact.
 	send_alert_cannot_path_between_surfaces(map_data, data.t_entity)
 	return false
 end
@@ -1041,13 +1068,12 @@ function get_signals(station)
 	---@type {[uint]: Signal[]}?
 	local secondary_inv_signals = nil
 
-	if status1 == DEFINES_WORKING or status1 == DEFINES_LOW_POWER then
-		comb1_signals = comb1.get_signals(defines.wire_connector_id.circuit_red, defines.wire_connector_id.circuit_green)
-	end
+	if status1 ~= DEFINES_WORKING and status1 ~= DEFINES_LOW_POWER then return nil, nil, nil, false end
+	comb1_signals = comb1.get_signals(defines.wire_connector_id.circuit_red, defines.wire_connector_id.circuit_green)
 
 	local comb2 = station.entity_comb2
 	if comb2 then
-		local status2 = comb2.status
+		local status2 = comb2.valid and comb2.status
 		if status2 == DEFINES_WORKING or status2 == DEFINES_LOW_POWER then
 			comb2_signals = comb2.get_signals(defines.wire_connector_id.circuit_red, defines.wire_connector_id.circuit_green)
 		end
@@ -1058,13 +1084,16 @@ function get_signals(station)
 		if sec_comb and sec_comb.valid then
 			local status = sec_comb.status
 			if status == DEFINES_WORKING or status == DEFINES_LOW_POWER then
-				secondary_inv_signals = secondary_inv_signals or {}
-				secondary_inv_signals[unit_number] = sec_comb.get_signals(defines.wire_connector_id.circuit_red, defines.wire_connector_id.circuit_green)
+				local signals = sec_comb.get_signals(defines.wire_connector_id.circuit_red, defines.wire_connector_id.circuit_green)
+				if signals then
+					secondary_inv_signals = secondary_inv_signals or {}
+					secondary_inv_signals[unit_number] = signals
+				end
 			end
 		end
 	end
 
-	return comb1_signals, comb2_signals, secondary_inv_signals, status1 == DEFINES_WORKING or status1 == DEFINES_LOW_POWER
+	return comb1_signals, comb2_signals, secondary_inv_signals, true
 end
 
 --- Update the station control combinator at the given station if it exists.
@@ -1077,17 +1106,15 @@ function set_comb2(map_data, station)
 		local signals = {}
 		for item_hash, count in pairs(deliveries) do
 			local item_name, item_quality = unhash_signal(item_hash)
-			local i = #signals + 1
-			local is_fluid = prototypes.item[item_name] == nil --NOTE: this is expensive
-			signals[i] = {
-				value = {
-					type = is_fluid and "fluid" or "item",
-					name = item_name,
-					quality = item_quality or "normal",
-					comparator = "=",
-				},
-				min = count,
-			} -- constant combinator cannot have quality = nil (any)
+			local item = prototypes.item[item_name]
+			-- Delivery accounting can outlive a removed prototype. Do not emit a fictitious fluid.
+			if (item or prototypes.fluid[item_name]) and (not item_quality or prototypes.quality[item_quality]) then
+				signals[#signals + 1] = {
+					value = { type = item and "item" or "fluid", name = item_name,
+						quality = item_quality or "normal", comparator = "=" },
+					min = count,
+				}
+			end
 		end
 
 		-- Add train count virtual signal if enabled
@@ -1110,13 +1137,24 @@ end
 --[[alerts]] --
 ------------------------------------------------------------------------------
 
+---@param entity LuaEntity
+local function relay_base_alert(entity, message, sound)
+	local sandbox = remote.interfaces["blueprint-sandboxes"]
+	if sandbox and sandbox.relay_base_alert then
+		remote.call("blueprint-sandboxes", "relay_base_alert", entity.force.index, message,
+			entity.surface.index, entity.position, false, sound)
+	end
+end
+
 ---@param train LuaTrain
 ---@param icon {}
 ---@param message string
 local function send_alert_for_train(train, icon, message, ...)
 	local loco = train.front_stock or train.back_stock
 	if loco then
-		loco.force.add_custom_alert(loco, icon, { message, ... }, true)
+		local text = { message, ... }
+		loco.force.add_custom_alert(loco, icon, text, true)
+		relay_base_alert(loco, text)
 	end
 end
 
@@ -1125,8 +1163,10 @@ end
 ---@param icon {}
 ---@param message string
 local function send_alert_for_station(station, icon, message)
-	station.force.add_custom_alert(station, icon, { message }, true)
+	local text = { message }
+	station.force.add_custom_alert(station, icon, text, true)
 	station.force.play_sound({ path = ALERT_SOUND })
+	relay_base_alert(station, text, ALERT_SOUND)
 end
 
 
@@ -1138,6 +1178,7 @@ local send_alert_about_missing_train_icon = { name = MISSING_TRAIN_NAME, type = 
 function send_alert_about_missing_train(r_stop, p_stop, message)
 	local text = { message, r_stop.backer_name, p_stop.backer_name }
 	r_stop.force.add_custom_alert(r_stop, send_alert_about_missing_train_icon, text, true)
+	relay_base_alert(r_stop, text)
 	return text
 end
 
@@ -1145,8 +1186,10 @@ end
 ---every such alert on the stop, leaving other alerts on it alone.
 ---@param stop LuaEntity
 ---@param message LocalisedString? as it was sent
-function remove_alert_about_missing_train(stop, message)
-	stop.force.remove_alert({ entity = stop, type = defines.alert_type.custom, icon = send_alert_about_missing_train_icon,
+function remove_alert_about_missing_train(stop, message, original_force)
+	local force = original_force or stop.force
+	if not force.valid then return end
+	force.remove_alert({ entity = stop, type = defines.alert_type.custom, icon = send_alert_about_missing_train_icon,
 		message = message })
 end
 
@@ -1166,89 +1209,172 @@ function send_alert_missing_train(r_stop, p_stop)
 end
 
 local send_stuck_train_alert_icon = { name = LOST_TRAIN_NAME, type = "fluid" }
+local send_nonempty_train_in_depot_alert_icon = { name = NONEMPTY_TRAIN_NAME, type = "fluid" }
+local send_lost_train_alert_icon = { name = LOST_TRAIN_NAME, type = "fluid" }
+local TRAIN_ALERT_KEYS = {
+	[1] = "stuck-train", [2] = "nonempty-train", [3] = "depot-broken", [4] = "station-broken",
+	[5] = "refueler-broken", [6] = "train-at-incorrect", [7] = "cannot-path-between-surfaces",
+	[8] = "train-group-schedule-broken", [9] = "train-schedule-broken", [10] = "unexpected-cargo",
+}
+
+local function train_alert_text(data)
+	local id = data[2]
+	if id == 10 and data[4] then
+		return { "cybersyn-messages.unexpected-cargo-at", data[4][1], data[4][2] }
+	elseif id == 8 then
+		local group = data.group
+		if not group and data[1].valid then
+			local schedule = data[1].get_schedule()
+			group = schedule and schedule.group
+		end
+		if group and group ~= "" then return { "cybersyn-messages.train-group-schedule-broken", group } end
+		return { "cybersyn-messages.train-schedule-broken" }
+	end
+	return { "cybersyn-messages." .. TRAIN_ALERT_KEYS[id] }
+end
+
+local function train_alert_icon(data)
+	if data[2] == 1 then return send_stuck_train_alert_icon end
+	return data[2] == 2 and send_nonempty_train_in_depot_alert_icon or send_lost_train_alert_icon
+end
+
+local function remove_train_alert(data)
+	local entity = data.entity or (data[1].valid and get_any_train_entity(data[1]))
+	if entity and entity.valid then
+		local force = data.force or entity.force
+		if force.valid then
+			force.remove_alert({ entity = entity, type = defines.alert_type.custom,
+				icon = train_alert_icon(data), message = data.message or train_alert_text(data) })
+		end
+	end
+end
+
+-- Exact retirement also removes the native marker, not just the bookkeeping row.
+local function clear_train_alert(map_data, train_id)
+	local alerts = map_data.active_alerts
+	local data = alerts and alerts[train_id]
+	if not data then return end
+	remove_train_alert(data)
+	alerts[train_id] = nil
+	if next(alerts) == nil then map_data.active_alerts = nil end
+end
+
+local function present_train_alert(data)
+	local train = data[1]
+	local entity = train.front_stock or train.back_stock
+	if not entity then return end
+	remove_train_alert(data)
+	-- A captured/transferred train must not disclose its former force's loading location or group.
+	if data.force and data.force ~= entity.force then data[4], data.group = nil, nil end
+	data.entity, data.force, data.message = entity, entity.force, train_alert_text(data)
+	entity.force.add_custom_alert(entity, train_alert_icon(data), data.message, true)
+end
+
+local function set_train_alert(map_data, train, id, context, group)
+	local old = map_data.active_alerts and map_data.active_alerts[train.id]
+	-- A generic timeout must not overwrite a more specific unresolved finding.
+	if id == 1 and old and old[2] ~= 1 then return false end
+	if old and old[2] == id and old.group == group
+		and ((not old[4] and not context) or (old[4] and context
+			and old[4][1] == context[1] and old[4][2] == context[2])) then
+		old.last_seen = map_data.total_ticks
+		local stock = get_any_train_entity(train)
+		if stock and (old.entity ~= stock or old.force ~= stock.force) then present_train_alert(old) end
+		return false
+	end
+	clear_train_alert(map_data, train.id)
+	map_data.active_alerts = map_data.active_alerts or {}
+	local data = { train, id, map_data.total_ticks, context, group = group }
+	map_data.active_alerts[train.id] = data
+	present_train_alert(data)
+	if id ~= 1 then send_alert_sounds(train) end
+	if data.entity then relay_base_alert(data.entity, data.message, id ~= 1 and ALERT_SOUND or nil) end
+	return true
+end
+
+-- Only notification state changes here. Dispatch, schedules and cargo are untouched.
+local function recheck_train_alert(map_data, train_id)
+	local data = map_data.active_alerts and map_data.active_alerts[train_id]
+	if not data then return end
+	local train, id = data[1], data[2]
+	local resolved = not train.valid
+	if not resolved then
+		if id == 1 then
+			local record = map_data.trains[train_id]
+			resolved = not mod_settings.stuck_train_alert_enabled or not record or not record.manifest
+				or record.last_manifest_tick + mod_settings.stuck_train_time * mod_settings.tps >= map_data.total_ticks
+		elseif id == 2 or id == 10 then
+			-- Moving does not prove that unexpected cargo has been removed.
+			resolved = train.get_item_count() == 0 and train.get_fluid_count() == 0
+		elseif id == 8 or id == 9 then
+			local schedule = train.get_schedule()
+			resolved = schedule and orders.has_base(schedule)
+		elseif id >= 3 and id <= 7 then
+			-- Movement alone does not restore a lost train to Cybersyn. Require acceptance back into
+			-- the available fleet, or a later dispatch with a path and no new failure of this kind.
+			local record = map_data.trains[train_id]
+			resolved = record and not train.manual_mode and ((record.is_available and not record.manifest)
+				or (record.manifest and record.last_manifest_tick > (data.last_seen or data[3]) and train.has_path))
+		end
+	end
+	if resolved then clear_train_alert(map_data, train_id) end
+end
+
 ---@param map_data MapData
 ---@param train LuaTrain
 function send_alert_stuck_train(map_data, train)
-	send_alert_for_train(train, send_stuck_train_alert_icon, "cybersyn-messages.stuck-train")
-	map_data.active_alerts = map_data.active_alerts or {}
-	map_data.active_alerts[train.id] = { train, 1, map_data.total_ticks }
+	set_train_alert(map_data, train, 1)
 	diag.alert(DIAG_ALERT_STUCK, train)
 end
 
-local send_nonempty_train_in_depot_alert_icon = { name = NONEMPTY_TRAIN_NAME, type = "fluid" }
 ---@param map_data MapData
 ---@param train LuaTrain
 function send_alert_nonempty_train_in_depot(map_data, train)
-	send_alert_for_train(train, send_nonempty_train_in_depot_alert_icon, "cybersyn-messages.nonempty-train")
-	send_alert_sounds(train)
-	map_data.active_alerts = map_data.active_alerts or {}
-	map_data.active_alerts[train.id] = { train, 2, map_data.total_ticks }
+	set_train_alert(map_data, train, 2)
 	diag.alert(DIAG_ALERT_NONEMPTY_IN_DEPOT, train)
 end
 
-local send_lost_train_alert_icon = { name = LOST_TRAIN_NAME, type = "fluid" }
 ---@param map_data MapData
 ---@param train LuaTrain
 function send_alert_depot_of_train_broken(map_data, train)
-	send_alert_for_train(train, send_lost_train_alert_icon, "cybersyn-messages.depot-broken")
-	send_alert_sounds(train)
-	map_data.active_alerts = map_data.active_alerts or {}
-	map_data.active_alerts[train.id] = { train, 3, map_data.total_ticks }
+	set_train_alert(map_data, train, 3)
 	diag.alert(DIAG_ALERT_DEPOT_BROKEN, train)
 end
 ---@param map_data MapData
 ---@param train LuaTrain
 function send_alert_station_of_train_broken(map_data, train)
-	send_alert_for_train(train, send_lost_train_alert_icon, "cybersyn-messages.station-broken")
-	send_alert_sounds(train)
-	map_data.active_alerts = map_data.active_alerts or {}
-	map_data.active_alerts[train.id] = { train, 4, map_data.total_ticks }
+	set_train_alert(map_data, train, 4)
 	diag.alert(DIAG_ALERT_STATION_BROKEN, train)
 end
 ---@param map_data MapData
 ---@param train LuaTrain
 function send_alert_refueler_of_train_broken(map_data, train)
-	send_alert_for_train(train, send_lost_train_alert_icon, "cybersyn-messages.refueler-broken")
-	send_alert_sounds(train)
-	map_data.active_alerts = map_data.active_alerts or {}
-	map_data.active_alerts[train.id] = { train, 5, map_data.total_ticks }
+	set_train_alert(map_data, train, 5)
 	diag.alert(DIAG_ALERT_REFUELER_BROKEN, train)
 end
 ---@param map_data MapData
 ---@param train LuaTrain
 function send_alert_train_at_incorrect_station(map_data, train)
-	send_alert_for_train(train, send_lost_train_alert_icon, "cybersyn-messages.train-at-incorrect")
-	send_alert_sounds(train)
-	map_data.active_alerts = map_data.active_alerts or {}
-	map_data.active_alerts[train.id] = { train, 6, map_data.total_ticks }
+	set_train_alert(map_data, train, 6)
 	diag.alert(DIAG_ALERT_AT_INCORRECT_STATION, train)
 end
 ---@param map_data MapData
 ---@param train LuaTrain
 function send_alert_cannot_path_between_surfaces(map_data, train)
-	send_alert_for_train(train, send_lost_train_alert_icon, "cybersyn-messages.cannot-path-between-surfaces")
-	send_alert_sounds(train)
-	map_data.active_alerts = map_data.active_alerts or {}
-	map_data.active_alerts[train.id] = { train, 7, map_data.total_ticks }
+	set_train_alert(map_data, train, 7)
 	diag.alert(DIAG_ALERT_CANNOT_PATH_BETWEEN_SURFACES, train)
 end
 ---@param map_data MapData
 ---@param train LuaTrain
 ---@param group string
 function send_alert_train_group_base_schedule_broken(map_data, train, group)
-	send_alert_for_train(train, send_lost_train_alert_icon, "cybersyn-messages.train-group-schedule-broken", group)
-	send_alert_sounds(train)
-	map_data.active_alerts = map_data.active_alerts or {}
-	map_data.active_alerts[train.id] = { train, 8, map_data.total_ticks }
+	set_train_alert(map_data, train, 8, nil, group)
 	diag.alert(DIAG_ALERT_GROUP_SCHEDULE_BROKEN, train)
 end
 ---@param map_data MapData
 ---@param train LuaTrain
 function send_alert_train_base_schedule_broken(map_data, train)
-	send_alert_for_train(train, send_lost_train_alert_icon, "cybersyn-messages.train-schedule-broken")
-	send_alert_sounds(train)
-	map_data.active_alerts = map_data.active_alerts or {}
-	map_data.active_alerts[train.id] = { train, 9, map_data.total_ticks }
+	set_train_alert(map_data, train, 9)
 	diag.alert(DIAG_ALERT_SCHEDULE_BROKEN, train)
 end
 
@@ -1270,15 +1396,19 @@ end
 ---@param train LuaTrain
 ---@param stop LuaEntity? the stop the train loaded at
 function send_alert_unexpected_cargo(map_data, train, stop)
-	send_alert_for_train(train, send_lost_train_alert_icon, "cybersyn-messages.unexpected-cargo")
-	send_alert_sounds(train)
-	map_data.active_alerts = map_data.active_alerts or {}
-	map_data.active_alerts[train.id] = { train, 10, map_data.total_ticks }
+	local context
+	if stop and stop.valid then
+		local loco = get_any_train_entity(train)
+		if loco and loco.force == stop.force then context = { stop.backer_name or "", gps_text(stop) } end
+	end
+	-- Plain values survive reload and removal of the loading stop; old three-field alerts still work.
+	local changed = set_train_alert(map_data, train, 10, context)
 	-- Logged by the departure's unexpected_cargo event, which names the item and amount (one row, not two).
 
 	-- Only the owning force, like the alert: other forces must not learn where its stops are.
-	if stop and stop.valid then
-		stop.force.print({ "cybersyn-messages.unexpected-cargo-at", stop.backer_name or "", gps_text(stop) } --[[@as LocalisedString]])
+	if not changed then return end
+	if context and stop and stop.valid then
+		stop.force.print({ "cybersyn-messages.unexpected-cargo-at", context[1], context[2] } --[[@as LocalisedString]])
 	else
 		local loco = get_any_train_entity(train)
 		if loco then loco.force.print({ "cybersyn-messages.unexpected-cargo" }) end
@@ -1286,37 +1416,22 @@ function send_alert_unexpected_cargo(map_data, train, stop)
 end
 
 ---@param map_data MapData
-function process_active_alerts(map_data)
-	for train_id, data in pairs(map_data.active_alerts) do
-		local train = data[1]
-		if train.valid then
-			local id = data[2]
-			if id == 1 then
-				send_alert_for_train(train, send_stuck_train_alert_icon, "cybersyn-messages.stuck-train")
-			elseif id == 2 then
-				--this is an alert that we have to actively check if we can clear
-				local is_train_empty = next(train.get_contents()) == nil and next(train.get_fluid_contents()) == nil
-				if is_train_empty then
-					--NOTE: this function could get confused being called internally, be sure it can handle that
-					on_train_changed({ train = train })
-				else
-					send_alert_for_train(train, send_nonempty_train_in_depot_alert_icon, "cybersyn-messages.nonempty-train")
-				end
-			elseif id == 3 then
-				send_alert_for_train(train, send_lost_train_alert_icon, "cybersyn-messages.depot-broken")
-			elseif id == 4 then
-				send_alert_for_train(train, send_lost_train_alert_icon, "cybersyn-messages.station-broken")
-			elseif id == 5 then
-				send_alert_for_train(train, send_lost_train_alert_icon, "cybersyn-messages.refueler-broken")
-			elseif id == 6 then
-				send_alert_for_train(train, send_lost_train_alert_icon, "cybersyn-messages.train-at-incorrect")
-			elseif id == 7 then
-				send_alert_for_train(train, send_lost_train_alert_icon, "cybersyn-messages.cannot-path-between-surfaces")
-			elseif id == 10 then
-				send_alert_for_train(train, send_lost_train_alert_icon, "cybersyn-messages.unexpected-cargo")
+function process_active_alerts(map_data, train_id)
+	if train_id then
+		recheck_train_alert(map_data, train_id)
+		return
+	end
+	local alerts = map_data.active_alerts
+	if not alerts then return end
+	for train_id, data in pairs(alerts) do
+		if map_data.active_alerts and map_data.active_alerts[train_id] == data then
+			recheck_train_alert(map_data, train_id)
+			if map_data.active_alerts and map_data.active_alerts[train_id] == data then
+				present_train_alert(data)
+			elseif data[2] == 2 and data[1].valid then
+				-- Keep the existing empty-depot retry; removing a marker must not change dispatch.
+				on_train_changed({ train = data[1] })
 			end
-		else
-			map_data.active_alerts[train_id] = nil
 		end
 	end
 end

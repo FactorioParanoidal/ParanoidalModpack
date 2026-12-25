@@ -25,7 +25,7 @@ local bulk_inserter_icon_name = reskins.lib.settings.get_value("reskins-bobs-fli
 local bulk_inserter_type = "bulk-inserter"
 
 local inserter_icon_name = "inserter"
-local inserter_type = (mods["bobinserters"] or reskins.lib.settings.get_value("bobmods-logistics-inserteroverhaul")) and "long-inserter" or "inserter"
+local inserter_type = "long-inserter"
 
 local inserter_map = {
 	-- Standard inserters
@@ -52,7 +52,7 @@ local function inserter_remnants(parameters)
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/logistics/inserter/remnants/" .. prefix .. "-remnants-base.png",
+				filename = "__reskins-bobs__/graphics/entity/logistics/inserter/remnants/" .. prefix .. "-remnants-base-baked.png",
 				width = 134,
 				height = 94,
 				direction_count = 1,
@@ -62,19 +62,10 @@ local function inserter_remnants(parameters)
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/logistics/inserter/remnants/" .. prefix .. "-remnants-mask.png",
+				blend_mode = "additive",
 				width = 134,
 				height = 94,
 				tint = parameters.tint,
-				direction_count = 1,
-				shift = util.by_pixel(3, -1.5),
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/logistics/inserter/remnants/" .. prefix .. "-remnants-highlights.png",
-				width = 134,
-				height = 94,
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				direction_count = 1,
 				shift = util.by_pixel(3, -1.5),
 				scale = 0.5,
@@ -90,7 +81,7 @@ local function inserter_arm_picture(parameters)
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/logistics/inserter/arms/inserter-arm-base.png",
+				filename = "__reskins-bobs__/graphics/entity/logistics/inserter/arms/inserter-arm-base-baked.png",
 				priority = "extra-high",
 				width = 32,
 				height = 136,
@@ -105,16 +96,7 @@ local function inserter_arm_picture(parameters)
 				height = 136,
 				flags = { "no-crop" },
 				tint = parameters.tint,
-				scale = 0.25,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/logistics/inserter/arms/inserter-arm-highlights.png",
-				priority = "extra-high",
-				width = 32,
-				height = 136,
-				flags = { "no-crop" },
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.25,
 			},
 		},
@@ -141,7 +123,7 @@ local function inserter_hand_picture(parameters)
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/logistics/inserter/hands/" .. parameters.type .. "-hand-" .. parameters.hand .. "-base.png",
+				filename = "__reskins-bobs__/graphics/entity/logistics/inserter/hands/" .. parameters.type .. "-hand-" .. parameters.hand .. "-base-baked.png",
 				priority = "extra-high",
 				width = 130,
 				height = 164,
@@ -156,16 +138,7 @@ local function inserter_hand_picture(parameters)
 				height = 164,
 				flags = { "no-crop" },
 				tint = parameters.tint,
-				scale = 0.25,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/logistics/inserter/hands/" .. parameters.type .. "-hand-" .. parameters.hand .. "-highlights.png",
-				priority = "extra-high",
-				width = 130,
-				height = 164,
-				flags = { "no-crop" },
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.25,
 			},
 		},
@@ -200,7 +173,7 @@ local function inserter_platform_picture(parameters)
 		sheets = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/logistics/inserter/platform/inserter-platform-base.png",
+				filename = "__reskins-bobs__/graphics/entity/logistics/inserter/platform/inserter-platform-base-baked.png",
 				priority = "extra-high",
 				width = 106,
 				height = 80,
@@ -214,16 +187,7 @@ local function inserter_platform_picture(parameters)
 				width = 106,
 				height = 80,
 				tint = parameters.tint,
-				shift = util.by_pixel(1.75, 6.75),
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/logistics/inserter/platform/inserter-platform-highlights.png",
-				priority = "extra-high",
-				width = 106,
-				height = 80,
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				shift = util.by_pixel(1.75, 6.75),
 				scale = 0.5,
 			},

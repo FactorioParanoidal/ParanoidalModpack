@@ -1,182 +1,35 @@
-local electronics_amount = 4
-if mods["bobelectronics"] then
-  electronics_amount = 10
-end
+local catalog = require("prototypes.recipe.families")
+local api, item = bobmods.lib.recipe, catalog.item
+local advanced = data.raw.item["bob-advanced-processing-unit"]
 
-if data.raw.item["bob-advanced-processing-unit"] then
-  bobmods.lib.recipe.remove_ingredient("bob-speed-module-4", "processing-unit")
-  bobmods.lib.recipe.remove_ingredient("bob-efficiency-module-4", "processing-unit")
-  bobmods.lib.recipe.remove_ingredient("bob-productivity-module-4", "processing-unit")
-  bobmods.lib.recipe.remove_ingredient("bob-pollution-clean-module-4", "processing-unit")
-  bobmods.lib.recipe.remove_ingredient("bob-pollution-create-module-4", "processing-unit")
-  bobmods.lib.recipe.add_ingredient(
-    "bob-speed-module-4",
-    { type = "item", name = "bob-advanced-processing-unit", amount = electronics_amount }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-efficiency-module-4",
-    { type = "item", name = "bob-advanced-processing-unit", amount = electronics_amount }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-productivity-module-4",
-    { type = "item", name = "bob-advanced-processing-unit", amount = electronics_amount }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-pollution-clean-module-4",
-    { type = "item", name = "bob-advanced-processing-unit", amount = electronics_amount }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-pollution-create-module-4",
-    { type = "item", name = "bob-advanced-processing-unit", amount = electronics_amount }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-speed-module-5",
-    { type = "item", name = "bob-advanced-processing-unit", amount = electronics_amount }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-efficiency-module-5",
-    { type = "item", name = "bob-advanced-processing-unit", amount = electronics_amount }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-productivity-module-5",
-    { type = "item", name = "bob-advanced-processing-unit", amount = electronics_amount }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-pollution-clean-module-5",
-    { type = "item", name = "bob-advanced-processing-unit", amount = electronics_amount }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-pollution-create-module-5",
-    { type = "item", name = "bob-advanced-processing-unit", amount = electronics_amount }
-  )
-  if mods["quality"] then
-    bobmods.lib.recipe.remove_ingredient("bob-quality-module-4", "processing-unit")
-    bobmods.lib.recipe.add_ingredient(
-      "bob-quality-module-4",
-      { type = "item", name = "bob-advanced-processing-unit", amount = electronics_amount }
-    )
-    bobmods.lib.recipe.replace_ingredient("bob-quality-module-4", "processing-unit", "bob-advanced-processing-unit")
-    bobmods.lib.recipe.add_ingredient(
-      "bob-quality-module-5",
-      { type = "item", name = "bob-advanced-processing-unit", amount = electronics_amount }
-    )
-  end
-else
-  bobmods.lib.recipe.add_ingredient(
-    "bob-speed-module-4",
-    { type = "item", name = "advanced-circuit", amount = electronics_amount }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-efficiency-module-4",
-    { type = "item", name = "advanced-circuit", amount = electronics_amount }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-productivity-module-4",
-    { type = "item", name = "advanced-circuit", amount = electronics_amount }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-pollution-clean-module-4",
-    { type = "item", name = "advanced-circuit", amount = electronics_amount }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-pollution-create-module-4",
-    { type = "item", name = "advanced-circuit", amount = electronics_amount }
-  )
-  bobmods.lib.recipe.add_ingredient("bob-speed-module-5", { type = "item", name = "processing-unit", amount = 4 })
-  bobmods.lib.recipe.add_ingredient("bob-efficiency-module-5", { type = "item", name = "processing-unit", amount = 4 })
-  bobmods.lib.recipe.add_ingredient(
-    "bob-productivity-module-5",
-    { type = "item", name = "processing-unit", amount = 4 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-pollution-clean-module-5",
-    { type = "item", name = "processing-unit", amount = 4 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-pollution-create-module-5",
-    { type = "item", name = "processing-unit", amount = 4 }
-  )
-  if mods["quality"] then
-    bobmods.lib.recipe.add_ingredient(
-      "bob-quality-module-4",
-      { type = "item", name = "advanced-circuit", amount = electronics_amount }
-    )
-    bobmods.lib.recipe.add_ingredient("bob-quality-module-5", { type = "item", name = "processing-unit", amount = 4 })
+for _, family in ipairs(catalog.families) do
+  local fourth, fifth = family.modules[4], family.modules[5]
+  if advanced then
+    -- Tier 4 replaces its processing units. Tier 5 still consumes all three
+    -- Base circuits in addition to the advanced unit.
+    if api.add_ingredient(fourth, item(advanced.name, catalog.electronics)) then
+      api.remove_ingredient(fourth, "processing-unit", "item")
+    end
+    api.add_ingredient(fifth, item(advanced.name, catalog.electronics))
+  else
+    api.add_ingredient(fourth, item("advanced-circuit", catalog.electronics))
+    api.add_ingredient(fifth, item("processing-unit", 4))
   end
 end
 
-if mods["aai-industry"] then
-  if not mods["bobgreenhouse"] then
-    bobmods.lib.recipe.replace_ingredient("bob-module-circuit-board", "bob-wooden-board", "bob-phenolic-board")
-  end
+if mods["aai-industry"] and not mods["bobgreenhouse"] and data.raw.item["bob-phenolic-board"] then
+  api.replace_ingredient("bob-module-circuit-board", "bob-wooden-board", "bob-phenolic-board")
 end
 
-bobmods.lib.recipe.add_additional_category("bob-module-circuit-board", "electronics-with-fluid")
-bobmods.lib.recipe.add_additional_category("bob-module-processor-board", "electronics-with-fluid")
-bobmods.lib.recipe.add_additional_category("bob-module-processor-board-2", "electronics-with-fluid")
-bobmods.lib.recipe.add_additional_category("bob-module-processor-board-3", "electronics-with-fluid")
-
-for _, recipe_name in pairs({
-  "bob-module-case",
-  "bob-module-contact",
-  "bob-speed-processor",
-  "bob-speed-processor-2",
-  "bob-speed-processor-3",
-  "bob-efficiency-processor",
-  "bob-efficiency-processor-2",
-  "bob-efficiency-processor-3",
-  "bob-productivity-processor",
-  "bob-productivity-processor-2",
-  "bob-productivity-processor-3",
-  "bob-pollution-clean-processor",
-  "bob-pollution-clean-processor-2",
-  "bob-pollution-clean-processor-3",
-  "bob-pollution-create-processor",
-  "bob-pollution-create-processor-2",
-  "bob-pollution-create-processor-3",
-  "bob-efficiency-module-4",
-  "bob-efficiency-module-5",
-  "bob-god-module",
-  "bob-god-module-productivity",
-  "bob-pollution-clean-module-1",
-  "bob-pollution-clean-module-2",
-  "bob-pollution-clean-module-3",
-  "bob-pollution-clean-module-4",
-  "bob-pollution-clean-module-5",
-  "bob-pollution-create-module-1",
-  "bob-pollution-create-module-2",
-  "bob-pollution-create-module-3",
-  "bob-pollution-create-module-4",
-  "bob-pollution-create-module-5",
-  "bob-productivity-module-4",
-  "bob-productivity-module-5",
-  "bob-speed-module-4",
-  "bob-speed-module-5",
-  "efficiency-module",
-  "efficiency-module-2",
-  "efficiency-module-3",
-  "productivity-module",
-  "productivity-module-2",
-  "productivity-module-3",
-  "speed-module",
-  "speed-module-2",
-  "speed-module-3",
-}) do
-  bobmods.lib.recipe.add_additional_category(recipe_name, "electronics")
+local function electronics(name)
+  api.add_additional_category(name, "electronics")
 end
-
-if mods["quality"] then
-  for _, recipe_name in pairs({
-    "bob-god-module-quality",
-    "bob-quality-module-4",
-    "bob-quality-module-5",
-    "bob-quality-processor",
-    "bob-quality-processor-2",
-    "bob-quality-processor-3",
-    "quality-module",
-    "quality-module-2",
-    "quality-module-3",
-  }) do
-    bobmods.lib.recipe.add_additional_category(recipe_name, "electronics")
-  end
+api.add_additional_category("bob-module-circuit-board", "electronics-with-fluid")
+for _, name in ipairs(catalog.boards) do api.add_additional_category(name, "electronics-with-fluid") end
+electronics("bob-module-case")
+electronics("bob-module-contact")
+for _, family in ipairs(catalog.families) do
+  for _, name in ipairs(family.processors) do electronics(name) end
+  for _, name in ipairs(family.modules) do electronics(name) end
 end
+for _, name in ipairs(catalog.merged) do electronics(name) end

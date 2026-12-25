@@ -1,6 +1,6 @@
 local util = require("util")
 
-local make_layered_icon = require("icon")
+local make_layered_icon = require("data.icon")
 
 local function crushing_category()
 	for _, name in pairs({"kr-crushing", "crushing"}) do
@@ -11,25 +11,28 @@ local function crushing_category()
 end
 
 local function make_crane_recipe(recipeName, newName, wide)
-	local scale = 5.5
-	if wide then
-		scale = 16
-	end
+	local scale = wide and 16 or 5.5
 	local recipe = util.table.deepcopy(data.raw["recipe"][recipeName])
 	if recipe.icon or recipe.icons then
 		make_layered_icon(recipe, wide)
 	end
 	recipe.name = newName
+	recipe.localised_name, recipe.localised_description = nil, nil
+	-- The fork prices an unspecified base recipe as one second, not the engine's 0.5 s default.
 	recipe.energy_required = (recipe.energy_required or 1) * scale
 	recipe.results = {{type = "item", name = newName, amount = 1}}
 	recipe.main_product = nil
 	recipe.enabled = false
 	recipe.subgroup = "inserter-cranes"
-	local ingredients = {}
-	for _, v in pairs(recipe.ingredients or {}) do
-		table.insert(ingredients, {type = v.type or "item", name = v.name or v[1], amount = math.ceil((v.amount or v[2]) * scale)})
+	-- The recipe is already a private copy. Keep quality limits, fluidbox
+	-- indices and temperatures rather than rebuilding from just three fields.
+	local ingredients = recipe.ingredients or {}
+	for _, v in ipairs(ingredients) do
+		v.type, v.name = v.type or "item", v.name or v[1]
+		v.amount = math.ceil((v.amount or v[2]) * scale)
+		v[1], v[2] = nil, nil
+		if v.ignored_by_stats then v.ignored_by_stats = math.ceil(v.ignored_by_stats * scale) end
 	end
-	recipe.ingredients = ingredients
 	data:extend({recipe})
 	-- add k2 crushing recipe
 	local category = mods["Krastorio2"] and crushing_category()

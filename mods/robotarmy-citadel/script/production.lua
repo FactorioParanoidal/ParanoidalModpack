@@ -41,6 +41,7 @@ local function swap_remove(list, index, i)
 end
 
 function P.add_unit(c, e)
+  if not forces.owns(c, e) then return end
   local u = c.units
   if u.index[e.unit_number] then return end
   u.list[#u.list + 1] = {e = e, n = e.unit_number}
@@ -59,18 +60,18 @@ function P.unit_count(c)
   return #c.units.list
 end
 
---- Checks `n` droids: forgets destroyed ones (removed by other scripts without a death event) and
---- calls fn(entity) for the others.
+--- Forget destroyed or transferred droids without killing them or counting a loss.
+--- Keep walking the registry even when the garrison needs no recruits.
 function P.sweep_units(c, n, fn)
   local u = c.units
   local i = c.unit_cursor or 1
-  for _ = 1, n do
+  for _ = 1, math.min(n, #u.list) do
     local count = #u.list
     if count == 0 then break end
     if i > count then i = 1 end
     local r = u.list[i]
-    if r.e.valid then
-      fn(r.e)
+    if forces.owns(c, r.e) then
+      if fn then fn(r.e) end
       i = i + 1
     else
       swap_remove(u.list, u.index, i) -- the moved entry is checked next
@@ -82,8 +83,20 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Foundries: array of {e, n, m = chunk key, kind, next} + index.
 ---------------------------------------------------------------------------------------------------
+local function live(c, f)
+  local m = c.modules[f.m]
+  return m and m.built and not m.ruined and forces.key(c, m, f.e)
+end
+
+function P.has_producer(c)
+  for _, f in ipairs(c.foundries) do
+    if live(c, f) then return true end
+  end
+  return false
+end
+
 function P.add_foundry(c, e, module_key, kind)
-  if c.foundry_index[e.unit_number] then return end
+  if not forces.key(c, c.modules[module_key], e) or c.foundry_index[e.unit_number] then return end
   c.foundries[#c.foundries + 1] = {e = e, n = e.unit_number, m = module_key, kind = kind,
     next = game.tick + 60 + U.random_int(c, 600)}
   c.foundry_index[e.unit_number] = #c.foundries
@@ -98,7 +111,7 @@ end
 function P.foundry_count(c)
   local n = 0
   for _, f in pairs(c.foundries) do
-    if f.kind ~= "core" and f.e.valid then n = n + 1 end
+    if f.kind ~= "core" and live(c, f) then n = n + 1 end
   end
   return n
 end
@@ -160,7 +173,7 @@ function P.step(c, cfg, surface)
     if #list == 0 then break end
     if i > #list then i = 1 end
     local f = list[i]
-    if not f.e.valid then
+    if not live(c, f) then
       swap_remove(list, c.foundry_index, i) -- the moved foundry is looked at next
     else
       if f.next <= now and room > 0 then
@@ -171,11 +184,12 @@ function P.step(c, cfg, surface)
     end
   end
   c.foundry_cursor = i
-  -- recycled parts: a free droid from a random foundry
-  while c.salvage >= 1 and room > 0 and #list > 0 do
-    c.salvage = c.salvage - 1
+  -- Bound bonus attempts independently of the bank. A blocked exit keeps the parts for next beat.
+  if #list == 0 then return end
+  for _ = 1, math.min(PER_BEAT, math.floor(c.salvage), room) do
     local f = list[U.random_int(c, #list)]
-    if f.e.valid and make(c, f, surface) then room = room - 1 end
+    if not live(c, f) or not make(c, f, surface) then break end
+    c.salvage = c.salvage - 1
   end
 end
 

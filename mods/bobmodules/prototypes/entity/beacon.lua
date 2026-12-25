@@ -6,14 +6,17 @@ local module_slots_to_base_image_map = {
   [6] = 3,
 }
 
-for _, name in pairs(beacons) do
+local base_graphics = require("__base__/prototypes/entity/beacon-animations")
+for _, name in ipairs(beacons) do
   ---@type data.BeaconPrototype
   local beacon = data.raw["beacon"][name]
 
   -- Fallback to the basic beacon if not a supported count of module slots.
   local image_index = module_slots_to_base_image_map[beacon.module_slots] or 1
 
-  beacon.graphics_set = require("__base__/prototypes/entity/beacon-animations")
+  -- require returns a shared table. Each body and its module layout are
+  -- replaced independently here and by Reskins later in the data stage.
+  beacon.graphics_set = table.deepcopy(base_graphics)
   beacon.graphics_set.animation_list = {
     {
       render_layer = "floor-mechanics",
@@ -21,7 +24,8 @@ for _, name in pairs(beacons) do
       animation = {
         layers = {
           {
-            filename = "__bobmodules__/graphics/entity/beacon/beacon-" .. image_index .. "-bottom.png",
+            filename = image_index == 1 and "__base__/graphics/entity/beacon/beacon-bottom.png"
+              or "__bobmodules__/graphics/entity/beacon/beacon-" .. image_index .. "-bottom.png",
             width = 212,
             height = 192,
             scale = 0.5,
@@ -42,7 +46,8 @@ for _, name in pairs(beacons) do
       render_layer = "object",
       always_draw = true,
       animation = {
-        filename = "__bobmodules__/graphics/entity/beacon/beacon-" .. image_index .. "-top.png",
+        filename = image_index == 1 and "__base__/graphics/entity/beacon/beacon-top.png"
+          or "__bobmodules__/graphics/entity/beacon/beacon-" .. image_index .. "-top.png",
         width = 96,
         height = 140,
         scale = 0.5,
@@ -70,32 +75,14 @@ for _, name in pairs(beacons) do
     },
   }
 
-  if beacon.module_slots == 4 then
+  if image_index ~= 1 then
     table.insert(beacon.graphics_set.animation_list, {
       render_layer = "transport-belt-circuit-connector", -- Above modules, below lights
       always_draw = true,
       animation = {
         layers = {
           {
-            filename = "__bobmodules__/graphics/entity/beacon/beacon-2-bottom-slot-overlay.png",
-            width = 212,
-            height = 192,
-            scale = 0.5,
-            shift = util.by_pixel(0.5, 1),
-          },
-        },
-      },
-    })
-  end
-
-  if beacon.module_slots == 6 then
-    table.insert(beacon.graphics_set.animation_list, {
-      render_layer = "transport-belt-circuit-connector", -- Above modules, below lights
-      always_draw = true,
-      animation = {
-        layers = {
-          {
-            filename = "__bobmodules__/graphics/entity/beacon/beacon-3-bottom-slot-overlay.png",
+            filename = "__bobmodules__/graphics/entity/beacon/beacon-" .. image_index .. "-bottom-slot-overlay.png",
             width = 212,
             height = 192,
             scale = 0.5,

@@ -1,7 +1,6 @@
 local pic = function(name, number, width, height)
   return {
     filename = "__Paranoidal-Alien-biomes__/graphics/decorative/"..name.."/"..name.."-"..number..".png",
-    priority = base_decorative_sprite_priority,
     width = width,
     height = height,
     scale = 0.5
@@ -58,7 +57,7 @@ if table_size(tile_restriction) > 0 then
         --     water_max_range = 0.6,
         --   }
         -- },
-        tile_restriction = alien_biomes.list_tiles(alien_biomes.require_tag(alien_biomes.all_tiles(), {"snow"})) -- not ice
+        tile_restriction = tile_restriction
       },
       pictures =
       {
@@ -118,7 +117,7 @@ if table_size(tile_restriction) > 0 then
         --     water_max_range = 0.6,
         --   }
         -- },
-        tile_restriction = alien_biomes.list_tiles(alien_biomes.require_tag(alien_biomes.all_tiles(), {"snow"})) -- not ice
+        tile_restriction = table.deepcopy(tile_restriction)
       },
       pictures =
       {

@@ -1,6 +1,28 @@
 ---------------------------------------------------------------------------------------------------
+Version: 9.0.0
+Date: 23. 11. 2026
+  Changes:
+    - Removed an unused checkbox graphic definition, two obsolete checkbox sheets, the old fast inserter technology image and superseded style comments.
+    - Removed two unused drop-position helpers. Grid editing, offsets and the remote interface are unchanged.
+    - Keep a provider's first long-inserter technology when registering the second. Give each technology its own list of effects.
+    - Separate vector conversion, research limits, placement actions and editors. Keep preset and remote grid indices, including the outer ring.
+    - Remove migrations for saves from before the Factorio 2.1 port.
+    - Paranoidal: blueprint overlays validate the exact reported inserter or inserter ghost on the next tick without touching unrelated neighbours. Grandfathered positions are preserved.
+  Bugfixes:
+    - Keep all open inserter editors in sync after settings paste, blueprint overlays and another player's edits. Reuse the existing open-session check, update changed selections in place and preserve the floating window position when the available rings change.
+    - Paranoidal: editor sessions close with either window type and ignore foreign GUI events. Stale or replaced editors are not refreshed after position notifications.
+    - Rebuild open controls on team or research changes, recheck permissions and apply placement limits before notifying listeners. Respect slim ghost dimensions and keep the shared mod-gui frame.
+    - Paranoidal: editing respects non-adjustable prototypes and applies the blacklist to the actual ghost prototype. Locked range and offset shortcuts no longer write positions.
+  Optimizations:
+    - Generate both grids from the remote position tables and draw the selected states directly. Coalesce same-tick overlays per unit and release newly registered grandfathered IDs on destruction.
+    - Paranoidal: removed blueprint cursor parsing and area searches for new overlays. Saved area requests and work queued by synchronous listeners are still processed.
+    - Paranoidal: the background sweep runs only on even ticks, with a short path for ordinary cardinal 1x1 layouts. It still detects direct script changes to tracked inserters.
+    - Paranoidal: reach checks run only while an editor is active, grid updates touch only the previous and current selection, and ordinary placement without a preset skips the cursor query.
+---------------------------------------------------------------------------------------------------
 Version: 2.0.3
 Date: 15. 01. 2026
+  Locale:
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
   Changes:
     - Updated Korean locale #506
     - Paranoidal: position grid supports inserters larger than 1x1 (nco-InserterCranes 2x2 and 6x2)
@@ -9,6 +31,7 @@ Date: 15. 01. 2026
     - Paranoidal: inserter positions are also re-checked after blueprint placement and by a light background pass (1 inserter every 2 ticks, stops once all inserter technologies are researched); already built inserters keep their positions
     - Paranoidal: Inserter length 1-2, Inserter offset and Full inserter 1-2 show in their result an effect with the technology icon and a short text of what they unlock (en, ru)
   Bugfixes:
+    - Paranoidal: do not create the excluded Bob's Inserters toolbar button when GUI Unifier is loaded; standalone behaviour and saved settings are unchanged.
     - Paranoidal: fixed a crash in on_tick (control.lua:853, field 'grand') on saves that already had the position check data from an earlier build
   Optimizations:
     - Paranoidal: the per-tick enforcement handler is unloaded while its sweep and blueprint queue are empty and restored on load or new work; GUI reach checks use a separate 20-tick handler

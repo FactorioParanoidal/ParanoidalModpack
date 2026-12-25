@@ -1,6 +1,7 @@
 -- Beta 8 normal: фиксированные урожаи, цена фермы, большой сад и две альтернативы сырья.
 -- Категории, продуктивность, оформление и характеристики машин остаются 2.0.
 if not mods["Bio_Industries_2"] then return end
+local bill = require("tweaks.recipe.fixed-bill")
 local yields = {
 	{ seed = 40, seedling = 40, wood = 40, pulp = 80 },
 	{ seed = 50, seedling = 60, wood = 75, pulp = 150 },
@@ -9,17 +10,16 @@ local yields = {
 }
 for tier, amounts in ipairs(yields) do
 	for _, kind in ipairs({ "seed", "seedling", "logs" }) do
-		local recipe = data.raw.recipe["bi-" .. kind .. "-" .. tier]
-		if recipe then
-			if kind == "logs" then
-				recipe.results = {
-					{ type = "item", name = "wood", amount = amounts.wood },
-					{ type = "item", name = "bi-woodpulp", amount = amounts.pulp },
-				}
-			else
-				recipe.results = { { type = "item", name = kind == "seed" and "bi-seed" or "seedling", amount = amounts[kind] } }
-			end
+		local results
+		if kind == "logs" then
+			results = {
+				{ type = "item", name = "wood", amount = amounts.wood },
+				{ type = "item", name = "bi-woodpulp", amount = amounts.pulp },
+			}
+		else
+			results = { { type = "item", name = kind == "seed" and "bi-seed" or "seedling", amount = amounts[kind] } }
 		end
+		bill.apply("bi-" .. kind .. "-" .. tier, {results = results})
 	end
 end
 local ingredients = {
@@ -49,9 +49,8 @@ local ingredients = {
 	},
 }
 for name, list in pairs(ingredients) do
-	local recipe = data.raw.recipe[name]
-	if recipe then recipe.ingredients = list end
-end
-if data.raw.recipe["bi-press-wood"] then
-	data.raw.recipe["bi-press-wood"].results = { { type = "item", name = "bob-wooden-board", amount = 2 } }
+	bill.apply(name, {
+		ingredients = list,
+		results = name == "bi-press-wood" and { { type = "item", name = "bob-wooden-board", amount = 2 } } or nil,
+	})
 end

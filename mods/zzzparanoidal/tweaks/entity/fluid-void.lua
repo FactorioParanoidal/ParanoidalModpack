@@ -1,66 +1,26 @@
--- добавление жидкостям возможность быть отправленными на слив через отстойник
--- пример из mods\angelsrefining...\prototypes\refining-generate.lua
-
-angelsmods.functions.make_void("angels-liquid-coolant-used", "water")
-angelsmods.functions.make_void("liquid-phosphoric-acid", "water")
-angelsmods.functions.make_void("liquid-mercury", "water")
-angelsmods.functions.make_void("angels-liquid-pulping-liquor", "water")
-angelsmods.functions.make_void("angels-liquid-brown-liquor", "water")
-angelsmods.functions.make_void("angels-liquid-black-liquor", "water")
-angelsmods.functions.make_void("angels-liquid-white-liquor", "water")
-angelsmods.functions.make_void("angels-liquid-cellulose-acetate-mixture", "water")
-angelsmods.functions.make_void("angels-liquid-fermentation-raw", "water")
-angelsmods.functions.make_void("angels-liquid-nutrient-pulp", "water")
-angelsmods.functions.make_void("liquid-lactic-acid", "water")
-angelsmods.functions.make_void("angels-liquid-acetic-acid", "water")
-angelsmods.functions.make_void("angels-liquid-propionic-acid", "water")
-angelsmods.functions.make_void("angels-liquid-hydrochloric-acid", "water")
-angelsmods.functions.make_void("angels-liquid-acetic-anhydride", "water")
-angelsmods.functions.make_void("angels-liquid-raw-vegetable-oil", "water")
-angelsmods.functions.make_void("angels-liquid-vegetable-oil", "water")
-angelsmods.functions.make_void("thorium-solution", "water")
-angelsmods.functions.make_void("angels-alien-goo", "water")
-angelsmods.functions.make_void("angels-ore8-sludge", "water")
-angelsmods.functions.make_void("angels-ore8-anode-sludge", "water")
-angelsmods.functions.make_void("angels-ore8-solution", "water")
-angelsmods.functions.make_void("angels-ore8-slime", "water")
-angelsmods.functions.make_void("angels-ore9-sludge", "water")
-angelsmods.functions.make_void("angels-ore9-anode-sludge", "water")
-angelsmods.functions.make_void("angels-ore9-solution", "water")
-angelsmods.functions.make_void("angels-ore9-slime", "water")
-angelsmods.functions.make_void("angels-liquid-cupric-chloride-solution", "water")
-angelsmods.functions.make_void("angels-liquid-ferric-chloride-solution", "water")
-angelsmods.functions.make_void("bob-ammoniated-brine", "water")
-angelsmods.functions.make_void("bob-brine", "water")
-angelsmods.functions.make_void("gas-hydrogen-peroxide", "water")
-angelsmods.functions.make_void("bob-heavy-water", "water")
-angelsmods.functions.make_void("bob-pure-water", "water")
-angelsmods.functions.make_void("bi-biomass", "water")
-angelsmods.functions.make_void("bob-tungstic-acid", "water")
-angelsmods.functions.make_void("angels-liquid-fish-atmosphere", "water")
-angelsmods.functions.make_void("angels-liquid-polluted-fish-atmosphere", "water")
-angelsmods.functions.make_void("crystal-matrix", "water")
-angelsmods.functions.make_void("sulfuric-acid", "water")
-angelsmods.functions.make_void("angels-liquid-hexachloroplatinic-acid", "water")
-angelsmods.functions.make_void("angels-liquid-titanium-tetrachloride", "water")
-angelsmods.functions.make_void("angels-liquid-trichlorosilane", "water")
-angelsmods.functions.make_void("angels-liquid-tungstic-acid", "water")
-angelsmods.functions.make_void("angels-liquid-raw-fish-oil", "water")
-angelsmods.functions.make_void("angels-liquid-fish-oil", "water")
-angelsmods.functions.make_void("bob-liquid-fuel", "water")
-angelsmods.functions.make_void("angels-liquid-mineral-oil", "water")
-angelsmods.functions.make_void("lubricant", "water")
-angelsmods.functions.make_void("angels-liquid-hexafluorosilicic-acid", "water")
-angelsmods.functions.make_void("angels-liquid-hydrofluoric-acid", "water")
-angelsmods.functions.make_void("bob-alien-acid", "water")
-angelsmods.functions.make_void("bob-alien-explosive", "water")
-angelsmods.functions.make_void("bob-alien-poison", "water")
-angelsmods.functions.make_void("bob-alien-fire", "water")
-angelsmods.functions.make_void("perchloric-acid", "water")
-angelsmods.functions.make_void("angels-liquid-water-semiheavy-1", "water")
-angelsmods.functions.make_void("angels-liquid-water-semiheavy-2", "water")
-angelsmods.functions.make_void("angels-liquid-water-semiheavy-3", "water")
-angelsmods.functions.make_void("angels-liquid-water-heavy", "water")
-angelsmods.functions.make_void("liquid-tetraethyllead", "water")
-angelsmods.functions.make_void("bob-sulfuric-nitric-acid", "water")
-
+-- Дополнительные жидкости для слива через отстойник.
+local fluids = {
+  "angels-liquid-coolant-used", "liquid-phosphoric-acid", "liquid-mercury", "angels-liquid-pulping-liquor",
+  "angels-liquid-brown-liquor", "angels-liquid-black-liquor", "angels-liquid-white-liquor",
+  "angels-liquid-cellulose-acetate-mixture", "angels-liquid-fermentation-raw", "angels-liquid-nutrient-pulp",
+  "liquid-lactic-acid", "angels-liquid-acetic-acid", "angels-liquid-propionic-acid", "angels-liquid-hydrochloric-acid",
+  "angels-liquid-acetic-anhydride", "angels-liquid-raw-vegetable-oil", "angels-liquid-vegetable-oil", "thorium-solution",
+  "angels-alien-goo",
+}
+for ore = 8, 9 do
+  for _, suffix in ipairs({"sludge", "anode-sludge", "solution", "slime"}) do
+    fluids[#fluids + 1] = "angels-ore" .. ore .. "-" .. suffix
+  end
+end
+for _, name in ipairs({
+  "angels-liquid-cupric-chloride-solution", "angels-liquid-ferric-chloride-solution", "bob-ammoniated-brine", "bob-brine",
+  "gas-hydrogen-peroxide", "bob-heavy-water", "bob-pure-water", "bi-biomass", "bob-tungstic-acid",
+  "angels-liquid-fish-atmosphere", "angels-liquid-polluted-fish-atmosphere", "crystal-matrix", "sulfuric-acid",
+  "angels-liquid-hexachloroplatinic-acid", "angels-liquid-titanium-tetrachloride", "angels-liquid-trichlorosilane",
+  "angels-liquid-tungstic-acid", "angels-liquid-raw-fish-oil", "angels-liquid-fish-oil", "bob-liquid-fuel",
+  "angels-liquid-mineral-oil", "lubricant", "angels-liquid-hexafluorosilicic-acid", "angels-liquid-hydrofluoric-acid",
+  "bob-alien-acid", "bob-alien-explosive", "bob-alien-poison", "bob-alien-fire", "perchloric-acid",
+  "angels-liquid-water-semiheavy-1", "angels-liquid-water-semiheavy-2", "angels-liquid-water-semiheavy-3",
+  "angels-liquid-water-heavy", "liquid-tetraethyllead", "bob-sulfuric-nitric-acid",
+}) do fluids[#fluids + 1] = name end
+angelsmods.functions.make_void_batch("water", fluids)

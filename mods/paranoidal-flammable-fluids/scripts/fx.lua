@@ -6,8 +6,12 @@ local C = require("scripts.config")
 local M = {}
 FO.fx = M
 
-local HAZARD_TYPES = { "storage-tank" }
-for entity_type in pairs(C.CONTAINER_INVENTORIES) do HAZARD_TYPES[#HAZARD_TYPES + 1] = entity_type end
+local AMMO_TYPES, HAZARD_TYPES = {}, { "storage-tank" }
+for entity_type in pairs(C.CONTAINER_INVENTORIES) do
+  AMMO_TYPES[#AMMO_TYPES + 1] = entity_type
+  HAZARD_TYPES[#HAZARD_TYPES + 1] = entity_type
+end
+table.sort(AMMO_TYPES)
 table.sort(HAZARD_TYPES)
 
 local TIERS = {
@@ -73,6 +77,15 @@ function M.fire_ring(surface, position, inner, outer, count, name)
   end
 end
 
+-- Dousing reaches the edge of a large store, unlike the centre-based blast falloff.
+function M.in_reach(entity, surface_index, position, radius)
+  if not entity.valid or entity.surface_index ~= surface_index then return false end
+  local p = entity.position
+  local dx, dy = p.x - position.x, p.y - position.y
+  local reach = radius + entity.get_radius()
+  return dx * dx + dy * dy <= reach * reach
+end
+
 ---Linear-falloff damage in a circle; entities without health are not even fetched.
 function M.damage_area(surface, position, radius, damage, force, damage_type, exclude)
   if radius <= 0 or damage <= 0 then return end
@@ -81,11 +94,13 @@ function M.damage_area(surface, position, radius, damage, force, damage_type, ex
     position = position, radius = radius, type = C.NO_HEALTH_TYPES, invert = true,
   }
   for _, nearby in pairs(found) do
-    if nearby.valid and nearby ~= exclude and nearby.health then
+    -- Earlier damage can synchronously transfer a later target to another surface.
+    if nearby.valid and nearby ~= exclude and nearby.surface == surface and nearby.health then
       local npos = nearby.position
       local dx, dy = npos.x - px, npos.y - py
       local amount = damage * (1 - math.sqrt(dx * dx + dy * dy) / radius)
       if amount > 0 then
+        if type(force) ~= "string" and not force.valid then force = "neutral" end
         nearby.damage(amount, force, damage_type)
       end
     end
@@ -95,11 +110,13 @@ end
 ---Tanks catch fire and ammunition starts cooking off near a fire or explosion.
 ---ammo_only: burning tanks heat ammunition, not the neighbouring tanks.
 function M.scan_hazards(surface, position, radius, exclude, ammo_only)
-  local found = surface.find_entities_filtered { position = position, radius = radius, type = HAZARD_TYPES }
+  local found = surface.find_entities_filtered {
+    position = position, radius = radius, type = ammo_only and AMMO_TYPES or HAZARD_TYPES,
+  }
   for _, entity in pairs(found) do
-    if entity.valid and entity ~= exclude then
-      if entity.type == "storage-tank" then
-        if not ammo_only then FO.tanks.ignite(entity, { "flo-cause.heat" }) end
+    if entity.valid and entity ~= exclude and entity.surface == surface then
+      if not ammo_only and entity.type == "storage-tank" then
+        FO.tanks.ignite(entity, { "flo-cause.heat" })
       else
         FO.cook.start(entity)
       end

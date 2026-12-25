@@ -1,4 +1,5 @@
 local create_sprite = require('scripts.sprite_generation')
+local initial_merge, initial_copy = util.merge, table.deepcopy
 
 --- @param chest_name string
 --- @param width number
@@ -56,6 +57,18 @@ local function get_circuit_connector(chest_name, width, height)
 	)
 end
 
+-- create_sprite allocates the list, each layer and its shift. Add-ons can
+-- supply shared tables (notably tint); let core copy those as one graph.
+local function owns_layer_values(layers)
+	for _, layer in ipairs(layers) do
+		for key, value in pairs(layer) do
+			if key ~= 'shift' and type(value) == 'table' then return false end
+		end
+		if type(layer.shift[1]) ~= 'number' or type(layer.shift[2]) ~= 'number' then return false end
+	end
+	return true
+end
+
 --- @alias entity_data
 --- | { chest_name: string, override_prototype_properties?: table }
 
@@ -106,7 +119,8 @@ local function create_entity(entity_data, loc_name, subgroup, width, height, seg
 
 	table.insert(data.raw['selection-tool'][MergingChests.merge_selection_tool_name].alt_select.entity_filters, merged_chest_name)
 
-	return util.merge({
+	local merge = util.merge
+	local parts = {
 		type_specific_properties,
 		{
 			name = merged_chest_name,
@@ -125,9 +139,10 @@ local function create_entity(entity_data, loc_name, subgroup, width, height, seg
 			-- Paranoidal: keep the protection, impact sound and damage effects of the chest that is merged
 			corpse = base_chest.corpse or 'medium-remnants',
 			dying_explosion = base_chest.dying_explosion or 'medium-explosion',
-			resistances = base_chest.resistances and util.table.deepcopy(base_chest.resistances),
+			-- util.merge already deep-copies these fields independently for each shape.
+			resistances = base_chest.resistances,
 			impact_category = base_chest.impact_category or 'metal',
-			damaged_trigger_effect = base_chest.damaged_trigger_effect and util.table.deepcopy(base_chest.damaged_trigger_effect),
+			damaged_trigger_effect = base_chest.damaged_trigger_effect,
 			collision_box = { { -width / 2 + 0.15, -height / 2 + 0.15 }, { width / 2 - 0.15, height / 2 - 0.15 } },
 			selection_box = { { -width / 2, -height / 2 }, { width / 2, height / 2 } },
 			subgroup = subgroup,
@@ -139,8 +154,21 @@ local function create_entity(entity_data, loc_name, subgroup, width, height, seg
 		settings.startup[MergingChests.setting_names.enable_upgrading_merged_chests].value and {
 			fast_replaceable_group = 'merged-container',
 		} or {},
-		entity_data.override_prototype_properties or {}
-	})
+		entity_data.override_prototype_properties
+	}
+	local overrides = parts[4]
+	parts[4] = overrides or {}
+
+	-- Keep picture in its original merge position. A robot door, an override
+	-- or a replaced helper still takes the full recursive merge path.
+	local picture = type_specific_properties.picture
+	if picture and not overrides and merge == initial_merge and table.deepcopy == initial_copy and owns_layer_values(sprite) then
+		picture.layers = nil
+		local result = merge(parts)
+		result.picture.layers = sprite
+		return result
+	end
+	return merge(parts)
 end
 
 --- @param entity_data entity_data
@@ -220,9 +248,8 @@ local setting_value_to_enabled_flags = {
 --- @param segments_data segments_data
 function MergingChests.create_mergeable_chest(entity_data, segments_data)
     local setting = settings.startup[MergingChests.chest_specific_setting_name(MergingChests.setting_names.mergeable_chest, entity_data.chest_name)]
-    local enable_chest, enable_warehouse, enable_trashdump = table.unpack(
-        setting_value_to_enabled_flags[setting and setting.value or 'none']
-    )
+    local modes = setting and setting_value_to_enabled_flags[setting.value]
+    local enable_chest, enable_warehouse, enable_trashdump = table.unpack(modes or setting_value_to_enabled_flags.none)
 
 	if setting and MergingChests.is_mod_active(MergingChests.all_types_mod_name) then
 		enable_chest = true
@@ -242,7 +269,11 @@ function MergingChests.create_mergeable_chest(entity_data, segments_data)
 		end
 	end
 
-	for width = 2, math.min(mod_settings.max_width, mod_settings.max_area) do
+	local make_rectangles = (enable_warehouse and segments_data.warehouse_segments)
+		or (enable_trashdump and segments_data.trashdump_segments)
+	local max_width = (make_rectangles or (enable_chest and segments_data.wide_segments))
+		and math.min(mod_settings.max_width, mod_settings.max_area) or 1
+	for width = 2, max_width do
 		if enable_chest and segments_data.wide_segments then
 			if MergingChests.is_size_allowed(width, 1, entity_data.chest_name) then
 				data:extend({ create_wide_chest_entity(entity_data, segments_data.wide_segments, width) })
@@ -250,7 +281,9 @@ function MergingChests.create_mergeable_chest(entity_data, segments_data)
 			end
 		end
 
-		for height = 2, math.min(mod_settings.max_height, mod_settings.max_area) do
+		-- Larger heights at this width cannot pass the area check, even with a wildcard whitelist.
+		local max_height = make_rectangles and math.min(mod_settings.max_height, math.floor(mod_settings.max_area / width)) or 1
+		for height = 2, max_height do
 			if MergingChests.is_size_allowed(width, height, entity_data.chest_name) then
 				if enable_trashdump and width > mod_settings.warehouse_threshold and height > mod_settings.warehouse_threshold and segments_data.trashdump_segments then
 					data:extend({ create_trashdump_entity(entity_data, segments_data.trashdump_segments, width, height) })
@@ -263,10 +296,11 @@ function MergingChests.create_mergeable_chest(entity_data, segments_data)
 		end
 	end
 
-	if enable_chest or enable_warehouse or enable_trashdump then
+	if max_area > 0 then
 		table.insert(data.raw['selection-tool'][MergingChests.merge_selection_tool_name].select.entity_filters, entity_data.chest_name)
-		-- No generated variants means no minimum, not an invalid zero-sized constraint.
-		if max_area > 0 then
+		-- Standalone chests use their own inventory settings and leave item stack sizes alone.
+		-- The pack provider consumes this area constraint in its later stack-size pass.
+		if mods["paranoidal-stack-sizes"] then
 			require("__paranoidal-stack-sizes__/requests").minimum("item", entity_data.chest_name, max_area, "wide-chests-area")
 		end
 	end
@@ -282,6 +316,10 @@ function MergingChests.set_next_upgrade_of(type, chest_name, next_upgrade)
 			local name, width, height = MergingChests.get_merged_chest_info(prototype.name)
 			if name == chest_name and width and height then
 				local merged_upgrade_name = MergingChests.get_merged_chest_name(next_upgrade, width, height)
+				-- A warehouse-only material can still generate large rectangles above the dump threshold.
+				if width > 1 and height > 1 and not data.raw[type][merged_upgrade_name] then
+					merged_upgrade_name = MergingChests.get_warehouse_name(next_upgrade, width, height)
+				end
 				if data.raw[type][merged_upgrade_name] then
 					prototype.next_upgrade = merged_upgrade_name
 				end

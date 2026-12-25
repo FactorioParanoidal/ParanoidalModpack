@@ -23,6 +23,7 @@ local function lamp_count(recipe)
 end
 
 -- Upgrade recipe "source pole + iron sticks + steel -> target pole", sorted and unlocked with the target's own recipe.
+local upgrades, by_recipe = {}, {}
 local function add_upgrade(name, source_name, target_name, order, extra_ingredients)
     local source = data.raw.item[source_name]
     local target = data.raw.item[target_name]
@@ -55,6 +56,8 @@ local function add_upgrade(name, source_name, target_name, order, extra_ingredie
         enabled = ordinary.enabled == true,
         energy_required = ordinary.energy_required or 0.5,
         allow_productivity = false,
+        allow_intermediates = false, -- Require a ready source pole without affecting its ordinary consumers.
+        allow_as_intermediate = false, -- Required by the engine when allow_intermediates is false.
         subgroup = source.subgroup,
         order = order,
         icons = icons,
@@ -62,15 +65,9 @@ local function add_upgrade(name, source_name, target_name, order, extra_ingredie
         results = {{type = "item", name = target_name, amount = 1}},
     }})
 
-    -- Follow the target recipe's final unlock after all technology overrides.
-    for _, technology in pairs(data.raw.technology) do
-        for _, effect in ipairs(technology.effects or {}) do
-            if effect.type == "unlock-recipe" and effect.recipe == ordinary.name then
-                technology.effects[#technology.effects + 1] = {type = "unlock-recipe", recipe = name}
-                break
-            end
-        end
-    end
+    local upgrade = {name = name, owners = {}}
+    upgrades[#upgrades + 1] = upgrade
+    by_recipe[ordinary.name] = upgrade
 end
 
 add_upgrade("small-iron-electric-pole-to-medium-electric-pole",
@@ -82,3 +79,24 @@ local extra_lamps = lamp_count(data.raw.recipe["lighted-medium-electric-pole"])
 add_upgrade("lighted-small-iron-electric-pole-to-lighted-medium-electric-pole",
     "lighted-small-iron-electric-pole", "lighted-medium-electric-pole", "04",
     extra_lamps > 0 and {{type = "item", name = "small-lamp", amount = extra_lamps}} or nil)
+
+-- Discover both targets at this exact phase. Append once per technology, in
+-- upgrade order (not effect order), even when several owners share a list.
+if #upgrades == 0 then return end
+for _, technology in pairs(data.raw.technology) do
+    local effects = technology.effects
+    if effects then
+        for _, effect in ipairs(effects) do
+            local upgrade = effect.type == "unlock-recipe" and by_recipe[effect.recipe]
+            if upgrade and upgrade.last ~= technology then
+                upgrade.owners[#upgrade.owners + 1] = effects
+                upgrade.last = technology
+            end
+        end
+    end
+end
+for _, upgrade in ipairs(upgrades) do
+    for _, effects in ipairs(upgrade.owners) do
+        effects[#effects + 1] = {type = "unlock-recipe", recipe = upgrade.name}
+    end
+end

@@ -1,14 +1,28 @@
 -- path
 local modpath    = "__Vibrant_paint__/"
-local icons_path = modpath .. "graphics/icons/"
+
+-- Every scan is consumed immediately. Reuse only the list of references, never the layers themselves.
+local anim_layers = {}
+local scans, layer_lists = 0, 0
+local processed = {}
 
 local function apply_function_to_layers(table_of_layers, function_name, extra_parameter)
-	-- start from last layer, to first layer
-	-- if runtime tint, duplicate it
-	for _, layers in pairs(table_of_layers) do
-		for i = #layers, 1, -1 do
-			function_name(layers[i], layers, i, extra_parameter)
+	-- The explicit turret path and the graphics_set walk can reach the same
+	-- list. Never saturate the copies just added by another visit. Redirecting
+	-- filenames later is a different operation on that same list.
+	local passes = processed[function_name] or {}
+	processed[function_name] = passes
+	local parameter = extra_parameter or 1
+	local seen = passes[parameter] or {}
+	passes[parameter] = seen
+	for key, layers in pairs(table_of_layers) do
+		if not seen[layers] then
+			seen[layers] = true
+			for i = #layers, 1, -1 do
+				function_name(layers[i], layers, i, extra_parameter)
+			end
 		end
+		table_of_layers[key] = nil
 	end
 end
 
@@ -23,8 +37,6 @@ end
 
 -- Find a prototype's animation layers, returns a table of "layers" tables
 local function find_animation_layers(prototype)
-	local anim_layers = {}
-
 	-- As a backup, will use prototype itself as anim table
 	local anim_table = prototype
 
@@ -447,7 +459,8 @@ local function find_animation_layers(prototype)
 		end
 	end
 	
-	log(modpath .. "found " .. #anim_layers .. " in " .. prototype.name)
+	scans = scans + 1
+	layer_lists = layer_lists + #anim_layers
 	return anim_layers
 end
 
@@ -474,10 +487,10 @@ for _, data_type in ipairs({
 	"corpse"
 }) do
 	for _, prototype in pairs(data.raw[data_type]) do
-		if string.match(prototype.name, "%-warden") then
+		if string.find(prototype.name, "-warden", 1, true) then
 			-- Warden mask needs even more painting
 			apply_function_to_layers(find_animation_layers(prototype), duplicate_mask_layer, 4)
-		elseif string.match(prototype.type, "cargo%-wagon") then
+		elseif string.find(prototype.type, "cargo-wagon", 1, true) then
 			-- If you paint a cargo wagon pictures twice,
 			-- weird things happen with the doors on top when it's vertical
 			apply_function_to_layers(find_animation_layers(prototype), duplicate_mask_layer, 1)
@@ -527,35 +540,12 @@ local function replace_layer_filename(layer, parent, index, string_match)
 	end
 end
 
-local function darken(layers)
-	local darken_alpha = 0.5
-	-- duplicate mask with additive to achieve greater saturation
-	local darken_layer = table.deepcopy(layers[1])
-	darken_layer.tint = { 0, 0, 0, darken_alpha }
-	if darken_layer.hr_version then
-		darken_layer.hr_version.tint = { 0, 0, 0, darken_alpha }
-	end
-	table.insert(layers, 2, darken_layer)
-
-	-- Hood-mounted turret
-	for i, layer in pairs(layers) do
-		if layer.filename and string.match(layer.filename, "turret") then
-			darken_layer = table.deepcopy(layer)
-			darken_layer.tint = { 0, 0, 0, darken_alpha }
-			if darken_layer.hr_version then
-				darken_layer.hr_version.tint = { 0, 0, 0, darken_alpha }
-			end
-			table.insert(layers, i + 1, darken_layer)
-		end
-	end
-end
-
 for _, data_type in ipairs({
 	"car",
 	"spider-vehicle"
 }) do
 	for _, vehicle in pairs(data.raw[data_type]) do
-		if string.match(vehicle.name, "%-warden") then
+		if string.find(vehicle.name, "-warden", 1, true) then
 			local warden_path = modpath .. "graphics/entity/warden/warden-glow-mask-"
 			local vehicle_tint = { 0.6, 0.6, 0.6, 1 }
 			local turret_tint = { 0.5, 0.65, 0.7, 1 }
@@ -622,43 +612,5 @@ for _, data_type in ipairs({
 	end
 end
 
---[[
--------------------------
---    INVENTORY ICONS
--------------------------
--- Spidertron remote inventory item
-data.raw["spidertron-remote"]["spidertron-remote"].icon = icons_path .. "spidertron-remote.png"
+log(modpath .. "scanned " .. scans .. " animation sources, found " .. layer_lists .. " layer lists")
 
--- Both Spidertron remote AND Spidertron Patrols remote
-for _, remote in pairs(data.raw["spidertron-remote"]) do
-	-- Double the indicator mask for darker blacks and more saturation
-	remote.icon_color_indicator_mask = nil
-	remote.icon_color_indicator_masks = {
-		{
-			icon_color_indicator_mask = icons_path .. "spidertron-remote-mask.png",
-			icon_size = 64
-		},
-		{
-			icon_color_indicator_mask = icons_path .. "spidertron-remote-mask.png",
-			icon_size = 64
-		}
-	}
-end
-
-
--- Spidertron technology
-local spidertron_tech = data.raw["technology"]["spidertron"]
-spidertron_tech.icon = icons_path .. "technology.png"
-
--- INVENTORY ICONS: Saturate & achieve darker blacks
-for _, item in pairs(data.raw["item-with-entity-data"]) do
-	if item.icon_tintable_mask then -- the item has tint
-		-- double the color mask
-		item.icon_tintable_masks = {
-			{ icon_tintable_mask = item.icon_tintable_mask, icon_size = 64 },
-			{ icon_tintable_mask = item.icon_tintable_mask, icon_size = 64 }
-		}
-	end
-	item.icon_tintable_mask = nil -- get rid of the singular icon
-end
-]]--

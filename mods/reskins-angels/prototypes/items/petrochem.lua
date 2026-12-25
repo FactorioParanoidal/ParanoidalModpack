@@ -34,8 +34,11 @@ local intermediates = {
 
 if mods["reskins-bobs"] then
 	intermediates["bob-resin-wood"] = { type = "recipe", mod = "bobs", group = "plates", subgroup = "items", image = "bob-resin", icon_extras = reskins.angels.num_tier(1, inputs.group) }
-	intermediates["angels-solid-resin"] = { type = "recipe", mod = "bobs", group = "plates", subgroup = "items", image = "bob-resin" }
+	-- The item and recipe share a name; a single map entry cannot address both types.
 	intermediates["angels-solid-resin"] = { type = "item", mod = "bobs", group = "plates", subgroup = "items", image = "bob-resin" }
+	reskins.internal.create_icons_from_list({
+		["angels-solid-resin"] = { type = "recipe", mod = "bobs", group = "plates", subgroup = "items", image = "bob-resin" },
+	}, inputs)
 end
 
 if not data.raw.recipe["bob-rubber"] then
@@ -49,8 +52,8 @@ reskins.internal.create_icons_from_list(intermediates, inputs)
 -- The first entry in each IconSources is the first layer of the created icon.
 ---@type { [string]: IconSources }
 local recipe_icon_source_map = {
-	["bio-resin-wood-reprocessing"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("bob-resin", "solid-resin"), type_name = "item" },
+	["angels-bio-resin-wood-reprocessing"] = {
+		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("resin", "bob-resin", "angels-solid-resin"), type_name = "item" },
 		{ name = "wood", type_name = "item", scale = 0.5, shift = { -8, -8 } },
 	},
 }

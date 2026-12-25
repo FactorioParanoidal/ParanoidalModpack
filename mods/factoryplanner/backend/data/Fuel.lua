@@ -46,9 +46,10 @@ end
 ---@param proto FPFuelPrototype
 ---@param player LuaPlayer
 function Fuel:set_proto(proto, player)
+    if self.proto.name ~= proto.name then self.temperature = nil end
     self.proto = proto
-    self:build_temperature_data()
-    self:apply_temperature_default(player)
+    self:rebuild_temperature_data()
+    if self.temperature == nil then self:apply_temperature_default(player) end
 end
 
 
@@ -103,8 +104,11 @@ function Fuel:rebuild_temperature_data()
 
     self:build_temperature_data()
 
-    if self.proto.type == "fluid" and previous_temperature ~= nil then
-        for _, temperature in pairs(self.temperature_data.applicable_values) do
+    if self.proto.type == "fluid" then
+        local values = self.temperature_data.applicable_values
+        if #values == 1 then self.temperature = values[1]; return end
+        if previous_temperature == nil then return end
+        for _, temperature in ipairs(values) do
             if temperature == previous_temperature then
                 self.temperature = previous_temperature
                 break
@@ -196,25 +200,17 @@ end
 ---@param player LuaPlayer
 ---@return boolean valid
 function Fuel:validate(player)
-    self.proto = prototyper.util.validate_prototype_object(self.proto, "combined_category")
-    self.valid = (not self.proto.simplified)
-
-    if self.valid then  ---@cast self.proto FPFuelPrototype
-        local burner = self.parent.proto.burner
-        -- Machine being simplified or not having a burner anymore invalidates the fuel
-        if burner == nil or self.parent.proto.simplified then
-            self.valid = false
-        elseif burner.combined_category ~= self.proto.combined_category then
-            local compatible_proto = prototyper.util.find("fuels", self.proto.name,
-                burner.combined_category)  ---@as FPFuelPrototype?
-            self.valid = (compatible_proto ~= nil)
-            if compatible_proto then self.proto = compatible_proto end
-        end
-    end
-
-    -- An invalid temperature shouldn't invalidate the fuel
-    if self.valid then  ---@cast self.proto FPFuelPrototype
+    -- Resolve against the destination, even if the old category has disappeared.
+    -- This also picks up new fluid limits for an otherwise unchanged category.
+    local burner = self.parent.proto.burner
+    local current = burner and prototyper.util.find("fuels", self.proto.name, burner.combined_category)
+    self.valid = current ~= nil and not self.parent.proto.simplified
+    if self.valid then
+        self.proto = current
         self:rebuild_temperature_data()
+    else
+        self.proto = prototyper.util.validate_prototype_object(self.proto, "combined_category")
+        self.temperature_data = nil
     end
 
     return self.valid

@@ -110,9 +110,6 @@ function bobmods.warfare.tank_drone_animation(scale, tint1, tint2)
 end
 
 local tint_drone_1 = { r = 1.0, g = 0.2, b = 0.0 } -- hue 4
-local tint_drone_2 = { r = 0.0, g = 0.5, b = 1.0 } -- hue 148
-local tint_drone_3 = { r = 0.7, g = 0.0, b = 1.0 } -- hue 200
-local tint_drone_4 = { r = 0.0, g = 1.0, b = 0.0 } -- hue 85
 
 local tint_drone_gun = { r = 1, g = 1, b = 0.5 }
 local tint_drone_laser = { r = 0.9, g = 0.9, b = 0.9 }

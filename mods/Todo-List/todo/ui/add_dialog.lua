@@ -1,7 +1,9 @@
 function todo.create_add_task_dialog(player)
     local old_dialog = todo.get_add_dialog(player)
-    if (old_dialog ~= nil) then
-        old_dialog.destroy()
+    if old_dialog then
+        old_dialog.bring_to_front()
+        old_dialog.todo_add_task_table.todo_new_task_title.focus()
+        return old_dialog
     end
 
     local dialog = todo.create_frame(player, "todo_add_dialog", { todo.translate(player, "add_title") })
@@ -49,7 +51,7 @@ function todo.create_add_task_dialog(player)
         caption = { todo.translate(player, "add_assignee") }
     })
 
-    local players, lookup, c = todo.get_player_list(player)
+    local players, lookup, c, names = todo.get_player_list(player)
 
     local assign_index = 1
     if todo.is_auto_assign(player) and c == 1 then
@@ -60,6 +62,7 @@ function todo.create_add_task_dialog(player)
         style = "todo_dropdown_default",
         name = "todo_add_assignee_drop_down",
         items = players,
+        tags = {assignee_names = names},
         selected_index = assign_index
     })
 
@@ -102,7 +105,7 @@ end
 
 function todo.get_add_dialog(player)
     local gui = player.gui.screen
-    if gui.todo_add_dialog then
+    if gui.todo_add_dialog and gui.todo_add_dialog.get_mod() == script.mod_name then
         return gui.todo_add_dialog
     else
         return nil

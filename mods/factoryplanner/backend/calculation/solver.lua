@@ -18,13 +18,17 @@ solver = {
 ---@param factory Factory
 ---@return SolverItem[] products
 ---@return SolverItem[] ingredients
+---@return boolean has_machine_targets
 local function get_factory_items(factory)
     local products = {}  ---@type SolverItem[]
     local ingredients = {}  ---@type SolverItem[]
+    local has_machine_targets = false
     for factory_item in factory:iterator() do
         ---@cast factory_item.proto.type -nil
         local amount = factory_item:get_defined_amount()
-        if factory_item.active and amount ~= nil then  -- skip machine-defined targets
+        if factory_item.active and factory_item.definition.type == "machines" then
+            has_machine_targets = true
+        elseif factory_item.active and amount ~= nil then
             local item = {
                 name = factory_item.proto.name,
                 type = factory_item.proto.type,
@@ -37,14 +41,14 @@ local function get_factory_items(factory)
             end
         end
     end
-    return products, ingredients
+    return products, ingredients, has_machine_targets
 end
 
 ---@param recipe Recipe
 ---@return SolverItem[]
 local function line_ingredients(recipe)
     local ingredients = {}  ---@type SolverItem[]
-    for _, ingredient in pairs(recipe.ingredients) do
+    for _, ingredient in pairs(recipe.proto.ingredients) do
         local item = {
             name = recipe:get_name_with_temperature(ingredient),
             type = ingredient.type,
@@ -59,41 +63,35 @@ end
 ---@class MachineRequirement
 ---@field count number
 
--- Resolve the first usable match in displayed order, including subfloors' defining recipes
+-- Bind in displayed order only after child solves have identified usable rows.
+-- The parent takes the count; its defining machine keeps the same UI assignment.
 ---@param factory Factory
----@return table<ObjectID, MachineRequirement>
-local function resolve_machine_requirements(factory)
-    local first_lines = {product={}, ingredient={}}  ---@type table<ItemCategory, table<SolverItemKey, ObjectID>>
-
-    for line_object in factory.top_floor:iterator() do
-        local line = (line_object.class == "Floor") and line_object.first or line_object  ---@cast line Line
-
-        -- Skip over lines that are blocked or don't calculate machine counts at all
-        local blocker = line:get_blocker()
-        if line.recipe.proto.energy > MINIMUM_ENERGY and (not blocker or blocker == "disabled") then
-            local recipe_items = {product=line.recipe.products, ingredient=line.recipe.ingredients}
-            for category, items in pairs(recipe_items) do
-                for _, item in pairs(items) do
-                    local name = (category == "ingredient") and line.recipe:get_name_with_temperature(item) or item.name
-                    local key = item.type .. "/" .. name
-                    first_lines[category][key] = first_lines[category][key] or line.id
+---@param line_data_map LineDataMap
+local function resolve_machine_requirements(factory, line_data_map)
+    local first_lines = {product={}, ingredient={}}  ---@type table<ItemCategory, table<SolverItemKey, LineData>>
+    for object in factory.top_floor:iterator() do
+        local row = line_data_map[object.id]
+        local source = row and (row.defining_line or row)
+        if source and source.machine_items then
+            for category, keys in pairs(source.machine_items) do
+                for key in pairs(keys) do
+                    first_lines[category][key] = first_lines[category][key] or row
                 end
             end
         end
     end
 
-    local requirements = {}  ---@type table<ObjectID, MachineRequirement>
     for item in factory:iterator() do
         local definition = item.definition
         if item.active and definition.type == "machines" then
             ---@cast definition MachineItemDefinition
-            local line_id = first_lines[item.category][structures.pack_item(item)]
-            if line_id and not requirements[line_id] then
-                requirements[line_id] = {count=definition.machine_count}  ---@type MachineRequirement
+            local row = first_lines[item.category][structures.pack_item(item)]
+            if row and not row.machine_requirement then
+                row.machine_requirement = {count=definition.machine_count}
+                if row.defining_line then row.defining_line.machine_requirement = row.machine_requirement end
             end
         end
     end
-    return requirements
 end
 
 ---@class LineData
@@ -105,6 +103,8 @@ end
 ---@field fuel_item SolverItem?
 ---@field priority_item SolverItem?
 ---@field machine_requirement MachineRequirement?
+---@field machine_items table<ItemCategory, SolverSet>?
+---@field defining_line LineData?
 
 --- Applies all effects on the machine of the line and returns how many
 --- products/ingredients are produced/consumed per second by one machine
@@ -112,9 +112,9 @@ end
 ---@param player LuaPlayer
 ---@param factory Factory
 ---@param line Line
----@param requirement MachineRequirement
+---@param capture_targets boolean
 ---@return LineData
-local function generate_line_data(player, factory, line, requirement)
+local function generate_line_data(player, factory, line, capture_targets)
     local products = {}  ---@type SolverMap
     local ingredients = {}  ---@type SolverMap
     local machine_amount = 1
@@ -129,6 +129,14 @@ local function generate_line_data(player, factory, line, requirement)
     local mod_changed = line.machine:update_mod_effects(force)
     local recipe_changed = line.recipe:update_effects(force, factory)
     if mod_changed or recipe_changed then line.machine:summarize_effects() end
+    if recipe_changed then
+        -- A factory-wide bonus can change the best route even on an unselected floor.
+        local floor = line.parent
+        while floor.class == "Floor" do
+            floor:clear_solver_cache(true)
+            floor = floor.parent
+        end
+    end
 
     -- Lab speed bonus is multiplicative, not additive to effects
     if machine_proto.prototype_category == "lab" then
@@ -148,16 +156,30 @@ local function generate_line_data(player, factory, line, requirement)
     local energy = math.max(recipe_energy, MINIMUM_ENERGY)
     local crafts_per_second = machine_amount * speed_multiplier / energy
 
-    -- Get simple products
-    for _, item in pairs(line.recipe.products) do
+    -- Use gross rolls: the display recipe has already removed catalysts. A
+    -- returned product can still earn a bonus even if its base net output is zero.
+    for _, item in pairs(recipe_proto.products) do
         local amount = crafts_per_second * solver.util.determine_prodded_amount(item, line.total_effects)
         structures.map.add(products, item, amount)
     end
 
-    -- Get simple ingredients
+    local drain = line.machine:get_resource_drain_rate()
     for _, item in pairs(line_ingredients(line.recipe)) do
-        local amount = item.amount * crafts_per_second * (item.type ~= "fluid" and line.machine:get_resource_drain_rate() or 1)
+        local amount = item.amount * crafts_per_second * (item.type ~= "fluid" and drain or 1)
         structures.map.add(ingredients, item, amount)
+    end
+
+    -- Only the recipe's net direction can claim a machine target. Fuel,
+    -- spent fuel and power are added later and must not steal that assignment.
+    local machine_items
+    if capture_targets and recipe_proto.energy > MINIMUM_ENERGY then
+        machine_items = {product={}, ingredient={}}
+        for key, amount in pairs(products) do
+            if amount > (ingredients[key] or 0) then machine_items.product[key] = true end
+        end
+        for key, amount in pairs(ingredients) do
+            if amount > (products[key] or 0) then machine_items.ingredient[key] = true end
+        end
     end
 
     -- Get fuel
@@ -319,7 +341,7 @@ local function generate_line_data(player, factory, line, requirement)
         ingredients = ingredients,
         fuel_item = fuel_item,
         priority_item = priority_item,
-        machine_requirement = requirement,
+        machine_items = machine_items,
     }  ---@type LineData
 end
 
@@ -356,7 +378,7 @@ local function generate_line_data_from_result(factory_data, floor_id, subfloor_r
         products = subfloor_result.products,
         ingredients = subfloor_result.ingredients,
         priority_item = subfloor_line.priority_item,
-        machine_requirement = subfloor_line.machine_requirement,
+        defining_line = subfloor_line.defining_line or subfloor_line,
     }
 end
 
@@ -376,10 +398,10 @@ end
 ---@param player LuaPlayer
 ---@param factory Factory
 ---@param floor Floor
----@param machine_requirements table<ObjectID, MachineRequirement>
+---@param capture_targets boolean
 ---@return FloorDataMap
 ---@return LineDataMap
-local function generate_floor_data(player, factory, floor, machine_requirements)
+local function generate_floor_data(player, factory, floor, capture_targets)
     local free_items = floor.gaussian_free_items  ---@as FPItemPrototype[]
     local floor_data = {
         id = floor.id,
@@ -387,7 +409,6 @@ local function generate_floor_data(player, factory, floor, machine_requirements)
         solver_choice = floor.solver,
         line_ids = {},
         gaussian_free_items = free_items,
-        simplex_basis = floor.simplex_basis_cache,
         simplex_item_weights = {},
     }  ---@type FloorData
 
@@ -400,24 +421,27 @@ local function generate_floor_data(player, factory, floor, machine_requirements)
     end
 
     for line in floor:iterator() do
+        local defining = line == floor.first and floor.level > 1
+        local capture = capture_targets and (floor.level == 1 or defining)
         if line.class == "Floor" then  ---@cast line Floor
-            local subfloor_floor_map, subfloor_line_map
-            subfloor_floor_map, subfloor_line_map = generate_floor_data(player, factory, line, machine_requirements)
-            if subfloor_floor_map[line.id] then table.insert(floor_data.line_ids, line.id) end
+            local subfloor_floor_map, subfloor_line_map = generate_floor_data(player, factory, line, capture)
+            if subfloor_floor_map[line.id] then
+                table.insert(floor_data.line_ids, line.id)
+            elseif defining then
+                break -- a later sibling cannot replace the missing one-machine reference
+            end
             for k, v in pairs (subfloor_floor_map) do floor_data_map[k] = v end
             for k, v in pairs (subfloor_line_map) do line_data_map[k] = v end
-        else  ---@cast line Line
-            local requirement = machine_requirements[line.id]
-            if line:get_blocker() then
-                -- A blocked defining recipe disables the entire subtree
-                if line == floor.first and floor.level > 1 then break end
-            else
-                table.insert(floor_data.line_ids, line.id)
-                line_data_map[line.id] = generate_line_data(player, factory, line, requirement)
-            end
+        elseif not line:get_blocker() then
+            table.insert(floor_data.line_ids, line.id)
+            line_data_map[line.id] = generate_line_data(player, factory, line, capture)
+        elseif defining then
+            break
         end
     end
 
+    -- Descendant lines may have invalidated this floor's basis while updating effects.
+    floor_data.simplex_basis = floor.simplex_basis_cache
     if #floor_data.line_ids > 0 then floor_data_map[floor.id] = floor_data end
     return floor_data_map, line_data_map
 end
@@ -429,19 +453,19 @@ end
 ---@field ingredients SolverItem[]
 ---@field floor_data_map FloorDataMap
 ---@field line_data_map LineDataMap
+---@field has_machine_targets boolean
 
 --- Returns a table containing all the data needed to run the calculations for the given factory
 ---@param player LuaPlayer
 ---@param factory Factory
 ---@return FactoryData
 local function generate_factory_data(player, factory)
-    local machine_requirements = resolve_machine_requirements(factory)
+    local products, ingredients, has_machine_targets = get_factory_items(factory)
     local floor_data_map, line_data_map =
-        generate_floor_data(player, factory, factory.top_floor, machine_requirements)
-
-    local products, ingredients = get_factory_items(factory)
+        generate_floor_data(player, factory, factory.top_floor, has_machine_targets)
 
     local factory_data = {
+        has_machine_targets = has_machine_targets,
         player_index = player.index,
         factory_id = factory.id,
         products = products,
@@ -734,11 +758,15 @@ function solver.update(player, factory)
             factory.tick_of_solver_update = nil
         end
 
-        -- Clear solve caches on updated floors
+        -- A background solve must not invalidate the player's unrelated open plan.
         local floor = lib.context.get(player, "Floor")
-        while floor and floor.class == "Floor" do
-            floor:clear_solver_cache(true)
-            floor = floor.parent
+        if floor and lib.get_ancestor(floor, "Factory") == factory then
+            while floor and floor.class == "Floor" do
+                floor:clear_solver_cache(true)
+                floor = floor.parent
+            end
+        else
+            factory:clear_solver_cache()
         end
 
         local factory_data = generate_factory_data(player, factory)
@@ -750,13 +778,25 @@ function solver.update(player, factory)
             -- Recurse the floor tree from the leaves to the top floor (root)
             local floor_data = factory_data.floor_data_map[floor_id]
             if not floor_data then return end
-            for _, line_object_id in pairs(floor_data.line_ids) do
-                if factory_data.floor_data_map[line_object_id] then
-                    local cache_invalid = solve_floor(line_object_id)
-                    if cache_invalid then
-                        floor_data.simplex_basis = nil
-                    end
+            local ready, invalidated, missing_reference = {}, false, false
+            for index, line_object_id in ipairs(floor_data.line_ids) do
+                if factory_data.floor_data_map[line_object_id] and solve_floor(line_object_id) then
+                    invalidated = true
                 end
+                if factory_data.line_data_map[line_object_id] then
+                    ready[#ready + 1] = line_object_id
+                else
+                    -- An unsolved child still owns its error in result_map, but
+                    -- cannot supply a matrix column or the defining machine.
+                    invalidated = true
+                    if floor_data.level > 1 and index == 1 then missing_reference = true end
+                end
+            end
+            if missing_reference or #ready == 0 then return true end
+            floor_data.line_ids = ready
+            if invalidated then floor_data.simplex_basis = nil end
+            if floor_data.level == 1 and factory_data.has_machine_targets then
+                resolve_machine_requirements(factory, factory_data.line_data_map)
             end
 
             local result = nil
@@ -773,8 +813,9 @@ function solver.update(player, factory)
                 if floor_data.level > 1 then  -- no need to do this for the top floor
                     generate_line_data_from_result(factory_data, floor_id, result)
                 end
-                return result.cache_invalid
+                return invalidated or result.cache_invalid or result.status ~= "solved"
             end
+            return true
         end
 
         solve_floor(factory.top_floor.id)
@@ -790,7 +831,15 @@ listeners.global = {
     update_solver = function(metadata)
         ---@cast metadata UpdateSolverMetadata
         local player = game.get_player(metadata.player_index)  ---@as LuaPlayer
-        local factory = OBJECT_INDEX[metadata.factory_id]
+        local factory = OBJECT_INDEX[metadata.factory_id]  ---@as Factory?
+        if not player or not factory or not factory.parent
+                or factory.parent.parent ~= lib.globals.player_table(player).realm then return end
+        local pending = factory.tick_of_solver_update
+        if not pending or pending > game.tick then return end
+        local event = storage.nth_tick_events[pending]
+        if not event or event.metadata ~= metadata then return end
+        factory.tick_of_solver_update = nil
+        if not factory.valid then return end
         solver.update(player, factory)
 
         -- Scheduled updates run without user interaction, so the interface needs a refresh

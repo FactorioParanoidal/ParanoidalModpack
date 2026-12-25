@@ -1,3 +1,9 @@
+local smelting = angelsmods.trigger.smelting_products
+local aluminium = smelting.aluminium
+-- Angel's Smelting enables ingots for plate and powder production in data-updates.
+local alumina = mods["bobplates"] and (smelting["enable-all"] or aluminium.ingot or aluminium.plate or aluminium.powder)
+	and "bob-alumina" or "angels-solid-aluminium-oxide"
+
 data:extend(
 {
 	{
@@ -11,7 +17,7 @@ data:extend(
 			{type="item", name="depleted-uranium-fuel-cell", amount=5},
 			{type="fluid", name="angels-liquid-nitric-acid", amount=300}--20
 		},
-		icons = {{icon = "__paranoidal-clowns__/graphics/nuclear/icons/nuclear-fuel-reprocessing.png", icon_size = 32,}},
+		icon = "__base__/graphics/technology/nuclear-fuel-reprocessing.png", icon_size = 256,
 		subgroup = "clowns-nuclear-reprocessing",
 		order = "a[uranium]-b[reprocessing]-a",
 		results =
@@ -35,7 +41,7 @@ data:extend(
 			{type="item", name="depleted-uranium-fuel-cell", amount=5},
 			{type="fluid", name="angels-liquid-nitric-acid", amount=350}--20
 		},
-		icons = {{icon = "__paranoidal-clowns__/graphics/nuclear/icons/nuclear-fuel-reprocessing.png", icon_size = 32,}},
+		icon = "__base__/graphics/technology/nuclear-fuel-reprocessing.png", icon_size = 256,
 		subgroup = "clowns-nuclear-reprocessing",
 		order = "a[uranium]-b[reprocessing]-b",
 		results =
@@ -59,7 +65,7 @@ data:extend(
 			{type="item", name="depleted-uranium-fuel-cell", amount=5},
 			{type="fluid", name="angels-liquid-nitric-acid", amount=300}--20
 		},
-		icons = {{icon = "__paranoidal-clowns__/graphics/nuclear/icons/nuclear-fuel-reprocessing.png",icon_size=32}},
+		icon = "__base__/graphics/technology/nuclear-fuel-reprocessing.png", icon_size = 256,
 		subgroup = "clowns-nuclear-reprocessing",
 		order = "a[uranium]-b[reprocessing]-c",
 		results =
@@ -78,7 +84,7 @@ data:extend(
 		enabled = false,
 		categories = {"centrifuging"},
 		ingredients = {{type="item", name = "angels-depleted-thorium-fuel-cell", amount = 5}},
-		icons= {{icon = "__paranoidal-clowns__/graphics/nuclear/icons/thorium-nuclear-fuel-reprocessing.png", icon_size = 32,}},
+		icon = "__paranoidal-clowns__/graphics/nuclear/technology/thorium-nuclear-fuel-reprocessing.png", icon_size = 128,
 		crafting_machine_tint =
 		{
 			primary = {r = 1, g = 1, b = 0}, -- thorium
@@ -91,7 +97,7 @@ data:extend(
 		{ -- A direct copy of bobs recipe, it is better balanced
 			{type="item", name="angels-thorium-232", amount=3},
 			{type="item", name="angels-plutonium-239", amount=1},
-			{type="item", name="angels-solid-aluminium-oxide", amount = 5, ignored_by_productivity = 5},
+			{type="item", name=alumina, amount = 5, ignored_by_productivity = 5},
 			{type="item", name="angels-thorium-232", amount=1, independent_probability=0.05},
 			{type="item", name="angels-plutonium-239", amount=1, independent_probability=0.1},
 		},
@@ -107,7 +113,7 @@ data:extend(
 			{type="item", name="angels-depleted-thorium-fuel-cell", amount=5},
 			{type="fluid", name="angels-liquid-nitric-acid", amount=300}--20 (matching the waste liq)
 		},
-		icons= {{icon = "__paranoidal-clowns__/graphics/nuclear/icons/thorium-nuclear-fuel-reprocessing.png", icon_size = 32,}},
+		icon = "__paranoidal-clowns__/graphics/nuclear/technology/thorium-nuclear-fuel-reprocessing.png", icon_size = 128,
 		subgroup = "clowns-nuclear-reprocessing",
 		order = "c[thorium]-b[reprocessing]-c",
 		results =
@@ -130,7 +136,7 @@ data:extend(
 			{type="item", name="angels-depleted-thorium-fuel-cell", amount=5},
 			{type="fluid", name="angels-liquid-nitric-acid", amount=150}--making this path lower than the other one, to give options, may need balance
 		},
-		icons= {{icon = "__paranoidal-clowns__/graphics/nuclear/icons/thorium-nuclear-fuel-reprocessing.png", icon_size = 32,}},
+		icon = "__paranoidal-clowns__/graphics/nuclear/technology/thorium-nuclear-fuel-reprocessing.png", icon_size = 128,
 		subgroup = "clowns-nuclear-reprocessing",
 		order = "c[thorium]-b[reprocessing]-d",
 		results =

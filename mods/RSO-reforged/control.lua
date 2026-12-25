@@ -41,7 +41,9 @@ local BLOCK = 12
 local GUARD_RADIUS = C.enemy_radius_max + 8 -- around the centre of a guarded field
 
 -- planets with RSO expressions: {prefix, region, resources = {index -> name}, enemies = {names}}
-local PLANETS = prototypes.mod_data["rso-reforged"].data.planets
+local MODEL = prototypes.mod_data["rso-reforged"].data
+local PLANETS = MODEL.planets
+local survey = require("survey")
 
 local function debug(str)
 	log(str)
@@ -229,13 +231,13 @@ end
 
 -- Sites of rich veins and guard bases, for the per-force counters read by achievements (remote
 -- "force_stats"): storage.sites[surface index][chunk key] = list of {kind, x, y, found = {force index}}
-local function add_site(surface, kind, x, y)
+local function add_site(surface, kind, x, y, resource, partner)
 	storage.sites = storage.sites or {}
 	local sites = storage.sites[surface.index] or {}
 	storage.sites[surface.index] = sites
 	local key = chunk_key(x, y)
 	sites[key] = sites[key] or {}
-	table.insert(sites[key], {kind = kind, x = x, y = y, found = {}})
+	table.insert(sites[key], {kind = kind, x = x, y = y, resource = resource, partner = partner, found = {}})
 end
 
 local function credit(force, stat)
@@ -251,7 +253,7 @@ local function field_extras(surface, surfaceData, site)
 	if storage.regenerating then return end
 	if site.vein then
 		count("veins")
-		add_site(surface, "vein", site.x, site.y)
+		add_site(surface, "vein", site.x, site.y, site.name, site.partner)
 	end
 	if site.guard then
 		count("guards")
@@ -316,7 +318,8 @@ local function resource_names(info)
 	local names = {}
 	for _, name in ipairs(info.resources) do
 		names[#names + 1] = name
-		if prototypes.entity["infinite-" .. name] then names[#names + 1] = "infinite-" .. name end
+		local core = survey.core(info, name)
+		if core then names[#names + 1] = core end
 	end
 	return names
 end
@@ -332,15 +335,61 @@ local function regenerateSurface(surface, clearOnly, noEnemies)
 	local names = {}
 	for _, name in ipairs(resources) do names[#names + 1] = name end
 	for _, name in ipairs(enemies) do names[#names + 1] = name end
+	if #names == 0 then return end
+	local claims = survey.command_claims(surface, info, clearOnly)
+	local G = claims and cell_size(surface, info)
+	local function watched_chunk(x, y)
+		if not claims then return false end
+		-- A tile has just the four possible owner cells from i0,j0 in prototypes/noise.lua.
+		for i = floor(x / G - 0.5), floor((x + CHUNK_SIZE) / G - 0.5) + 1 do
+			for j = floor(y / G - 0.5), floor((y + CHUNK_SIZE) / G - 0.5) + 1 do
+				if claims[i .. ":" .. j] then return true end
+			end
+		end
+	end
+	local function resources_in(area, x, y, remove)
+		local watched = watched_chunk(x, y)
+		if not watched and not remove then return end
+		local positions, changes = {}, {}
+		for _, entity in pairs(surface.find_entities_filtered{area = area, name = resources}) do
+			local p = entity.position
+			if p.x >= x and p.x < x + CHUNK_SIZE and p.y >= y and p.y < y + CHUNK_SIZE then
+				local name, positive = entity.name, entity.amount > 0
+				local removed = remove and not isInStartingArea(surface.index, p.x, p.y) and entity.destroy()
+				if watched and positive then
+					positions[#positions + 1] = p; changes[#changes + 1] = {name = name, removed = removed}
+				end
+			end
+		end
+		if watched then survey.command_observations(claims, surface, info, {x / CHUNK_SIZE, y / CHUNK_SIZE}, positions, changes) end
+	end
+	-- Native regeneration is chunk-wide. Never regenerate a chunk intersecting a
+	-- protected disk: even absent entities inside it could be placed again.
+	local function touches_start(x, y)
+		local radius = REGION_TILE_SIZE * surfaceData.starting_area_size
+		for _, start in pairs(surfaceData.startingAreas) do
+			local dx = max(0, x - start.x, start.x - x - CHUNK_SIZE)
+			local dy = max(0, y - start.y, start.y - y - CHUNK_SIZE)
+			if dx * dx + dy * dy <= radius * radius then return true end
+		end
+		return false
+	end
 	local chunks = {}
 	for chunk in surface.get_chunks() do
 		local x, y = chunk.x * CHUNK_SIZE, chunk.y * CHUNK_SIZE
-		if not isInStartingArea(surface.index, x, y) then
-			chunks[#chunks + 1] = {chunk.x, chunk.y}
+		if clearOnly or not touches_start(x, y) then
+			if not clearOnly then chunks[#chunks + 1] = {chunk.x, chunk.y} end
 			local area = {{x, y}, {x + CHUNK_SIZE, y + CHUNK_SIZE}}
-			for _, entity in pairs(surface.find_entities_filtered{area = area, name = names}) do entity.destroy() end
+			if #resources > 0 then
+				resources_in(area, x, y, true)
+			end
+			-- RSO autoplaces bases, not mobile units. A unit's force does not identify its owner.
 			if #enemies > 0 then
-				for _, entity in pairs(surface.find_entities_filtered{area = area, type = "unit", force = "enemy"}) do entity.destroy() end
+				for _, entity in pairs(surface.find_entities_filtered{area = area, name = enemies, force = "enemy"}) do
+					local p = entity.position
+					if p.x >= x and p.x < x + CHUNK_SIZE and p.y >= y and p.y < y + CHUNK_SIZE
+						and not isInStartingArea(surface.index, p.x, p.y) then entity.destroy() end
+				end
 			end
 		end
 	end
@@ -348,10 +397,13 @@ local function regenerateSurface(surface, clearOnly, noEnemies)
 		surface.regenerate_entity(names, chunks)
 		storage.regenerating = true
 		for _, chunk in ipairs(chunks) do
-			generate_chunk(surface, chunk[1] * CHUNK_SIZE, chunk[2] * CHUNK_SIZE)
+			local x, y = chunk[1] * CHUNK_SIZE, chunk[2] * CHUNK_SIZE
+			if claims and #resources > 0 then resources_in({{x,y},{x+CHUNK_SIZE,y+CHUNK_SIZE}}, x, y, false) end
+			generate_chunk(surface, x, y)
 		end
 		storage.regenerating = nil
 	end
+	survey.finish_command(claims, clearOnly)
 	log(clearOnly and "RSO: clear done on " .. surface.name or "RSO: regeneration done on " .. surface.name)
 end
 
@@ -383,7 +435,7 @@ local function checkForUnusedResources(player)
 	local used = {}
 	for _, name in ipairs(info.resources) do used[name] = true end
 	for name, prototype in pairs(prototypes.get_entity_filtered{{filter = "type", type = "resource"}}) do
-		if not used[name] and not IsIgnoreResource(prototype) then
+		if not used[name] and not MODEL.ignored[name] and not IsIgnoreResource(prototype) then
 			player.print("Ресурс " .. name .. " не настроен в RSO. Он не будет сгенерирован!")
 		end
 	end
@@ -394,18 +446,19 @@ end
 -- surface data: map seed, starting areas, resource configs (new veins), cached cell size
 local function updateSurfaceConfig(surface)
 	local old = storage.surfaces[surface.index] or {}
+	local map_gen = surface.map_gen_settings
 	local startingAreas = old.startingAreas
 	if not startingAreas then
 		startingAreas = {}
-		for _, startingPoint in pairs(surface.map_gen_settings.starting_points or {}) do
+		for _, startingPoint in pairs(map_gen.starting_points or {}) do
 			table.insert(startingAreas, {x = startingPoint.x, y = startingPoint.y})
 		end
 	end
 	local planet = surface.planet
 	storage.surfaces[surface.index] = {
-		seed = surface.map_gen_settings.seed,
+		seed = map_gen.seed,
 		startingAreas = startingAreas,
-		starting_area_size = C.starting_area_size * (surface.map_gen_settings.starting_area or 1),
+		starting_area_size = C.starting_area_size * (map_gen.starting_area or 1),
 		config = planet and loadResourceConfig(CONFIG_ENV)[planet.name] or {},
 	}
 end
@@ -443,8 +496,6 @@ end)
 
 script.on_load(registerChunkHandler)
 
-script.on_configuration_changed(updateConfig)
-
 script.on_event(defines.events.on_player_created, function(event)
 	local player = game.get_player(event.player_index)
 	if not storage.surfaces[player.surface.index] then
@@ -461,6 +512,7 @@ end)
 
 -- storage.forecasts[surface index][chunk key][force index] = map label (LuaRenderObject); the chunk
 -- key is tile_key of the chunk's top left tile
+
 local function forecast_marks(surface_index)
 	storage.forecasts = storage.forecasts or {}
 	local marks = storage.forecasts[surface_index]
@@ -472,6 +524,7 @@ local function forecast_marks(surface_index)
 end
 
 local function clear_forecasts(surface_index)
+	survey.clear(surface_index)
 	local marks = storage.forecasts and storage.forecasts[surface_index]
 	if not marks then return end
 	for _, forces in pairs(marks) do
@@ -481,6 +534,52 @@ local function clear_forecasts(surface_index)
 	end
 	storage.forecasts[surface_index] = nil
 end
+
+local function retire_forces(retired)
+	for index in pairs(storage.forceStats or {}) do
+		if retired(index) then storage.forceStats[index] = nil end
+	end
+	for _, chunks in pairs(storage.sites or {}) do
+		for _, sites in pairs(chunks) do
+			for _, site in ipairs(sites) do
+				for index in pairs(site.found or {}) do
+					if retired(index) then site.found[index] = nil end
+				end
+			end
+		end
+	end
+	for surface_index, marks in pairs(storage.forecasts or {}) do
+		for key, forces in pairs(marks) do
+			for index, label in pairs(forces) do
+				if retired(index) or not label.valid then
+					if label.valid then label.destroy() end
+					forces[index] = nil
+				end
+			end
+			if next(forces) == nil then marks[key] = nil end
+		end
+		if next(marks) == nil then storage.forecasts[surface_index] = nil end
+	end
+	survey.forget_forces(retired)
+end
+
+local function forget_force(index)
+	retire_forces(function(owner) return owner == index end)
+end
+
+script.on_configuration_changed(function()
+	updateConfig()
+	-- One existence lookup per force key across the synchronous cleanup of old records.
+	local forces, missing = game.forces, {}
+	retire_forces(function(index)
+		local gone = missing[index]
+		if gone == nil then
+			gone = not forces[index]
+			missing[index] = gone
+		end
+		return gone
+	end)
+end)
 
 local function amount_text(amount)
 	if amount >= 1e6 then
@@ -514,23 +613,38 @@ local function description(site)
 end
 
 -- marks for the force on its map the nearest field around position that the force has not charted
-local function forecast(surface_index, force_index, position)
+local function forecast(surface_index, force_index, position, surveyed)
 	local surface = game.get_surface(surface_index)
 	local force = game.forces[force_index]
 	local info = surface and planet_info(surface)
-	if not (info and force and type(position) == "table" and position.x and position.y) then
+	if not (info and storage.surfaces[surface.index] and force and force.valid and type(position) == "table"
+		and type(position.x) == "number" and type(position.y) == "number"
+		and abs(position.x) <= 1000000 and abs(position.y) <= 1000000) then
 		return nil
 	end
+	-- The remote API may have been called with names rather than indices.
+	surface_index, force_index = surface.index, force.index
 	local marks = forecast_marks(surface_index)
 	local G = cell_size(surface, info)
+	if not (G and G > 0 and G < math.huge) then return nil end
+	local map = surface.map_gen_settings
+	local limit_x = map.width and map.width > 0 and map.width / 2 or 1000000
+	local limit_y = map.height and map.height > 0 and map.height / 2 or 1000000
 	local ci, cj = floor(position.x / G), floor(position.y / G)
 	local best, bestD, bestKey = nil, nil, nil
 	for _, site in ipairs(sites_in(surface, info, G, ci - FORECAST_CELLS, cj - FORECAST_CELLS, ci + FORECAST_CELLS, cj + FORECAST_CELLS)) do
 		local chunk = {floor(site.x / CHUNK_SIZE), floor(site.y / CHUNK_SIZE)}
 		local key = tile_key(chunk[1] * CHUNK_SIZE, chunk[2] * CHUNK_SIZE)
 		local d = (site.x - position.x)^2 + (site.y - position.y)^2
-		if (not bestD or d < bestD) and not (marks[key] and marks[key][force_index])
-			and not force.is_chunk_charted(surface, chunk) then
+		local forces = marks[key]
+		local label = forces and forces[force_index]
+		if label and not label.valid then
+			forces[force_index] = nil
+			if next(forces) == nil then marks[key] = nil end
+			label = nil
+		end
+		if site.x >= -limit_x and site.x < limit_x and site.y >= -limit_y and site.y < limit_y
+			and (not bestD or d < bestD) and not label and not force.is_chunk_charted(surface, chunk) then
 			best, bestD, bestKey = site, d, key
 		end
 	end
@@ -548,6 +662,7 @@ local function forecast(surface_index, force_index, position)
 	}
 	marks[bestKey] = marks[bestKey] or {}
 	marks[bestKey][force_index] = label
+	if surveyed then survey.remember(surface, force_index, best, bestKey, info) end
 	count("forecasts")
 	force.print({"rso-message.forecast", icon, string.format("[gps=%d,%d,%s]", x, y, surface.name), text})
 	return {x = x, y = y}
@@ -568,11 +683,15 @@ script.on_event(defines.events.on_chunk_charted, function(event)
 			if next(forces) == nil then marks[key] = nil end
 		end
 	end
+	local surface = game.get_surface(event.surface_index)
+	if surface then survey.chart(event, surface, planet_info(surface)) end
+	-- A survey callback can retire the force or surface synchronously.
+	if not (force.valid and surface and surface.valid) then return end
 	local sites = storage.sites and storage.sites[event.surface_index]
 	local list = sites and sites[tile_key(event.position.x, event.position.y)]
 	if list then
 		for _, site in ipairs(list) do
-			if site.kind == "vein" and not site.found[force.index] then
+			if site.kind == "vein" and not site.cleared and not site.found[force.index] then
 				site.found[force.index] = true
 				credit(force, "veins")
 			end
@@ -597,7 +716,7 @@ script.on_event(defines.events.on_entity_died, function(event)
 					local site = list[i]
 					if site.kind == "guard" and (site.x - p.x)^2 + (site.y - p.y)^2 <= GUARD_RADIUS^2
 						and entity.surface.count_entities_filtered{position = {site.x, site.y}, radius = GUARD_RADIUS,
-							type = "unit-spawner", force = entity.force} <= 1 then
+							type = "unit-spawner", force = entity.force, limit = 2} <= 1 then
 						table.remove(list, i)
 						local force = event.force
 						if force and force.valid and #force.players > 0 then
@@ -634,13 +753,19 @@ local function spawn_vein(surface, name, pos, size, richness, min_amount, rng)
 	end
 	if #spots == 0 or #spots < 0.1 * total then return nil end
 	local box = {1e9, 1e9, -1e9, -1e9}
-	local neutral = game.forces.neutral
+	local neutral, owner = game.forces.neutral, storage.surfaces[surface.index]
 	for _, spot in ipairs(spots) do
 		local position = spot[1]
-		surface.create_entity{name = name, position = position, force = neutral,
+		local created = surface.create_entity{name = name, position = position, force = neutral,
 			amount = floor(min_amount + density * spot[2]), raise_built = true}
-		box = {min(box[1], position[1]), min(box[2], position[2]), max(box[3], position[1]), max(box[4], position[2])}
+		if not surface.valid or storage.surfaces[surface.index] ~= owner then return nil end
+		if created and created.valid and created.surface == surface then
+			local p = created.position
+			box[1], box[2] = min(box[1], p.x), min(box[2], p.y)
+			box[3], box[4] = max(box[3], p.x), max(box[4], p.y)
+		end
 	end
+	if box[1] > box[3] then return nil end
 	surface.destroy_decoratives{area = {{box[1] - 2, box[2] - 2}, {box[3] + 3, box[4] + 3}}}
 	return box
 end
@@ -651,8 +776,9 @@ script.on_event(defines.events.on_resource_depleted, function(event)
 	if chance <= 0 or not (entity and entity.valid) then return end
 	local surface = entity.surface
 	local surfaceData = storage.surfaces[surface.index]
-	if not (surfaceData and planet_info(surface)) then return end
+	local info = surfaceData and planet_info(surface)
 	local name = entity.name
+	if not (info and info.managed[name]) then return end
 	local cfg = surfaceData.config and surfaceData.config[name]
 	if not (cfg and cfg.type == "resource-ore") then return end
 
@@ -676,13 +802,15 @@ script.on_event(defines.events.on_resource_depleted, function(event)
 	local gps = string.format("[gps=%d,%d,%s]", floor(pos.x), floor(pos.y), surface.name)
 	for _, force in pairs(game.forces) do
 		if #force.players > 0 and force.is_chunk_charted(surface, chunk) then
-			force.chart(surface, {{box[1], box[2]}, {box[3], box[4]}})
-			force.print({"rso-message.new-vein", "[img=entity/" .. name .. "]", gps})
+			force.chart(surface, {{box[1] - 0.5, box[2] - 0.5}, {box[3] + 0.5, box[4] + 0.5}})
+			if not surface.valid or storage.surfaces[surface.index] ~= surfaceData then return end
+			if force.valid then force.print({"rso-message.new-vein", "[img=entity/" .. name .. "]", gps}) end
 		end
 	end
 end)
 
 script.on_event(defines.events.on_surface_deleted, function(event)
+	survey.clear(event.surface_index)
 	storage.surfaces[event.surface_index] = nil
 	if storage.forecasts then storage.forecasts[event.surface_index] = nil end
 	if storage.sites then storage.sites[event.surface_index] = nil end
@@ -692,9 +820,22 @@ end)
 
 script.on_event(defines.events.on_surface_cleared, function(event)
 	clear_forecasts(event.surface_index)
+	storage.surfaces[event.surface_index] = nil
+	local surface = game.get_surface(event.surface_index)
+	if surface then updateSurfaceConfig(surface) end
 	if storage.sites then storage.sites[event.surface_index] = nil end
 	if storage.cells then storage.cells[event.surface_index] = nil end
 	if storage.blocks then storage.blocks[event.surface_index] = nil end
+end)
+
+script.on_event(defines.events.on_forces_merged, function(event)
+	-- Keep the destination's own credits/claims; source-only history isn't inherited.
+	-- If another callback already created a force at this index, its creation cleaned the old rows.
+	if not game.forces[event.source_index] then forget_force(event.source_index) end
+end)
+
+script.on_event(defines.events.on_force_created, function(event)
+	forget_force(event.force.index)
 end)
 
 --[[ COMMANDS ]]--
@@ -703,7 +844,7 @@ end)
 local function allowed(command)
 	local player = command.player_index and game.get_player(command.player_index)
 	if player and not player.admin then
-		player.print("RSO: использовать / могут только администраторы" .. command.name)
+		player.print("RSO: использовать /" .. command.name .. " могут только администраторы.")
 		return false
 	end
 	return true
@@ -763,6 +904,8 @@ remote.add_interface("RSO", {
 		end
 		storage.ignoreSurfaceNames = storage.ignoreSurfaceNames or {}
 		storage.ignoreSurfaceNames[surfaceName] = true
+		local surface = game.get_surface(surfaceName)
+		if surface then clear_forecasts(surface.index) end
 	end,
 
 	regenConfig = function()
@@ -770,6 +913,8 @@ remote.add_interface("RSO", {
 			local surface = game.surfaces[index]
 			if surface then
 				updateSurfaceConfig(surface)
+				if storage.cells then storage.cells[index] = nil end
+				if storage.blocks then storage.blocks[index] = nil end
 			end
 		end
 	end,
@@ -802,7 +947,9 @@ remote.add_interface("RSO", {
 	-- Geological survey (Ore Radar): marks for the force on its map the nearest field the force has
 	-- not charted yet, with its grade. Returns the marked position or nil.
 	-- remote.call("RSO", "forecast", surface_index, force_index, {x = 0, y = 0})
-	forecast = forecast,
+	forecast = function(surface, force, position) return forecast(surface, force, position, false) end,
+	survey_forecast = function(surface, force, position) return forecast(surface, force, position, true) end,
+	get_survey_discovered_event = survey.get_event,
 
 	-- counters of the Reforged mechanics: veins, guards, mines, depletion_veins, forecasts
 	stats = function()

@@ -28,23 +28,30 @@ end
 ---@param items SimpleItem[] | FactoryItem[]
 ---@param mode DistrictItemMode
 function DistrictItemSet:add_items(items, mode)
+    local tail = self.tail
+    if not tail and self.first then tail = self:_find_last() end
     for _, item in pairs(items) do
         local district_item = self.map[item.proto]
 
         if not district_item then
             district_item = DistrictItem.init(item.proto)
             district_item.parent = self
-            self:_insert(district_item)
+            self:_insert(district_item, tail, "next")
+            tail = district_item
             self.map[district_item.proto] = district_item
         end
 
         district_item:add(item.amount, mode)
     end
+    self.tail = tail
 end
 
 
 ---@param district_item DistrictItem
 function DistrictItemSet:remove(district_item)
+    if district_item.parent ~= self then return end
+    if self.tail == district_item then self.tail = district_item.previous end
+    self.map[district_item.proto] = nil
     district_item.parent = nil
     self:_remove(district_item)
 end
@@ -74,6 +81,7 @@ end
 
 function DistrictItemSet:sort()
     self:_sort(item_comparator)
+    self.tail = nil
 end
 
 
@@ -89,7 +97,11 @@ end
 
 
 function DistrictItemSet:clear()
-    self.first = nil
+    for item in self:iterator() do
+        Object.unindex(item)
+        item.parent, item.previous, item.next = nil, nil, nil
+    end
+    self.first, self.tail = nil, nil
     self.map = {}
 end
 

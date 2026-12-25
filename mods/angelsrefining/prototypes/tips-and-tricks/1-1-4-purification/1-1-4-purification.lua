@@ -1,4 +1,4 @@
-require("prototypes.tips-and-tricks.1-1-4-purification.1-1-4-purification-simulation-prototypes")
+local panel = require("prototypes.tips-and-tricks.recipe-panel")
 
 data:extend({
   {
@@ -22,7 +22,7 @@ data:extend({
     },
 
     simulation = {
-      init_file = "__angelsrefining__/prototypes/tips-and-tricks/1-1-4-purification/1-1-4-purification-simulation-init.lua",
+      init = require("prototypes.tips-and-tricks.1-1-4-purification.1-1-4-purification-simulation-init") .. panel,
     },
   },
 })

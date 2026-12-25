@@ -1,15 +1,12 @@
-local util = require('data-util')
+require('data-util')
 
-local any = alien_biomes.require_tag
-local all = alien_biomes.require_tags
 local exclude = alien_biomes.exclude_tags
 local list = alien_biomes.list_tiles
-local tiles = alien_biomes.all_tiles
+local tiles = require('prototypes/biome/biomes').tile_index
 
 local not_harsh = list(exclude(tiles(), {'frozen', 'volcanic', 'sand'}))
 local not_extreme = list(exclude(tiles(), {'frozen', 'volcanic'}))
 local not_frozen = list(exclude(tiles(), {'frozen'}))
-local not_ice = list(exclude(tiles(), {'frozen'}))
 
 -- update some vanilla ones
 local vanilla_restrictions = {
@@ -22,11 +19,11 @@ local vanilla_restrictions = {
   ['brown-asterisk-mini'] = not_extreme,
   ['brown-fluff'] = not_frozen,
   ['brown-fluff-dry'] = not_frozen,
-  ['brown-hairy-grass'] = not_ice,
-  ['brown-carpet-grass'] = not_ice,
-  ['brown-small-grass'] = not_ice, -- doesn't exist in vanilla data?
+  ['brown-hairy-grass'] = not_frozen,
+  ['brown-carpet-grass'] = not_frozen,
+  ['brown-small-grass'] = not_frozen, -- doesn't exist in vanilla data?
   ['red-desert-bush'] = not_frozen,
-  ['white-desert-bush'] = not_ice,
+  ['white-desert-bush'] = not_frozen,
 }
 for prototype_name, restriction in pairs(vanilla_restrictions) do
   if data.raw['optimized-decorative'][prototype_name] and data.raw['optimized-decorative'][prototype_name].autoplace then
@@ -55,11 +52,9 @@ end
 
 local veg_spec = alien_biomes.spec.vegetation
 local biome_axes = alien_biomes.axes
-local temperature_range = {0.25, 0.75}
 
 local dimension_autoplace = function(local_expressions, peak_string, axis, point_a, point_b)
-  r_point_a = point_a
-  r_point_b = point_b
+  local r_point_a, r_point_b = point_a, point_b
   if biome_axes[axis].reverse then
     r_point_a = 1 - point_a
     r_point_b = 1 - point_b
@@ -75,7 +70,7 @@ local dimension_autoplace = function(local_expressions, peak_string, axis, point
 
   local optimal = (d_point_a + d_point_b) / 2
   local range = math.abs(d_point_a - d_point_b) * 0.5
-  local max_range = math.abs(d_point_a - d_point_b) * 0.5 + 0.03 -- bigger overlap
+  local max_range = range + 0.03 -- bigger overlap
 
   local d_str = peak_string.."_"..dimension.."_distance"
   local o_str = peak_string.."_"..dimension.."_optimal"
@@ -129,18 +124,6 @@ local clockwise2 = {
   ["mauve"] = "turquoise",
   ["blue"] = "green",
   ["turquoise"] = "olive",
-}
-local anticlockwise = {
-  ["green"] = "turquoise",
-  ["olive"] = "green",
-  ["yellow"] = "olive",
-  ["orange"] = "yellow",
-  ["red"] = "orange",
-  ["violet"] = "red",
-  ["purple"] = "violet",
-  ["mauve"] = "purple",
-  ["blue"] = "mauve",
-  ["turquoise"] = "blue",
 }
 
 local vegetation_map = {
@@ -198,24 +181,9 @@ for plant_name, color_map in pairs(vegetation_map) do
     if plant_name == "asterisk" and plant_color == "blue" then
       tint = {60,80,100}
     end
-    --util.replace_filenames_recursive(plant.pictures, '|color|', plant_color)
     for _, pic in pairs(plant.pictures) do
       pic.tint = tint
     end
-
-    -- local peak = nil
-    -- for _, test_peak in pairs(plant.autoplace.peaks) do
-    --   if test_peak["water_optimal"] then
-    --     peak = test_peak
-    --   end
-    -- end
-    -- if not peak then
-    --   peak = {}
-    --   peak["water_optimal"] = 1
-    --   peak["water_range"] = 0.3
-    --   peak["water_max_range"] = 0.4
-    --   table.insert(plant.autoplace.peaks, peak)
-    -- end
 
     local peak_string
     for expression, expr in pairs(plant.autoplace.local_expressions) do
@@ -239,7 +207,6 @@ for plant_name, color_map in pairs(vegetation_map) do
     for dimension_name, dimension in pairs(axis.dimensions) do
       dimension_autoplace(plant.autoplace.local_expressions, peak_string, dimension_name, dimension[1], dimension[2])
     end
-    --log(plant.name.." AUTOPLACE: "..serpent.block(plant.autoplace.local_expressions))
     if plant_name == "asterisk" then
       plant.autoplace.tile_restriction = table.deepcopy(not_extreme)
     elseif plant_name ~= "desert-bush" then

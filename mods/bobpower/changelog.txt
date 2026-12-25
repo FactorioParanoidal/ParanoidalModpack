@@ -1,13 +1,32 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.0
 Date: 01. 06. 2026
+  Bugfixes:
+    - With advanced logistics science, require chemical science for tier 2 electric poles even when the pack is an ordinary item.
+    - Paranoidal: use the steam grade for both exchanger temperatures and research packs. Retain the source effect when moving nuclear unlocks and match fuel pipes in both directions of boiler conversions.
+    - Build each 3x3 heat source with its own heat, bonus and fuel ports. Keep the two fuel families separate on upgrade and select the hydrazine recycling icon by recipe ID.
+    - Paranoidal: derive the power network, panel, accumulator and reactor families from shared tier data. Keep advanced material quantities separate from native bills and isolate connector, mask and energy tables.
+    - Attach heat-pipe research to the reactor ingredient independently of steam tiers. Resolve the optional oil furnace route after all items have been registered.
+    - Paranoidal: refresh only existing Recycler pairs for optional power tiers, independently of the first recipe of each family.
+    - Define the three multi-fuel generators and the optional filtered Revamp variant together. Keep the two separate upgrade paths, bearing substitution quantities and individual smoke rates. Order items by tier.
+    - End the heat pipe upgrade chain at tier 4 instead of inheriting the base pipe's upgrade. Keep energy sources and exchanger pipe layers separate by tier.
+    - Share the steam temperature ladder, chassis names, bills, optional conversion pairs and component upgrades. Keep bearing fallback quantities and return the original number of pipes in conversions.
   Locale:
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
   Graphics:
+    - Removed four disused burner heat source pipe and patch sheets, an obsolete fluid generator light image and two unused single horizontal heat pipe sheets. Active graphics are unchanged.
+    - Удалены две прежние копии теней солнечных панелей и два старых листа огня котла: действующие определения уже используют штатные ресурсы.
+    - Paranoidal: Recompress five PNGs losslessly, including reactor pipe and light sheets.
+    - Paranoidal: Reuse the identical burner-reactor fire sheet for the burner generator; keep the twelve frames and their placement.
+    - Paranoidal: Bake the neutral solar-panel highlights while retaining shared tier masks.
     - Paranoidal: replaced 6 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
   Bugfixes:
+    - When enabled, adjacent Bob heat sources grant one another their neighbour bonus (25% for solid fuel, 10% for fluid fuel). Nuclear reactors are not part of this group.
+    - The two standard-size solar panel upgrades use the base solar panel's collision box, including in standalone 2.1 profiles.
     - Fixed solar panel recipes missing Silicon wafers (with Bob's MCI mod) #591
   Changes:
+    - Remove migrations for saves from before the Factorio 2.1 port.
+    - Assign the configured item weight to the hydrazine generator itself, matching the other fluid generators.
     - Reduced the time that heat sources take to get up to temperature #529
     - Disallowed certain entities in space #551
     - Set item weights #553

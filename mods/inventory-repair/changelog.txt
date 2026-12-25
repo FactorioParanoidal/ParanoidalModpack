@@ -2,13 +2,20 @@
 Version: 20.0.3
 Date: 2025-05-02
   Bugfixes:
+    - Cap a rescheduled repair pass by elapsed ticks as well as the new interval. Recheck the target's item, quality, amount and health after spending the pack.
+    - Reconsider connected players on initialization, changes to tool priority, respawn and controller changes. Do not repair disconnected inventories.
+    - Keep repair packs distinct from the repaired slot, skip unusable packs and use a private sound prototype. Break ties in tool speed by prototype name.
     - Paranoidal: cap repaired item health at full health after rounding durability consumption, keeping the whole-point repair cost.
+    - Skip unrepairable placeable items so they do not prevent repairs of later inventory slots.
     - Paranoidal: order defect qualities by their grade rather than their shared zero level; retain infinite-tool priority and use a deterministic tie-break for equal ranks.
     - Fixed an error when a player was deleted from the game.
   Optimizations:
-    - Paranoidal: a player's repair pack is found with one inventory read (get_contents) instead of one search per repair tool and quality (with the 47 qualities of ic-more-qualities up to 235 searches per player every interval). The same pack is chosen as before.
+    - Paranoidal: read repair speeds and quality ranks before sorting instead of querying prototypes on every comparison. Keep the saved tool order on load.
+    - Paranoidal: stop comparing contents at the highest-priority pack. Build the fallback set from the same snapshot only if the preferred stack cannot be found.
+    - Read each examined inventory slot once when finding the first repairable damaged stack. Selection order and pack use stay the same.
+    - Paranoidal: rank repair packs by exact item and quality in a single contents pass. Do not fetch a pack when there is no damaged placeable stack. The same repair priority is retained.
     - Paranoidal: the repair interval setting is cached instead of being read from settings.global every tick.
-    - Paranoidal: the check is registered with on_nth_tick(interval) (re-registered on load and when the setting changes) instead of running every tick behind a modulo gate.
+    - Paranoidal: the interval callback exists only while players need checking. Restore it from the saved queue and interval after a load or setting change.
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
 ---------------------------------------------------------------------------------------------------

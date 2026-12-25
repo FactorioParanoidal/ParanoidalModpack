@@ -1,6 +1,6 @@
 local events = require("scripts.events")
 local milestone_events = require("milestones.remote_interface")
-local COMPLETIONS_PER_PASS = 256
+local completion = require("milestones.completion")
 local core_util = require("__core__/lualib/util.lua")
 local flib_format = require("__flib__.format")
 require("milestones.gui")
@@ -23,28 +23,27 @@ local function force_print(force, message)
     end
 end
 
-local function raise_milestone_reached_event(force, milestone, message)
-    milestone_events.raise(force, milestone, message)
-end
-
 -- Writes to a file named "milestones-<MAP SEED>.txt"
 -- Each milestone reached appends a new line.
 -- Each line is JSON and looks like this:
 -- {"force":"player","name":"iron-ore","quantity":10,"type"="item","completion_tick":5279,"completion_time":"1:27"}
 local function write_milestone_to_file(force, milestone, human_timestamp)
-    local file_name = string.format("milestones-%s.txt", game.default_map_gen_settings.seed)
-    local table = {
-        force = force.name,
-        name = milestone.name,
-        quantity = milestone.quantity,
-        type = milestone.type,
-        quality = milestone.quality,
-        completion_tick = milestone.completion_tick,
-        completion_time = human_timestamp,
-    }
-    local json = helpers.table_to_json(table) .. "\n"
+    local file_name, json
     for _, player in pairs(force.players) do
         if settings.get_player_settings(player)["milestones_write_file"].value then
+            if not json then
+                file_name = string.format("milestones-%s.txt", game.default_map_gen_settings.seed)
+                local record = {
+                    force = force.name,
+                    name = milestone.name,
+                    quantity = milestone.quantity,
+                    type = milestone.type,
+                    quality = milestone.quality,
+                    completion_tick = milestone.completion_tick,
+                    completion_time = human_timestamp,
+                }
+                json = helpers.table_to_json(record) .. "\n"
+            end
             helpers.write_file(file_name, json, true, player.index)
         end
     end
@@ -53,13 +52,13 @@ end
 
 local function print_milestone_reached(force, milestone)
     local human_timestamp = flib_format.time(milestone.completion_tick)
-    local sprite_name = sprite_prefix(milestone) .. "." .. milestone.name
+    local sprite_name = sprite_prefix(milestone) .. "/" .. milestone.name
     local milestone_localised_name
     local message
     if milestone.type == "technology" then
         local technology = prototypes.technology[milestone.name]
         milestone_localised_name = technology.localised_name
-        local level_string = (milestone.quantity == 1 and "" or " Level "..milestone.quantity)
+        local level_string = milestone.quantity == 1 and "" or {"", " ", {"milestones.level", milestone.quantity}}
         local image_tag = string.format("[img=%s]", sprite_name)
         milestone_localised_name = {"", image_tag, milestone_localised_name}
         -- Paranoidal: hidden technologies researched by script mark events of other mods (e.g. Factorissimo).
@@ -68,7 +67,7 @@ local function print_milestone_reached(force, milestone)
     else
         if milestone.type == "item" or milestone.type == "item_consumption" then
             if milestone.name == "se-rocket-launch-pad-silo-dummy-result-item" then
-                milestone_localised_name = "Cargo rocket"
+                milestone_localised_name = {"milestones.cargo_rocket"}
             else
                 milestone_localised_name = prototypes.item[milestone.name].localised_name
             end
@@ -90,7 +89,7 @@ local function print_milestone_reached(force, milestone)
         end
 
         if milestone.quality then
-            local image_tags = string.format("[img=quality.%s][img=%s]", milestone.quality, sprite_name)
+            local image_tags = string.format("[img=quality/%s][img=%s]", milestone.quality, sprite_name)
             milestone_localised_name = {"", image_tags, prototypes.quality[milestone.quality].localised_name, " ", milestone_localised_name}
         else
             local image_tag = string.format("[img=%s]", sprite_name)
@@ -114,7 +113,8 @@ local function print_milestone_reached(force, milestone)
     end
 
     force_print(force, message)
-    raise_milestone_reached_event(force, milestone, message)
+    milestone_events.raise(force, milestone, message)
+    if not force.valid then return end
     write_milestone_to_file(force, milestone, human_timestamp)
     force.play_sound{path="utility/achievement_unlocked"}
     local sandbox_force = get_sandbox_force(force)
@@ -142,7 +142,8 @@ end
 -- Other consumers (scripted achievements) add the names they need at the cycle start and get the
 -- totals of their force at the cycle end, after the milestones:
 --   add_statistics_consumer{needs = fn(force_name, tick) -> {[key] = {[name] = true}} or nil,
---                           receive = fn(force_name, totals)}
+--                           receive = fn(force_name, totals, context)}
+-- A consumer can return a plain, saveable second value from needs. It belongs to this cycle only.
 -- Keys: item_in, item_out, fluid_in, fluid_out, kill_in (all qualities summed). Consumers are added
 -- while control.lua loads, always in the same order: storage.tracker keeps their indices.
 
@@ -155,8 +156,9 @@ function add_statistics_consumer(consumer)
 end
 
 local function add_consumer_needs(needed, force_name, tick, requested)
+    local contexts
     for index, consumer in ipairs(statistics_consumers) do
-        local extra = consumer.needs(force_name, tick)
+        local extra, context = consumer.needs(force_name, tick)
         if extra then
             for key, names in pairs(extra) do
                 if next(names) then
@@ -170,20 +172,28 @@ local function add_consumer_needs(needed, force_name, tick, requested)
                 end
             end
             requested[#requested + 1] = index
+            if context then
+                contexts = contexts or {}
+                contexts[index] = context
+            end
         end
     end
-    return needed
+    return needed, contexts
 end
 
 local function start_tracker_cycle(tick, frequency)
     local tasks = {}
     local needed_by_force = {}
     local totals_by_force = {}
-    local consumers_by_force = {}
+    local consumers_by_force, contexts_by_force = {}, nil
     for force_name, storage_force in pairs(storage.forces) do
         totals_by_force[force_name] = {}
         local requested = {}
-        local needed = add_consumer_needs(collect_needed_names(storage_force), force_name, tick, requested)
+        local needed, contexts = add_consumer_needs(collect_needed_names(storage_force), force_name, tick, requested)
+        if contexts then
+            contexts_by_force = contexts_by_force or {}
+            contexts_by_force[force_name] = contexts
+        end
         if #requested > 0 then consumers_by_force[force_name] = requested end
         if needed then
             needed_by_force[force_name] = needed
@@ -201,6 +211,7 @@ local function start_tracker_cycle(tick, frequency)
         needed = needed_by_force,
         totals = totals_by_force,
         consumers = consumers_by_force,
+        consumer_contexts = contexts_by_force,
     }
     return storage.tracker
 end
@@ -223,43 +234,27 @@ local function evaluate_tracker_cycle(tracker)
         local storage_force = storage.forces[force_name]
         local force = game.forces[force_name]
         if storage_force and force then
-            local backfill_only = storage_force.backfill_pending
-            local reached_anything = backfill_only and backfill_completion_times(force) or false
-            local incomplete_milestones = storage_force.incomplete_milestones
-            local i, completed = 1, 0
-            while not backfill_only and i <= #incomplete_milestones and completed < COMPLETIONS_PER_PASS do
-                local milestone = incomplete_milestones[i]
-                if milestone.type ~= "technology"
-                and is_production_milestone_reached(milestone, storage_force, totals) then
-                    if milestone.next then
-                        local next_milestone = create_next_milestone(force_name, milestone, true)
-                        if next_milestone then
-                            -- Same name and type: it is evaluated from the same totals later in this loop.
-                            table.insert(incomplete_milestones, next_milestone)
-                            table.insert(storage_force.milestones_by_group[next_milestone.group], next_milestone)
-                        end
+            local changed
+            if storage_force.backfill_pending then
+                changed = backfill_completion_times(force)
+            elseif #storage_force.incomplete_milestones > 0 then
+                local tick = game.tick
+                changed = completion.run(force, storage_force, function(row)
+                    if row.type ~= "technology" and is_production_milestone_reached(row, storage_force, totals) then
+                        return tick
                     end
-                    mark_milestone_reached(storage_force, milestone, game.tick, i)
-                    print_milestone_reached(force, milestone)
-                    reached_anything = true
-                    completed = completed + 1
-                else
-                    -- When a milestone is reached, incomplete_milestones loses an element
-                    -- so we only increment when a milestone is not reached
-                    i = i + 1
-                end
+                end, print_milestone_reached)
             end
-            if reached_anything then
-                refresh_gui_for_force(force) -- Once per force and cycle instead of once per milestone
-            end
+            if changed and force.valid then refresh_gui_for_force(force) end
         end
     end
     for force_name, requested in pairs(tracker.consumers or {}) do
         local totals = tracker.totals[force_name]
         if totals and game.forces[force_name] then
+            local contexts = tracker.consumer_contexts and tracker.consumer_contexts[force_name]
             for _, index in ipairs(requested) do
                 local consumer = statistics_consumers[index]
-                if consumer then consumer.receive(force_name, totals) end
+                if consumer then consumer.receive(force_name, totals, contexts and contexts[index]) end
             end
         end
     end
@@ -276,12 +271,12 @@ function track_item_creation(event)
     local step = event.tick - tracker.start_tick
     local window = math.min(frequency, READ_WINDOW)
     local window_step = step - (frequency - window)
-    if window_step >= 0 then
-        run_tracker_tasks(tracker, math.floor(#tracker.tasks * (window_step + 1) / window))
+    if window_step >= 0 and tracker.next_task <= #tracker.tasks then
+        local last = math.min(#tracker.tasks, math.floor(#tracker.tasks * (window_step + 1) / window))
+        if last >= tracker.next_task then run_tracker_tasks(tracker, last) end
     end
 
     if step >= frequency - 1 then
-        run_tracker_tasks(tracker, #tracker.tasks) -- Nothing left normally; guards against skipped steps
         storage.tracker = nil
         evaluate_tracker_cycle(tracker)
     end
@@ -294,29 +289,11 @@ function check_technology_milestone_reached(event)
     local storage_force = storage.forces[force.name]
     if storage_force == nil then return end
 
-    local i, completed = 1, 0
-    while i <= #storage_force.incomplete_milestones do
-        if completed >= COMPLETIONS_PER_PASS then
-            storage_force.backfill_pending = true
-            break
-        end
-        local milestone = storage_force.incomplete_milestones[i]
-        if is_tech_milestone_reached(milestone, technology_researched) then
-            if milestone.next then
-                local next_milestone = create_next_milestone(force.name, milestone, true)
-                if next_milestone then
-                    table.insert(storage_force.incomplete_milestones, next_milestone)
-                    table.insert(storage_force.milestones_by_group[next_milestone.group], next_milestone)
-                end
-            end
-            mark_milestone_reached(storage_force, milestone, game.tick, i)
-            print_milestone_reached(force, milestone)
-            completed = completed + 1
-        else
-            i = i + 1
-        end
-    end
-    if completed > 0 then refresh_gui_for_force(force) end
+    local changed, deferred = completion.run(force, storage_force, function(row)
+        if is_tech_milestone_reached(row, technology_researched) then return event.tick end
+    end, print_milestone_reached)
+    if deferred then storage_force.backfill_pending = true end
+    if changed and force.valid then refresh_gui_for_force(force) end
 end
 events.on(defines.events.on_research_finished, check_technology_milestone_reached)
 

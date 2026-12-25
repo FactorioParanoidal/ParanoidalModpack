@@ -2,6 +2,7 @@
 -- source and combinator of the plain unit and are driven by the same control script.
 
 local variants = require "scripts.variants"
+local parts = require "prototypes.unit-parts"
 
 -- Icons are tinted as a whole. The building keeps the original sprite and gets its dome rings painted by an
 -- overlay (white rings cut from the original sprite, shading kept) tinted with the vanilla chest colour.
@@ -16,13 +17,9 @@ local function soften(tint, strength)
 	}
 end
 
-local function unit_icons(tint, packed)
-	local icons = {{icon = "__paranoidal-deep-storage__/graphics/icon/memory-unit.png", icon_size = 64, tint = tint}}
-	if packed then
-		icons[1].scale = 0.5
-		icons[2] = {icon = "__paranoidal-deep-storage__/graphics/icon/packing-tape-50.png", icon_size = 64}
-	end
-	return icons
+local function unit_icons(tint)
+	return {{icon = "__paranoidal-deep-storage__/graphics/icon/memory-unit.png", icon_size = 64,
+		tint = soften(tint, ICON_TINT_STRENGTH)}}
 end
 
 local base = data.raw.container["memory-unit"]
@@ -32,38 +29,13 @@ local unlocks = {}
 for _, name in ipairs(variants.names) do
 	local v = variants.variants[name]
 	if v.logistic_mode then
-		local icon_tint = soften(v.tint, ICON_TINT_STRENGTH)
-		local packed = variants.packed_name(name)
 		local order = "c[memory-units]-b[logistic-memory-unit]-" .. v.order
-
-		prototypes[#prototypes + 1] = {
-			type = "item",
-			name = name,
-			icons = unit_icons(icon_tint),
-			stack_size = 10,
-			place_result = name,
-			order = order,
-			subgroup = "storage",
-			flags = {"primary-place-result"},
-		}
-		prototypes[#prototypes + 1] = {
-			type = "item-with-tags",
-			name = packed,
-			icons = unit_icons(icon_tint, true),
-			weight = 10000000,
-			stack_size = 1,
-			place_result = name,
-			order = order .. "-packed",
-			subgroup = "storage",
-			localised_name = {"item-name.logistic-memory-unit-with-tags", {"entity-name." .. name}},
-			localised_description = {"entity-description." .. name},
-			flags = {"not-stackable"},
-			hidden = true,
-		}
+		prototypes[#prototypes + 1] = parts.item(name, 10, order, unit_icons(v.tint))
+		prototypes[#prototypes + 1] = parts.packed(name, order .. "-packed", unit_icons(v.tint))
 
 		local overlay = table.deepcopy(base.picture)
 		overlay.filename = OVERLAY
-		overlay.tint = v.paint
+		overlay.tint = table.deepcopy(v.paint)
 		local picture = {layers = {table.deepcopy(base.picture), overlay}}
 		prototypes[#prototypes + 1] = {
 			type = "logistic-container",
@@ -71,7 +43,7 @@ for _, name in ipairs(variants.names) do
 			logistic_mode = v.logistic_mode,
 			-- The storage filter is the only logistic slot of a storage chest.
 			max_logistic_slots = v.logistic_mode == "storage" and 1 or nil,
-			icons = unit_icons(icon_tint),
+			icons = unit_icons(v.tint),
 			inventory_size = base.inventory_size,
 			quality_affects_inventory_size = false,
 			inventory_type = "with_filters_and_bar",

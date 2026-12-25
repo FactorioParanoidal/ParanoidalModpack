@@ -5,8 +5,14 @@
 local repair = require("scripts.repair")
 local shield = require("scripts.shield")
 
-repair.set_shield(shield.handles, shield.range_changed)
+local function on_moved(entity)
+	repair.on_moved(entity)
+	shield.on_moved(entity, game.tick)
+end
+
+repair.set_shield(shield.handles, shield.range_changed, on_moved)
 shield.set_hooks({
+	moved = on_moved,
 	range_of = repair.range_of,
 	towers_at = repair.towers_at,
 	force_changed = repair.shield_force_changed,
@@ -19,20 +25,17 @@ shield.set_hooks({
 local on_event = script.on_event
 
 local TOWER = require("kts_shared").tower
-local ENERGY = require("shared").energy
 
 -- Shield storage and levels first (the repair side asks the shield which turrets it handles), then
 -- the repair rebuild (zones), then the shield coverage of those zones.
 local function rebuild_all()
 	shield.init_storage()
 	shield.compute_levels()
-	repair.rebuild()
-	shield.full_rescan()
-end
-
-local function on_moved(entity)
-	repair.on_moved(entity)
-	shield.on_moved(entity, game.tick)
+	local towers = repair.rebuild()
+	shield.full_rescan(towers)
+	for _, player in pairs(game.connected_players) do
+		repair.on_placement_context{player_index = player.index}
+	end
 end
 
 local function register_dolly()
@@ -79,18 +82,21 @@ for _, t in ipairs(require("kts_shared").turret_types) do
 	tower_filter[#tower_filter + 1] = {filter = "type", type = t}
 end
 on_event(defines.events.script_raised_destroy, shield.on_script_destroy, tower_filter)
+-- Ordinary buildings, not just towers, enter and leave the repair watch list.
+-- Ghosts and vehicles do not; the latter have their own bounded polling path.
+local stationary = {{filter = "type", type = "entity-ghost", invert = true}}
+for _, kind in ipairs({"tile-ghost", "character", "car", "spider-vehicle", "locomotive",
+	"cargo-wagon", "fluid-wagon", "artillery-wagon"}) do
+	stationary[#stationary + 1] = {filter = "type", type = kind, invert = true, mode = "and"}
+end
 on_event(defines.events.script_raised_teleported, function(event)
 	on_moved(event.entity)
-end, tower_filter)
+end, stationary)
 
-local clone_filter = {{filter = "type", type = "electric-energy-interface"}, {filter = "name", name = ENERGY}}
-for _, f in ipairs(tower_filter) do
-	clone_filter[#clone_filter + 1] = f
-end
 on_event(defines.events.on_entity_cloned, function(event)
 	repair.on_cloned(event)
 	shield.on_cloned(event)
-end, clone_filter)
+end, stationary)
 
 on_event(defines.events.on_object_destroyed, function(event)
 	repair.on_object_destroyed(event)
@@ -119,7 +125,10 @@ on_event(defines.events.on_forces_merged, rebuild_all)
 on_event(defines.events.on_force_created, shield.on_force_created)
 
 on_event(defines.events.on_selected_entity_changed, repair.on_selected_entity_changed)
-on_event(defines.events.on_player_removed, repair.on_player_removed)
+on_event({defines.events.on_player_cursor_stack_changed, defines.events.on_player_changed_surface,
+	defines.events.on_player_changed_force, defines.events.on_player_controller_changed,
+	defines.events.on_player_joined_game}, repair.on_placement_context)
+on_event({defines.events.on_player_left_game, defines.events.on_player_removed}, repair.on_player_removed)
 on_event(defines.events.on_surface_deleted, repair.on_surface_deleted)
 
 on_event(defines.events.on_entity_damaged, shield.on_lethal, shield.lethal_filter)

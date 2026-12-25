@@ -83,7 +83,7 @@ local function draw(surface, position, text, rule)
 			o.color, o.radius, o.width, o.filled = rule.color, rule.radius, rule.width, false
 			mark[#mark + 1] = rendering.draw_circle(o)
 		end
-		if rule.name then
+		if rule.name and text ~= "" then
 			-- ник над кольцом (над заливкой, если кольца нет)
 			local top = (rule.ring or rule.fill > 0) and rule.radius or 0
 			local o = base({x = position.x, y = position.y - top - rule.offset})
@@ -133,7 +133,7 @@ local function on_chat(event)
 	local text = player.name
 	if setting("name-message") then
 		local extra = message_text(message)
-		if extra ~= "" then text = text .. ": " .. extra end
+		if extra ~= "" then text = text ~= "" and text .. ": " .. extra or extra end
 	end
 
 	local s = marks()

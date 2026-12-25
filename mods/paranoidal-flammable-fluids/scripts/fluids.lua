@@ -52,20 +52,15 @@ function M.flammable_types()
   return flammable
 end
 
----Flammable and toxic contents of an entity, or nil when there is nothing dangerous inside.
----Energy of volatile gases is multiplied by C.VOLATILE; volatile = such a gas fills a box above
----C.VOLATILE_MIN_FRACTION.
----@return {energy: number, amount: number, toxic: number, fluid: string?, fraction: number, damage_type: string, volatile: boolean}?
--- Factorio 2.1: LuaEntity::fluidbox was removed; fluid storages are read by index (get_fluid, get_fluid_capacity).
--- fluids_count also covers storages without a fluid box (a fluid turret's buffer, a fluid wagon); like 2.0, only the
--- storages of fluid boxes are counted.
-local function box_indices(entity)
-  local list = {}
-  for k = 1, entity.fluids_count do
-    if entity.get_fluid_box_prototype(k) then list[#list + 1] = k end
-  end
-  return list
+-- A port may have no target box, and the receiving machine can change recipe in transit.
+function M.fuse_fuel(entity, index)
+  if not index or index < 1 or index > entity.fluids_count then return end
+  if not entity.get_fluid_box_prototype(index) then return end
+  local fluid = entity.get_fluid(index)
+  if fluid and fluid.amount > 0 and M.flammable_types()[fluid.name] then return fluid end
 end
+
+-- A fluid wagon has no box prototype. Other native buffers (e.g. fluid turrets) are not cargo.
 
 -- The 2.0 capacity read: LuaFluidBox::get_capacity(k) was the capacity of the box's fluid segment (a pipe of a
 -- 20-pipe line: 2000), while LuaFluidBox[k] was the box's own share. 2.1 split the capacity into
@@ -77,42 +72,44 @@ local function capacity_of(entity, k)
   return entity.get_fluid_capacity(k)
 end
 
-function M.measure(entity)
-  local indices = box_indices(entity)
-  if #indices == 0 then return nil end
-  if not flammable then build() end
+local function fill_fraction(entity, index, amount)
+  local capacity = capacity_of(entity, index)
+  return capacity > 0 and math.min(1, amount / capacity) or 0
+end
 
+-- A ruptured pipe is measured by its actual debit, not the segment contents after extraction.
+-- For ordinary deaths visit the eligible storages in index order; ties keep the first fuel.
+function M.measure(entity, spill_index, spill)
+  local last = spill_index or entity.fluids_count
+  if last == 0 then return nil end
+  if not flammable then build() end
+  local wagon = entity.type == "fluid-wagon"
   local fluids = prototypes.fluid
   local energy, amount, toxic_amount = 0, 0, 0
   local volatile = false
-  local best, best_energy, best_index, best_amount = nil, 0, 1, 0
-  for _, k in ipairs(indices) do
-    local pot = entity.get_fluid(k)
-    if pot then
+  local best, best_energy, best_index, best_amount, fraction = nil, 0, nil, nil, nil
+  for k = spill_index or 1, last do
+    local pot = spill or ((wagon or entity.get_fluid_box_prototype(k)) and entity.get_fluid(k))
+    if pot and pot.amount > 0 then
       local name, a = pot.name, pot.amount
       if flammable[name] then
         local mult = C.VOLATILE[name]
         local e = fluids[name].fuel_value * a / 1000000.0 * (mult or 1)
-        if e > 0 then
-          energy = energy + e
-          amount = amount + a
-          if e > best_energy then best, best_energy, best_index, best_amount = name, e, k, a end
-          if mult and not volatile then
-            local capacity = capacity_of(entity, k)
-            volatile = capacity > 0 and a / capacity > C.VOLATILE_MIN_FRACTION
-          end
+        local fill
+        if mult and not volatile then
+          fill = fill_fraction(entity, k, a)
+          volatile = fill > C.VOLATILE_MIN_FRACTION
+        end
+        energy, amount = energy + e, amount + a
+        if e > best_energy then
+          best, best_energy, best_index, best_amount, fraction = name, e, k, a, fill
         end
       end
       if toxic[name] then toxic_amount = toxic_amount + a end
     end
   end
   if not best and toxic_amount == 0 then return nil end
-
-  local fraction = 0
-  if best then
-    local capacity = capacity_of(entity, best_index)
-    if capacity > 0 then fraction = math.min(1, best_amount / capacity) end
-  end
+  fraction = fraction or (best and fill_fraction(entity, best_index, best_amount)) or 0
   return {
     energy = energy,
     amount = amount,
@@ -126,15 +123,20 @@ end
 
 ---Capacity of the first fluid box as 2.0 read it (its segment's capacity; 0 without fluid boxes).
 function M.capacity(entity)
-  local indices = box_indices(entity)
-  if #indices == 0 then return 0 end
-  return capacity_of(entity, indices[1])
+  local wagon = entity.type == "fluid-wagon"
+  for k = 1, entity.fluids_count do
+    if wagon or entity.get_fluid_box_prototype(k) then return capacity_of(entity, k) end
+  end
+  return 0
 end
 
----Does a recipe (LuaRecipe or LuaRecipePrototype) handle flammable / toxic fluids?
+---The name in a furnace's previous_recipe pair can also be a string RecipeID.
 function M.recipe_hazards(recipe)
-  local cached = recipe_cache[recipe.name]
+  local name = type(recipe) == "string" and recipe or recipe.name
+  local cached = recipe_cache[name]
   if not cached then
+    if type(recipe) == "string" then recipe = prototypes.recipe[name] end
+    if not recipe then return false, false end
     if not flammable then build() end
     local flam, tox = false, false
     local function scan(list)
@@ -148,7 +150,7 @@ function M.recipe_hazards(recipe)
     scan(recipe.ingredients)
     scan(recipe.products)
     cached = { flam, tox }
-    recipe_cache[recipe.name] = cached
+    recipe_cache[name] = cached
   end
   return cached[1], cached[2]
 end

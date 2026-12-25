@@ -56,6 +56,14 @@ data:extend({
     order = "ad-ba",
   },
   {
+    type = "string-setting",
+    name = "autodeconstruct-fluid-drill-mode",
+    setting_type = "runtime-global",
+    default_value = "preserve",
+    allowed_values = {"preserve", "pipes", "never"},
+    order = "ad-baa",
+  },
+  {
     type = "bool-setting",
     name = "autodeconstruct-build-pipes",
     setting_type = "runtime-global",

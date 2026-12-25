@@ -1,29 +1,6 @@
-if settings.startup["bobmods-assembly-furnaces"].value == true and data.raw.furnace["electric-furnace"] then
-  data.raw.furnace["electric-furnace"].next_upgrade = "bob-electric-furnace-2"
-  data.raw.furnace["bob-electric-furnace-2"].next_upgrade = "bob-electric-furnace-3"
-
-  if data.raw.item["bob-invar-alloy"] then
-    bobmods.lib.recipe.replace_ingredient("bob-electric-furnace-2", "steel-plate", "bob-invar-alloy")
-    bobmods.lib.tech.add_prerequisite("advanced-material-processing-3", "bob-invar-processing")
-  end
-
-  if data.raw.item["bob-titanium-plate"] then
-    bobmods.lib.recipe.replace_ingredient("bob-electric-furnace-2", "stone-brick", "bob-titanium-plate")
-    bobmods.lib.tech.add_prerequisite("advanced-material-processing-3", "bob-titanium-processing")
-  end
-
-  if data.raw.item["bob-copper-tungsten-alloy"] then
-    bobmods.lib.recipe.replace_ingredient("bob-electric-furnace-3", "steel-plate", "bob-copper-tungsten-alloy")
-    bobmods.lib.tech.add_prerequisite("advanced-material-processing-4", "bob-tungsten-processing")
-  end
-
-  if data.raw.item["tungsten-plate"] then
-    bobmods.lib.recipe.replace_ingredient("bob-electric-furnace-3", "stone-brick", "tungsten-plate")
-    bobmods.lib.tech.add_prerequisite("advanced-material-processing-4", "bob-tungsten-processing")
-  end
-
-  if data.raw.item["bob-advanced-processing-unit"] then
-    bobmods.lib.recipe.replace_ingredient("bob-electric-furnace-3", "processing-unit", "bob-advanced-processing-unit")
-    bobmods.lib.tech.add_prerequisite("advanced-material-processing-4", "bob-advanced-processing-unit")
-  end
-end
+local K = require("prototypes.upgrade-kit")
+if not (K.option("furnaces") and data.raw.furnace["electric-furnace"]) then return end
+local first, second = "bob-electric-furnace-2", "bob-electric-furnace-3"
+K.link("furnace", "electric-furnace", first)
+K.link("furnace", first, second)
+K.furnace(first, second, "advanced-material-processing-3", "advanced-material-processing-4")

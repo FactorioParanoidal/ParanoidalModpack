@@ -1,51 +1,32 @@
 -- Inventory-related methods
 local Inventory = {}
 
--- TODO: Consider the Cursor Inventory too (otherwise items can be lost during transition)
--- TODO: Consider Filters (otherwise they are lost during transition)
-
--- Extracts a Player Cursor's Blueprint as a string (if present)
----@param player LuaPlayer
+-- The controller's cursor, not the physical character's inventory, is the
+-- source. A library record can have no corresponding physical cursor stack.
 function Inventory.GetCursorBlueprintString(player)
-    local blueprint = nil
-    if player.is_cursor_blueprint() then
-        if player.character
-                and player.character.cursor_stack
-                and player.character.cursor_stack.valid
-                and player.character.cursor_stack.valid_for_read
-        then
-            blueprint = player.character.cursor_stack.export_stack()
-        elseif player.cursor_stack
-                and player.cursor_stack.valid
-                and player.cursor_stack.valid_for_read
-        then
-            blueprint = player.cursor_stack.export_stack()
-        else
-            player.print{"messages.blueprint-in-cursor-from-library"}
+    if not player.is_cursor_blueprint() then return end
+    local record = player.cursor_record
+    if record and record.valid then
+        if not record.is_preview then return record.export_record() end
+    else
+        local stack = player.cursor_stack
+        if stack and stack.valid and stack.valid_for_read and (stack.is_blueprint or stack.is_blueprint_book) then
+            return stack.export_stack()
         end
     end
-    return blueprint
+    player.print{"messages.blueprint-in-cursor-from-library"}
 end
 
 -- Whether a Player's Cursor can non-destructively be replaced
 ---@param player LuaPlayer
 function Inventory.WasCursorSafelyCleared(player)
-    if not player or not player.cursor_stack.valid then
-        return false
-    end
+    local cursor = player and player.cursor_stack
+    if not (cursor and cursor.valid) then return false end
     if player.is_cursor_empty() then return true end
-    if player.is_cursor_blueprint() then return true end
-
-    --[[ TODO:
-    This doesn't usually happen, since the "source location" of the item
-    seems to be lost after swapping the character.
-    ]]
-    if not player.cursor_stack_temporary then
-        player.clear_cursor()
-        return true
-    end
-
-    return false
+    if player.cursor_stack_temporary then return false end
+    if not player.clear_cursor() or not player.valid then return false end
+    local current = player.cursor_stack
+    return current and current.valid and player.is_cursor_empty()
 end
 
 -- Whether a Player's Inventory is vulnerable to going missing due to lack of a body
@@ -61,17 +42,26 @@ function Inventory.Prune(player)
         return
     end
 
-    if inventory.count_empty_stacks() == 0 then
+    if #inventory > 0 and inventory.count_empty_stacks() == 0 and inventory[#inventory].valid_for_read then
         player.create_local_flying_text({
             text = {"messages.god-inventory-almost-full"},
             position = player.position,
         })
-        player.surface.spill_item_stack({
+        local stack = inventory[#inventory]
+        local left, name, quality = stack.count, stack.name, stack.quality.name
+        local drops = player.surface.spill_item_stack({
             position = player.position,
-            stack = inventory[#inventory],
+            stack = stack,
             allow_belts = false,
+            drop_full_stack = true,
         })
-        inventory[#inventory].clear()
+        for _, drop in ipairs(drops) do
+            local item = drop.valid and drop.stack
+            if item and item.valid_for_read and item.name == name and item.quality.name == quality then
+                left = left - item.count
+            end
+        end
+        if left <= 0 then stack.clear() elseif stack.valid_for_read and left < stack.count then stack.count = left end
     end
 end
 
@@ -91,13 +81,18 @@ function Inventory.Persist(from, to)
     if not from then
         return nil
     end
+    local size = #from
     if not to then
-        to = game.create_inventory(#from)
-    else
-        to.resize(#from)
+        to = game.create_inventory(size)
+    elseif #to ~= size then
+        to.resize(size)
     end
-    for i = 1, #from do
-        to[i].set_stack(from[i])
+    if from.is_empty() then
+        to.clear()
+    else
+        for i = 1, size do
+            to[i].set_stack(from[i])
+        end
     end
     return to
 end
@@ -118,6 +113,66 @@ function Inventory.Restore(from, to)
             to[i].set_stack()
         end
     end
+end
+
+-- The lab can keep a template. A real God/editor inventory, however, must
+-- only ever have one owner, including while a controller change is refused.
+function Inventory.Hold(from)
+    if not (from and from.valid) or from.is_empty() then return nil, true end
+    local held = game.create_inventory(#from)
+    for i = 1, #held do
+        if not from.valid or i > #from then return held, false end
+        local source = from[i]
+        if source.valid_for_read and not held[i].swap_stack(source) then return held, false end
+    end
+    return held, from.valid and from.is_empty()
+end
+
+-- Only fill vacancies. In particular a retry can find new, real items in
+-- slots that were empty when the first attempt restored the controller.
+function Inventory.MoveSnapshot(from, to)
+    if not (to and to.valid) then return end
+    for i = 1, math.min(#from, #to) do
+        local source, target = from[i], to[i]
+        if source.valid_for_read and not target.valid_for_read then target.swap_stack(source) end
+    end
+end
+
+function Inventory.KeepRemainder(data, backup)
+    if not (backup and backup.valid) then return false end
+    if backup.is_empty() then backup.destroy(); return false end
+    local pending = data.inventoryReturn or {}
+    pending[#pending + 1] = backup
+    data.inventoryReturn = pending
+    return true
+end
+
+function Inventory.ReturnRemaining(from, to)
+    for i = 1, #from do
+        local source = from[i]
+        if source.valid_for_read then to.transfer_from_stack(source) end
+    end
+end
+
+-- A real return is neither a sandbox snapshot nor property of the next user
+-- of this player index. Keep only the outstanding stacks for manual recovery.
+function Inventory.RetireReturns(data, index)
+    local kept = {}
+    local function retain(inventory)
+        if not (inventory and inventory.valid) then return end
+        if inventory.is_empty() then inventory.destroy() else kept[#kept + 1] = inventory end
+    end
+    if data.preSandboxInventory then
+        if data.insideSandbox or data.pendingControllerReturn or data.entryPending then retain(data.preSandboxInventory)
+        elseif data.preSandboxInventory.valid then data.preSandboxInventory.destroy() end
+    end
+    for _, inventory in ipairs(data.inventoryReturn or {}) do retain(inventory) end
+    if not kept[1] then return end
+    local archive = storage.unclaimedReturns or {}
+    storage.unclaimedReturns = archive
+    archive[#archive + 1] = { formerIndex = index, forceName = data.preSandboxForceName or data.forceName,
+        tick = game.tick, inventories = kept }
+    log("Blueprint Sandboxes: retained unclaimed real items for removed player " .. index)
 end
 
 return Inventory

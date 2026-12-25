@@ -22,7 +22,7 @@ local prerequisites = {
 	["nanobots"] = { "logistics" },
 }
 local units = {
-	["burner-mechanics"] = { count = 1, time = 15 }, -- Ускоренный старт по решению пользователя.
+	["burner-mechanics"] = { count = 1, time = 15 }, -- Ускоренный старт по решению пользователя. Промежуточная цена: итоговое время задаёт research-beta8.lua.
 	["basic-logistics"] = { count = 10, time = 30 },
 	["logistics-0"] = { count = 10, time = 10 },
 	["logistics"] = { count = 10, time = 15 },
@@ -30,30 +30,23 @@ local units = {
 	["bob-repair-pack-2"] = { count = 20, time = 30 },
 	["nanobots"] = { count = 30, time = 30 },
 }
-for name, list in pairs(prerequisites) do
-	local technology = data.raw.technology[name]
-	if technology and technology.max_level ~= "infinite" then
-		technology.prerequisites = list
-		technology.research_trigger = nil
-		if units[name] then
-			technology.unit = {
-				count = units[name].count, time = units[name].time,
-				ingredients = { { "automation-science-pack", 1 } },
-			}
-		end
-	end
-end
-
-local basic = data.raw.technology["basic-logistics"]
+local research = require("tweaks.technology.finite-research")
+for _, price in pairs(units) do price.ingredients = {{"automation-science-pack", 1}} end
+local installed = research.batch(prerequisites, units)
+local basic = installed["basic-logistics"]
 if basic then basic.enabled = true; basic.hidden = false end
 
 -- Открытия электроники разделились между двумя узлами 2.0. Возвращаем их старое место.
 -- false означает стартовый рецепт без unlock; enabled задаёт recipe-патч.
+-- AAI may not have supplied its alternative, or Bob Greenhouse hid it.
+-- Do not strand the remaining circuit on bob-electronics when retiring it.
+local wood = data.raw.recipe["electronic-circuit-wood"]
+local circuit = wood and not wood.hidden and wood.name or "electronic-circuit"
 local moves = {
 	{ "bob-wooden-board", "electricity" },
 	{ "bob-basic-circuit-board", "electricity" },
 	{ "bob-basic-electronic-components", "electronics" },
-	{ "electronic-circuit-wood", "electronics" },
+	{ circuit, "electronics" },
 	{ "angels-wire-tin", "electronics" },
 	{ "condensator", "electricity" },
 	{ "bi-wooden-pole-big", "electricity" },
@@ -65,14 +58,34 @@ local moves = {
 	{ "repair-pack", "electricity" },
 	{ "bob-stone-mixing-furnace", "burner-mechanics" },
 }
-for _, move in ipairs(moves) do move[2] = move[2] and { move[2] } or {} end
-require("tweaks.technology.unlock-batch").apply(moves, false)
+local unlocks = require("tweaks.technology.unlock-batch")
+local transfers = {}
+for _, move in ipairs(moves) do
+	local recipe, owner = data.raw.recipe[move[1]], move[2]
+	if recipe and not recipe.hidden and (not owner or unlocks.active(installed[owner])) then
+		transfers[#transfers + 1] = {move[1], owner and {owner} or {}}
+	end
+end
+unlocks.apply(transfers, false)
 
--- Все активные потребители этих трёх лишних ворот исправлены выше.
--- Скрытые legacy-узлы и одноимённый скрытый electronic-circuit остаются для совместимости.
-for _, name in ipairs({ "bob-electronics", "bob-lab", "repair-pack" }) do
+-- AAI normally locks the lab before Bob's optional burner phase adds its
+-- own grant. Keep either load order usable without retiring a sole donor.
+if unlocks.active(installed["electric-lab"]) then
+	unlocks.move("lab", "bob-lab", "electric-lab")
+end
+local replacements = {
+	["bob-electronics"] = {"electronics", "electricity", "logistic-science-pack", "fast-inserter"},
+	["bob-lab"] = {"electric-lab", "logistic-science-pack"},
+	["repair-pack"] = {"electricity", "bob-repair-pack-2"},
+}
+for name, targets in pairs(replacements) do
 	local technology = data.raw.technology[name]
-	if technology and technology.max_level ~= "infinite" then
+	local ready = technology and technology.max_level ~= "infinite"
+	for _, target in ipairs(targets) do
+		if data.raw.technology[target] and not unlocks.active(installed[target]) then ready = false end
+	end
+	-- A missing principal recipient is not an optional dependent.
+	if ready and unlocks.active(installed[targets[1]]) then
 		technology.enabled = false
 		technology.hidden = true
 	end

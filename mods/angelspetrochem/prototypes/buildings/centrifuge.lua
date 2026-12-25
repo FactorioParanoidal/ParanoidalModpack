@@ -177,23 +177,21 @@ for _, centrifuge_name in pairs({
 }) do
   local centrifuge = data.raw["assembling-machine"][centrifuge_name]
   if centrifuge then
-    local has_fluid_input_box = false
-    local has_fluid_output_box = false
-    if centrifuge.fluid_boxes then
-      for _, fluid_box_prototype in pairs(centrifuge.fluid_boxes) do
-        if fluid_box_prototype.production_type == "input" and fluid_box_prototype.filter == nil then
-          has_fluid_input_box = true
-        end
-        if fluid_box_prototype.production_type == "output" and fluid_box_prototype.filter == nil then
-          has_fluid_output_box = true
-        end
+    local boxes = centrifuge.fluid_boxes or {}
+    local input, output = false, false
+    for _, box in ipairs(boxes) do
+      if not box.filter then
+        if box.production_type == "input" then input = true end
+        if box.production_type == "output" then output = true end
       end
-    else
-      centrifuge.fluid_boxes = {}
     end
-
-    if has_fluid_input_box then
-    else
+    if not (input and output) then
+      -- Do not insert ports into the template of a sibling machine.
+      local own = {}
+      for key, value in pairs(boxes) do own[key] = value end
+      centrifuge.fluid_boxes = own
+    end
+    if not input then
       table.insert(centrifuge.fluid_boxes, {
         production_type = "input",
         pipe_covers = pipecoverspictures(),
@@ -204,8 +202,7 @@ for _, centrifuge_name in pairs({
       })
     end
 
-    if has_fluid_output_box then
-    else
+    if not output then
       table.insert(centrifuge.fluid_boxes, {
         production_type = "output",
         pipe_covers = pipecoverspictures(),
@@ -221,7 +218,7 @@ end
 -- add tiered crafting categories
 local bob_centrifuge_2 = mods["bobassembly"] and data.raw["assembling-machine"]["bob-centrifuge-2"] and true or false
 local bob_centrifuge_3 = bob_centrifuge_2 and data.raw["assembling-machine"]["bob-centrifuge-3"] and true or false
-for centrifuge_name, centrifuge_categegories in pairs({
+for centrifuge_name, categories in pairs({
   ["centrifuge"] = bob_centrifuge_2 and { "centrifuging" }
     or { "centrifuging", "angels-centrifuging-2", "angels-centrifuging-3" },
   ["bob-centrifuge-2"] = bob_centrifuge_3 and { "centrifuging", "angels-centrifuging-2" }
@@ -230,17 +227,15 @@ for centrifuge_name, centrifuge_categegories in pairs({
 }) do
   local centrifuge = data.raw["assembling-machine"][centrifuge_name]
   if centrifuge then
-    for _, centrifuge_category in pairs(centrifuge_categegories) do
-      local centrifuge_category_present = false
-      for _, category in pairs(centrifuge.crafting_categories) do
-        if category == centrifuge_category then
-          centrifuge_category_present = true
-        end
-      end
-      if centrifuge_category_present then
-      else
-        table.insert(centrifuge.crafting_categories, centrifuge_category)
+    local current, known, own = centrifuge.crafting_categories, {}
+    for _, category in ipairs(current) do known[category] = true end
+    for _, category in ipairs(categories) do
+      if not known[category] then
+        own = own or {table.unpack(current)}
+        own[#own + 1] = category
+        known[category] = true
       end
     end
+    if own then centrifuge.crafting_categories = own end
   end
 end

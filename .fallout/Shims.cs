@@ -1,55 +1,54 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
-using System.Linq;
-using Fallout.Common.IO;
 
-partial class Build {
-    void Zip(AbsolutePath target, params string[] paths) => Zip(target, paths.AsEnumerable());
-
-    void Zip(AbsolutePath target, IEnumerable<string> paths) {
-        var targetPath = target.ToString();
-        bool finished = false, atLeastOneFileAdded = false;
-        try {
-            using (var targetStream = File.Create(targetPath)) {
-                using (var archive = new ZipArchive(targetStream, ZipArchiveMode.Create)) {
-                    void AddFile(string path, string relativePath) {
-                        var e = archive.CreateEntry(relativePath.Replace("\\", "/"), CompressionLevel.Optimal);
-                        using (var entryStream = e.Open()) {
-                            using (var fileStream = File.OpenRead(path)) {
-                                fileStream.CopyTo(entryStream);
-                            }
-                        }
-                        atLeastOneFileAdded = true;
-                    }
-
-                    foreach (var path in paths)
-                        if (Directory.Exists(path)) {
-                            var dirInfo = new DirectoryInfo(path);
-                            var rootPath = Path.GetDirectoryName(dirInfo.FullName)!;
-                            foreach (var fsEntry in dirInfo.EnumerateFileSystemInfos("*", SearchOption.AllDirectories))
-                                if (fsEntry is FileInfo) {
-                                    var relPath = Path.GetRelativePath(rootPath, fsEntry.FullName);
-                                    AddFile(fsEntry.FullName, relPath);
-                                }
-                        }
-                        else if (File.Exists(path)) {
-                            var name = Path.GetFileName(path);
-                            AddFile(path, name);
-                        }
-                }
+// Shared traversal for the isolated profile and the packager. Never follow links out of a mod.
+internal static class ModFiles
+{
+    private static IEnumerable<string> Files(string directory, bool profileRoot = false)
+    {
+        var root = new DirectoryInfo(directory);
+        if ((root.Attributes & FileAttributes.ReparsePoint) != 0)
+            throw new IOException($"Linked mod source refused: {root.FullName}");
+        foreach (var entry in root.EnumerateFileSystemInfos())
+        {
+            if (profileRoot && entry.Name is ("mod-list.json" or "mod-settings.dat" or "mod-settings.json")) continue;
+            if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new IOException($"Linked mod member refused: {entry.FullName}");
+            if (entry is DirectoryInfo)
+            {
+                foreach (var file in Files(entry.FullName)) yield return file;
             }
-
-            finished = true;
+            else if (!profileRoot || entry.Extension.Equals(".zip", StringComparison.OrdinalIgnoreCase))
+                yield return entry.FullName;
         }
-        finally {
-            try {
-                if (!finished || !atLeastOneFileAdded)
-                    File.Delete(targetPath);
-            }
-            catch {
-                //Ignore
-            }
+    }
+
+    public static void CopyToProfile(string source, string destination)
+    {
+        var directories = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in Files(source, profileRoot: true))
+        {
+            var target = Path.Combine(destination, Path.GetRelativePath(source, file));
+            var parent = Path.GetDirectoryName(target)!;
+            if (directories.Add(parent)) Directory.CreateDirectory(parent);
+            File.Copy(file, target);
         }
+    }
+
+    // The caller owns a fresh staging directory and rolls back the entire set on any failure.
+    public static void Zip(string target, string source)
+    {
+        var parent = Directory.GetParent(Path.TrimEndingDirectorySeparator(Path.GetFullPath(source)))!.FullName;
+        using var archive = ZipFile.Open(target, ZipArchiveMode.Create);
+        var added = false;
+        foreach (var file in Files(source))
+        {
+            var relative = Path.GetRelativePath(parent, file).Replace('\\', '/');
+            archive.CreateEntryFromFile(file, relative, CompressionLevel.Optimal);
+            added = true;
+        }
+        if (!added) throw new InvalidDataException($"Empty mod directory: {source}");
     }
 }

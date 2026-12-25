@@ -15,6 +15,30 @@ local MODULE_FILTER = { { filter = "type", type = "module" }, { filter = "hidden
 
 local mi_gui = {}
 
+-- Find/create the label by name so already-open saved dialogs need no new refs.
+local function show_import_result(e, message, details)
+    local import_gui = e.pdata.gui.import
+    local window = import_gui and import_gui.window
+    if not window or not window.valid then
+        e.player.print(details or message)
+        return
+    end
+    local label = window.miex_import_status
+    if not label then
+        label = window.add({
+            type = "label",
+            name = "miex_import_status",
+            index = #window.children,
+            caption = message,
+        })
+        label.style.single_line = false
+        label.style.maximal_width = 400
+    else
+        label.caption = message
+    end
+    label.tooltip = details or ""
+end
+
 mi_gui.templates = {
     --- @param row_index int index of the config row this is part of
     --- @param config_index int index of this entity in the target.entities array
@@ -973,7 +997,7 @@ function mi_gui.update_modules(player, gui_module_row, slots, config_set, index)
         if mod then
             local proto = prototypes.item[mod.name]
 
-            for key, value in pairs(proto.get_module_effects(mod.quality) --[[@as table]]) do
+            for key, value in pairs(proto.get_module_effects(mod.quality or "normal") or {}) do
                 if value then
                     total_effects[key] = total_effects[key] + (value * entry.count)
                 end
@@ -1079,7 +1103,6 @@ function mi_gui.update_module_row_groups(group_table, module_row_tags, module_li
         else
             child.slider.set_slider_minimum_maximum(minimum, maximum)
         end
-        child.slider.slider_value = -1
         child.slider.slider_value = entry.count
         child.button.elem_value = mod --[[@as PrototypeWithQuality]]
         if mod then
@@ -1103,6 +1126,7 @@ function mi_gui.add_preset(player, pdata, select, data)
     util.normalize_preset_config(new_preset)
     table.insert(pdata.saved_presets, new_preset)
     if select then
+        pdata.naming = nil
         pdata.active_config = new_preset
         mi_gui.update_module_config_table(player, pdata)
     end
@@ -1173,9 +1197,8 @@ function mi_gui.destroy(pdata, player)
     if import_gui and import_gui.window and import_gui.window.valid then
         import_gui.window.destroy()
     end
-    if not pdata.pinned then
-        player.opened = nil
-    end
+    -- Destroying our windows must not close an unrelated player GUI.
+    pdata.naming = nil
     pdata.gui.main = nil
     pdata.gui.presets = nil
     pdata.gui.import = nil
@@ -1185,6 +1208,13 @@ end
 function mi_gui.window_is_open(e)
     local window = e.pdata.gui and e.pdata.gui.main and e.pdata.gui.main.window
     return window and window.valid and window.visible
+end
+
+local function notify_toolbar(player)
+    local unifier = remote.interfaces.GUI_Unifyer
+    if unifier and unifier.window_changed then
+        remote.call("GUI_Unifyer", "window_changed", player.index, "ModuleInserterEx")
+    end
 end
 
 --- @param e MiEventInfo
@@ -1200,6 +1230,7 @@ function mi_gui.open(e)
     if not e.pdata.pinned then
         e.player.opened = window
     end
+    notify_toolbar(e.player)
 end
 
 --- @param e MiEventInfo
@@ -1208,10 +1239,9 @@ function mi_gui.close(e)
     if pdata.closing then
         return
     end
-    local window = pdata.gui.main.window
-    if window and window.valid then
-        window.visible = false
-    end
+    local window = pdata.gui.main and pdata.gui.main.window
+    if not (window and window.valid) then return end
+    window.visible = false
     pdata.naming = nil
     mi_gui.update_presets(pdata)
     if e.player.opened == window then
@@ -1219,6 +1249,7 @@ function mi_gui.close(e)
         e.player.opened = nil
         pdata.closing = nil
     end
+    notify_toolbar(e.player)
 end
 
 --- @param e MiEventInfo
@@ -1256,7 +1287,7 @@ mi_gui.handlers = {
             pin.toggled = pdata.pinned
             if pdata.pinned then
                 pdata.gui.main.window.auto_center = false
-                e.player.opened = nil
+                if e.player.opened == pdata.gui.main.window then e.player.opened = nil end
             else
                 pdata.gui.main.window.force_auto_center()
                 e.player.opened = pdata.gui.main.window
@@ -1275,6 +1306,7 @@ mi_gui.handlers = {
             local tags = e.event.element.tags --[[@as TargetButtonTags]]
 
             local row_config = active_config.rows[tags.row_index]
+            if not row_config then return end
             local old_value = row_config.target.entities[tags.slot_index]
             if elem_value == old_value then
                 return
@@ -1291,7 +1323,8 @@ mi_gui.handlers = {
                 -- If no target recipe, notify of duplicates in other rows with no recipe
                 if #row_config.target.recipes == 0 then
                     for k, row in pairs(active_config.rows) do
-                        if #row.target.recipes == 0 then
+                        if #row.target.recipes == 0 and k ~= tags.row_index and
+                            (not row.target.slot_count or not row_config.target.slot_count or row.target.slot_count == row_config.target.slot_count) then
                             for _, target in pairs(row.target.entities) do
                                 if target and target == elem_value then
                                     e.player.print({ "module-inserter-ex-already-configured-in-another-row", prototypes
@@ -1336,14 +1369,15 @@ mi_gui.handlers = {
             local tags = e.event.element.tags --[[@as TargetButtonTags]]
 
             local row_config = active_config.rows[tags.row_index]
+            if not row_config then return end
             local old_value = row_config.target.recipes[tags.slot_index]
-            if elem_value == old_value then
+            if util.check_bp_pairs_equal(elem_value, old_value) then
                 return
             end
 
             if elem_value then
                 -- Don't allow duplicates in the same row
-                if util.array_contains_recipe(row_config.target.recipes, elem_value) then
+                if util.array_contains_recipe(row_config.target.recipes, elem_value, tags.slot_index) then
                     element.elem_value = old_value
                     e.player.print({ "module-inserter-ex-already-configured-in-this-row",
                         prototypes.recipe[elem_value.name].localised_name })
@@ -1387,15 +1421,16 @@ mi_gui.handlers = {
                 slot_count = storage.max_slot_count
             else
                 row_config = active_config.rows[module_button_tags.row_index]
+                if not row_config then return end
                 module_config_set = row_config.module_configs
                 target_config = row_config.target
                 slot_count = util.get_target_config_max_slots(row_config.target)
             end
 
             local module_config = module_config_set.configs[module_button_tags.module_row_index]
+            if not module_config or slot > slot_count then return end
             if element.elem_value and target_config then
-                -- If a normal row with assembler targets selected, check if the module is valid
-                local valid, error = util.module_valid_for_config(element.elem_value.name, target_config)
+                local valid, error = util.module_valid_for_config(element.elem_value.name, target_config, element.elem_value.quality)
                 if not valid then
                     e.player.print(error)
                     element.elem_value = util.get_module_for_slot(module_config, slot) --[[@as PrototypeWithQuality]]
@@ -1445,19 +1480,20 @@ mi_gui.handlers = {
                 slot_count = storage.max_slot_count
             else
                 row_config = active_config.rows[tags.row_index]
+                if not row_config then return end
                 module_config_set = row_config.module_configs
                 target_config = row_config.target
                 slot_count = util.get_target_config_max_slots(row_config.target)
             end
 
             local module_config = module_config_set.configs[tags.module_row_index]
+            if not module_config then return end
             if element.elem_value and target_config then
-                -- If a normal row with assembler targets selected, check if the module is valid
-                local valid, error = util.module_valid_for_config(element.elem_value.name, target_config)
+                local valid, error = util.module_valid_for_config(element.elem_value.name, target_config, element.elem_value.quality)
                 if not valid then
                     e.player.print(error)
-                    element.elem_value = module_config.module_list[tags.group_index] --[[@as PrototypeWithQuality]] or
-                        nil
+                    local old = module_config.module_list[group_index]
+                    element.elem_value = old and old.module or nil
                     return
                 end
             end
@@ -1517,13 +1553,16 @@ mi_gui.handlers = {
                 slot_count = storage.max_slot_count
             else
                 row_config = active_config.rows[tags.row_index]
+                if not row_config then return end
                 module_config_set = row_config.module_configs
                 slot_count = util.get_target_config_max_slots(row_config.target)
             end
 
             local module_config = module_config_set.configs[tags.module_row_index]
-            new_count = math.min(new_count, element.parent.slider.get_slider_maximum())
-            module_config.module_list[group_index].count = new_count
+            local entry = module_config and module_config.module_list[group_index]
+            if not entry then return end
+            local slider = element.parent.slider
+            entry.count = math.max(entry.module and 1 or 0, slider.get_slider_minimum(), math.min(math.floor(new_count), slider.get_slider_maximum()))
 
             util.normalize_module_config(slot_count, module_config)
 
@@ -1582,6 +1621,7 @@ mi_gui.handlers = {
                 slots = util.get_target_config_max_slots(row_config.target)
                 gui_module_set = mi_gui.get_mct_module_set(e.pdata.gui.main.module_config_table, row_index)
             end
+            if #config_set.configs <= 1 or not config_set.configs[module_row_tags.module_row_index] then return end
             table.remove(config_set.configs, module_row_tags.module_row_index)
             mi_gui.update_module_set(e.player, row_index, gui_module_set, slots, config_set)
         end,
@@ -1592,7 +1632,7 @@ mi_gui.handlers = {
             local module_row_tags = e.event.element.parent.parent.tags --[[@as TargetFrameTags]]
             local index = module_row_tags.row_index
 
-            if index == 1 or index > #pdata.active_config.rows then return end
+            if index <= 1 or index >= #pdata.active_config.rows then return end
 
             local row_config = pdata.active_config.rows[index]
             if not row_config then return end
@@ -1700,7 +1740,7 @@ mi_gui.handlers = {
 
             local value = tonumber(e.event.element.text)
             if value then
-                value = math.max(storage.min_slot_count, math.min(value, storage.max_slot_count))
+                value = math.max(storage.min_slot_count, math.min(math.floor(value), storage.max_slot_count))
                 row_config.target.slot_count = value
                 util.normalize_preset_config(pdata.active_config)
                 local module_config_table = pdata.gui.main.module_config_table
@@ -1727,11 +1767,18 @@ mi_gui.handlers = {
             if e.player.is_cursor_blueprint() then
                 local preset = import_blueprint.import_blueprint(e.player)
                 if type(preset) == "string" then
-                    e.player.print({ "failed-to-import-string", preset })
+                    e.player.print({ "miex-feedback." .. preset })
                     return
                 end
-                util.normalize_preset_config(preset)
                 mi_gui.add_preset(e.player, e.pdata, true, preset)
+                local has_targets = false
+                for _, row in ipairs(preset.rows) do
+                    if util.target_config_has_entries(row.target) then
+                        has_targets = true
+                        break
+                    end
+                end
+                e.player.print({has_targets and "miex-feedback.blueprint-imported" or "miex-feedback.blueprint-no-targets", preset.name})
             else
                 mi_gui.create_import_window(e.pdata, e.player)
             end
@@ -1802,7 +1849,6 @@ mi_gui.handlers = {
 
             if not keep_open then
                 mi_gui.close(e)
-                e.player.print({ "module-inserter-ex-storage-loaded", pdata.active_config.name })
             end
         end,
 
@@ -1819,7 +1865,10 @@ mi_gui.handlers = {
                 return
             end
             local tags = e.event.element.parent.tags --[[@as PresetRowTags]]
-            local update_selection = (e.pdata.saved_presets[tags.preset_index] == e.pdata.active_config)
+            local removed = e.pdata.saved_presets[tags.preset_index]
+            if not removed then return end
+            if e.pdata.naming == removed then e.pdata.naming = nil end
+            local update_selection = removed == e.pdata.active_config
             table.remove(e.pdata.saved_presets, tags.preset_index)
             if update_selection then
                 e.pdata.active_config = e.pdata.saved_presets[math.min(#e.pdata.saved_presets, tags.preset_index)]
@@ -1836,6 +1885,7 @@ mi_gui.handlers = {
             local textfield = parent.rename_textfield
             local tags = parent.tags --[[@as PresetRowTags]]
             local preset = e.pdata.saved_presets[tags.preset_index]
+            if not preset then return end
             if e.pdata.naming == preset then
                 -- Confirm the rename
                 local text = textfield.text
@@ -1850,8 +1900,10 @@ mi_gui.handlers = {
                 textfield.text = preset.name
             end
             mi_gui.update_presets(e.pdata)
-            textfield.select_all()
-            textfield.focus()
+            if textfield.valid and textfield.visible then
+                textfield.select_all()
+                textfield.focus()
+            end
         end,
     },
     import = {
@@ -1859,17 +1911,34 @@ mi_gui.handlers = {
         import_button = function(e)
             local player = e.player
             local pdata = e.pdata
-            local text_box = pdata.gui.import.textbox
-            local configs = import_export.import_config(text_box.text)
-            if type(configs) == "string" then
-                player.print({ "failed-to-import-string", configs })
+            local import_gui = pdata.gui.import
+            local text_box = import_gui and import_gui.textbox
+            if not text_box or not text_box.valid then return end
+            if text_box.text:match("^%s*$") then
+                show_import_result(e, {"miex-feedback.import-empty"})
                 return
             end
+            local configs = import_export.import_config(text_box.text)
+            if type(configs) == "string" then
+                log("Module Inserter Ex import rejected: " .. configs)
+                show_import_result(e, {"miex-feedback.import-failed"}, {"failed-to-import-string", configs})
+                return
+            end
+            if #configs == 0 then
+                show_import_result(e, {"miex-feedback.import-no-presets"})
+                return
+            end
+            -- A multi-preset import selects the last preset, as before. Refresh
+            -- the table and preset list once rather than rebuilding every prefix.
             for _, preset in ipairs(configs) do
                 util.normalize_preset_config(preset)
-                mi_gui.add_preset(e.player, e.pdata, true, preset)
+                pdata.saved_presets[#pdata.saved_presets + 1] = preset
             end
-            mi_gui.handlers.import.close_button(e)
+            pdata.active_config, pdata.naming = configs[#configs], nil
+            mi_gui.update_module_config_table(player, pdata)
+            mi_gui.update_presets(pdata)
+            text_box.text = ""
+            show_import_result(e, {"miex-feedback.imported", #configs})
         end,
         --- @param e MiEventInfo
         close_button = function(e)

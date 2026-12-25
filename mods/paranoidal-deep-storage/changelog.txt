@@ -3,13 +3,88 @@ Version: 9.0.0
 Date: 2026-11-01
   Major Features:
     - One mod instead of deep-storage-unit 9.8.0 (Memory Storage, Paranoidal fork of 1.6.8 by notnotmelon, with the logistic memory units after Logistic Memory Units by restjack) and fluid-memory-storage 9.8.0 (Fluid Memory Storage, Paranoidal fork of 1.7.9 by notnotmelon). Prototype, technology, recipe, setting and locale key names are unchanged; gameplay, power formula, quality discount, refused items, temperature rule, packed units and windows work as before.
+    - A wide quantum view below compact storage controls shows stock, scale, signed net change and configured demand. Eleven procedural views can be switched per player, for both item and fluid units.
+    - A new 128x80 procedural renderer uses exact binary microtiles, separate geometry/pigment/detail caches and persistent sparse GUI cells. The display is 384x240; no prerecorded stock frames are used.
+    - Show observed stock records, the last full minute's net balance, cautious depletion estimates, and fluid temperature statistics above the quantum view.
+    - Append the whole active party to the existing cold archive by paying only for the new party's packing work.
+    - Add Automatic archiving research and opt-in stock thresholds; cancellation and unpacking do not immediately re-trigger archiving.
+    - Use the press artwork and native pictograms for archive actions, show elapsed dates in days/hours/minutes, and confirm packing and unpacking with an exact item count only.
+    - Research cold item archiving and infinite acceleration. Temporarily lock exchange to pack or unpack a party, with powered progress, cancellation, and a separate cold-storage demand.
   Optimizations:
+    - Share physical stack observations within one window refresh. Keep fresh reads for transfers and archive starts.
+    - Reuse sparse renderer work lists and the gravity grid, draw both halves of the interference pattern from one field, and avoid copying the full frame for fine marks.
+    - Merge filled polygon spans one tile row at a time in the quantum display. Keep the original intersection rounding and shared brightness bit.
+    - Read display geometry and window tags once when fitting a storage window or checking for a layout change.
+    - Skip work-buffer writes on a dry tick and compute archive energy and duration only when starting work.
+    - Reuse identical trigonometry and row terms in the fractal, loom and interference renderers without changing their rasters.
     - One scheduler updates both kinds (every unit once per second, as before) instead of one per mod, and one set of build, mine, clone and GUI handlers.
-    - The windows are refreshed every 2 ticks only while a player has one open; before, each mod checked every connected player every 2 ticks all game long.
+    - The windows are refreshed every 2 ticks only while a player has one open; before, each mod checked every connected player every 2 ticks all game long. Only changed display fields are written and the fluid panel reads one tank snapshot per refresh.
     - The power source is written only when the power usage changes (the number of stored stacks), and its buffer size is not read back on every update; the power setting is read once and the quality factor of a unit is cached.
     - The Alt-mode amount is rewritten only when the rounded text changes.
     - Graphics recompressed (lossy palette, tint masks lossless).
+    - The new quantum tile atlas is generated and compressed losslessly.
+    - The Interferometer samples only the bounds of its standing field. Structural caches, reusable glyphs and stationary-history detection avoid repeated rasterization; changed regions retain their GUI slots. Complex full redraws can still cost more than the old lower-detail views.
+    - Skip empty inventory contents tables, identical circuit publications and redundant power-tier and GUI formatting work. Keep the original storage and presentation update periods. Viewers of one unit reuse that refresh's live readings, not one another's permissions or history.
+    - Keep the exact quantum raster while separating sparse fine-mark overrides from the structural frame, reusing rail masks and reducing lens, seed and polygon work. Retain legacy GUI sprite IDs and omit unused power-rail masks.
+    - Stop the unit timer when no storage exists. Rebuild only affected phases, keep slot order, and avoid redundant physical stack inspections on an empty or homogeneous lock. Keep sorting actual transfers.
+    - Share identical lens/seed geometry within a GUI pass without sharing player history. Reduce seed and contour allocations, duplicate widget indexes and settled Timeline scans.
+    - Cull wholly off-screen seeds, evaluate the binary lens directly and share angular samples across loom strands without reducing raster detail.
+    - Reuse a weak-power warning in the unit's original 30-tick phase. Apply ordered additions and removals without rescanning an entire registry when the native iteration order permits it.
+    - Reuse unchanged MW text independently of the live power bar. A fresh single-slot witness can confirm the same refused item without rebuilding an inventory summary.
+    - Reuse atlas filenames and sheet offsets at startup without changing sprite IDs, raw dimensions or colours.
+    - Bound sprite-name caches per open view and index single cells by their widget. Release Mosaic tiers with the view, compute seed addresses directly, and cache power levels only at the current demand.
+  Bugfixes:
+    - Carry rounding remainders through fluid transfers, mining, packing and cloning so a small transfer is not lost against a large stored volume. Keep the existing dust threshold and lower-temperature rule.
+    - Do not overwrite a different damaged shell in the mining buffer just because it is the last one of the same name and quality. Keep ambiguous payloads for manual recovery.
+    - Stop opening an item or fluid panel when an open event has already replaced it. Keep the new target's pending registration.
+    - Retain malformed packed balances without a material or a readable amount for manual recovery. Keep old empty locks and fractional fluid amounts.
+    - Limit numeric deposits before moving stacks, reserve the specific mined shell during packing, and retain conflicting payloads for manual recovery.
+    - Keep the original deep balance when a native tank refuses its filter. Pause exchange, retry the resolved fluid name and show the blockage in the window.
+    - Report missing explicit quality tiers and retire unclaimed cloned helpers after the clone batch.
+    - Track item and quality rename epochs on packed units as well as fluid renames. Reapply the locked storage filter independently of power.
+    - Drop obsolete windows on force changes and respect the tank's native filter decision when assigning a new fluid.
+    - Keep worn or instance-bearing items out of numeric storage and archive transfers; leave physical stacks intact for recovery.
+    - Mark newly packed fluids with their migration revision so recorded renames do not affect stock packed later under a reused name.
+    - Inspecting a packed unit during its build event no longer consumes its contents as an empty body. A fluid deconstruction mark no longer drains neighbouring tanks before actual mining.
+    - Preserve physical stack data on manual withdrawal from legacy output-only units. Offer recovery for incompatible items in the plain unit, and require an empty native buffer to unpack an output-only material.
+    - Tie archive confirmations to the displayed material, quality and operation generation across mod reloads. A competing threshold edit no longer silently overwrites the other player's change.
+    - Show the selected view beside its scale, unlock Resonance dials at the exact powers of five, and refresh the current temperature independently of the depletion estimate.
+    - Honour an explicit threshold Apply or re-enable during unpacking. Cancellation still pauses auto-start. Observe rearm dips even without power and retry failed automatic starts on a bounded delay.
+    - Show why automatic archiving is waiting, and check the same buffer availability in manual confirmations and on start. Reject stale job actions and preserve unapplied threshold edits when another window updates the settings.
+    - Publish native buffer changes on the circuit and Alt display without power; keep deep exchange gated. Publish fluid counts crossing an integer or power-tier boundary even below the fluid epsilon.
+    - Read the actual tank share after native fluid transfers. Mining banks that share exactly once and no longer packs the fluid the engine leaves in the pipe network.
+    - Keep the lower mixing temperature in isolated tanks, without overriding temperatures of connected reservoirs. Report actual buffer and differing deep temperatures.
+    - Do not disable automatic archiving on transient upgrade marks or incompatible buffer contents. Restore exact slot filters after a rename during an archive job.
+    - Keep an existing unit's helper and wires when only another helper is cloned. Preserve any undelivered overflow stacks in the save rather than deleting their data.
+    - Avoid invalidated windows on display changes; keep the same GUI tree when geometry permits and offer scroll access at extreme scale.
+    - Keep overlapping scripted units' helpers and circuit wires independent, including across forces. Resolve migrated item and quality names before a repaired helper queries physical stock.
+    - Clear a donor's stale circuit signal when an empty unit adopts its helper. Follow arbitrary finite prototype rename chains and stop on a cycle.
+    - Recognize a section toggle before the first refresh after load. Reattachment does not recenter an unchanged tank window; sparse widgets split in the same order with warm or cold view state.
+    - A unit first registered through its window is added to the scheduler. Cloned helpers find their owner regardless of quality, and an adopted power source immediately gets its consumption. Plain chests declare the same 300-slot capacity for every quality.
+    - The history and sampling phase belong to the open quantum window, not its disposable rendering cache.
+    - RA-016: Mining transfers stored contents to one packed unit. If delivery cannot be confirmed, the payload is retained for manual recovery. Building from a ghost without consuming a packed unit no longer restores its contents.
+    - Item memory units keep the Alt-mode total up to date without power; transfers still require power.
+    - Mining a fluid memory unit preserves tank contents even before its first update has locked onto the fluid. Destruction still loses the contents.
+    - The fluid window no longer truncates small amounts or discards fractions in the stock tooltip.
+    - Bezel marks keep their neutral colour when the drawing or a transport trail crosses their tiles.
+    - Fractional line endpoints are clipped before rounding can put them below the drawing area.
   Changes:
+    - Unify storage controls, stock telemetry, archive and quantum view in one bounded pane. Use a native player-inventory widget instead of the dummy column for plain units; retain native logistic requests and filters.
+    - Replace abbreviated show/hide buttons with a latched chart icon; click the drawing to cycle all eleven views, with the current view named in its tooltip.
+    - Remove the large checkerboard preview and overlapping status/power row. Bound archive buttons and wrap long labels; keep stock telemetry visible with the drawing hidden.
+    - Clarify the Archiving speed research description without changing existing jobs or research effects.
+    - Added a default-on map setting for world indicators; disabling it hides only the memory units' Alt and power overlays and tank animation, not their windows or mechanics.
+    - Phyllotaxis now fills the whole drawing area with a bounded moving age window of seeds. Stock opens and draws together two growth centres, changing the overall packing, seed shape and tilt instead of completing a small central colony.
+    - Gravity lens now uses a binary-lens field: critical curves merge and separate, with caustics mapped from those curves. Both views use stock-sized phase keys as well as logarithmic depth, so large-stock increments are not lost to the old logarithmic-only cache.
+    - Depth fractal now magnifies an addressed kaleidoscope; Tomograph advances through new sectional chambers. Their large-scale geometry keeps evolving at late stock ranges, without age compression or a final layer.
+    - Quantum tooltips explain that switching preserves shared observation history, but only the selected view is drawn. Hiding or closing the section stops its observations.
+    - Rebuilt Depth fractal, Tomograph, Quantum loom, Gravity lens and Prime mosaic around growing compound structures. Added Phyllotaxis, a golden-angle seed colony.
+    - Prime mosaic uses a verified 27-prime bank through 4503599627370449. At 2^53 and above it explicitly displays a normalized mantissa, not an exact decomposition of stock units.
+    - The storage form remains visible above the quantum section; short displays scroll the column. Existing mode IDs, player preferences, native actions and storage state are retained.
+    - The Depth fractal shifts the deep vanishing point and moves the whole filling edge of a near shutter. The Interferometer draws its standing wave at 1/128 scale without changing the stock, flow or power readings.
+    - Added Prime mosaic, a bounded decomposition into prime summands with a separate fractional remainder. In all views stock colours make the first hue turn from zero to 1,024 items or 102,400 fluid, then one turn per doubling; power and transport colours stay fixed.
+    - Added Stock cartographer, a procedural address route with an overview and a live 81-unit page. Depth fractal now fills portal shutters and carries into deeper seals; Gravity lens folds a narrow reference beam around the core.
+    - Redesigned five quantum projections with visible within-tier changes: perspective portals, a scan fan with an end view, a twisted ribbon, time terraces with magnified deviations, and a split-ray lens.
     - deep-storage-unit is no longer shipped and its optional dependency is removed: old 2.0 saves are no longer supported. Already migrated saves keep their data in this mod; in unmigrated 2.0 saves the contents of the item units are lost.
     - deep-storage-unit stays as a migration bridge (9.9.0): on the first load of an old save the item units are taken over with their contents. Hidden power sources and combinators already standing at a unit are taken over too, so combinator wires stay.
     - Fluid units of old saves are taken over without their counters: the fluid stored outside the tank is lost (agreed loss); the fluid in the tank stays and the unit locks to it again.
@@ -18,3 +93,5 @@ Date: 2026-11-01
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
     - Factorio 2.1: hide_connection_info moved from the fluid box to every pipe connection (FluidBox::hide_connection_info was removed, PipeConnectionDefinition::hide_connection_info added; without it 2.1 draws connection arrows and fluid icons on these entities).
     - Factorio 2.1 runtime API: the fluid memory unit reads and filters its tank on the entity (get_fluid, set_fluid_filter, get_fluid_capacity, get_fluid_box_prototype with get_volume) and moves fluid with extract_fluid (LuaEntity::fluidbox was removed, remove_fluid{} was renamed).
+  Graphics:
+    - Paranoidal: Use the Core empty image for the invisible storage sprites.

@@ -25,7 +25,9 @@ local tier_map = {
 }
 
 -- Reskin entities, create and assign extra details
-for _, name in pairs(tier_map) do
+for _, sprite in ipairs(tier_map) do
+	local name = "bob-" .. sprite
+	local path = "__reskins-bobs__/graphics/entity/warfare/" .. sprite .. "/" .. sprite
 	---@type data.LandMinePrototype
 	local entity = data.raw[inputs.type][name]
 	if not entity then
@@ -36,7 +38,7 @@ for _, name in pairs(tier_map) do
 
 	-- Reskin entities
 	entity.picture_safe = {
-		filename = "__reskins-bobs__/graphics/entity/warfare/" .. name .. "/" .. name .. ".png",
+		filename = path .. ".png",
 		priority = "medium",
 		width = 64,
 		height = 64,
@@ -44,7 +46,7 @@ for _, name in pairs(tier_map) do
 	}
 
 	entity.picture_set = {
-		filename = "__reskins-bobs__/graphics/entity/warfare/" .. name .. "/" .. name .. "-set.png",
+		filename = path .. "-set.png",
 		priority = "medium",
 		width = 64,
 		height = 64,

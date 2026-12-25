@@ -3,17 +3,6 @@
 ---@class PinPanel : FormModel
 PinPanel = newclass(FormModel)
 
-local display_pin_level_min = 0
-local display_pin_level_max = 4
-
-local display_level = {
-    base = 0,
-    factory = 0,
-    products = 1,
-    ingredients = 2,
-    beacon = 3
-}
-
 -------------------------------------------------------------------------------
 ---On Bind Dispatcher
 function PinPanel:onBind()
@@ -97,8 +86,8 @@ function PinPanel:updateHeader(event)
             defines.sprites.checkmark.black):style("helmod_button_menu_actived_red"):tooltip({
             "helmod_button.remove-done" }))
 
-    local parameter_objects = User.getParameter(self.parameter_objects)
-    local model, block, _ = self:getParameterObjects()
+    User.getParameter(self.parameter_objects)
+    local model, block = self:getParameterObjects()
 
     local group3 = GuiElement.add(action_panel, GuiFlowH("group3"))
     group3.style.horizontal_spacing = 5
@@ -135,16 +124,16 @@ function PinPanel:updateInfo(event)
 
     local model, block, _ = self:getParameterObjects()
 
-    if block ~= nil then
+    if block and User.isReader(model) then
         local resultTable = GuiElement.add(infoPanel, GuiTable("list-data"):column(column):style("helmod_table-odd"))
         resultTable.vertical_centering = false
         resultTable.style.horizontally_stretchable = false
 
         self:addProductionBlockHeader(resultTable)
-        for _, child in spairs(block.children, defines.sorters.block.sort) do
-            local is_block = Model.isBlock(child)
-            local is_done = child.is_done or false
-            if not (is_block) and not (is_done and User.getSetting("pin_panel_column_hide_done")) then
+        local hide_done = User.getSetting("pin_panel_column_hide_done")
+        local sorter = block.by_product == false and defines.sorters.block.reverse or defines.sorters.block.sort
+        for _, child in spairs(block.children, sorter) do
+            if not Model.isBlock(child) and not (child.is_done and hide_done) then
                 self:addProductionBlockRow(resultTable, model, block, child)
             end
         end
@@ -226,10 +215,8 @@ function PinPanel:addProductionBlockRow(gui_table, model, block, recipe)
                 product.count = product_prototype:countProduct(recipe)
                 product.count_limit = product_prototype:countLimitProduct(recipe)
                 product.count_deep = product_prototype:countDeepProduct(recipe)
-                if block.by_limit == true and block.count > 1 then
-                    product.limit_count = product.count / block.count
-                end
-                if skip_hidden_products or display_hidden_products == 0 or product.count > display_hidden_products then
+                local displayed = block.by_limit and product.count_limit or product.count
+                if skip_hidden_products or display_hidden_products == 0 or displayed > display_hidden_products then
                     GuiElement.add(cell_products, GuiCellElementSm(self.classname, "pipette-item", recipe.id, "product", index):index(index):element(product)
                         :tooltip("tooltip.smart-pipette"):color(GuiElement.color_button_none):byLimit(block.by_limit):mask(is_done):controlInfo("pipette-item"):withLogistic())
                 else
@@ -273,7 +260,8 @@ function PinPanel:addProductionBlockRow(gui_table, model, block, recipe)
                 ingredient.count = ingredient_prototype:countIngredient(recipe)
                 ingredient.count_limit = ingredient_prototype:countLimitIngredient(recipe)
                 ingredient.count_deep = ingredient_prototype:countDeepIngredient(recipe)
-                if skip_hidden_products or display_hidden_products == 0 or ingredient.count > display_hidden_products then
+                local displayed = block.by_limit and ingredient.count_limit or ingredient.count
+                if skip_hidden_products or display_hidden_products == 0 or displayed > display_hidden_products then
                     GuiElement.add(cell_ingredients, GuiCellElementSm(self.classname, "pipette-item", recipe.id, "ingredient", index):index(index):element(ingredient)
                         :tooltip("tooltip.smart-pipette"):color(GuiElement.color_button_add):byLimit(block.by_limit):mask(is_done):controlInfo("pipette-item"):withLogistic())
                 else
@@ -296,11 +284,6 @@ function PinPanel:addProductionBlockRow(gui_table, model, block, recipe)
         cell_beacons.style.horizontal_spacing = 2
         if beacons ~= nil then
             for index, beacon in pairs(beacons) do
-                if block.by_limit == true and block.count > 1 then
-                    beacon.limit_count = beacon.count / block.count
-                else
-                    beacon.limit_count = nil
-                end
                 GuiElement.add(cell_beacons,
                     GuiCellFactory(self.classname, "pipette-entity", recipe.id, "beacons", index):index(index):element(
                     beacon):tooltip("tooltip.smart-pipette"):color(GuiElement.color_button_default):byLimit(block
@@ -332,9 +315,11 @@ function PinPanel:onEvent(event)
         self:onUpdate(event)
     end
 
-    local model, block, recipe = self:getParameterObjects()
+    local model, block = self:getParameterObjects()
 
-    if block == nil then return end
+    if not block or not User.isReader(model) then return end
+    local target = User.getParameter(self.parameter_objects)
+    if target and ((target.model and target.model ~= model.id) or (target.block and target.block ~= block.id)) then return end
 
     if event.action == "pipette-entity" then
         local children = block.children
@@ -349,20 +334,21 @@ function PinPanel:onEvent(event)
             index = -1
         end
         if event.shift then
-            local always_show = event.button == 4
+            local always_show = event.button == defines.mouse_button_type.right
             Player.setSmartToolRecipeDisplayPanel(children[event.item1], event.item2, index, always_show)
         else
             Player.setSmartToolRecipeConstantCombinator(children[event.item1], event.item2, index)
         end
     end
 
-    if event.action == "recipe-done" then
-        local children = block.children
-        children[event.item1].is_done = not (children[event.item1].is_done)
+    if event.action == "recipe-done" and User.isWriter(model) then
+        local child = block.children[event.item1]
+        if not child or Model.isBlock(child) then return end
+        child.is_done = not child.is_done
         self:updateInfo(event)
     end
 
-    if event.action == "recipe-done-remove" then
+    if event.action == "recipe-done-remove" and User.isWriter(model) then
         local children = block.children
         for _, child in pairs(children) do
             child.is_done = nil

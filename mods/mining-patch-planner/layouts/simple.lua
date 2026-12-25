@@ -3,12 +3,10 @@ local base = require("layouts.base")
 local grid_mt = require("mpp.grid_mt")
 local pole_grid_mt = require("mpp.pole_grid_mt")
 local mpp_util = require("mpp.mpp_util")
-local builder = require("mpp.builder")
+local placement = require("mpp.placement")
 local cliffs = require("mpp.cliffs")
 local belt_planner = require("mpp.belt_planner")
-local coord_convert, coord_revert = mpp_util.coord_convert, mpp_util.coord_revert
-local internal_revert, internal_convert = mpp_util.internal_revert, mpp_util.internal_convert
-local miner_direction, opposite = mpp_util.miner_direction, mpp_util.opposite
+local coord_convert = mpp_util.coord_convert
 
 local table_insert, table_sort = table.insert, table.sort
 local floor, ceil = math.floor, math.ceil
@@ -119,23 +117,13 @@ end
 ---@param state SimpleState
 ---@return CallbackState
 function layout:validate(state)
-	local c = state.coords
-	-- if (state.direction_choice == "west" or state.direction_choice == "east") then
-	-- 	if c.h < 7 then
-	-- 		return nil, {"mpp.msg_miner_err_1_w", 7}
-	-- 	end
-	-- else
-	-- 	if c.w < 7 then
-	-- 		return nil, {"mpp.msg_miner_err_1_h", 7}
-	-- 	end
-	-- end
 	return base.validate(self, state)
 end
 
 ---@param self SimpleLayout
 ---@param state SimpleState
 function layout:start(state)
-	return "deconstruct_previous_ghosts"
+	return "initialize_grid"
 end
 
 ---Initializes virtual grid
@@ -178,9 +166,14 @@ function layout:initialize_grid(state)
 	-- 	return {[m_size]=0, [m_area]=0}
 	-- end
 
-	local grid = {}
-
-	for y = y1, y2 do
+	-- Persist the next row, not a coroutine. Even a very wide patch always
+	-- advances by at least one row and a save can resume a partial grid.
+	local grid = state.grid or setmetatable({}, grid_mt)
+	state.grid = grid
+	local first = state.grid_init_y or y1
+	local rows = max(1, floor(8192 * state.performance_scaling / (x2 - x1 + 1)))
+	local last = min(y2, first + rows - 1)
+	for y = first, last do
 		local row = {}
 		grid[y] = row
 		for x = x1, x2 do
@@ -201,8 +194,10 @@ function layout:initialize_grid(state)
 		end
 	end
 
-	state.grid = setmetatable(grid, grid_mt)
+	if last < y2 then state.grid_init_y = last + 1; return true end
+	state.grid_init_y = nil
 	state.convolution_cache = {}
+	state.convolution_indexed = true
 
 	return "preprocess_grid"
 end
@@ -228,7 +223,7 @@ function layout:preprocess_grid(state)
 			local tx, ty = avoid_tile.position.x-.5, avoid_tile.position.y-.5
 			local x, y = conv(tx-gx, ty-gy, c.w, c.h)
 			local tile = grid:get_tile(ceil(x), ceil(y))
-			tile.avoid = true
+			if tile then tile.avoid = true end
 			grid:forbid(ceil(x)-M.size+1, ceil(y)-M.size+1, M.size)
 		end
 	end
@@ -289,13 +284,20 @@ function layout:process_grid(state)
 	local filtering_choice = state.ore_filtering_choice
 	
 	local convlist = state.convolution_cache
-	
+	if not state.convolution_indexed then
+		-- A queued selection from the old horizontal pass stores a tile set.
+		convlist = {}
+		for tile in pairs(state.convolution_cache) do convlist[#convlist+1] = tile end
+		state.convolution_cache, state.convolution_indexed = convlist, true
+	end
+
 	local i = state.resource_iter or 1
 	while i <= num_resources and cost < budget do
 		local ent = resources[i] --[[@as LuaEntity]]
 		local x, y, tx, ty, tile, amount
 		i = i + 1
-		if ent == nil or not ent.valid then
+		cost = cost + 1 -- a depleted or moved entity still consumes a visit
+		if ent == nil or not ent.valid or ent.surface ~= state.surface then
 			goto skip_resource
 		end
 		
@@ -303,15 +305,14 @@ function layout:process_grid(state)
 		x, y = ent.position.x - gx - .5, ent.position.y - gy - .5
 		tx, ty = conv(x, y, c.w, c.h)
 		tx, ty = floor(tx + 1), floor(ty + 1)
-		-- tile = grid:get_tile(tx, ty) --[[@as GridTile]]
+		if tx < 1 or tx > c.tw or ty < 1 or ty > c.th then goto skip_resource end
 		tile = grid[ty][tx]
-		tile.amount = amount
 
 		if filtering_choice and state.ore_filtering_selected ~= ent.name then
 			grid:forbid(tx-extent_positive, ty-extent_positive, area)
 			cost = cost + price2
 		else
-			-- grid:convolve_separable_horizontal(tx-size+1, ty-size+1, extent_negative, size, area, convlist)
+			tile.amount = amount
 			grid:convolve_separable_horizontal(tx-size+1, ty-size+1, extent_negative, size, area, convlist, amount)
 			table_insert(resource_tiles, tile)
 			cost = cost + price
@@ -372,14 +373,13 @@ function layout:process_grid(state)
 		end
 	end --]]
 
-	if state.resource_iter >= num_resources then
-		state.resource_iter = 1
-		local convolved = state.convolution_cache
-		local new = {}
-		for k, _ in pairs(convolved) do
-			table_insert(new, k)
+	if i > num_resources then
+		if #resource_tiles == 0 then
+			state.player.print{"mpp.msg_miner_err_0"}
+			return false
 		end
-		state.convolution_cache = new
+		state.resource_iter = 1
+		state.convolution_indexed = nil
 
 		return "process_grid_convolution"
 	end
@@ -397,7 +397,7 @@ function layout:process_grid_convolution(state)
 	
 	local m = state.miner
 	local size, area = m.size, m.area
-	local extent_positive, extent_negative = m.extent_positive, m.extent_negative
+	local extent_negative = m.extent_negative
 	
 	local price = m.area
 	local budget, cost = 8192 * state.performance_scaling, 0
@@ -413,7 +413,7 @@ function layout:process_grid_convolution(state)
 	end
 	state.resource_iter = i
 
-	if state.resource_iter >= num_resources then
+	if i > num_resources then
 		state.convolution_cache = nil
 		return self:prepare_layout_attempts(state)
 	end
@@ -484,80 +484,61 @@ end
 ---@param self SimpleLayout
 ---@param state SimpleState
 ---@param attempt PlacementCoords
----@return PlacementAttempt
-function layout:_placement_attempt(state, attempt)
-	local shift_x, shift_y = attempt[1], attempt[2]
-	local grid = state.grid
-	local M = state.miner
-	local size, area = M.size, M.area
-	local pole_gap = state.pole_gap
-	local miners, postponed = {}, {}
-	local heuristic_values = common.init_heuristic_values()
-	local lane_layout = {}
-	local bx, by = state.coords.extent_x2 + shift_x, state.coords.extent_y2 + shift_x
-	local b2x, b2y = state.coords.extent_x1 + shift_y, state.coords.extent_y1 + shift_y
-
+---@return PlacementAttempt? -- nil resumes at the first unvisited cell
+function layout:_placement_attempt(state, attempt, budget, pattern)
+	local sx, sy = attempt[1], attempt[2]
+	local grid, m, c = state.grid, state.miner, state.coords
+	local sparse, compact = pattern == "sparse", pattern == "compact"
+	local size, step = m.size, sparse and m.area or m.size
+	local offset = sparse and -m.extent_negative or 0
+	local last_x = pattern and c.tw or c.tw + size + 1
+	local last_y = c.th + size - (pattern and 0 or 1)
 	local heuristic = self:_get_miner_placement_heuristic(state)
-
-	local row_index = 1
-	local y = shift_y
-	-- for y = shift_y, state.coords.th + size, size * 2 + pole_gap do
-	
-	while y < state.coords.th + size do
-		local column_index = 1
-		lane_layout[#lane_layout+1] = {y = y, row_index = row_index}
-		
-		for x = shift_x, state.coords.tw + size+1, size do
-			local tile = grid:get_tile(x, y) --[[@as GridTile]]
-			---@type MinerPlacementInit
-			local miner = {
-				x = x,
-				y = y,
-				origin_x = x + M.x,
-				origin_y = y + M.y,
-				tile = tile,
-				line = row_index,
-				column = column_index,
-				direction = row_index % 2 == 1 and SOUTH or NORTH,
-			}
-			if tile.forbidden then
-				-- no op
-			elseif tile.neighbors_outer > 0 and heuristic(tile) then
-				miners[#miners+1] = miner
-				common.add_heuristic_values(heuristic_values, M, tile)
-				bx, by = min(bx, x-1), min(by, y-1)
-				b2x, b2y = max(b2x, x + size - 1), max(b2y, y + size - 1)
-			elseif tile.neighbors_outer > 0 then
-				postponed[#postponed+1] = miner
-			end
-			column_index = column_index + 1
-		end
-		
-		if row_index % 2 == 0 then
-			y = y + size + pole_gap
-		else
-			y = y + size + 1
-		end
-		row_index = row_index + 1
+	local result = attempt.partial
+	if not result then
+		local dx, dy = sparse and 0 or sx, sparse and 0 or sy
+		result = {
+			sx = sx, sy = sy, bx = c.extent_x2 + dx, by = c.extent_y2 + dy,
+			b2x = c.extent_x1 + dx, b2y = c.extent_y1 + dy,
+			miners = {}, postponed = {}, lane_layout = {}, heuristics = common.init_heuristic_values(),
+		}
 	end
-
-	local result = {
-		sx = shift_x,
-		sy = shift_y,
-		bx = bx,
-		by = by,
-		b2x = b2x,
-		b2y = b2y,
-		miners = miners,
-		postponed = postponed,
-		lane_layout = lane_layout,
-		heuristics = heuristic_values,
-		heuristic_score = -(0/0),
-		price = 0,
-	}
-
-	common.finalize_heuristic_values(result, heuristic_values, state.coords)
-
+	local row, column = attempt.scan_row or 1, attempt.scan_column or 1
+	local uy = attempt.scan_y or sy
+	local visits, cap = 0, max(1, floor(budget or 12345 * state.performance_scaling))
+	while uy <= last_y do
+		-- Compact rows alternate ceil(size + .5); save the unrounded ordinate.
+		local y = compact and ceil(uy) or uy + offset
+		local direction = row % 2 == 1 and SOUTH or NORTH
+		if not result.lane_layout[row] then result.lane_layout[row] = {y = y, row_index = row} end
+		for ux = sx + (column - 1) * step, last_x, step do
+			if visits >= cap then
+				attempt.partial, attempt.scan_row, attempt.scan_column, attempt.scan_y = result, row, column, uy
+				return nil
+			end
+			visits = visits + 1
+			local x = ux + offset
+			local tile = grid:get_tile(x, y)
+			if tile and not tile.forbidden and tile.neighbors_outer > 0 then
+				local miner = {x=x, y=y, origin_x=x+m.x, origin_y=y+m.y,
+					tile=tile, line=row, column=column, direction=direction}
+				if sparse or heuristic(tile) then
+					result.miners[#result.miners+1] = miner
+					common.add_heuristic_values(result.heuristics, m, tile)
+					result.bx, result.by = min(result.bx, x-1), min(result.by, y-1)
+					result.b2x, result.b2y = max(result.b2x, x+size-1), max(result.b2y, y+size-1)
+				else
+					result.postponed[#result.postponed+1] = miner
+				end
+			end
+			column = column + 1
+		end
+		uy = uy + (sparse and step or compact and size + .5 or size + (row % 2 == 1 and 1 or state.pole_gap))
+		row, column = row + 1, 1
+	end
+	attempt.partial, attempt.scan_row, attempt.scan_column, attempt.scan_y = nil, nil, nil, nil
+	common.finalize_heuristic_values(result, result.heuristics, c)
+	result.price = max(result.price, visits)
 	return result
 end
 
@@ -565,14 +546,11 @@ end
 ---@param state SimpleState
 function layout:prepare_layout_attempts(state)
 	local m = state.miner
-	--local init_pos_x, init_pos_y = -m.near, -m.near
-	-- local init_pos_x, init_pos_y = 1, 1
 	local init_pos_x, init_pos_y = 1-m.middle, 1-m.middle
 	local attempts = {{init_pos_x, init_pos_y}}
 	state.attempts = attempts
 	state.best_attempt_index = 1
 	state.attempt_index = 1
-	local outer = floor((m.area - m.size)/2)
 	local ext_pos = m.extent_positive
 	local ext_neg = m.extent_negative
 
@@ -642,7 +620,8 @@ function layout:layout_attempts(state)
 	state.saved_attempts = saved_attempts
 	if state.attempt_index == 1 then
 		local attempt_state = state.attempts[state.attempt_index]
-		local current_attempt = self:_placement_attempt(state, attempt_state)
+		local current_attempt = self:_placement_attempt(state, attempt_state, budget)
+		if not current_attempt then return true end -- partial row or blueprint repetition
 		local current_attempt_score = layout_heuristic(current_attempt.heuristics, M, C)
 		current_attempt.heuristic_score = current_attempt_score
 		current_attempt.index = state.attempt_index
@@ -654,6 +633,7 @@ function layout:layout_attempts(state)
 		if state.debug_dump == true then
 			local heuristics = table.deepcopy(current_attempt.heuristics) --[[@as HeuristicsBlock]]
 			common.process_postponed(state, current_attempt, current_attempt.miners, current_attempt.postponed)
+			current_attempt.final_heuristics = current_attempt.heuristics
 			current_attempt.heuristics = heuristics
 		end
 		
@@ -662,9 +642,10 @@ function layout:layout_attempts(state)
 		cost = cost + current_attempt.price
 	end
 	
-	while state.attempt_index <= attempt_count do
+	while state.attempt_index <= attempt_count and cost < budget do
 		local attempt_state = state.attempts[state.attempt_index]
-		local current_attempt = self:_placement_attempt(state, attempt_state)
+		local current_attempt = self:_placement_attempt(state, attempt_state, budget - cost)
+		if not current_attempt then return true end
 		local current_attempt_score = layout_heuristic(current_attempt.heuristics, M, C)
 		current_attempt.index = state.attempt_index
 		current_attempt.heuristic_score = current_attempt_score
@@ -673,10 +654,10 @@ function layout:layout_attempts(state)
 		cost = cost + price
 		attempts_done = attempts_done + 1
 		
-		if current_attempt.heuristics.drill_count > 0 then
+		if current_attempt.heuristics.drill_count > 0 or #current_attempt.postponed > 0 then
 			saved_attempts[#saved_attempts+1] = current_attempt
-			local heuristics = table.deepcopy(current_attempt.heuristics) --[[@as HeuristicsBlock]]
 			if state.debug_dump == true then
+				local heuristics = table.deepcopy(current_attempt.heuristics) --[[@as HeuristicsBlock]]
 				common.process_postponed(state, current_attempt, current_attempt.miners, current_attempt.postponed)
 				current_attempt.final_heuristics = current_attempt.heuristics
 				current_attempt.heuristics = heuristics
@@ -692,29 +673,15 @@ function layout:layout_attempts(state)
 	
 	if state.attempt_index > #state.attempts then
 		-- table_sort(saved_attempts, function(a, b) return a.heuristic_score < b.heuristic_score end) -- we minimizing a value
-		table_sort(saved_attempts, function(a, b) return a.heuristic_score > b.heuristic_score end) -- maximize a value
+		table_sort(saved_attempts, function(a, b)
+			if a.heuristic_score == b.heuristic_score then return a.index < b.index end
+			return a.heuristic_score > b.heuristic_score
+		end)
 		
-		local attempt = saved_attempts[1]
-				
-		if state.debug_dump ~= true then
-			common.process_postponed(state, attempt, attempt.miners, attempt.postponed)
-		end
-		
-		if attempt.heuristics.unconsumed > 0 then
-			-- Found unconsumed resources, falling back to test subsequent attempts
-			state.attempt_index = 2
-			return "layout_attempts_fallback"
-		end
-		
-		state.best_attempt_index = attempt.index
-		state.best_attempt = attempt
-		state.best_attempt_score = attempt.heuristic_score
-		
-		if __DebugAdapter ~= nil then
-			state.saved_attempts = nil
-		end
-		
-		return self:get_post_attempts_callback(state)
+		-- The first candidate has the same coverage cost as every fallback.
+		-- Give it the same resumable pass instead of doing it in the scoring tick.
+		state.attempt_index = 1
+		return "layout_attempts_fallback"
 	end
 
 	return true
@@ -731,16 +698,16 @@ function layout:layout_attempts_fallback(state)
 	
 	local saved_attempts = state.saved_attempts
 	if attempt_index > attempt_count then
-		if #state.saved_attempts > 0 then
-			table_sort(saved_attempts, function(a, b) return a.heuristics.unconsumed < b.heuristics.unconsumed end) -- maximize a value
-		end
-		
-		local first = saved_attempts[1]
-		if first.heuristics.unconsumed < #state.resources then
-			if __DebugAdapter ~= nil then
-				state.saved_attempts = nil
+		-- Equal coverage retains the previous score/index order.
+		local first
+		for _, candidate in ipairs(saved_attempts) do
+			if #candidate.miners > 0 and (not first or candidate.heuristics.unconsumed < first.heuristics.unconsumed) then
+				first = candidate
 			end
-			state.best_attempt_index = 1
+		end
+		if first and first.heuristics.unconsumed < #state.resource_tiles then
+			if not state.debug_dump then state.saved_attempts = nil end
+			state.best_attempt_index = first.index
 			state.best_attempt = first
 			state.best_attempt_score = first.heuristic_score
 			
@@ -753,14 +720,20 @@ function layout:layout_attempts_fallback(state)
 	
 	local budget, cost = 12345 * state.performance_scaling, 0
 	while cost < budget and attempt_index <= attempt_count do
-		local price
+		local price = attempt.price
 		if state.debug_dump ~= true then
-			price = common.process_postponed(state, attempt, attempt.miners, attempt.postponed)
+			price = common.process_postponed(state, attempt, attempt.miners, attempt.postponed, budget - cost)
+			if not price then return true end
+		elseif attempt.final_heuristics then
+			attempt.heuristics = attempt.final_heuristics
 		end
 		cost = cost + price
 		
-		if attempt.heuristics.unconsumed == 0 then
+		if #attempt.miners > 0 and attempt.heuristics.unconsumed == 0 then
+			state.best_attempt_index = attempt.index
+			state.best_attempt_score = attempt.heuristic_score
 			state.best_attempt = attempt
+			if not state.debug_dump then state.saved_attempts = nil end
 			return self:get_post_attempts_callback(state)
 		end
 		
@@ -776,18 +749,8 @@ function layout:layout_attempts_fallback(state)
 		end
 	end
 	
-	if state.attempt_index > #state.attempts then
-		attempt = state.saved_attempts[1]
-		if __DebugAdapter ~= nil then
-			state.saved_attempts = nil
-		end
-		state.best_attempt_index = 1
-		state.best_attempt = attempt
-		state.best_attempt_score = attempt.heuristic_score
-		
-		return self:get_post_attempts_callback(state)
-	end
-	
+	-- Let the entry branch choose the least uncovered saved attempt, even if
+	-- the final batch happened to exhaust all candidates in a single tick.
 	return true
 end
 
@@ -795,7 +758,6 @@ end
 ---@param state SimpleState
 ---@return CallbackState
 function layout:prepare_miner_layout(state)
-	local c = state.coords
 	local g = state.grid
 	local M = state.miner
 
@@ -937,7 +899,7 @@ function layout:_get_pipe_layout_specification(state)
 			end
 		end
 		
-		if not front_connections and not lane[state.miner_max_column] then
+		if not front_connections and current_start and not lane[state.miner_max_column] then
 			gaps[#gaps+1] = {start=current_start, length=current_length}
 		end
 
@@ -1017,7 +979,6 @@ end
 ---@param state SimpleState
 ---@return CallbackState
 function layout:prepare_pipe_layout(state)
-	local G = state.grid
 	local builder_pipes = {}
 	state.builder_pipes = builder_pipes
 
@@ -1051,9 +1012,6 @@ function layout:prepare_pole_layout(state)
 	local C, M, P, G = state.coords, state.miner, state.pole, state.grid
 	local attempt = state.best_attempt
 
-	local supply_area, wire_reach = 3, 9
-	supply_area, wire_reach = P.supply_width, P.wire
-
 	---@type PowerPoleGhostSpecification[]
 	local builder_power_poles = {}
 	state.builder_power_poles = builder_power_poles
@@ -1065,23 +1023,9 @@ function layout:prepare_pole_layout(state)
 	local power_grid = pole_grid_mt.new()
 	state.power_grid = power_grid
 
-	-- rendering.draw_circle{
-	-- 	surface = state.surface,
-	-- 	player = state.player,
-	-- 	filled = true,
-	-- 	color = {1, 1, 1},
-	-- 	radius = 0.5,
-	-- 	target = mpp_revert(c.gx, c.gy, DIR, attempt.sx, attempt.sy, c.tw, c.th),
-	-- }
-
-	local pole_lanes = {}
-
-	--local y = attempt.sy + m.size + (m.size + pole_gap) * (i-1)
-
 	local iy = 1
 	for y = attempt.sy + coverage.lane_start - 1, C.th + M.size, coverage.lane_step do
 		local ix, pole_lane = 1, {}
-		pole_lanes[#pole_lanes+1] = pole_lane
 		for x = attempt.sx + coverage.pole_start, attempt.sx + coverage.full_miner_width + 1, coverage.pole_step do
 			local no_light = coverage.lamp_alter and ix % 2 == 0 or nil
 			local has_consumers = G:needs_power(x, y, P)
@@ -1096,7 +1040,6 @@ function layout:prepare_pole_layout(state)
 				connections = {},
 				no_light = no_light,
 			}
-			--power_poles_grid:set_pole(ix, iy, pole)
 
 			power_grid:add_pole(pole)
 
@@ -1148,6 +1091,7 @@ end
 ---@param direction defines.direction.west | defines.direction.east | nil
 ---@return number, number
 function layout:_calculate_belt_throughput(state, belt, direction)
+	if not state.belt then return 0, 0 end -- logistics uses lane positions only
 	local belt_speed = state.belt.speed
 	local multiplier = common.get_mining_drill_production_from_state(state)
 	---@param lane MinerPlacement[]
@@ -1340,7 +1284,7 @@ function layout:prepare_belt_layout(state)
 	local belt_count = #belts
 	state.belt_count = belt_count
 
-	local belt_env, builder_belts, deconstruct_spec = common.create_belt_building_environment(state)
+	local belt_env, builder_belts = common.create_belt_building_environment(state)
 	
 	if state.belt_merge_choice and belt_count > 1 then
 		for i = 1, belt_count - 1 do
@@ -1395,7 +1339,7 @@ end
 ---@param state SimpleState
 ---@return CallbackState
 function layout:prepare_power_pole_joiners(state)
-	local G, M, P, B, C = state.grid, state.miner, state.pole, state.belts, state.coords
+	local G, P, B = state.grid, state.pole, state.belts
 	local builder_poles = state.builder_power_poles
 	local power_grid = state.power_grid
 	local max_x, max_y = power_grid._max_x, power_grid._max_y
@@ -1699,7 +1643,7 @@ end
 function layout:prepare_lamp_layout(state)
 	local next_step = "expensive_deconstruct"
 
-	if state.lamp_choice ~= true then return next_step end
+	if not self.restrictions.lamp_available or state.lamp_choice ~= true or not state.builder_power_poles then return next_step end
 
 	local G = state.grid
 	local lamps = {}
@@ -1736,104 +1680,26 @@ end
 ---@param state SimpleState
 function layout:_get_deconstruction_objects(state)
 	return {
-		state.builder_miners,
-		state.builder_pipes,
-		state.builder_belts,
-		state.builder_power_poles,
-		state.builder_lamps,
+		state.builder_miners or {},
+		state.builder_pipes or {},
+		state.builder_belts or {},
+		state.builder_power_poles or {},
+		state.builder_lamps or {},
 	}
 end
 
 ---@param self SimpleLayout
 ---@param state SimpleState
 function layout:expensive_deconstruct(state)
-	local c, DIR = state.coords, state.direction_choice
-	local player, surface = state.player, state.surface
-
-	local deconstructor = storage.script_inventory[state.deconstruction_choice and 2 or 1]
-
-	for _, t in pairs(self:_get_deconstruction_objects(state)) do
-		for _, object in ipairs(t) do
-			---@cast object GhostSpecification
-			local extent_w = object.extent_w or object.radius or 0.5
-			local extent_h = object.extent_h or extent_w
-
-			local x1, y1 = object.grid_x-extent_w, object.grid_y-extent_h
-			local x2, y2 = object.grid_x+extent_w, object.grid_y+extent_h
-
-			x1, y1 = mpp_util.revert_ex(c.gx, c.gy, DIR, x1, y1, c.tw, c.th)
-			x2, y2 = mpp_util.revert_ex(c.gx, c.gy, DIR, x2, y2, c.tw, c.th)
-
-			surface.deconstruct_area{
-				force=player.force,
-				player=player.index,
-				area={
-					left_top={min(x1, x2), min(y1, y2)},
-					right_bottom={max(x1, x2), max(y1, y2)},
-				},
-				item=deconstructor,
-			}
-
-			--[[ debug rendering - deconstruction areas
-			rendering.draw_rectangle{
-				surface=state.surface,
-				players={state.player},
-				filled=false,
-				width=1,
-				color={1, 0, 0},
-				-- left_top={x1+.1,y1+.1},
-				-- right_bottom={x2-.1,y2-.1},
-				left_top={x1,y1},
-				right_bottom={x2,y2},
-			} --]]
-		end
-	end
-
-	return "placement_miners"
+	if not state.best_attempt then return false end
+	return placement.clear(state, self:_get_deconstruction_objects(state))
 end
 
 ---@param self SimpleLayout
 ---@param state SimpleState
 ---@return CallbackState
 function layout:placement_miners(state)
-	local create_entity = builder.create_entity_builder(state)
-	local M = state.miner
-
-	local module_inv_size = state.miner.module_inventory_size --[[@as uint]]
-	local grid = state.grid
-
-	for i, miner in ipairs(state.best_attempt.miners) do
-		local direction = "south"
-		local flip_lane = miner.line % 2 ~= 1
-		if flip_lane then direction = opposite[direction] end
-
-		local ghost = create_entity{
-			name = state.miner_choice,
-			quality = state.miner_quality_choice,
-			thing="miner",
-			grid_x = miner.origin_x,
-			grid_y = miner.origin_y,
-			direction = mpp_util.clamped_rotation(defines.direction[direction], M.rotation_bump),
-		}
-
-		if state.module_choice ~= "none" and M.module_inventory_size > 0 then
-			local item_plan = {}
-			for j = 1, module_inv_size do
-				item_plan[j] = {
-					inventory=defines.inventory.mining_drill_modules,
-					stack=j-1,
-				}
-			end
-			ghost.insert_plan = {
-				{
-					id={name=state.module_choice, quality=state.module_quality_choice},
-					items={in_inventory=item_plan},
-				}
-			}
-		end
-	end
-
-	return "placement_pipes"
+	return placement.miners(state, false, "placement_pipes")
 end
 
 
@@ -1842,77 +1708,42 @@ end
 ---@param state SimpleState
 ---@return CallbackState
 function layout:placement_pipes(state)
-	local create_entity = builder.create_entity_builder(state)
-
-	if state.builder_pipes then
-		for _, belt in ipairs(state.builder_pipes) do
-			create_entity(belt)
-		end
-	end
-	return "placement_belts"
+	return placement.batch(state, state.builder_pipes, "placement_belts")
 end
 
 ---@param self SimpleLayout
 ---@param state SimpleState
 ---@return CallbackState
 function layout:placement_belts(state)
-	local create_entity = builder.create_entity_builder(state)
-
-	for _, belt in ipairs(state.builder_belts or {}) do
-		create_entity(belt)
-	end
-
-	return "placement_poles"
+	return placement.batch(state, state.builder_belts, "placement_poles")
 end
 
 ---@param self SimpleLayout
 ---@param state SimpleState
 ---@return CallbackState
 function layout:placement_poles(state)
-	local next_step = "placement_lamps"
-	if state.pole_choice == "none" then return next_step end
-
-	local create_entity = builder.create_entity_builder(state)
-
-	for  _, pole in ipairs(state.builder_power_poles or {}) do
-		local ghost = create_entity(pole)
-		--ghost.disconnect_neighbour()
-		--pole.ghost = ghost
-	end
-
-	return next_step
+	if state.pole_choice == "none" then return "placement_lamps" end
+	return placement.batch(state, state.builder_power_poles, "placement_lamps")
 end
 
 ---@param self SimpleLayout
 ---@param state SimpleState
 ---@return CallbackState
 function layout:placement_lamps(state)
-	local next_step = "placement_landfill"
-	if not layout.restrictions.lamp_available or not state.lamp_choice then return next_step end
-	if not state.builder_lamps then return next_step end
-
-	local create_entity = builder.create_entity_builder(state)
-
-	for _, lamp in ipairs(state.builder_lamps) do
-		create_entity(lamp)
-	end
-
-	return next_step
+	if not self.restrictions.lamp_available or not state.lamp_choice then return "placement_landfill" end
+	return placement.batch(state, state.builder_lamps, "placement_landfill")
 end
 
 ---@param self SimpleLayout
 ---@param state SimpleState
 ---@return CallbackState
 function layout:placement_landfill(state)
-	local c = state.coords
-	local m = state.miner
-	local grid = state.grid
-	local surface = state.surface
-	
-	if state.landfill_choice then
-		return "finish"
+	if state.landfill_choice then return "finish" end
+	if not state.fill_tiles then
+		local step = placement.next_fill_window(state)
+		if step then return step end
 	end
-	
+	local c, grid, surface = state.coords, state.grid, state.surface
 	local fill_tiles, tile_progress = state.fill_tiles, state.fill_tile_progress or 1
 	local landfill = state.is_space and state.space_landfill_choice or "landfill"
 	local landfill_tile = prototypes.tile[landfill]
@@ -1920,34 +1751,20 @@ function layout:placement_landfill(state)
 	local conv = coord_convert[state.direction_choice]
 	local gx, gy = state.coords.ix1 - 1, state.coords.iy1 - 1
 
-	if fill_tiles == nil then
-
-		local area = {
-			left_top={c.x1-m.area-1, c.y1-m.area-1},
-			right_bottom={c.x2+m.area+1, c.y2+m.area+1}
-		}
-		if state.is_space then
-			fill_tiles = surface.find_tiles_filtered{area=area, name="se-space"}
-		else
-			fill_tiles = surface.find_tiles_filtered{area=area, collision_mask="water_tile"}
-		end
-		state.fill_tiles = fill_tiles
-	end
-
 	local collected_ghosts = state._collected_ghosts
-
-	--for _, fill in ipairs(fill_tiles) do
-
-	local _ply, _force = state.player, state.player.force
+	local _ply, _force = state.player, state.force or state.player.force
 	
-	local progress = tile_progress + 64
+	local progress = tile_progress + 63
 	for i = tile_progress, #fill_tiles do
 		if i > progress then
 			state.fill_tile_progress = i
 			return true
 		end
 
+		if state.cancelled or not _ply.valid or not surface.valid or _ply.force ~= _force then return false end
 		local fill = fill_tiles[i]
+		if not fill.valid or (state.is_space and fill.name ~= "se-space")
+			or (not state.is_space and not fill.collides_with("water_tile")) then goto skip_fill end
 		local tx, ty = fill.position.x-.5, fill.position.y-.5
 		local x, y = conv(tx-gx, ty-gy, c.w, c.h)
 		local tile = grid:get_tile(ceil(x), ceil(y))
@@ -1957,24 +1774,27 @@ function layout:placement_landfill(state)
 				goto skip_fill
 			end
 			local cover_tile = fill.prototype.default_cover_tile
-			
-			if not cover_tile then
-				goto skip_fill
-			elseif state.is_space then
-				cover_tile = landfill_tile
-			end
+			if state.is_space then cover_tile = landfill_tile end
+			if not cover_tile then goto skip_fill end
 				
 			local tile_ghost = surface.create_entity{
-				raise_built=true,
+				raise_built=false,
 				name="tile-ghost",
 				player=_ply,
 				force=_force,
 				position=fill.position --[[@as MapPosition]],
 				inner_name=cover_tile.name,
 			}
+			local installed_at = tile_ghost and tile_ghost.valid and tile_ghost.position
+			if installed_at then script.raise_script_built{entity = tile_ghost} end
 
-			if tile_ghost then
-				collected_ghosts[#collected_ghosts+1] = tile_ghost
+			if state.cancelled or not _ply.valid or not surface.valid or not _force.valid or _ply.force ~= _force then return false end
+			if installed_at and tile_ghost.valid and tile_ghost.type == "tile-ghost"
+				and tile_ghost.force == _force and tile_ghost.surface == surface then
+				local p = tile_ghost.position
+				if p.x == installed_at.x and p.y == installed_at.y then
+					collected_ghosts[#collected_ghosts+1] = tile_ghost
+				end
 			end
 
 			--[[ debug rendering - landfill placement
@@ -1987,11 +1807,12 @@ function layout:placement_landfill(state)
 				target={tx+.5, ty+.5},
 			}
 			--]]
-			::skip_fill::
 		end
+		::skip_fill::
 	end
 
-	return "finish"
+	state.fill_tiles, state.fill_tile_progress = nil, nil
+	return state.fill_scan and true or "finish"
 end
 
 ---@param self SimpleLayout
@@ -1999,7 +1820,11 @@ end
 ---@return CallbackState
 function layout:finish(state)
 	if state.print_placement_info_choice and state.player.valid then
-		state.player.print({"mpp.msg_print_info_miner_placement", #state.best_attempt.miners, state.belt_count, #state.resources})
+		local outputs = 0
+		for _, belt in ipairs(state.belts or {}) do
+			if belt.is_output and not belt.merge_direction then outputs = outputs + 1 end
+		end
+		state.player.print({"mpp.msg_print_info_miner_placement", #state.best_attempt.miners, outputs, #state.resource_tiles})
 		
 		if state.best_attempt.heuristics.unconsumed > 0 then
 			state.player.print({"", "[color=#EE1100]", {"mpp.msg_print_missed_resource", state.best_attempt.heuristics.unconsumed}, "[/color]"})
@@ -2013,7 +1838,6 @@ function layout:finish(state)
 	end
 	
 	if state.belt_planner_choice then
-		belt_planner.clear_belt_planner_stack(storage.players[state.player.index])
 		common.give_belt_blueprint(state)
 	end
 

@@ -2,5 +2,5 @@
   "mod": "reskins-angels",
   "source": "portal",
   "upstreamVersion": "2.3.5",
-  "changeReason": "Русское название и описание мода в locale/ru совпадают с ParanoidalLocale (название в виде «English (Русский)»)."
+  "changeReason": "Русское название и описание мода в locale/ru совпадают с ParanoidalLocale (название в виде «English (Русский)»). Сохраняет иконку исследования ториевой энергетики Petrochem после удаления Industries из обычной сборки."
 }

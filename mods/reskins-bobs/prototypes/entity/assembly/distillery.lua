@@ -46,7 +46,7 @@ for name, tier in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/assembly/distillery/distillery-base.png",
+				filename = "__reskins-bobs__/graphics/entity/assembly/distillery/distillery-base-baked.png",
 				width = 148,
 				height = 192,
 				shift = util.by_pixel(0, 0),
@@ -59,15 +59,7 @@ for name, tier in pairs(tier_map) do
 				height = 192,
 				shift = util.by_pixel(0, 0),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/assembly/distillery/distillery-highlights.png",
-				width = 148,
-				height = 192,
-				shift = util.by_pixel(0, 0),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Shadow

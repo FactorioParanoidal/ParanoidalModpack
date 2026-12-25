@@ -50,7 +50,7 @@ local function get_stone_furnace_animation(image_name, tint)
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/assembly/stone-furnace/" .. image_name .. "-base.png",
+				filename = "__reskins-bobs__/graphics/entity/assembly/stone-furnace/" .. image_name .. "-base-baked.png",
 				priority = "high",
 				width = 152,
 				height = 152,
@@ -64,16 +64,7 @@ local function get_stone_furnace_animation(image_name, tint)
 				width = 152,
 				height = 152,
 				tint = tint,
-				shift = util.by_pixel(0, 1),
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/assembly/stone-furnace/" .. image_name .. "-highlights.png",
-				priority = "high",
-				width = 152,
-				height = 152,
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 				shift = util.by_pixel(0, 1),
 				scale = 0.5,
 			},
@@ -101,11 +92,11 @@ local function get_stone_furnace_remnant_animation(image_name, tint)
 	local count = image_name == "stone-furnace" and 1 or 4
 
 	---@type data.RotatedAnimation
-	local animation = {
+	return {
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/assembly/stone-furnace/remnants/" .. image_name .. "-remnants-base.png",
+				filename = "__reskins-bobs__/graphics/entity/assembly/stone-furnace/remnants/" .. image_name .. "-remnants-base-baked.png",
 				width = 202,
 				height = 180,
 				line_length = count,
@@ -116,23 +107,13 @@ local function get_stone_furnace_remnant_animation(image_name, tint)
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/assembly/stone-furnace/remnants/" .. image_name .. "-remnants-mask.png",
+				blend_mode = "additive",
 				width = 202,
 				height = 180,
 				line_length = count,
 				direction_count = count,
 				shift = util.by_pixel(2, 17),
 				tint = tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/assembly/stone-furnace/remnants/" .. image_name .. "-remnants-highlights.png",
-				width = 202,
-				height = 180,
-				line_length = count,
-				direction_count = count,
-				shift = util.by_pixel(2, 17),
-				blend_mode = reskins.lib.settings.blend_mode,
 				scale = 0.5,
 			},
 		},

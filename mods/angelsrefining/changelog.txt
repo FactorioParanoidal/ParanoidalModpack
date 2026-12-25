@@ -1,10 +1,59 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.4
+  Changes:
+    - Skip starting item changes when a custom scenario offers only part of the freeplay item interface or returns malformed counts.
+    - Remove the missing oil sound lookup on the hidden sea pump resource. No oil footsteps are added to water.
+    - Removed a repeated results field from pure ore 3 sorting; the result list is unchanged.
+    - Removed an unused recursive copy helper, unused local bindings and the obsolete standalone fissure definition superseded by the resource builder.
+    - Follow both Base and Bob filling routes through the pump category, package statistics and ordering. Recognise the actual filled item and keep earlier unlocks when a receiving research is unavailable.
+    - Paranoidal: isolate placement changes to the target planet. Track the generated prototype for core inheritance and liquid requirements. Keep optional gem indices fixed and disable only registered water miner recipes.
+    - Parse chemical formulas once per colour, match carbon and hydrogen by symbol and handle black or empty blends. Keep optional icon masks in layer order and do not consume the caller's badge or tint table.
+    - Retain the previous bill on conflicting mandatory ports or ingredient overflow instead of emitting duplicate inputs. Apply rename attributes before deciding whether two yields can share a row.
+    - Support size-aware recipe icon aliases and layered fluid icons. Keep scale and offset when substituting a small product badge.
+    - Scale catalyst exclusions with the batch; ignore a missing rename source instead of editing the destination.
+    - Resolve material types at OV execution, include layered icon aliases and retain partial science costs. Explicit final pack edits take precedence over aliases.
+    - Paranoidal: isolate queued OV recipe and technology edits. Preserve typed material substitutions, research filters and independent rolls; apply simultaneous prerequisite replacements without duplicate parents.
+    - Follow a renamed primary output through a chain of replacements. Skip the second ingredient copy and leave unrelated input ports alone in display-only patches.
+    - Keep valid build and capture triggers with their replacement entities. Do not remove the last research pack or duplicate an existing requested unlock.
+    - Include both probability rolls and fractional returns in the refining lesson display.
+    - Apply the canister rules once per fluid, including Bob's alternate filling IDs. Preserve valid temperatures, container quantities and the separate statistics of filled packages.
+    - Leave the original container family intact when filling and emptying use different containers or a variable yield.
+    - Keep Revamp limestone when the washing replacement is absent and apply its item and recipe icons independently.
+    - Register placed Bob resources independently of sorting outputs. Preserve explicit planet settings and isolate the mining fluid and map colour of each core.
+    - Apply pump categories, temperatures and owner changes to both filling IDs when they coexist. Keep the original result list on conflicting input substitutions.
+    - Keep mixed recycling routes outside the intermediate Angel rebuild and avoid repeating hidden unlocks. Separate inherited category lists, flags and collision masks.
+    - Batch the initial recycling pass for gas bottles and canisters. Keep existing unlock owners and attach new hidden unlocks to the current recycling technology.
+    - Count filled packages on both legs, change temperatures as a pair, and keep mine-entity triggers from following item aliases without a corresponding entity.
+    - Drop obsolete main products when replacing outputs with a single product or a separately illustrated recipe.
+    - Show recipe quantities, chances and live machine progress in the four refining tutorials.
+    - Handle scalar tip items and localised separators. Bind the typed 2.1 widget fields, use one-based request slots and orient the inserter preview during setup.
+    - Apply the new compact motion bounds for clarifying, sorting, flotation cell idle and salination outside the pack.
+  Features:
+    - Paranoidal: add native circuit connectors to electrowinning cells and both thermal water extractors without changing pipe layouts.
   Locale:
+    - Clarified that the Shown automatic barreling mode does not guarantee visible recipes.
+    - Ore sorting tips insert the effective tin, quartz, lead and nickel item IDs instead of hidden aliases.
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
     - Russian hardcoded player-facing text: 3 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 04.06.2026
   Bugfixes:
+    - Preserve controls with resources still used off Nauvis. Retire the corresponding store entries and registered Bob cores on full removal. Do not copy a missing ore parent or share its layered icon; group legacy indices by parent.
+    - Make the crystal rock elevation weight taper symmetrically with one clamped expression; preserve its plateau and left slope.
+    - Exclude recirculated fluids and empty containers from statistics for Angels' bottling overrides. Leave incomplete barrel pairs untouched and keep the existing acid suffix rule.
+    - Migrate quickbar item filters across the actual player row width without dropping their quality or comparator.
+    - Resolve recipe ingredient fallbacks on 2.1 even when no mod defines tool items.
+    - Keep a placed sea-pump shell and its complete addressed order if a blueprint module or its quality is no longer available, instead of making a worker with only part of the order.
+    - Sea-pump workers inherit quality and cannot rotate. Carry addressed module requests and circuit wires through replacement; keep the previous shell or ghost on refusal. Totals without slot addresses are retained without issuing a guessed request.
+    - Historical furnace replacements keep orientation and quality and pass the live entity to subsequent migration steps.
+    - Preserve quality in recipe and fuel changes. Rename ordinary stacks in place on belts and inserters; for a refused inventory slot debit only what the inventory actually accepted.
+    - Combine compatible manual logistics requests only on confirmed writes. Legacy empty item mappings clear item signals and filters, not physical stacks or fluid signals.
+    - Preserve result ranges, distinct probability rolls and typed ingredient metadata during recipe overrides.
+    - Apply recipe category changes through the list overload and keep Factorissimo's recursion flags during force reconciliation.
+    - Use the built-in pavement setting and the split graphics sheets without the Paranoidal providers.
+    - Correct indentation of historical changelog continuations.
+    - Existing item-replacement migrations preserve filter quality and comparison when renaming items in entity and inventory filters.
+    - Legacy sea-pump death ghosts use the Factorio 2.1 insert plan instead of obsolete ghost TTL and writable item requests; quality and tags are kept, and a failed replacement leaves the original ghost intact.
     - Paranoidal: thermal water is produced at 90 C instead of 0 C, with a maximum of 100 C. Heat capacity, resource yield and recipes are unchanged.
     - Paranoidal: the optional dependency on rso-mod follows its rename to RSO-reforged (same load order).
     - Paranoidal: the build handlers get a name filter for the sea pump placeable (RSO Reforged raises an event per ore tile).
@@ -15,7 +64,12 @@ Date: 04.06.2026
     - Paranoidal: removed the unused angels-trains-stations tutorial scenario (1.1 API: global, created_entity, removed input_action defines); it was disabled by `if false` and would crash if started.
     - Removed references to Bob's Sulfur resource (1304)
     - Fixed migration function to check if a logistics slot is manual before attempting to migrate it (1306)
+  Optimizations:
+    - Paranoidal: skip inactive recipe, upgrade and mining walks in shared OV batches; keep technology normalization, item alias rules and patch order.
+    - Index fluids by their declared names for barrel icons, retaining all matching layers in order.
   Changes:
+    - Remove migrations for saves from before the Factorio 2.1 port.
+    - Remove three redundant direct links from thermal refining. Its prerequisite chain and science access are unchanged.
     - Paranoidal: pavement stack-size tuning and configurable initial defaults moved to paranoidal-stack-sizes; override_item_conditions remains a compatibility API and registers minimums without early prototype writes.
     - Prevented resources being removed from planets other than Nauvis (1289)
   Compatibility:
@@ -31,6 +85,9 @@ Date: 04.06.2026
     - Factorio 2.1 graphics: the blank pipe pictures of the salination plants (salination-plant/blank.png, a transparent 1x1 image) are declared 1x1 instead of 128x128 - Factorio 2.1 refuses a sprite rectangle larger than its image at the graphical start, so the game did not start (Factorio 2.0.77 started with the same definition).
     - Factorio 2.1: MineEntityTechnologyTrigger::entity became the list entities - OV.set_research_difficulty builds mine-entity triggers with entities, and the item substitution of the overrides replaces names in that list (it read the removed entity field; no technology of Paranoidal used it).
     - Factorio 2.1: migration-functions replace_quick_bar_slot uses get/set_quick_bar_slot(page_index, slot_index) and the QuickBarSlot filter (was one index 1-100 and an item filter, an error in 2.1); used by the angelssmelting 0.6.20 migration, which runs when Angels are added to a save.
+  Graphics:
+    - Paranoidal: Reuse the byte-identical clarifier sprite for the north/south flotation cell pipe shadow patches.
+    - Paranoidal: Use the standard transparent sprite for the explicit east and west thermal-drill base slots, retaining their direction overrides.
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.3
 Date: 01.06.2026
@@ -205,7 +262,7 @@ Date: 26.05.2021
     - Allowed the hydro-plant to be unlocked slightly earlier (550)
     - Changed and expanded locale strings and text descriptions (489)
     - Altered the auto-barreling setting to contain options to set the recipe hidden_from_player_crafting (566)
-       - having them hidden can reduce the size of the scroll bar on the crafting menu (in particular, with petrochem)
+      - having them hidden can reduce the size of the scroll bar on the crafting menu (in particular, with petrochem)
     - Added distinction between crafting machine tiers for ore sorting (115)
     - Ceramic filter recipes can only be crafted in filtration unit 2 (115)
   Bugfixes:
@@ -261,10 +318,10 @@ Date: 20.08.2020
     - Saphirite and stiratite manual crushing can only be done by hand
     - Biter balance (354):
       - Biter received an additional map gen setting to choose the size of biters between none and
-        the 'normal' amount. The 'normal' amount is still defined (and controllable) with the
-        settings that are available in the base game.
+      the 'normal' amount. The 'normal' amount is still defined (and controllable) with the
+      settings that are available in the base game.
       - Removed the old setting solution as this is now replaced with a more tweakable and usable
-        solution
+      solution
   Bugfixes:
     - Added missing prerequisite on electro whinning cell
     - Fixed that new games in base game v1.0.0 did not receive an ore crusher at the start
@@ -288,8 +345,8 @@ Date: 10.07.2020
     - Added a ground water bore
     - Biter balance: (291)
       - Biters are by default disabled when playing without angels exploration. There is a setting
-        in case you want to re-enable biters anyway. For optimizations, pollution cloud and biter
-        evolution is turned off in this case.
+      in case you want to re-enable biters anyway. For optimizations, pollution cloud and biter
+      evolution is turned off in this case.
       - Increased starting area size
   Bugfixes:
     - Fixed marathon mode text (289)

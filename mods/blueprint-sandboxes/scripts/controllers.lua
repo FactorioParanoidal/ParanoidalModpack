@@ -138,7 +138,13 @@ function Controllers.StoreRemoteView(player, playerData)
     return true
 end
 
--- Store the last known Remote View state for potentially returning later
+function Controllers.ClearRemoteView(playerData)
+    playerData.preSandboxRemotePosition = nil
+    playerData.preSandboxRemoteSurfaceName = nil
+    playerData.preSandboxRemoteCenteredOn = nil
+end
+
+-- Consume the saved view only once the player has reached it.
 ---@param player LuaPlayer
 ---@return boolean restored
 function Controllers.RestoreRemoteView(player, playerData)
@@ -151,17 +157,19 @@ function Controllers.RestoreRemoteView(player, playerData)
     local preSandboxRemotePosition = playerData.preSandboxRemotePosition
     local preSandboxRemoteSurfaceName = playerData.preSandboxRemoteSurfaceName
     local preSandboxRemoteCenteredOn = playerData.preSandboxRemoteCenteredOn
-    playerData.preSandboxRemotePosition = nil
-    playerData.preSandboxRemoteSurfaceName = nil
-    playerData.preSandboxRemoteCenteredOn = nil
+    local target = game.surfaces[preSandboxRemoteSurfaceName]
     player.set_controller({
         type = defines.controllers.remote,
-        surface = preSandboxRemoteSurfaceName,
+        surface = target,
         position = preSandboxRemotePosition,
     })
+    if not player.valid or not target.valid or not Controllers.IsUsingRemoteView(player) or player.surface ~= target then
+        return false
+    end
     if preSandboxRemoteCenteredOn and preSandboxRemoteCenteredOn.valid then
         player.centered_on = preSandboxRemoteCenteredOn
     end
+    Controllers.ClearRemoteView(playerData)
     return true
 end
 
@@ -182,13 +190,19 @@ function Controllers.SafelyCloseRemoteView(player)
         if character.driving then return false end
 
         if character.surface_index ~= player.surface_index then
-            Teleport.ToPositionOnSurface(player, character.surface, character.position)
+            if not Teleport.ToPositionOnSurface(player, character.surface, character.position) then return false end
+            if not player.valid or not character.valid or player.character ~= character
+                or player.surface ~= character.surface or character.driving or character.surface.platform
+                or (character.player and character.player ~= player)
+                or (character.associated_player and character.associated_player ~= player) then return false end
+            if not Controllers.IsUsingRemoteView(player) then return Controllers.IsCharacter(player) end
+            if player.physical_controller_type ~= defines.controllers.character then return false end
         end
         player.set_controller({
             type = defines.controllers.character,
             character = character,
         })
-        return true
+        return player.valid and Controllers.IsCharacter(player) and player.character == character
     else
         return false
     end
@@ -197,21 +211,39 @@ end
 ---@param player LuaPlayer
 ---@param character LuaEntity
 local function AttachPlayerToCharacter(player, character)
-    player.teleport(character.position, character.surface)
-    player.set_controller({
-        type = defines.controllers.character,
-        character = character
-    })
+    if character.player and character.player ~= player then return false end
+    if character.associated_player and character.associated_player ~= player then return false end
+    local controller, body = player.controller_type, player.character
+    if Sandbox.IsSandbox(character.surface) or not player.teleport(character.position, character.surface) then return false end
+    if not player.valid or not character.valid or character.surface ~= player.surface or Sandbox.IsSandbox(player.surface)
+        or (character.player and character.player ~= player)
+        or (character.associated_player and character.associated_player ~= player) then return false end
+    if Controllers.IsCharacter(player) then return player.character == character end
+    if player.controller_type ~= controller or player.character ~= body then return false end
+    player.set_controller({type = defines.controllers.character, character = character})
+    return player.valid and character.valid and Controllers.IsCharacter(player) and player.character == character
 end
 
 -- Ensure the Player has a Character (or similar) to go back to
 ---@param player LuaPlayer
 ---@return boolean restored
 function Controllers.RestoreLastController(player, playerData)
-    -- Early returns for simple cases
-    if player.controller_type == defines.controllers.character then return true end
-    if Controllers.IsUsingRemoteView(player) and player.physical_controller_type == defines.controllers.character then
+    local original = playerData.preSandboxController
+    -- Never put a saved God/editor inventory on a body supplied by a different controller.
+    if Controllers.IsCharacter(player) then return not Inventory.ShouldPersist(original) end
+    if Controllers.IsUsingRemoteView(player) and (original == defines.controllers.remote
+        or (player.physical_controller_type == defines.controllers.character and not Inventory.ShouldPersist(original))) then
         return true
+    end
+    if Inventory.ShouldPersist(original) then
+        if player.controller_type == original then return true end
+        if original == defines.controllers.editor and not player.admin then return false end
+        local surface = playerData.preSandboxSurfaceName and game.surfaces[playerData.preSandboxSurfaceName]
+        if not surface or Sandbox.IsSandbox(surface) or not playerData.preSandboxPosition
+            or not player.teleport(playerData.preSandboxPosition, surface) then return false end
+        if not player.valid or not surface.valid or player.surface ~= surface then return false end
+        player.set_controller({type = original})
+        return player.valid and player.controller_type == original
     end
 
     if Controllers.IsUsingEditor(player) then
@@ -228,8 +260,9 @@ function Controllers.RestoreLastController(player, playerData)
         and playerData.preSandboxCharacter
         and playerData.preSandboxCharacter.valid
     then
-        AttachPlayerToCharacter(player, playerData.preSandboxCharacter)
-        return true
+        -- A refused teleport or a temporary owner is not a lost body. Keep
+        -- this target for the next attempt instead of spawning a substitute.
+        return AttachPlayerToCharacter(player, playerData.preSandboxCharacter)
     end
 
     -- Still hopeful situation: the player was associated to the character somehow
@@ -238,12 +271,12 @@ function Controllers.RestoreLastController(player, playerData)
         if #characters > 1 then
             player.print{"messages.choose-first-associated-character"}
         end
+        local controller, body = player.controller_type, player.character
         for _, character in ipairs(characters) do
-            if character.valid and not character.player then
-                AttachPlayerToCharacter(player, character)
-                return true
-            end
+            if character.valid and not character.player and AttachPlayerToCharacter(player, character) then return true end
+            if not player.valid or player.controller_type ~= controller or player.character ~= body then return false end
         end
+        if original == defines.controllers.character then return false end
     end
 
     -- Still hopeful situation: we know about the last non-character controller and location
@@ -252,45 +285,35 @@ function Controllers.RestoreLastController(player, playerData)
         and playerData.preSandboxPosition
         and playerData.preSandboxSurfaceName
     then
-        player.teleport(playerData.preSandboxPosition, playerData.preSandboxSurfaceName)
-        player.set_controller({ type = playerData.preSandboxController })
-        return true
+        local surface = game.surfaces[playerData.preSandboxSurfaceName]
+        if not surface or not player.teleport(playerData.preSandboxPosition, surface) then return false end
+        if original == defines.controllers.remote then return false end
+        player.set_controller({ type = original })
+        return player.valid and player.controller_type == original
     end
 
     local surface = playerData.preSandboxSurfaceName and game.surfaces[playerData.preSandboxSurfaceName] or game.surfaces["nauvis"]
     local position = playerData.preSandboxPosition or { 0, 0 }
 
-    -- Try to find an existing character at the position
-    local nearbyCharacters = surface.find_entities_filtered{
-        name = "character",
-        position = position,
-        radius = 1
-    }
-    for _, character in ipairs(nearbyCharacters) do
-        if character.valid and not character.player then
-            player.set_controller({
-                type = defines.controllers.character,
-                character = character
-            })
-            return true
-        end
-    end
-
-    -- Create new and empty character at last known position or default location
-    player.print{"messages.character-lost"}
-    player.teleport(position, surface)
+    -- Proximity is not ownership: an unoccupied character here may belong to another player.
+    if not surface or Sandbox.IsSandbox(surface) or not player.teleport(position, surface) then return false end
+    if not player.valid or not surface.valid or player.surface ~= surface then return false end
+    local name = playerData.preSandboxForceName or playerData.forceName
+    local home = (storage.pendingLabMerges and storage.pendingLabMerges[name]) or game.forces[name]
+    if not (home and home.valid) or Sandbox.IsSandboxForce(home) then return false end
     local recreated = surface.create_entity {
-        name = "character",
-        position = position,
-        force = playerData.preSandboxForceName or "player",
-        raise_built = true,
-        move_stuck_players = true
+        name = "character", position = position, force = home,
+        raise_built = true, move_stuck_players = true,
     }
-    player.set_controller({
-        type = defines.controllers.character,
-        character = recreated
-    })
-    return true
+    if not (recreated and recreated.valid) then return false end
+    playerData.preSandboxCharacter = recreated
+    playerData.preSandboxController = defines.controllers.character
+    if not player.valid or recreated.force ~= home or recreated.surface ~= surface
+        or (recreated.player and recreated.player ~= player)
+        or (recreated.associated_player and recreated.associated_player ~= player) then return false end
+    if not recreated.player and not recreated.associated_player then player.associate_character(recreated) end
+    player.print{"messages.character-lost"}
+    return AttachPlayerToCharacter(player, recreated)
 end
 
 return Controllers

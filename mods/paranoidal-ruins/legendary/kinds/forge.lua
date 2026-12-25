@@ -27,6 +27,10 @@ local function pattern(step)
   return out
 end
 
+-- Shared immutable cell bounds; never store the render objects in this table.
+local phases = {}
+for phase = 0, 7 do phases[phase] = pattern(phase) end
+
 function KIND.layout(plan, site)
   local rng, d = plan.rng, site.data
   plan:fill("red-desert-3", -48, -48, 47, 47)
@@ -58,31 +62,24 @@ end
 function KIND.tick(site, ctx, K)
   local d = site.data
   local t = ctx.tick % PERIOD
-  local step = math.floor(ctx.tick / PERIOD)
-  local cells = pattern(step)
-  if t < 6 then
-    for _, r in ipairs(cells) do
-      rendering.draw_rectangle({ surface = site.surface, filled = true, draw_on_ground = true, color = { 0.9, 0.5, 0.1, 0.35 },
+  local phase = math.floor(ctx.tick / PERIOD) % 8
+  if t < C.TICK_INTERVAL or (t >= WARN and t < WARN + C.TICK_INTERVAL) then
+    local color = t < WARN and { 0.9, 0.5, 0.1, 0.35 } or { 1, 0.15, 0.05, 0.55 }
+    local ttl = t < WARN and WARN or PERIOD - WARN
+    for _, r in ipairs(phases[phase]) do
+      rendering.draw_rectangle({ surface = site.surface, filled = true, draw_on_ground = true, color = color,
         left_top = K.abs(site, HX0 + r[1] * CELL, HY0 + r[2] * CELL),
-        right_bottom = K.abs(site, HX0 + (r[3] + 1) * CELL, HY0 + (r[4] + 1) * CELL), time_to_live = WARN })
-    end
-  elseif t >= WARN and t < WARN + 6 then
-    for _, r in ipairs(cells) do
-      rendering.draw_rectangle({ surface = site.surface, filled = true, draw_on_ground = true, color = { 1, 0.15, 0.05, 0.55 },
-        left_top = K.abs(site, HX0 + r[1] * CELL, HY0 + r[2] * CELL),
-        right_bottom = K.abs(site, HX0 + (r[3] + 1) * CELL, HY0 + (r[4] + 1) * CELL), time_to_live = PERIOD - WARN })
+        right_bottom = K.abs(site, HX0 + (r[3] + 1) * CELL, HY0 + (r[4] + 1) * CELL), time_to_live = ttl })
     end
   end
   if t >= WARN then
     for _, p in ipairs(ctx.players) do
       local i, j = math.floor((p.rx - HX0) / CELL), math.floor((p.ry - HY0) / CELL)
       if i >= 0 and j >= 0 and i < NI and j < NJ then
-        for _, r in ipairs(cells) do
-          if i >= r[1] and i <= r[3] and j >= r[2] and j <= r[4] then
-            K.damage(p.char, 14, "fire")
-            K.stick(site, p.char, "fire-sticker")
-            break
-          end
+        if (phase < 3 and i % 3 == phase) or (phase >= 3 and phase < 6 and j % 3 == phase - 3)
+            or (phase >= 6 and (i + j) % 2 == phase - 6) then
+          K.damage(p.char, 14, "fire")
+          K.stick(site, p.char, "fire-sticker")
         end
       end
     end

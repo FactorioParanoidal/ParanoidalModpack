@@ -5,6 +5,7 @@ require "template"
 -- Wind-Turbines-Reforged and ElectricResistance2 when they are active.
 if not script.active_mods["NightBrightness"] then return end
 
+local calendar = require("value_sensors.calendar")
 local sensor = ValueSensor.new("season")
 sensor.mod_name = "NightBrightness"
 
@@ -23,8 +24,8 @@ end
 
 local WHITE = {r = 1, g = 1, b = 1}
 
-local function call(interface, method, ...)
-    local api = remote.interfaces[interface]
+local function call(samples, interface, method, ...)
+    local api = ValueSensor.status_interface(interface, samples)
     if not (api and api[method]) then return nil end
     local ok, result = pcall(remote.call, interface, method, ...)
     if ok then return result end
@@ -44,10 +45,10 @@ local function clock(daytime)
     return string.format("%d:%02d", math.floor(minutes / 60), minutes % 60)
 end
 
-function sensor:get_line(player)
+function sensor:get_line(player, samples)
     self.color = WHITE
-    local state = call("NightBrightness", "get_state")
-    if type(state) ~= "table" then return {"sensor.season.unavailable"} end
+    local state = calendar(samples)
+    if not state then return {"sensor.season.unavailable"} end
     local options = self.settings or sensor.defaults
     local function on(option)
         local value = options[option]
@@ -59,14 +60,14 @@ function sensor:get_line(player)
         return {"", {"sensor.season.disabled"}, year}
     end
 
-    local color = call("NightBrightness", "get_season_color", state.season)
+    local color = call(samples, "NightBrightness", "get_season_color", state.season)
     if type(color) == "table" then self.color = {r = color[1], g = color[2], b = color[3]} end
-    local line = {"", call("NightBrightness", "get_season_name", state.season, player.index) or state.season}
+    local line = {"", call(samples, "NightBrightness", "get_season_name", state.season, player.index) or state.season}
     if on("show_season_day") then
         table.insert(line, {"sensor.season.day_part", tostring(state.season_day), tostring(state.season_length)})
     end
     if on("show_next") and state.next_season then
-        local name = call("NightBrightness", "get_season_name", state.next_season, player.index) or state.next_season
+        local name = call(samples, "NightBrightness", "get_season_name", state.next_season, player.index) or state.next_season
         table.insert(line, {"sensor.season.next_part", name, tostring(state.days_to_next_season)})
     end
     if on("show_year") then table.insert(line, year) end
@@ -77,9 +78,9 @@ function sensor:get_line(player)
         table.insert(line, {"sensor.season.light_part", clock(state.dawn), clock(state.dusk)})
     end
     if on("show_effects") then
-        local wind = call("Wind-Turbines-Reforged", "get_season_multiplier", state.season)
+        local wind = call(samples, "Wind-Turbines-Reforged", "get_season_multiplier", state.season)
         if type(wind) == "number" then table.insert(line, {"sensor.season.wind_part", decimal(wind)}) end
-        local kw = call("ElectricResistance2", "get_season_kw", state.season)
+        local kw = call(samples, "ElectricResistance2", "get_season_kw", state.season)
         if type(kw) == "number" then table.insert(line, {"sensor.season.wires_part", decimal(kw)}) end
     end
     return line

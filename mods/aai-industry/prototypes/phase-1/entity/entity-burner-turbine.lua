@@ -1,11 +1,4 @@
 local sounds = require("__base__.prototypes.entity.sounds")
-local blank = {
-  filename = "__aai-industry__/graphics/blank.png",
-  priority = "high",
-  width = 1,
-  height = 1,
-  frame_count = 1
-}
 local effectivity = settings.startup["aai-burner-turbine-efficiency"].value / 100
 local layers = {
   layers =

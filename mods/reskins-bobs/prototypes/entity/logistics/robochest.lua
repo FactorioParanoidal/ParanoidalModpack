@@ -47,7 +47,7 @@ for name, map in pairs(tier_map) do
 	entity.base = {
 		layers = {
 			{
-				filename = "__reskins-bobs__/graphics/entity/logistics/robochest/robochest-base.png",
+				filename = "__reskins-bobs__/graphics/entity/logistics/robochest/robochest-base-baked.png",
 				width = 130,
 				height = 138,
 				shift = util.by_pixel(0, -2.75),
@@ -60,15 +60,7 @@ for name, map in pairs(tier_map) do
 				height = 138,
 				shift = util.by_pixel(0, -2.75),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/logistics/robochest/robochest-highlights.png",
-				width = 130,
-				height = 138,
-				shift = util.by_pixel(0, -2.75),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Shadow
@@ -94,7 +86,7 @@ for name, map in pairs(tier_map) do
 			},
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/logistics/robochest/robochest-base-patch.png",
+				filename = "__reskins-bobs__/graphics/entity/logistics/robochest/robochest-base-patch-baked.png",
 				width = 110,
 				height = 80,
 				shift = util.by_pixel(0, 5.5),
@@ -107,15 +99,7 @@ for name, map in pairs(tier_map) do
 				height = 80,
 				shift = util.by_pixel(0, 5.5),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/logistics/robochest/robochest-base-patch-highlights.png",
-				width = 110,
-				height = 80,
-				shift = util.by_pixel(0, 5.5),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 		},

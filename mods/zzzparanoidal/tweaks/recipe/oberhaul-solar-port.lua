@@ -2,13 +2,18 @@
 -- Имена 1.1→2.0: solar-panel-*→bob-solar-panel-*, *-accumulator-*→bob-*; large-accum T1 = base accumulator.
 -- Гарды на рецепт/энтити/ингредиент.
 
--- Выставить количество уже существующего ингредиента в рецепте.
+-- Меняется только имеющийся предмет. Список и сама строка могут быть
+-- общими у нескольких вариантов; новая цена принадлежит этому рецепту.
+local private = require("__boblibrary__/private-list")
 local function set_ingredient_amount(recipe_name, ing_name, amount)
 	local r = data.raw.recipe[recipe_name]
 	if not (r and r.ingredients) then return end
-	for _, ing in ipairs(r.ingredients) do
-		if (ing.name or ing[1]) == ing_name then
-			if ing.name then ing.amount = amount else ing[2] = amount end
+	for index, ing in ipairs(r.ingredients) do
+		if (ing.type or "item") == "item" and (ing.name or ing[1]) == ing_name then
+			local inputs, row = private(r.ingredients), private(ing)
+			if row.name then row.amount = amount else row[2] = amount end
+			inputs[index] = row
+			r.ingredients = inputs
 			return
 		end
 	end
@@ -41,10 +46,10 @@ local accs = {
 }
 for name, a in pairs(accs) do
 	local e = data.raw["accumulator"][name]
-	if e and e.energy_source then
-		e.energy_source.buffer_capacity = a.buf
-		e.energy_source.input_flow_limit = a.inflow
-		e.energy_source.output_flow_limit = a.outflow
+	if e and e.energy_source and e.energy_source.type == "electric" then
+		local source = private(e.energy_source)
+		source.buffer_capacity, source.input_flow_limit, source.output_flow_limit = a.buf, a.inflow, a.outflow
+		e.energy_source = source
 	end
 	if a.prev then set_ingredient_amount(name, a.prev, 4) end
 end

@@ -6,7 +6,6 @@ local BioInd = require('common')('Bio_Industries_2')
 
 BioInd.writeDebug("Creating bigger wooden chests!")
 
-local ICONPATH = BioInd.modRoot .. "/graphics/icons/"
 local ICONPATH_E = BioInd.modRoot .. "/graphics/icons/entity/"
 local WOODPATH = BioInd.modRoot .. "/graphics/entities/wood_products/"
 local REMNANTSPATH = BioInd.modRoot .. "/graphics/entities/remnants/"
@@ -74,8 +73,7 @@ data:extend({
     },
 	},	
 	},
-    circuit_wire_connection_point = circuit_connector_definitions["chest"].points,
-    circuit_connector_sprites = circuit_connector_definitions["chest"].sprites,
+    circuit_connector = circuit_connector_definitions["chest"],
     circuit_wire_max_distance = default_circuit_wire_max_distance
   },
   
@@ -157,8 +155,7 @@ data:extend({
     },	
 	},
 	},
-    circuit_wire_connection_point = circuit_connector_definitions["chest"].points,
-    circuit_connector_sprites = circuit_connector_definitions["chest"].sprites,
+    circuit_connector = circuit_connector_definitions["chest"],
     circuit_wire_max_distance = default_circuit_wire_max_distance
   },
   
@@ -240,8 +237,7 @@ data:extend({
     },	
 	},
 	},
-    circuit_wire_connection_point = circuit_connector_definitions["chest"].points,
-    circuit_connector_sprites = circuit_connector_definitions["chest"].sprites,
+    circuit_connector = circuit_connector_definitions["chest"],
     circuit_wire_max_distance = default_circuit_wire_max_distance
   },
   

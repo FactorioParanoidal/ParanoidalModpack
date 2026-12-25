@@ -1,17 +1,46 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.21
 Date: 23. 10. 2026
+  Changes:
+    - Collect plantable tiles and their immediate placement substrates without adding keys during iteration.
+    - Removed three unused internal calculation helpers. The active solver operations and import formats are unchanged.
+    - Paranoidal: calculate productivity before cancelling returned inputs. Use temperature-specific main fluids and continuous fluid yields for productivity exclusions.
+    - Keep the upper input temperature available when a recipe returns a fluid there alongside other products. Continue to exclude a temperature that would cancel the only output.
+    - Follow the payload's hidden flag in launch recipes and count hidden custom recipes when choosing the initial picker filters.
+    - Paranoidal: bind machine targets to net recipe flows after solving child floors. Do not substitute a sibling when a nested defining line is blocked or unsolved.
+    - Paranoidal: follow nested defining recipes in both production views. Keep row actions on the selected floor tree and apply recipe state to the defining line.
+    - Paranoidal: resolve copied objects in the destination plan, release removed objects from the live index, and restore machine and beacon selections when cancelling a dialog.
+    - Paranoidal: preserve module rows on duplicate selections, distinguish mixed quality defaults and keep fuel temperatures within the selected machine's input bounds.
+    - Paranoidal: refresh moved floors and districts, discard outdated import previews, and combine pending recalculations for a factory.
+    - Paranoidal: isolate translation events from GUI input and stop tick handling while idle. Restore subscriptions on load and retry interrupted batches without publishing unfinished dictionaries.
+    - Paranoidal: refresh open item and recipe searches when translations become available or change language. Skip stale search controls and keep indexing other players if one realm is missing.
+    - Remove storage-only migrations older than the Factorio 2.1 port, without dropping the older factory-string import formats.
+    - Migrate shared productivity bonuses once per plan and precision change. Preserve legacy beacon counts without a machine count until the player sets a build ratio or discards the old count.
+    - Share migration lookups within one export or player batch. Skip boilers without a numerical old target key.
+  Graphics:
+    - Paranoidal: Recompress one PNG losslessly.
+  Optimizations:
+    - When generating planner prototypes, distinguish empty module-category filters without counting every allowed category.
   Locale:
+    - Removed old mod setting labels superseded by the preferences dialog in Spanish, Korean and Brazilian Portuguese, along with the sections left empty.
     - Russian hardcoded player-facing text: 12 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Bugfixes:
+    - Exclude the MIRV2 ballistic missile silo from cargo launch recipes; refresh the recipe catalog in existing saves.
+    - Keep excess blueprints and books from older twelve-slot factories with their plan until a regular slot becomes available; exports and imports retain the reserve.
+    - Retire only the removed player's scheduled work and skip callbacks for missing factories.
+    - Give copied and imported plans independent productivity bonuses and one owned blueprint inventory; release it when discarded.
+    - Register imported plan objects only after accepting the plan into a district, not during preview or failed unpacking.
+    - Leave ambiguous old rocket recipe keys unresolved rather than selecting whichever modern parts recipe is encountered last.
+    - Include mining liquid for infinite deposits and extra item rolls in productive yield estimates.
+    - Skip disabled lines for exact machine targets, invalidate affected solver bases after productivity changes, and keep qualified priorities on unchanged temperatures.
+    - Paranoidal: notify GUI Unifier after changing main window visibility so the toolbar reflects it even while the game is paused.
+    - Cursor blueprints keep filters and combinator entries of different qualities or comparison operators separate from new exact normal entries.
+    - Prevented a negative compact navigation width at small resolutions or large UI scales, including rebuilds of a hidden compact window; preferences and calculations are unchanged.
     - Prevented negative content and title-bar drag-handle widths when resizing the game window or increasing UI scale; saved size preferences and factory calculations are unchanged.
     - Fixed a crash when loading a save after a mod change removed items (#931) (Thanks GreenTech-Solutions!)
     - Paranoidal: the 1.1.27 export string migration read the undefined global module instead of the beacon's module,
       so importing an export string from a version before 1.1.27 with beacon modules failed with "migration failure".
-  Compatibility:
-    - Paranoidal Space Age branch: with paranoidal-space-age-filter and Space Age rocket silos are planned as in the build
-      without Space Age: launch recipes of the payloads, no separate rocket recipe, no silo for the rockets view.
 
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.20

@@ -57,13 +57,13 @@ function M.start(projectile, from, to, kind, ticks)
         scale = spec.light, intensity = 0.9, color = {r = 1, g = 0.5, b = 0.15}})
     f.flights[#f.flights + 1] = rec
     M.update(rec, game.tick)
-    events.refresh()
+    if #f.flights == 1 then events.refresh() end
 end
 
 -- Height and objects of one piece at `tick`; false when it is gone.
 function M.update(rec, tick)
     local entity = rec.entity
-    if not entity.valid then
+    if not entity.valid or tick > rec.start + math.max(2 * rec.ticks, rec.ticks + 60) then
         destroy(rec)
         return false
     end

@@ -21,6 +21,7 @@ Interop = require "scripts.remote"
 ---@field subheader_title LuaGuiElement label
 ---@field sort_results_dropdown LuaGuiElement drop-down
 ---@field all_surfaces LuaGuiElement checkbox
+---@field scope_line? LuaGuiElement line
 ---@field all_qualities LuaGuiElement checkbox
 ---@field item_select LuaGuiElement choose-elem-button
 ---@field include_consumers LuaGuiElement checkbox
@@ -36,6 +37,8 @@ Interop = require "scripts.remote"
 ---@field searching_label LuaGuiElement label
 ---@field search_progressbar LuaGuiElement progressbar
 ---@field result_flow LuaGuiElement flow
+---@field filters? LuaGuiElement scroll-pane
+---@field results_pane? LuaGuiElement scroll-pane
 ---@field recent_items_flow LuaGuiElement flow
 ---@field highlighted_button? LuaGuiElement sprite-button
 
@@ -44,6 +47,10 @@ Interop = require "scripts.remote"
 ---@field pinned? boolean
 ---@field ignore_close? boolean
 ---@field sort_results_by "name"|"distance"|"count"
+---@field result_force? LuaForce
+---@field result_surfaces? table<uint32, LuaSurface>
+---@field result_sort? table Per-player result sections, page cursors and stable selection
+---@field result_all_surfaces? boolean Scope of the results, independent of later checkbox visibility
 
 ---@class (exact) SearchGuiState
 ---@field all_qualities boolean
@@ -67,6 +74,10 @@ Interop = require "scripts.remote"
 
 ---@class (exact) SearchData
 ---@field blocking boolean
+---@field stock_version? integer
+---@field entity_names? string[]
+---@field entity_quality? string
+---@field ordinary_only? boolean
 ---@field tick_triggered GameTick
 ---@field force LuaForce
 ---@field state SearchGuiState
@@ -74,19 +85,21 @@ Interop = require "scripts.remote"
 ---@field type_list string[]
 ---@field neutral_type_list string[]
 ---@field player LuaPlayer
----@field data table<SurfaceName, SurfaceData>
----@field statistics table<SurfaceName, SurfaceStatistics>
+---@field data table<uint32, SurfaceData>
+---@field statistics table<uint32, SurfaceStatistics>
+---@field result_surfaces table<uint32, LuaSurface>
+---@field surfaces LuaSurface[] Original request scope, retained if the force changes.
 ---@field not_started_surfaces LuaSurface[]
 ---@field search_complete boolean
 ---@field current_surface_search_data? CurrentSurfaceSearchData Used for non-blocking searches
----@field total_chunk_count number
----@field completed_chunk_count number
 
 ---@class (exact) EntityGroup
 ---@field count number
 ---@field avg_position MapPosition
 ---@field selection_box BoundingBox
 ---@field entity_name EntityName
+---@field icon_kind? string Signal type of a chart tag
+---@field sort_key? table
 ---@field selection_boxes BoundingBox[]
 ---@field localised_name LocalisedString
 ---@field recipe_list? table<string, {localised_name: LocalisedString, count: number}>
@@ -95,20 +108,24 @@ Interop = require "scripts.remote"
 ---@field module_count? number
 ---@field request_count? number
 ---@field signal_count? number
+---@field linked_stock? table<string,boolean>
+---@field resource_percent? number
 ---@field resource_count? number
 ---@field distance? number
 
 ---@alias SurfaceDataCategoryName "consumers"|"producers"|"storage"|"logistics"|"modules"|"requesters"|"ground_items"|"entities"|"signals"|"map_tags"
 ---@alias SurfaceData table<SurfaceDataCategoryName, EntityGroup[]>
 
----@alias SurfaceStatisticsCategoryName "consumers_count"|"producers_count"|"item_count"|"fluid_count"|"module_count"|"entity_count"|"resource_count"|"ground_count"|"request_count"|"signal_count"|"tag_count"
----@alias SurfaceStatistics table <SurfaceStatisticsCategoryName, number>
+---@alias SurfaceStatisticsCategoryName "consumers_count"|"producers_count"|"item_count"|"fluid_count"|"module_count"|"entity_count"|"resource_count"|"resource_percent"|"ground_count"|"ground_items"|"request_count"|"signal_count"|"tag_count"
+---@class SurfaceStatistics: {[SurfaceStatisticsCategoryName]:number}
+---@field linked_stock? table<string,number>
 
 ---@class ResultLocationData
 ---@field position MapPosition
----@field surface SurfaceName
+---@field surface_index uint32
 ---@field selection_boxes BoundingBox[]
 ---@field group_selection_box BoundingBox
+---@field block? table Ephemeral reference to the originating page block
 
 DEBOUNCE_TICKS = 60
 
@@ -128,6 +145,8 @@ end
 function filtered_surfaces()
   -- Skip certain modded surfaces that won't have assemblers/chests placed on them
   local surfaces = {}
+  local sandbox = remote.interfaces["blueprint-sandboxes"]
+  local check_lab = sandbox and sandbox.is_lab_surface
   for _, surface in pairs(game.surfaces) do
     local surface_name = surface.name
     if string.sub(surface_name, -12) ~= "-transformer"  -- Power Overload
@@ -135,7 +154,8 @@ function filtered_surfaces()
         and string.sub(surface_name, 0, 8) ~= "starmap-"  -- Space Exploration
         and string.sub(surface_name, 0, 15) ~= "EE_TESTSURFACE_"  -- Editor Extensions
         and string.sub(surface_name, 0, 10) ~= "BPL_TheLab"  -- Blueprint Designer Lab
-        and string.sub(surface_name, 0, 9) ~= "bpsb-lab-"  -- Blueprint Sandboxes
+        and string.sub(surface_name, 1, 9) ~= "bpsb-lab-"  -- also covers lab creation before registration
+        and not (check_lab and remote.call("blueprint-sandboxes", "is_lab_surface", surface.index))
         and surface.name ~= "IR-limbo"  -- Industrial Revolution 2/3
         and surface_name ~= "aai-signals"  -- AAI Signals
         and surface_name ~= "secret_companion_surface_please_dont_touch"  -- Companion Drones
@@ -152,8 +172,11 @@ local function update_surface_count()
 
   if multiple_surfaces ~= storage.multiple_surfaces then
     for _, player_data in pairs(storage.players) do
-      local all_surfaces = player_data.refs.all_surfaces
-      all_surfaces.visible = multiple_surfaces
+      local refs = player_data.refs
+      if refs.all_surfaces.valid then refs.all_surfaces.visible = multiple_surfaces end
+      if refs.scope_line and refs.scope_line.valid then
+        refs.scope_line.visible = script.feature_flags.quality or multiple_surfaces
+      end
     end
   end
 
@@ -169,11 +192,14 @@ local function generate_item_to_entity_table()
   local resource_prototypes = prototypes.get_entity_filtered({{filter = "type", type = "resource"}})
   local is_resource = {}
   for _, resource in pairs(resource_prototypes) do
-    is_resource[resource.name] = true
+    -- An ore entity is often named differently from the item it yields.
+    for _, product in pairs(resource.mineable_properties.products or {}) do
+      if product.type == "item" then is_resource[product.name] = true end
+    end
   end
 
 
-  local item_to_entities_maps = {}
+  local item_to_entities_maps, fluid_to_entities_maps = {}, {}
   for _, prototype in pairs(prototypes.entity) do
     local items_to_place_this = prototype.items_to_place_this
     if items_to_place_this then
@@ -186,13 +212,16 @@ local function generate_item_to_entity_table()
     end
     local properties = prototype.mineable_properties
     if properties.minable and properties.products then
-      for _, item in pairs(prototype.mineable_properties.products) do
-        local item_name = item.name
-        -- Filter out rocks
-        if prototype.type ~= "simple-entity" or not is_resource[item_name] then
-          local associated_entities_map = item_to_entities_maps[item_name] or {}
-          associated_entities_map[prototype.name] = true
-          item_to_entities_maps[item_name] = associated_entities_map
+      for _, product in pairs(properties.products) do
+        local name = product.name
+        if product.type == "fluid" then
+          local map = fluid_to_entities_maps[name] or {}
+          map[prototype.name] = true
+          fluid_to_entities_maps[name] = map
+        elseif product.type == "item" and (prototype.type ~= "simple-entity" or not is_resource[name]) then
+          local map = item_to_entities_maps[name] or {}
+          map[prototype.name] = true
+          item_to_entities_maps[name] = map
         end
       end
     end
@@ -217,15 +246,12 @@ local function generate_item_to_entity_table()
 
   -- Hardcode some Pyanodons associations
   if script.active_mods["pypetroleumhandling"] then
-    --  `if` checks in case something removed those items or playing an older version of Py
-    if item_to_entities_maps["raw-gas"] then
-      item_to_entities_maps["raw-gas"]["bitumen-seep"] = true
-    end
-    if item_to_entities_maps["tar"] then
-      item_to_entities_maps["tar"]["bitumen-seep"] = true
-    end
-    if item_to_entities_maps["crude-oil"] then
-      item_to_entities_maps["crude-oil"]["bitumen-seep"] = true
+    if prototypes.entity["bitumen-seep"] then
+      for _, name in ipairs({"raw-gas", "tar", "crude-oil"}) do
+        for _, maps in ipairs({item_to_entities_maps, fluid_to_entities_maps}) do
+          if maps[name] then maps[name]["bitumen-seep"] = true end
+        end
+      end
     end
   end
 
@@ -236,14 +262,19 @@ local function generate_item_to_entity_table()
 
   ---@type table<ItemName, EntityName[]>
   storage.item_to_entities = item_to_entities
+  storage.fluid_to_entities = {}
+  for name, map in pairs(fluid_to_entities_maps) do
+    storage.fluid_to_entities[name] = map_to_list(map)
+  end
 end
 
 local function setup_interop_callback()
-  Interop.set_on_external_item_callback(function(player_index, item_name, source)
-    Interop.add_recent_item(player_index, item_name, source)
+  Interop.set_on_external_item_callback(function(player_index, item_name, source, item_type)
+    if not Interop.add_recent_item(player_index, item_name, source, item_type) then return end
     local player = game.get_player(player_index)
     if player then
       local player_data = storage.players[player_index]
+      if player_data then player_data.recent_dirty = true end
       if player_data and player_data.refs.frame.valid and player_data.refs.frame.visible then
         SearchGui.update_recent_panel(player_data)
       end
@@ -254,11 +285,12 @@ end
 local function on_init()
   ---@type table<PlayerIndex, PlayerData>
   storage.players = {}
+  storage.fs_markers, storage.fs_markers_indexed = {}, true
   ---@type table<PlayerIndex, SearchData>
   storage.current_searches = {}
   ---@type boolean
   storage.multiple_surfaces = false
-  ---@type table<PlayerIndex, {item_name: string, source: string}[]>
+  ---@type table<PlayerIndex, {item_name: string, item_type: string?, source: string}[]>
   storage.recent_external_items = {}
   update_surface_count()
   generate_item_to_entity_table()
@@ -282,8 +314,9 @@ local function on_configuration_changed()
     end
   end
 
-  -- Stop in-progress non-blocking searches
+  -- Stop in-progress searches, including pending debounce jobs.
   storage.current_searches = {}
+  Search.sync_tick()
 
   storage.multiple_surfaces = false
   if not storage.recent_external_items then
@@ -295,12 +328,132 @@ local function on_configuration_changed()
   setup_interop_callback()
 end
 
+local function resize(event)
+  local player, data = game.get_player(event.player_index), storage.players[event.player_index]
+  if player and data and data.refs.frame.valid then SearchGui.fit(player, data.refs) end
+end
+
+local function prune_surfaces(list, index)
+  if not list then return end
+  for i = #list, 1, -1 do
+    local surface = list[i]
+    if not surface.valid or surface.index == index then table.remove(list, i) end
+  end
+end
+
+local function forget_observation(job, index)
+  local current = job.current_surface_search_data
+  if current and (not current.surface.valid or current.surface.index == index) then
+    job.current_surface_search_data = nil
+  end
+  prune_surfaces(job.surfaces, index)
+  prune_surfaces(job.not_started_surfaces, index)
+  if job.result_surfaces then job.result_surfaces[index] = nil end
+  if job.data then job.data[index] = nil end
+  if job.statistics then job.statistics[index] = nil end
+end
+
+local function surface_removed(event)
+  local index = event.surface_index
+  if storage.fs_renamed then storage.fs_renamed[index] = nil end
+  for _, job in pairs(storage.current_searches) do forget_observation(job, index) end
+  ResultLocation.clear_surface(index)
+  for id, data in pairs(storage.players) do
+    local player = game.get_player(id)
+    if player and data.refs.frame.valid then SearchGui.withdraw_surface(player, data, index) end
+  end
+  if event.name == defines.events.on_surface_deleted then update_surface_count() end
+end
+
+-- Defer eligibility until the sandbox owner has applied its rename. A rename
+-- that only changes the caption must not restart a scan or discard another page.
+function Control.refresh_renamed_surfaces()
+  local renamed = storage.fs_renamed
+  storage.fs_renamed = nil
+  local eligible = {}
+  for _, surface in ipairs(filtered_surfaces()) do eligible[surface.index] = surface end
+  for index, surface in pairs(renamed) do
+    if not surface.valid then goto continue end
+    local include = eligible[index] == surface
+    if not include then ResultLocation.clear_surface(index, true) end
+    for _, job in pairs(storage.current_searches) do
+      if job.state.all_surfaces then
+        if not include then
+          forget_observation(job, index)
+        elseif job.surfaces and job.not_started_surfaces then
+          local known = false
+          for _, old in ipairs(job.surfaces) do if old == surface then known = true; break end end
+          if not known then
+            job.surfaces[#job.surfaces + 1] = surface
+            job.not_started_surfaces[#job.not_started_surfaces + 1] = surface
+            job.search_complete = false
+          end
+        end
+      end
+    end
+    for id, data in pairs(storage.players) do
+      local view = data.result_sort
+      local section = view and view.sections and view.sections[index]
+      local all = data.result_all_surfaces
+      if all == nil then all = data.refs.all_surfaces.valid and data.refs.all_surfaces.state end
+      if all and not include then
+        local player = game.get_player(id)
+        if player and data.refs.frame.valid then
+          -- clear_surface above uses the marker's own scope. A local marker
+          -- can outlive its query while an unrelated global search is running.
+          SearchGui.withdraw_surface(player, data, index)
+        end
+      elseif section and section.surface == surface and section.title.valid then
+        section.title.caption = SearchGui.build_surface_name(true, surface).caption
+      end
+    end
+    ::continue::
+  end
+  update_surface_count()
+end
+
 Control.on_init = on_init
 Control.on_load = on_load
 Control.on_configuration_changed = on_configuration_changed
 Control.events = {
+  [defines.events.on_player_display_resolution_changed] = resize,
+  [defines.events.on_player_display_scale_changed] = resize,
   [defines.events.on_surface_created] = update_surface_count,
-  [defines.events.on_surface_deleted] = update_surface_count,
+  [defines.events.on_surface_cleared] = surface_removed,
+  [defines.events.on_surface_deleted] = surface_removed,
+  [defines.events.on_surface_renamed] = function(event)
+    storage.fs_renamed = storage.fs_renamed or {}
+    storage.fs_renamed[event.surface_index] = game.get_surface(event.surface_index)
+    Search.sync_tick()
+  end,
+  [defines.events.on_pre_player_removed] = function(event)
+    local player = game.get_player(event.player_index)
+    if player then ResultLocation.clear_markers(player) end
+  end,
+  [defines.events.on_player_removed] = function(event)
+    local index = event.player_index
+    storage.current_searches[index] = nil
+    if storage.fs_markers then storage.fs_markers[index] = nil end
+    if storage.fs_draws then storage.fs_draws[index] = nil end
+    Search.sync_tick()
+    storage.players[index] = nil
+    if storage.recent_external_items then storage.recent_external_items[index] = nil end
+  end,
+  [defines.events.on_player_changed_force] = function(event)
+    -- An A -> B -> A transition between two slices must not republish
+    -- the discarded observations just because the force compares equal again.
+    local job = storage.current_searches and storage.current_searches[event.player_index]
+    if job then job.force = nil end
+    local player = game.get_player(event.player_index)
+    local player_data = storage.players[event.player_index]
+    if not (player and player.valid) then return end
+    if player_data and player_data.refs.frame.valid then
+      SearchGui.invalidate_force_results(player, player_data)
+      if job then job.force_results_cleared = true end
+    else
+      ResultLocation.clear_markers(player)
+    end
+  end,
 }
 
 event_handler.add_libraries{

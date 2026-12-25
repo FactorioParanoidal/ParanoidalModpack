@@ -60,33 +60,51 @@ function Floor:index()
 end
 
 
+-- A packed subtree stores the old depth, not the depth of its destination.
+function Floor:set_level(level)
+    self.level = level
+    self.current_location = nil
+    for line in self:iterator() do
+        if line.class == "Floor" then line:set_level(level + 1) end
+    end
+end
+
 ---@param line LineObject
 ---@param relative_object LineObject?
 ---@param direction NeighbourDirection?
 function Floor:insert(line, relative_object, direction)
+    if relative_object and relative_object.parent ~= self then return end
     line.parent = self
+    if line.class == "Floor" then line:set_level(self.level + 1) end
     self:_insert(line, relative_object, direction)
+    self:clear_solver_cache(true)
 end
 
 ---@param line LineObject
 ---@param preserve boolean?
 function Floor:remove(line, preserve)
+    if not line or line.parent ~= self then return end
     line.parent = nil
     self:_remove(line)
+    self:clear_solver_cache(true)
 
     if preserve or self.level == 1 then return end
-    ---@cast self.first -nil
-
-    -- Convert floor to line in parent if only defining line remains
-    if self.first.next == nil then self.parent:replace(self, self.first) end
+    if not self.first then
+        self.parent:remove(self)
+    elseif not self.first.next then
+        self.parent:replace(self, self.first)
+    end
 end
 
 ---@param line LineObject
 ---@param new_line LineObject
 function Floor:replace(line, new_line)
+    if line == new_line or line.parent ~= self then return end
     line.parent = nil
     new_line.parent = self
+    if new_line.class == "Floor" then new_line:set_level(self.level + 1) end
     self:_replace(line, new_line)
+    self:clear_solver_cache(true)
 end
 
 
@@ -94,8 +112,11 @@ end
 ---@param relative_object LineObject
 ---@param direction NeighbourDirection
 function Floor:move(line, relative_object, direction)
+    if not line or not relative_object or line == relative_object or line.parent ~= self
+            or relative_object.parent ~= self or (direction ~= "previous" and direction ~= "next") then return end
     self:_remove(line)
     self:_insert(line, relative_object, direction)
+    self:clear_solver_cache(true)
 end
 
 
@@ -143,7 +164,7 @@ function Floor:get_component_data(skip_done, component_table)
         local proto = prototypes.item[item_name]
         if proto == nil then return end
 
-        local combined_name = item_name .. "-" .. quality_proto.name
+        local combined_name = item_name .. "\0" .. quality_proto.name
         local component = table[combined_name]
         if component == nil then
             table[combined_name] = {proto = proto, quality_proto = quality_proto, amount = amount}
@@ -240,7 +261,8 @@ end
 --- Returns why this floor doesn't produce anything, or nil if it does
 ---@return FloorStatus?
 function Floor:get_status()
-    if self.first--[[@cast -nil]]:get_status() == "disabled" then return "disabled" end
+    if not self.first then return self.level > 1 and "disabled" or nil end
+    if self.first:get_status() == "disabled" then return "disabled" end
 
     for line_object in self:iterator() do
         if line_object.class == "Floor" and line_object:get_status() == "solver_error" then return "solver_error" end
@@ -337,13 +359,15 @@ end
 
 ---@param packed_self PackedFloor
 ---@return Floor floor
-local function unpack(packed_self)
-    local unpacked_self = init(packed_self.level, packed_self.solver)
+local function unpack(packed_self, level)
+    -- Generic clipboard unpackers pass a parent as their second argument.
+    local unpacked_self = init(type(level) == "number" and level or packed_self.level, packed_self.solver)
 
     ---@param line PackedLineObject
     ---@return LineObject line
     local function unpacker(line)
-        return (line.class == "Floor") and unpack(line--[[@as PackedFloor]]) or Line.unpack(line--[[@as PackedLine]])
+        if line.class == "Floor" then return unpack(line, unpacked_self.level + 1) end
+        return Line.unpack(line--[[@as PackedLine]])
     end
     unpacked_self.first = Object.unpack(packed_self.lines, unpacker, unpacked_self)  ---@as LineObject
 

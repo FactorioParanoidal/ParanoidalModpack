@@ -3,13 +3,9 @@
 --
 -- See LICENSE in the project directory for license information.
 
--- Check to see if reskinning needs to be done.
-if not mods["Bio_Industries"] then
-	return
-end
-
--- FIXME: Handle the graphics overhaul when it lands
-if reskins.lib.version.is_same_or_newer(mods["Bio_Industries"], "1.2.0") then
+-- Only pre-overhaul Bio Industries has these recipes and dedicated boiler remnants.
+local legacy = mods["Bio_Industries"]
+if mods["Bio_Industries_2"] or not legacy or reskins.lib.version.is_same_or_newer(legacy, "1.2.0") then
 	return
 end
 
@@ -250,10 +246,7 @@ if mods["bobelectronics"] and reskins.lib.settings.get_value("reskins-bobs-do-bo
 	}
 end
 
-for recipe_name, sources in pairs(recipe_icon_source_map) do
-	local icon_data = reskins.lib.icons.create_icons_from_sources(sources)
-	reskins.lib.icons.assign_icons_to_prototype_and_related_prototypes(recipe_name, "recipe", icon_data)
-end
+reskins.lib.icons.create_and_assign_combined_icons_from_sources_to_recipe(recipe_icon_source_map)
 
 -- BOILER
 if reskins.bobs and reskins.bobs.triggers.power.entities then
@@ -292,7 +285,7 @@ if reskins.bobs and reskins.bobs.triggers.power.entities then
 			layers = {
 				-- Base
 				{
-					filename = "__base__/graphics/entity/boiler/remnants/boiler-remnants.png",
+					filename = "__reskins-bobs__/graphics/entity/power/boiler/remnants/boiler-remnants-baked.png",
 					width = 274,
 					height = 220,
 					direction_count = 4,
@@ -301,7 +294,11 @@ if reskins.bobs and reskins.bobs.triggers.power.entities then
 				},
 				-- Mask
 				{
-					filename = "__reskins-bobs__/graphics/entity/power/boiler/remnants/boiler-remnants-mask.png",
+					-- Reuse the north/east mask frames for south/west.
+					stripes = util.multiplystripes(2, {
+						{ filename = "__reskins-bobs__/graphics/entity/power/boiler/remnants/boiler-remnants-mask.png", width_in_frames = 1, height_in_frames = 2 },
+					}),
+					blend_mode = "additive",
 					width = 274,
 					height = 220,
 					direction_count = 4,
@@ -309,26 +306,16 @@ if reskins.bobs and reskins.bobs.triggers.power.entities then
 					tint = inputs.tint,
 					scale = 0.5,
 				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/power/boiler/remnants/boiler-remnants-highlights.png",
-					width = 274,
-					height = 220,
-					direction_count = 4,
-					shift = util.by_pixel(-0.5, -3),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
-					scale = 0.5,
-				},
 			},
 		}
 
 		-- Reskin entities
-		entity.structure = {
+		reskins.compatibility.set_boiler_structures(entity, {
 			north = {
 				layers = {
 					-- Base
 					{
-						filename = "__base__/graphics/entity/boiler/boiler-N-idle.png",
+						filename = "__reskins-bobs__/graphics/entity/power/boiler/boiler-N-idle-baked.png",
 						priority = "extra-high",
 						width = 269,
 						height = 221,
@@ -343,16 +330,7 @@ if reskins.bobs and reskins.bobs.triggers.power.entities then
 						height = 221,
 						shift = util.by_pixel(-1.25, 5.25),
 						tint = inputs.tint,
-						scale = 0.5,
-					},
-					-- Highlights
-					{
-						filename = "__reskins-bobs__/graphics/entity/power/boiler/boiler-N-idle-highlights.png",
-						priority = "extra-high",
-						width = 269,
-						height = 221,
-						shift = util.by_pixel(-1.25, 5.25),
-						blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+						blend_mode = "additive",
 						scale = 0.5,
 					},
 					-- Shadow
@@ -371,7 +349,7 @@ if reskins.bobs and reskins.bobs.triggers.power.entities then
 				layers = {
 					-- Base
 					{
-						filename = "__base__/graphics/entity/boiler/boiler-E-idle.png",
+						filename = "__reskins-bobs__/graphics/entity/power/boiler/boiler-E-idle-baked.png",
 						priority = "extra-high",
 						width = 216,
 						height = 301,
@@ -386,16 +364,7 @@ if reskins.bobs and reskins.bobs.triggers.power.entities then
 						height = 301,
 						shift = util.by_pixel(-3, 1.25),
 						tint = inputs.tint,
-						scale = 0.5,
-					},
-					-- Highlights
-					{
-						filename = "__reskins-bobs__/graphics/entity/power/boiler/boiler-E-idle-highlights.png",
-						priority = "extra-high",
-						width = 216,
-						height = 301,
-						shift = util.by_pixel(-3, 1.25),
-						blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+						blend_mode = "additive",
 						scale = 0.5,
 					},
 					-- Shadow
@@ -414,7 +383,7 @@ if reskins.bobs and reskins.bobs.triggers.power.entities then
 				layers = {
 					-- Base
 					{
-						filename = "__base__/graphics/entity/boiler/boiler-S-idle.png",
+						filename = "__reskins-bobs__/graphics/entity/power/boiler/boiler-S-idle-baked.png",
 						priority = "extra-high",
 						width = 260,
 						height = 192,
@@ -429,16 +398,7 @@ if reskins.bobs and reskins.bobs.triggers.power.entities then
 						height = 192,
 						shift = util.by_pixel(4, 13),
 						tint = inputs.tint,
-						scale = 0.5,
-					},
-					-- Highlights
-					{
-						filename = "__reskins-bobs__/graphics/entity/power/boiler/boiler-S-idle-highlights.png",
-						priority = "extra-high",
-						width = 260,
-						height = 192,
-						shift = util.by_pixel(4, 13),
-						blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+						blend_mode = "additive",
 						scale = 0.5,
 					},
 					-- Shadow
@@ -457,7 +417,7 @@ if reskins.bobs and reskins.bobs.triggers.power.entities then
 				layers = {
 					-- Base
 					{
-						filename = "__base__/graphics/entity/boiler/boiler-W-idle.png",
+						filename = "__reskins-bobs__/graphics/entity/power/boiler/boiler-W-idle-baked.png",
 						priority = "extra-high",
 						width = 196,
 						height = 273,
@@ -472,16 +432,7 @@ if reskins.bobs and reskins.bobs.triggers.power.entities then
 						height = 273,
 						shift = util.by_pixel(1.5, 7.75),
 						tint = inputs.tint,
-						scale = 0.5,
-					},
-					-- Highlights
-					{
-						filename = "__reskins-bobs__/graphics/entity/power/boiler/boiler-W-idle-highlights.png",
-						priority = "extra-high",
-						width = 196,
-						height = 273,
-						shift = util.by_pixel(1.5, 7.75),
-						blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+						blend_mode = "additive",
 						scale = 0.5,
 					},
 					-- Shadow
@@ -496,7 +447,7 @@ if reskins.bobs and reskins.bobs.triggers.power.entities then
 					},
 				},
 			},
-		}
+		})
 
 		entity.fluid_box.pipe_covers = pipecoverspictures()
 		entity.output_fluid_box.pipe_covers = pipecoverspictures()

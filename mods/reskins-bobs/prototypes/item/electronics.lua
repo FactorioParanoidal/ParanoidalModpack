@@ -30,14 +30,14 @@ local intermediates = {
 -- Items and recipes shared with other mods within Bob's suite
 if not mods["bobplates"] then
 	-- Intermediates
-	intermediates["solder-alloy"] = { mod = "lib", group = "shared", subgroup = "items" }
-	intermediates["rubber"] = { mod = "lib", group = "shared", subgroup = "items" }
-	intermediates["resin"] = { group = "plates", subgroup = "items" }
-	intermediates["ferric-chloride-solution"] = { type = "fluid", group = "plates", subgroup = "fluids" }
-	intermediates["silicon-wafer"] = { mod = "lib", group = "shared", subgroup = "items" }
+	intermediates["bob-solder-alloy"] = { group = "plates", subgroup = "plates" }
+	intermediates["bob-rubber"] = { mod = "lib", group = "shared", subgroup = "items", image = "rubber" }
+	intermediates["bob-resin"] = { group = "plates", subgroup = "items" }
+	intermediates["bob-ferric-chloride-solution"] = { type = "fluid", group = "plates", subgroup = "fluids" }
+	intermediates["bob-silicon-wafer"] = { mod = "lib", group = "shared", subgroup = "items", image = "silicon-wafer" }
 
 	-- Recipes
-	intermediates["coal-cracking"] = { type = "recipe", group = "plates", subgroup = "recipes" }
+	intermediates["bob-coal-cracking"] = { type = "recipe", group = "plates", subgroup = "recipes", image = "coal-cracking" }
 	intermediates["bob-synthetic-wood"] = { type = "recipe", group = "plates", subgroup = "recipes" }
 	intermediates["bob-resin-wood"] = { type = "recipe", group = "plates", subgroup = "recipes" }
 	intermediates["bob-resin-oil"] = { type = "recipe", group = "plates", subgroup = "recipes" }

@@ -25,7 +25,8 @@ local recipes = {
 	["angels-wire-coil-insulated-casting-fast"] = {
 		ingredients = { fluid("angels-liquid-rubber", 18), fluid("angels-liquid-molten-tin", 224),
 			fluid("angels-liquid-molten-copper", 224), fluid("angels-liquid-coolant", 40) },
-		results = { item("angels-wire-coil-insulated", 32), fluid("angels-liquid-coolant-used", 40) } },
+		results = { item("angels-wire-coil-insulated", 32),
+			{ type = "fluid", name = "angels-liquid-coolant-used", amount = 40, temperature = 300 } } },
 	["bob-titanium-gear-wheel"] = { ingredients = { item("bob-titanium-plate", 1) } },
 	["bob-large-accumulator-2"] = { ingredients = {
 		item("accumulator", 1), item("steel-plate", 2), item("advanced-circuit", 2), item("bob-battery-2", 10) } },
@@ -42,14 +43,4 @@ local recipes = {
 		item("medium-electric-pole", 25), item("concrete", 400), item("bob-solar-panel-large-2", 10) } },
 }
 
-for name, spec in pairs(recipes) do
-	local recipe = data.raw.recipe[name]
-	if recipe then
-		if spec.category then bobmods.lib.recipe.set_main_category(recipe, spec.category) end -- Factorio 2.1: categories[1]
-		if spec.time then recipe.energy_required = spec.time end
-		if spec.ingredients then recipe.ingredients = spec.ingredients end
-		if spec.results then recipe.results = spec.results end
-	else
-		log("zzzparanoidal batch02: recipe not found: " .. name)
-	end
-end
+require("tweaks.recipe.fixed-bill").batch(recipes, "batch02")

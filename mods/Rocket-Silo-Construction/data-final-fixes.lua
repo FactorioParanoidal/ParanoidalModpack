@@ -1,60 +1,80 @@
-local mp = settings.startup["rsc-st-cost-mp"].value
+local sites = require('sites')
+local catalog = require('prototypes.catalog')
+local raw = data.raw
 
--- allow rocket silos to be built on space platforms
-if data.raw.item['se-rocket-launch-pad'] then
-for s=1,6 do 
-	data.raw["assembling-machine"]["rsc-silo-stage"..s].collision_mask = data.raw["rocket-silo"]["rocket-silo"].collision_mask
-	if data.raw["assembling-machine"]["rsc-silo-stage"..s.."-serlp"] then data.raw["assembling-machine"]["rsc-silo-stage"..s.."-serlp"].collision_mask = data.raw["container"]["se-rocket-launch-pad"].collision_mask end
-	if data.raw["assembling-machine"]["rsc-silo-stage"..s.."-sesprs"] then data.raw["assembling-machine"]["rsc-silo-stage"..s.."-sesprs"].collision_mask = data.raw["rocket-silo"]['se-space-probe-rocket-silo'].collision_mask end
-	end
-
-if data.raw.item["rsc-excavation-site-serlp"] then data.raw.item["rsc-excavation-site-serlp"].subgroup = data.raw.item["se-rocket-launch-pad"].subgroup end
-if data.raw.item["rsc-excavation-site-sesprs"] then data.raw.item["rsc-excavation-site-sesprs"].subgroup = data.raw.item["se-space-probe-rocket-silo"].subgroup end
-end
-data.raw.item["rsc-excavation-site"].subgroup = data.raw.item["rocket-silo"].subgroup
-
-
---HIDES ORIGINAL SILO RECIPE
-local effects = data.raw.technology["rocket-silo"].effects
-for k,effect in pairs (effects) do
-	if effect.type=='unlock-recipe' then
-		if effect.recipe == 'rocket-silo' then effect.recipe = 'rsc-excavation-site' end
-		end
-	end
-data.raw.recipe["rocket-silo"].hidden = true
-
-if data.raw.item['se-rocket-launch-pad'] then
-local enable_se_cargo = settings.startup["rsc-st-enable-se-cargo-silo"].value 
-local enable_se_probe = settings.startup["rsc-st-enable-se-probe-silo"].value 
-
-if enable_se_cargo then 
-	local effects = data.raw.technology["se-rocket-launch-pad"].effects
-	for k,effect in pairs (effects) do
-		if effect.type=='unlock-recipe' then
-			if effect.recipe == 'se-rocket-launch-pad' then effect.recipe = 'rsc-serlp-excavation-site' end
-			end
-		end
-	data.raw.recipe["se-rocket-launch-pad"].hidden = enable_se_cargo
-	end
-
-if enable_se_probe then
-	local effects = data.raw.technology["se-space-probe"].effects
-	for k,effect in pairs (effects) do
-		if effect.type=='unlock-recipe' then
-			if effect.recipe == 'se-space-probe-rocket-silo' then effect.recipe = 'rsc-sesprs-excavation-site' end
-			end
-		end
-	data.raw.recipe["se-space-probe-rocket-silo"].hidden = enable_se_probe
-	end
+-- A recipe with the expected name need not still build our first stage.
+-- Leave the original unlock alone when another integration retired the kit.
+local function supplies_site(variant, recipe)
+    local item = raw.item[variant.kit]
+    if not (recipe and not recipe.hidden and item and not item.hidden and item.place_result == variant.machines[1]
+        and raw['assembling-machine'][item.place_result]) then return false end
+    for _, row in ipairs(recipe.results or {}) do
+        if (row.type or 'item') == 'item' and (row.name or row[1]) == variant.kit
+            and (row.amount or row[2] or row.amount_min or 0) > 0
+            and (row.independent_probability or 1) == 1 and not row.shared_probability then return true end
+    end
+    return false
 end
 
+local function redirect_unlock(variant)
+    local technology = raw.technology[variant.technology]
+    local original, kit = raw.recipe[variant.final], raw.recipe[variant.recipe]
+    if not (technology and not technology.hidden and technology.enabled ~= false
+        and original and supplies_site(variant, kit)) then return end
+    local effects, existing, unlocked = {}, nil, nil
+    for _, effect in ipairs(technology.effects or {}) do
+        if effect.type == 'unlock-recipe' and (effect.recipe == variant.final or effect.recipe == variant.recipe) then
+            if not unlocked then unlocked = #effects + 1; effects[unlocked] = effect end
+            if effect.recipe == variant.recipe and not existing then existing = effect end
+        else
+            effects[#effects + 1] = effect
+        end
+    end
+    -- Retain the kit's metadata without renaming a sibling technology's
+    -- shared effect. A third party may have moved the unlock elsewhere.
+    if unlocked then
+        local grant = table.deepcopy(existing or effects[unlocked])
+        grant.recipe, effects[unlocked] = variant.recipe, grant
+        technology.effects, original.hidden = effects, true
+    end
+end
 
-if mods['space-exploration'] then 
-	-- se v.0.6???
-	remove_raw_ingredient(data.raw.recipe["rsc-construction-stage6"].ingredients, "processing-unit")
-	remove_raw_ingredient(data.raw.recipe["rsc-excavation-site"].ingredients, "processing-unit")
-	if data.raw.recipe["rsc-serlp-excavation-site"] then remove_raw_ingredient(data.raw.recipe["rsc-serlp-excavation-site"].ingredients, "processing-unit") end
+for _, variant in ipairs(catalog) do
+    local item, kit = raw.item[variant.final], raw.item[variant.kit]
+    if item and kit and item.subgroup then kit.subgroup = item.subgroup end
+    local target = raw[variant.class] and raw[variant.class][variant.final]
+    if mods['space-exploration'] and target then
+        for _, name in ipairs(variant.machines) do
+            local stage = raw['assembling-machine'][name]
+            if stage then stage.collision_mask = target.collision_mask and table.deepcopy(target.collision_mask) or nil end
+        end
+    end
+    redirect_unlock(variant)
+end
 
-	table.insert(data.raw.recipe["rsc-construction-stage6"].ingredients, {type="item", name="se-heat-shielding", amount=math.ceil(10*mp)} )
-	table.insert(data.raw.recipe["rsc-construction-stage6"].ingredients, {type="item", name="rocket-control-unit", amount=math.ceil(5*mp)} )
-	end
+if not (mods['space-exploration'] and raw.item['se-heat-shielding'] and raw.item['rocket-control-unit']) then return end
+local cost = settings.startup['rsc-st-cost-mp'].value
+local final = raw.recipe[sites.main.recipes[6]]
+local function remove_processor(recipe)
+    if not recipe then return end
+    local kept = {}
+    for _, ingredient in ipairs(recipe.ingredients or {}) do
+        if (ingredient.name or ingredient[1]) ~= 'processing-unit' or ingredient.type == 'fluid' then
+            kept[#kept + 1] = ingredient
+        end
+    end
+    recipe.ingredients = kept
+end
+local function include(name, amount)
+    for _, ingredient in ipairs(final.ingredients) do
+        if (ingredient.name or ingredient[1]) == name and ingredient.type ~= 'fluid' then return end
+    end
+    final.ingredients[#final.ingredients + 1] = {type = 'item', name = name, amount = math.ceil(amount * cost)}
+end
+if final then
+    remove_processor(final)
+    remove_processor(raw.recipe[sites.main.recipe])
+    remove_processor(raw.recipe[sites.cargo.recipe])
+    include('se-heat-shielding', 10)
+    include('rocket-control-unit', 5)
+end

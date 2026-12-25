@@ -1,153 +1,27 @@
-if settings.startup["bobmods-power-fluidgenerator"].value == true then
-  if data.raw.item["bob-steel-bearing"] then
-    bobmods.lib.recipe.add_ingredient("bob-fluid-generator", { type = "item", name = "bob-steel-bearing", amount = 10 })
+local series = require("prototypes.fluid-series")
+local materials = require("prototypes.recipe.steam-materials")
+local raw = data.raw
+for tier, spec in ipairs(series) do
+  local name, owner = spec.name, spec.technology
+  -- A missing bearing costs ten additional gears even for generator II,
+  -- whose normal bill would use only five cobalt steel bearings.
+  local bearing = "bob-" .. spec.metal .. "-bearing"
+  if raw.item[bearing] then materials.add(name, bearing, spec.bearings or 10, spec.metal_gate, owner)
+  else materials.add(name, "iron-gear-wheel", 10, nil, owner) end
+  materials.replace(name, "iron-gear-wheel", "bob-" .. spec.metal .. "-gear-wheel", spec.metal_gate, owner)
+  materials.replace(name, "iron-plate", spec.structural, spec.structural_gate, owner)
+  if tier == 1 then
+    materials.replace(name, "pipe", spec.pipe, nil, owner)
   else
-    bobmods.lib.recipe.add_ingredient("bob-fluid-generator", { type = "item", name = "iron-gear-wheel", amount = 10 })
+    materials.replace(name, "steel-plate", spec.plate, spec.plate_gate, owner)
+    materials.add(name, spec.pipe, 5, spec.pipe_gate or spec.plate_gate, owner)
   end
-
-  if data.raw.item["bob-steel-gear-wheel"] then
-    bobmods.lib.recipe.replace_ingredient("bob-fluid-generator", "iron-gear-wheel", "bob-steel-gear-wheel")
-  end
-
-  if data.raw.item["bob-bronze-alloy"] then
-    bobmods.lib.recipe.replace_ingredient("bob-fluid-generator", "iron-plate", "bob-bronze-alloy")
-    bobmods.lib.tech.add_prerequisite("bob-fluid-generator-1", "bob-alloy-processing")
-  end
-
-  if data.raw.item["bob-steel-pipe"] then
-    bobmods.lib.recipe.replace_ingredient("bob-fluid-generator", "pipe", "bob-steel-pipe")
-  end
-
-  if data.raw.item["bob-advanced-processing-unit"] then
-    bobmods.lib.recipe.add_ingredient("bob-fluid-generator", { type = "item", name = "electronic-circuit", amount = 5 })
-    if data.raw.technology["bob-electronics"] then
-      bobmods.lib.tech.add_prerequisite("bob-fluid-generator-1", "bob-electronics")
+  if raw.item["bob-advanced-processing-unit"] then
+    if tier == 1 then
+      local gate = raw.technology["bob-electronics"] and "bob-electronics" or "electronics"
+      materials.add(name, spec.electronics, 5, gate, owner)
     else
-      bobmods.lib.tech.add_prerequisite("bob-fluid-generator-1", "electronics")
-    end
-  end
-
-  if data.raw.item["bob-cobalt-steel-bearing"] then
-    bobmods.lib.recipe.add_ingredient(
-      "bob-fluid-generator-2",
-      { type = "item", name = "bob-cobalt-steel-bearing", amount = 5 }
-    )
-    bobmods.lib.tech.add_prerequisite("bob-fluid-generator-2", "bob-cobalt-processing")
-  else
-    bobmods.lib.recipe.add_ingredient("bob-fluid-generator-2", { type = "item", name = "iron-gear-wheel", amount = 10 })
-  end
-
-  if data.raw.item["bob-cobalt-steel-gear-wheel"] then
-    bobmods.lib.recipe.replace_ingredient("bob-fluid-generator-2", "iron-gear-wheel", "bob-cobalt-steel-gear-wheel")
-    bobmods.lib.tech.add_prerequisite("bob-fluid-generator-2", "bob-cobalt-processing")
-  end
-
-  if data.raw.item["bob-nickel-plate"] then
-    bobmods.lib.recipe.replace_ingredient("bob-fluid-generator-2", "iron-plate", "bob-nickel-plate")
-    bobmods.lib.tech.add_prerequisite("bob-fluid-generator-2", "bob-nickel-processing")
-  end
-
-  if data.raw.item["bob-aluminium-plate"] then
-    bobmods.lib.recipe.replace_ingredient("bob-fluid-generator-2", "steel-plate", "bob-aluminium-plate")
-    bobmods.lib.tech.add_prerequisite("bob-fluid-generator-2", "bob-aluminium-processing")
-  end
-
-  if data.raw.item["bob-aluminium-pipe"] then
-    bobmods.lib.recipe.add_ingredient(
-      "bob-fluid-generator-2",
-      { type = "item", name = "bob-aluminium-pipe", amount = 5 }
-    )
-  end
-
-  if data.raw.item["bob-advanced-processing-unit"] then
-    bobmods.lib.recipe.replace_ingredient("bob-fluid-generator-2", "electronic-circuit", "advanced-circuit")
-    bobmods.lib.tech.add_prerequisite("bob-fluid-generator-2", "advanced-circuit")
-  end
-
-  if data.raw.item["bob-titanium-bearing"] then
-    bobmods.lib.recipe.add_ingredient(
-      "bob-fluid-generator-3",
-      { type = "item", name = "bob-titanium-bearing", amount = 10 }
-    )
-  else
-    bobmods.lib.recipe.add_ingredient("bob-fluid-generator-3", { type = "item", name = "iron-gear-wheel", amount = 10 })
-  end
-
-  if data.raw.item["bob-titanium-gear-wheel"] then
-    bobmods.lib.recipe.replace_ingredient("bob-fluid-generator-3", "iron-gear-wheel", "bob-titanium-gear-wheel")
-  end
-
-  if data.raw.item["bob-invar-alloy"] then
-    bobmods.lib.recipe.replace_ingredient("bob-fluid-generator-3", "iron-plate", "bob-invar-alloy")
-    bobmods.lib.tech.add_prerequisite("bob-fluid-generator-3", "bob-invar-processing")
-  end
-
-  if data.raw.item["bob-titanium-plate"] then
-    bobmods.lib.recipe.replace_ingredient("bob-fluid-generator-3", "steel-plate", "bob-titanium-plate")
-    bobmods.lib.tech.add_prerequisite("bob-fluid-generator-3", "bob-titanium-processing")
-  end
-
-  if data.raw.item["bob-titanium-pipe"] then
-    bobmods.lib.recipe.add_ingredient(
-      "bob-fluid-generator-3",
-      { type = "item", name = "bob-titanium-pipe", amount = 5 }
-    )
-  end
-
-  if data.raw.item["bob-advanced-processing-unit"] then
-    bobmods.lib.recipe.replace_ingredient("bob-fluid-generator-3", "advanced-circuit", "processing-unit")
-    bobmods.lib.tech.add_prerequisite("bob-fluid-generator-3", "processing-unit")
-  end
-
-  if
-    mods["bobrevamp"]
-    and data.raw.fluid["bob-hydrogen"]
-    and data.raw.fluid["bob-oxygen"]
-    and data.raw.fluid["bob-nitrogen"]
-  then
-    if data.raw.item["bob-nitinol-bearing"] then
-      bobmods.lib.recipe.add_ingredient(
-        "bob-hydrazine-generator",
-        { type = "item", name = "bob-nitinol-bearing", amount = 10 }
-      )
-    else
-      bobmods.lib.recipe.add_ingredient(
-        "bob-hydrazine-generator",
-        { type = "item", name = "iron-gear-wheel", amount = 10 }
-      )
-    end
-
-    if data.raw.item["bob-nitinol-gear-wheel"] then
-      bobmods.lib.recipe.replace_ingredient("bob-hydrazine-generator", "iron-gear-wheel", "bob-nitinol-gear-wheel")
-    end
-
-    if data.raw.item["bob-copper-tungsten-alloy"] then
-      bobmods.lib.recipe.replace_ingredient("bob-hydrazine-generator", "iron-plate", "bob-copper-tungsten-alloy")
-      bobmods.lib.tech.add_prerequisite("bob-hydrazine-generator", "bob-tungsten-processing")
-    end
-
-    if data.raw.item["bob-nitinol-alloy"] then
-      bobmods.lib.recipe.replace_ingredient("bob-hydrazine-generator", "steel-plate", "bob-nitinol-alloy")
-      bobmods.lib.tech.add_prerequisite("bob-hydrazine-generator", "bob-nitinol-processing")
-    end
-
-    if data.raw.item["bob-copper-tungsten-pipe"] then
-      bobmods.lib.recipe.add_ingredient(
-        "bob-hydrazine-generator",
-        { type = "item", name = "bob-copper-tungsten-pipe", amount = 5 }
-      )
-      bobmods.lib.tech.add_prerequisite("bob-hydrazine-generator", "bob-tungsten-processing")
-    end
-
-    if data.raw.item["bob-advanced-processing-unit"] then
-      bobmods.lib.recipe.replace_ingredient(
-        "bob-hydrazine-generator",
-        "processing-unit",
-        "bob-advanced-processing-unit"
-      )
-      bobmods.lib.tech.add_prerequisite("bob-hydrazine-generator", "bob-advanced-processing-unit")
-    else
-      bobmods.lib.tech.add_prerequisite("bob-hydrazine-generator", "processing-unit")
+      materials.replace(name, series[tier - 1].electronics, spec.electronics, spec.electronics, owner)
     end
   end
 end

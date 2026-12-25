@@ -4,15 +4,6 @@ local _util = {
 }
 
 
----Performs `a - b` while correcting floating point errors
----@param a number
----@param b number
----@return number
-function _util.safe_sub(a, b)
-    local c = a - b
-    if c < MAGIC_NUMBERS.margin_of_error and c > -MAGIC_NUMBERS.margin_of_error then return 0 end
-    return c
-end
 --- Calculates the product amount after applying productivity bonuses
 ---@param item FormattedProduct
 ---@param total_effects IntegerModuleEffects
@@ -61,16 +52,6 @@ function _util.set.intersection(t, ...)
     return result
 end
 
---- Returns the total item count of one or more sets
----@return integer
-function _util.set.count(...)
-    local count = 0
-    for _, set in pairs({...}) do
-        for _, _ in pairs(set) do count = count + 1 end
-    end
-    return count
-end
-
 --- Subtracts the sets on the right from the first input set in a new result set (`L ∖ R`).
 ---@generic T
 ---@param t table<T, true>
@@ -83,29 +64,6 @@ function _util.set.difference(t, ...)
         for k, _ in pairs(table) do
             -- Preserve truthyness
             if table[k] then result[k] = nil end
-        end
-    end
-
-    return result
-end
-
---- Performs `M * v`
----@param matrix number[][] column-major order
----@param vector number[]
----@return number[]
-function _util.matrix.right_mult_cmo(matrix, vector)
-    local result = {}  ---@type number[]
-    for i = 1, #matrix[1] do
-        result[i] = 0.0
-    end
-    for j = 1, #matrix do
-        if vector[j] ~= 0 then
-            for i = 1, #matrix[j] do
-                if matrix[j][i] ~= 0 then
-                    ---@diagnostic disable: need-check-nil
-                    result[i] = result[i] + vector[j] * matrix[j][i]
-                end
-            end
         end
     end
 

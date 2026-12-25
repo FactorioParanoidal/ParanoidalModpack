@@ -203,8 +203,8 @@ local items = {
 reskins.internal.create_icons_from_list(items, inputs)
 
 -- Handle shot variations
-local shot_item = data.raw.item["shot"]
+local shot_item = data.raw.item["bob-shot"]
 
 if shot_item then
-	shot_item.pictures = reskins.internal.create_sprite_variations("bobs", "warfare/components", "shot", 5)
+	shot_item.pictures = reskins.lib.sprites.create_sprite_variations(reskins.bobs.directory .. "/graphics/icons/warfare/components/shot", "bob-shot", 5)
 end

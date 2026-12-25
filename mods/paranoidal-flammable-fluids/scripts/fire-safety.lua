@@ -31,7 +31,6 @@ local MAX_SHOTS = 4 -- jets per turret per cycle
 local HIT_RADIUS = 2.5 -- one jet puts out everything within this radius of its landing point
 local MAX_EFFECTS = 12 -- steam puffs per hit / per instant extinguishing
 local STREAM = "pd-fire-safety-stream"
-local HIT = "pd-fire-safety-hit"
 local STEAM = "pd-fire-safety-steam"
 local SPLASH = "water-splash" -- base game splash
 local ACTIVATE = "pd-fire-safety-activate"
@@ -84,8 +83,8 @@ local function cfg()
     -- The barrel animations are created in the same file as the mod-data (control cannot check them).
     if prototypes.entity[name] and tier.gun and tier.extension then
       config.tiers[name] = {
-        range = tier.range, turn_range = tier.turn_range,
-        min_range = tier.min_range or 0, prepare_range = tier.prepare_range or tier.range,
+        range2 = tier.range ^ 2, turn_range = tier.turn_range,
+        min2 = (tier.min_range or 0) ^ 2, prepare_range = tier.prepare_range or tier.range,
         idle = tier.idle * PERIOD / 60, combat = tier.combat * PERIOD / 60,
         gun = tier.gun, extension = tier.extension,
       }
@@ -108,14 +107,14 @@ local function forward(direction)
 end
 
 -- A point in the turret zone: within range and within the turn_range sector around the direction.
-local function in_zone(turret, tier, position)
-  local tp = turret.position
+local function in_zone(turret, tier, position, tp, jet)
+  tp = tp or turret.position
   local dx, dy = position.x - tp.x, position.y - tp.y
-  local distance = math.sqrt(dx * dx + dy * dy)
-  if distance > tier.range then return false end
-  if tier.turn_range >= 1 or distance < 0.5 then return true end
+  local distance2 = dx * dx + dy * dy
+  if distance2 > tier.range2 or (jet and distance2 < tier.min2) then return false end
+  if tier.turn_range >= 1 or distance2 < 0.25 then return true end
   local fx, fy = forward(turret.direction)
-  return (dx * fx + dy * fy) / distance >= math.cos(tier.turn_range * math.pi)
+  return (dx * fx + dy * fy) / math.sqrt(distance2) >= math.cos(tier.turn_range * math.pi)
 end
 
 local function state()
@@ -157,10 +156,8 @@ end
 
 -- Spatial index of active turrets ---------------------------------------------------------------------
 
-local function place(rec)
-  local entity = rec.entity
-  local p = entity.position
-  rec.surface = entity.surface.index
+local function place(rec, p)
+  rec.surface = rec.entity.surface_index
   rec.cx, rec.cy = floor(p.x / CELL), floor(p.y / CELL)
 end
 
@@ -221,7 +218,7 @@ function M.covers(surface, position)
           for id in pairs(cell) do
             local rec = turrets[id]
             local entity = rec and rec.entity
-            if entity and entity.valid then
+            if entity and rec.active and entity.valid and entity.surface_index == rec.surface then
               local tier = tiers[entity.name]
               if tier and in_zone(entity, tier, position) then return true end
             end
@@ -240,8 +237,8 @@ local function direction_name(entity)
 end
 
 -- Barrel axis in the world.
-local function gun_pivot(entity)
-  local p = entity.position
+local function gun_pivot(entity, p)
+  p = p or entity.position
   local shift = GUN_SHIFT[direction_name(entity)]
   return p.x + shift[1], p.y + shift[2]
 end
@@ -304,7 +301,7 @@ end
 
 -- No targets or no water: fold the barrel.
 local function sleep(s, id, rec)
-  rec.queue = {}
+  if #rec.queue > 0 then rec.queue = {} end
   rec.hold = 0
   if rec.state == "prepared" or rec.state == "preparing" then
     play(rec.entity, DEACTIVATE)
@@ -341,7 +338,9 @@ local function add(entity)
   end
   local active = rec.active
   if active then set_active(s, id, rec, false) end
-  place(rec)
+  local previous_surface = rec.surface
+  place(rec, entity.position)
+  if previous_surface and previous_surface ~= rec.surface then rec.queue = {} end
   if active then set_active(s, id, rec, true) end
   slots(s)[id % SLOTS + 1][id] = true
   draw(rec, tier, c)
@@ -351,6 +350,12 @@ end
 function M.sync()
   local c = cfg()
   if #c.names == 0 then
+    local old = storage.fire_safety
+    if old then
+      for _, rec in pairs(old.turrets) do
+        if rec.render and rec.render.valid then rec.render.destroy() end
+      end
+    end
     storage.fire_safety = nil
     tick_sync()
     return
@@ -375,14 +380,14 @@ end
 -- Extinguishing -----------------------------------------------------------------------------------------
 
 -- Turret target: any fire, an enemy cloud, a harmful sticker on an own or allied entity.
-local function is_target(entity, force, c)
+local function is_target(entity, turret, c)
   local kind = entity.type
   if kind == "fire" then return true end
   if kind == "smoke-with-trigger" then return c.clouds[entity.name] == true end
   if not c.stickers[entity.name] then return false end
   local host = entity.sticked_to
   if not (host and host.valid) then return false end
-  local host_force = host.force
+  local host_force, force = host.force, turret.force
   return host_force == force or force.is_friend(host_force)
 end
 
@@ -406,35 +411,52 @@ local function shoot(rec, position)
   entity.surface.create_entity({ name = STREAM, position = from, source_position = from, target_position = position })
 end
 
+local function aim(px, py, orientation, target)
+  local desired = (math.atan2(target.x - px, py - target.y) / (2 * math.pi)) % 1
+  return desired, (desired - orientation + 0.5) % 1 - 0.5
+end
+
 -- Shot queue of one cycle; budget = share of the extinguishing water received this cycle (0..1].
 -- Targets closer than min_range are out of the barrel's reach: with a full charge they go out at once,
 -- like targets beyond the jet limit.
-local function plan(turret, tier, targets, budget)
+local function plan(rec, surface, tp, tier, targets, budget, g)
   local shots = budget >= 1 and MAX_SHOTS or math.max(1, floor(MAX_SHOTS * budget))
-  local surface = turret.surface
-  local tp = turret.position
-  local min2 = tier.min_range * tier.min_range
+  -- The next service replaces the queue. Reserve unfolding, turning and the
+  -- previous jet's hold; excess full-charge targets are put out now, not lost.
+  local ticks = PERIOD - 1 - rec.hold
+  if rec.state == "preparing" then ticks = ticks - math.ceil((1 - rec.progress) / g.preparing_speed) end
+  local px, py = gun_pivot(rec.entity, tp)
+  local orientation = rec.orientation
   local r2 = HIT_RADIUS * HIT_RADIUS
-  local covered, queue, effects = {}, {}, 0
-  for i, target in ipairs(targets) do
-    if not covered[i] and target.valid then
-      local p = target.position
+  local queue, effects = {}, 0
+  for i, p in ipairs(targets) do
+    local target = p.entity
+    if target and target.valid then
       local sticker = target.type == "sticker"
       local dx, dy = p.x - tp.x, p.y - tp.y
-      if #queue < shots and dx * dx + dy * dy >= min2 then
-        -- Neighbours within the hit radius: fire and clouds go out from the same jet, stickers now.
+      local can_shoot = #queue < shots and dx * dx + dy * dy >= tier.min2
+      if can_shoot then
+        local desired, diff = aim(px, py, orientation, p)
+        ticks = ticks - math.max(1, math.ceil(math.abs(diff) / g.rotation_speed))
+        can_shoot = ticks >= 0
+        if not can_shoot then shots = #queue end
+        orientation, ticks = desired, ticks - g.hold
+      end
+      if can_shoot then
+        -- A group owns the aim point even if its first fire goes out before launch.
+        local single = not sticker
         for j = i + 1, #targets do
-          local other = targets[j]
-          if not covered[j] and other.valid then
-            local q = other.position
+          local q = targets[j]
+          local other = q.entity
+          if other and other.valid then
             local ox, oy = q.x - p.x, q.y - p.y
             if ox * ox + oy * oy <= r2 then
-              covered[j] = true
-              if other.type == "sticker" then other.destroy() end
+              q.entity = nil
+              if other.type == "sticker" then other.destroy() else single = false end
             end
           end
         end
-        queue[#queue + 1] = { x = p.x, y = p.y, entity = not sticker and target or nil }
+        queue[#queue + 1] = { x = p.x, y = p.y, entity = single and target or nil }
         if sticker then target.destroy() end
       elseif budget >= 1 then
         if sticker then
@@ -450,40 +472,50 @@ end
 
 local function service(id, rec, tier, s, c)
   local turret = rec.entity
+  local tp = turret.position
+  -- A script may teleport without raising script_raised_teleported. Retire the old cell
+  -- before service reactivates the new one; never reuse an old surface's aim points.
+  if rec.surface ~= turret.surface_index or rec.cx ~= floor(tp.x / CELL) or rec.cy ~= floor(tp.y / CELL) then
+    set_active(s, id, rec, false)
+    if rec.surface ~= turret.surface_index then
+      rec.queue = {}
+      draw(rec, tier, c)
+    end
+    place(rec, tp)
+  end
   ensure_drawn(rec, tier, c)
   if turret.get_fluid_count("water") < tier.idle then
     set_active(s, id, rec, false)
     sleep(s, id, rec)
     return
   end
-  set_active(s, id, rec, true)
-  local targets, near = {}, false
-  local force = turret.force
-  local tp = turret.position
-  for _, entity in pairs(turret.surface.find_entities_filtered({ type = TARGET_TYPES, position = tp,
+  local targets, near
+  local surface = turret.surface
+  for _, entity in pairs(surface.find_entities_filtered({ type = TARGET_TYPES, position = tp,
     radius = tier.prepare_range })) do
-    if is_target(entity, force, c) then
-      if in_zone(turret, tier, entity.position) then
-        targets[#targets + 1] = entity
+    if is_target(entity, turret, c) then
+      local p = entity.position
+      if in_zone(turret, tier, p, tp) then
+        -- Reuse the position snapshot in the grouping pass for all four jets.
+        targets = targets or {}
+        p.entity = entity
+        targets[#targets + 1] = p
       else
         near = true
       end
     end
   end
-  if #targets == 0 then
-    turret.extract_fluid({ name = "water", amount = tier.idle }) -- Factorio 2.1: remove_fluid{} renamed
-    if near then
-      wake(s, id, rec)
-      rec.queue = {}
-    else
-      sleep(s, id, rec)
-    end
-    return
-  end
+  -- Protection is prepaid for this cycle, not inferred from the water count.
+  local used = turret.extract_fluid({ name = "water", amount = targets and tier.combat or tier.idle })
+  set_active(s, id, rec, used >= tier.idle)
+  if not rec.active or not (targets or near) then sleep(s, id, rec); return end
   wake(s, id, rec)
-  local used = turret.extract_fluid({ name = "water", amount = tier.combat })
-  rec.queue = plan(turret, tier, targets, used / tier.combat)
-  if #rec.queue > 0 then set_moving(s, id, rec) end
+  if targets then
+    rec.queue = plan(rec, surface, tp, tier, targets, used / tier.combat, c.gun)
+    if #rec.queue > 0 then set_moving(s, id, rec) end
+  elseif #rec.queue > 0 then
+    rec.queue = {}
+  end
 end
 
 local function update(event)
@@ -527,16 +559,22 @@ local function step(rec, tier, c)
     rec.hold = rec.hold - 1
     return true
   end
+  local turret = rec.entity
+  local surface = turret.surface
+  if rec.surface ~= surface.index then rec.queue = {}; return false end
   local queue = rec.queue
   local target = queue[1]
-  while target and target.entity and not target.entity.valid do -- already out from a neighbouring jet
+  -- Water was charged for the service cycle, as when a target is put out by another jet.
+  -- A queued point is not permission to shoot outside the current zone after a move.
+  local tp = turret.position
+  while target and (not in_zone(turret, tier, target, tp, true)
+      or (target.entity and (not target.entity.valid or target.entity.surface ~= surface))) do
     table.remove(queue, 1)
     target = queue[1]
   end
   if not target then return false end
-  local px, py = gun_pivot(rec.entity)
-  local desired = (math.atan2(target.x - px, py - target.y) / (2 * math.pi)) % 1
-  local diff = (desired - rec.orientation + 0.5) % 1 - 0.5
+  local px, py = gun_pivot(turret, tp)
+  local desired, diff = aim(px, py, rec.orientation, target)
   if math.abs(diff) <= g.rotation_speed then
     rec.orientation = desired
     show(rec, tier, c)
@@ -591,7 +629,6 @@ end
 
 -- The first drop of a jet landed: splash; fire and enemy clouds within the radius go out.
 function M.on_hit(event)
-  if event.effect_id ~= HIT then return end
   local surface = game.surfaces[event.surface_index]
   local position = event.target_position
   if not (surface and position) then return end

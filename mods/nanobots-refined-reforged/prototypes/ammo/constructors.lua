@@ -30,7 +30,6 @@ local constructors = {
     stack_size = 100,
     ammo_category = 'nano-ammo',
     ammo_type = {
-        category = 'nano-ammo',
         target_type = 'position',
         action = {
             type = 'direct',
@@ -49,7 +48,7 @@ local projectile_constructors = {
     flags = {'not-on-map'},
     acceleration = 0.005,
     direction_only = false,
-    animation = constants.projectile_animation,
+    animation = constants.projectile_animation(),
     final_action = {
         type = 'direct',
         action_delivery = {
@@ -64,7 +63,7 @@ local projectile_constructors = {
                     type = 'script',
                     effect_id = 'nano-build'
                 },
-                constants.impact_splat
+                constants.impact_splat()
             }
         }
     }
@@ -76,7 +75,7 @@ local projectile_upgraders = {
     flags = {'not-on-map'},
     acceleration = 0.005,
     direction_only = false,
-    animation = constants.projectile_animation,
+    animation = constants.projectile_animation(),
     final_action = {
         type = 'direct',
         action_delivery = {
@@ -95,7 +94,7 @@ local projectile_upgraders = {
                     type = 'script',
                     effect_id = 'nano-upgrade'
                 },
-                constants.impact_splat
+                constants.impact_splat()
             }
         }
     }
@@ -137,7 +136,7 @@ local projectile_deconstructors = {
     flags = {'not-on-map'},
     acceleration = 0.005,
     direction_only = false,
-    animation = constants.projectile_animation,
+    animation = constants.projectile_animation(),
     final_action = {
         type = 'direct',
         action_delivery = {
@@ -156,7 +155,7 @@ local projectile_deconstructors = {
                     type = 'script',
                     effect_id = 'nano-deconstruct'
                 },
-                constants.impact_splat
+                constants.impact_splat()
             }
         }
     }
@@ -200,7 +199,7 @@ local projectile_fillers = {
     flags = {'not-on-map'},
     acceleration = 0.005,
     direction_only = false,
-    animation = constants.projectile_animation,
+    animation = constants.projectile_animation(),
     final_action = {
         type = 'direct',
         action_delivery = {
@@ -211,7 +210,7 @@ local projectile_fillers = {
                     entity_name = 'nano-cloud-small-constructors',
                     check_buildability = false
                 },
-                constants.impact_splat
+                constants.impact_splat()
             }
         }
     }
@@ -223,7 +222,7 @@ local projectile_emptyers = {
     flags = {'not-on-map'},
     acceleration = 0.005,
     direction_only = false,
-    animation = constants.projectile_animation,
+    animation = constants.projectile_animation(),
     final_action = {
         type = 'direct',
         action_delivery = {
@@ -238,7 +237,7 @@ local projectile_emptyers = {
                     type = 'script',
                     effect_id = 'nano-returners'
                 },
-                constants.impact_splat
+                constants.impact_splat()
             }
         }
     }
@@ -252,7 +251,7 @@ local nano_return = {
     direction_only = false,
     action = nil,
     final_action = nil,
-    animation = constants.projectile_animation
+    animation = constants.projectile_animation()
 }
 
 -------------------------------------------------------------------------------
@@ -264,7 +263,7 @@ local projectile_repair = {
     flags = {'not-on-map'},
     acceleration = 0.005,
     direction_only = false,
-    animation = constants.projectile_animation,
+    animation = constants.projectile_animation(),
     final_action = {
         type = 'direct',
         action_delivery = {
@@ -279,7 +278,7 @@ local projectile_repair = {
                     type = 'script',
                     effect_id = 'nano-auto'
                 },
-                constants.impact_splat
+                constants.impact_splat()
             }
         }
     }
@@ -344,7 +343,7 @@ local projectile_cliff_bomb = {
     flags = {'not-on-map'},
     acceleration = 0.005,
     direction_only = false,
-    animation = constants.projectile_animation,
+    animation = constants.projectile_animation(),
     action = {
         type = 'direct',
         action_delivery = {
@@ -392,6 +391,15 @@ data:extend {
     projectile_deconstructors,
     cloud_small_deconstructors,
     projectile_upgraders,
+    -- An upgrade effect must identify its own paid launch, not merely a tile and a character.
+    {
+        type = 'simple-entity-with-owner', name = 'nano-upgrade-source', hidden = true,
+        icon = constructors.icon, icon_size = constructors.icon_size, max_health = 1, selectable_in_game = false,
+        flags = {'placeable-off-grid', 'not-on-map', 'not-blueprintable', 'not-deconstructable',
+                 'not-repairable', 'not-in-kill-statistics'},
+        collision_box = {{0, 0}, {0, 0}}, collision_mask = {layers = {}},
+        picture = {filename = '__core__/graphics/empty.png', width = 1, height = 1}
+    },
     projectile_fillers,
     projectile_emptyers,
     projectile_repair,

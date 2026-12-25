@@ -4,19 +4,27 @@ Date: 01. 06. 2026
   Locale:
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
   Graphics:
+    - Removed six unused furnace sheets and four obsolete assembler and chemical technology icons. Active masks, towers and frozen layers are unchanged.
+    - Paranoidal: Recompress four PNGs losslessly, including three assembling machine shadow sheets.
     - Paranoidal: replaced 3 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
     - Paranoidal build: removed 24 chemical-plant, electrolyser and old oil-refinery images from branches forced off by Angels Petrochem. Assembling-machine graphics and settings-dependent alternatives are retained; this trimmed copy targets the full modpack.
   Bugfixes:
+    - Paranoidal: prepare the top assembler's module and processor changes together, link optional materials to their research and update the corresponding reverse recipes by tier.
+    - Paranoidal: use independent circuit connectors and frost patches. Keep the distillery donor type when creating and heating its upgrades.
+    - Merge electric furnace categories into the two multi-purpose assembling machines instead of looking for furnace prototypes named after technologies. Guard optional electrolyser and alloy donors, and refresh under Recycler.
+    - Register the fallback circuit categories only when Electronics is absent. Assembly still adds the copper cable recipe.
+    - Set quality eligibility per machine without changing another tier's effect list. Use the actual slot count when positioning electric furnace icons.
     - Fixed Burner and Steam Assembling machines not being able to craft some recipes #528
     - Fixed Automation tech not ignoring tech cost multiplier #534
   Changes:
+    - Удалены локальные копии ресурсов, совпадающие со штатными ресурсами Factorio 2.1.24.
+    - Remove migrations for saves from before the Factorio 2.1 port.
     - Paranoidal: chemical-plant stack-size tuning moved to paranoidal-stack-sizes, with the existing startup-setting condition.
     - Disallowed certain entities in space #551
     - Set item weights #553
     - Adjust ingredients for some T4 and T5 recipes #583
     - Reworked machine recipe ingredients #585
   Compatibility:
-    - Paranoidal Space Age branch: no optional dependency on space-age, so with Space Age enabled the mod loads in the same order as without it; paranoidal-space-age-filter hides the expansion from it in any case.
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
     - Paranoidal port to Factorio 2.1: assembler pipe pictures are taken from __base__/prototypes/entity/assembler-pictures.lua (2.1 removed the global assembler2pipepictures/assembler3pipepictures and assemblerpipes.lua).
     - Paranoidal port to Factorio 2.1: defines.inventory.assembling_machine_*, furnace_* and rocket_silo_input/output/modules replaced by defines.inventory.crafter_input/output/modules/trash.

@@ -44,7 +44,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__angelssmeltinggraphics__/graphics/entity/blast-furnace/blast-furnace-base.png",
+				filename = "__reskins-angels__/graphics/entity/smelting/blast-furnace/blast-furnace-baked.png",
 				priority = "extra-high",
 				width = 328,
 				height = 376,
@@ -59,16 +59,7 @@ for name, map in pairs(tier_map) do
 				height = 376,
 				shift = util.by_pixel(0, -13.5),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-angels__/graphics/entity/smelting/blast-furnace/blast-furnace-highlights.png",
-				priority = "extra-high",
-				width = 328,
-				height = 376,
-				shift = util.by_pixel(0, -13.5),
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Shadow

@@ -1,6 +1,5 @@
 local tile_graphics = require("__base__/prototypes/tile/tile-graphics")
 local BioInd = require('common')('Bio_Industries_2')
-local ICONPATH = BioInd.modRoot .. "/graphics/icons/"
 local ICONPATH_E = BioInd.modRoot .. "/graphics/icons/entity/"
 local WOODPATH = BioInd.modRoot .. "/graphics/entities/wood_products/"
 local REMNANTSPATH = BioInd.modRoot .. "/graphics/entities/remnants/"
@@ -228,7 +227,7 @@ data:extend({
     },
     walking_sound = sounds.walking_sound,
     map_color = {r = 139, g = 115, b = 85},
-    vehicle_friction_modifier = dirt_vehicle_speed_modifer
+    vehicle_friction_modifier = 1.4 -- base dirt friction
   },
 })
 

@@ -1,20 +1,30 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
   Locale:
-    - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
+    - Removed Chinese labels for the retired legacy aircraft statistics setting.
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
+    - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
     - Russian hardcoded player-facing text: 6 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-11-11
   Major Features:
     - Aircraft Reforged: renamed to Aircraft-space-age-reforged and rebuilt for Factorio 2.1.24. Existing aircraft, item, recipe, equipment, technology and AircraftRealism sprite IDs are retained.
   Changes:
+    - Use the flight catalog for placing items. Isolate weapon sounds and individual napalm effects. Keep triggered research separate from formula and numeric costs, including the Muluna afterburner.
+    - Reapply non-combat restrictions after force resets and configuration changes without recording the mod's own locks as external restrictions.
     - One shared aircraft catalog drives movement, geometry, grids, settings and all standard/carbon-fiber/airborne variants. Cargo holds and equipment grid dimensions are unchanged.
+    - Keep aircraft shield research behind the gunship prerequisites rather than the disabled gunship technology in non-combat mode. Match frame research to materials retained in each bill.
     - Aerodynamics uses 350 red/green/blue science packs instead of a crafting trigger, matching the Paranoidal research layer.
     - With Bob materials, Jets replace 50 of 200 structural plates with Nitinol instead of silently attempting to replace absent iron. Material technology gates follow the actual selected material.
     - Retired the ineffective Fortress Invar substitution; the existing steel-to-copper-tungsten/tungsten route remains.
     - Fuel multiplier remains 10 by default, with a positive range of 0.1 to 100 and compensated wheel output.
     - Napalm fire spread count is bounded at 100 instead of 500. Initial fire count and damage are unchanged.
   Bugfixes:
+    - Retain prior restrictions on combat research when switching modes and reapply the block to a merged force without changing research progress or cargo aircraft.
+    - Select the material and research provider together. Add the Angel tungsten route for games without ExtendedAngels and skip disabled or hidden providers.
+    - Detach compatible recipe, grid, burner and technology lists before adjusting variants and third-party prototypes.
+    - Keep inherited napalm burnt-patch tile entries instead of appending duplicate water overrides.
+    - Hide the carbon-fiber takeoff-speed options without Space Age and explain when they take effect with Space Age. Existing setting IDs and values are retained.
+    - Correct the syntax of five historical version headings without changing their dates or entries.
     - Hard mode replaces complete resistance profiles without duplicate damage types, on every aircraft variant.
     - Inserter immunity and equipment categories apply consistently to all variants and to non-combat configurations.
     - Carbon-fiber airborne aircraft retain half the standard health and weight, rather than one quarter, and retain their fuel economy and matching shadow-speed setting.
@@ -24,11 +34,11 @@ Date: 2026-11-11
     - Napalm uses the Factorio 2.1 pollution field and recognizes Paranoidal-Alien-biomes directly.
     - Corrected EN/RU tooltips and supplied names for carbon-fiber and airborne variants.
   Graphics:
+    - Paranoidal: Crop the separate Gunship, Jet and Flying Fortress light sheets to aligned, padded cells, preserving every direction and the light pass.
+    - Paranoidal: Omit the fully transparent cargo-plane light animation; the separate headlight remains.
     - Preserved the user's freshly repacked 40 PNG files byte for byte (21,163,214 to 3,760,548 bytes). All 43 PNGs retain their dimensions and frame layouts.
   Compatibility:
     - Space Age content and AircraftRealism integration remain optional; Quality and recycling remain supported.
-    - Paranoidal Space Age branch: no optional dependency on space-age, so with Space Age enabled the mod loads in the same order as without it; paranoidal-space-age-filter hides the expansion from its data stage, so the Space Age variants stay off as without Space Age.
-    - Paranoidal Space Age branch: no optional dependency on planet-muluna (with Muluna it closed a dependency circle through Moshine, module-category-defaults and zzzparanoidal); the Muluna compatibility (afterburner 500 units without space science) is off, the home afterburner research stays as in the build.
     - No recurring runtime script or persistent mod state is introduced.
     - AAI Industry explicitly loads before the aircraft definitions so its generic car-light pass cannot overwrite a wing light. Burner fuel-category tables are independent, avoiding repeated processed-fuel entries on the vanilla car and aircraft.
 ---------------------------------------------------------------------------------------------------
@@ -45,8 +55,6 @@ Date: 2025-10-22
     - Aircraft shadow sheets are stored at half resolution (224 px frames at scale 1, same on-screen size), including the AircraftRealism shadow sprites.
     - Flying Fortress uses the Jet light and shadow sheets; its pixel-identical copies were removed.
   Compatibility:
-    - Paranoidal (Space Age branch): no optional dependency on planet-muluna (with Muluna it closed a dependency circle through Moshine, module-category-defaults and zzzparanoidal; with Muluna the afterburner research also stays as in the build, its Muluna compatibility (500 units, no space science) is off).
-    - Paranoidal Space Age branch: no optional dependency on space-age, so with Space Age enabled the mod loads in the same order as without it; paranoidal-space-age-filter hides the expansion from it in any case.
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
     - Paranoidal port to Factorio 2.1: recipes use categories (RecipePrototype::category and additional_categories were merged into categories; the first entry keeps the meaning of the former main category, a changed main category keeps the other entries).
     - Paranoidal port to Factorio 2.1: vehicles use braking_force (braking power in W / 60) and friction_force (VehiclePrototype::braking_power and friction were removed).
@@ -279,27 +287,27 @@ Date: 7-31-2019
   Locale:
     - New Brazilian Portugese translation, thanks to NickFury23.
 ---------------------------------------------------------------------------------------------------
-Version: 1.6.9.
+Version: 1.6.9
 Date: 7-13-2019
   Locale:
     - Updated German translation, thanks to ST-DDT.
 ---------------------------------------------------------------------------------------------------
-Version: 1.6.8.
+Version: 1.6.8
 Date: 7-7-2019
   Locale:
     - Updated Japanese translation, thanks to shelaf.
 ---------------------------------------------------------------------------------------------------
-Version: 1.6.7.
+Version: 1.6.7
 Date: 25-6-2019
   Changes:
     - Added new setting "Disable Acid Splash" to make spitter/worm acid puddles do no damage.
 ---------------------------------------------------------------------------------------------------
-Version: 1.6.6.
+Version: 1.6.6
 Date: 26-5-2019
   Bugfixes:
     - Fixed optional mod dependencies not properly assigned.
 ---------------------------------------------------------------------------------------------------
-Version: 1.6.5.
+Version: 1.6.5
 Date: 21-3-2019
   Locale:
     - Updated Russian translation, thanks to IgorLutiy

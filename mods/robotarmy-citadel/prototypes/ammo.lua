@@ -7,7 +7,8 @@
 -- The citadel force gets its damage / rate bonuses on these categories (script/upgrades.lua).
 local S = require("lib.shared")
 
-local P = S.prefix
+local catalog = require("prototypes.catalog")
+local copy = require("prototypes.gfx").copy
 local made = {}
 local list = {}
 
@@ -21,7 +22,7 @@ local function own(category)
   list[#list + 1] = {
     type = "ammo-category",
     name = name,
-    icons = from.icons,
+    icons = from.icons and copy(from.icons) or nil,
     icon = from.icon,
     icon_size = from.icon_size,
     bonus_gui_order = "z[replicators]-" .. name,
@@ -39,15 +40,11 @@ local function remap(attack)
   end
 end
 
-for _, protos in pairs(data.raw) do
-  for name, proto in pairs(protos) do
-    if type(name) == "string" and name:sub(1, #P) == P and type(proto) == "table" then
-      remap(proto.attack_parameters)
-    end
-  end
-end
+catalog.each(function(proto, kind)
+  if kind == "unit" or kind == "electric-turret" then remap(proto.attack_parameters) end
+end)
 
 -- the categories the citadel gives bonuses on exist even if no attack fires them now
 for _, c in pairs(S.ammo_categories) do own(c) end
 
-if #list > 0 then data:extend(list) end
+catalog.extend(list)

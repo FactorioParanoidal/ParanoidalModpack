@@ -24,45 +24,78 @@ local function make(spec)
     return true
 end
 
-function M.set(slot, force, surface, position, key, icon, suffix)
-    local s = state()
-    if not slot then
-        s.next_slot = s.next_slot + 1
-        slot = "auto-" .. s.next_slot
-    end
-    M.remove(slot)
-    local spec = {slot = slot, force = force.index, surface = surface.index, position = util.pos(position), key = key,
-        icon = icon or {type = "virtual", name = "signal-info"}, suffix = suffix}
-    if not make(spec) then
-        s.pending[slot] = spec
-        events.refresh()
-    end
-    return slot
-end
-
-function M.remove(slot)
-    local s = state()
+local function clear_slot(s, slot)
     s.pending[slot] = nil
     local tag = s.made[slot]
     if tag and tag.valid then tag.destroy() end
     s.made[slot] = nil
 end
 
+function M.set(slot, force, surface, position, key, icon, suffix)
+    local s = state()
+    if not slot then
+        s.next_slot = s.next_slot + 1
+        slot = "auto-" .. s.next_slot
+    end
+    local had_pending = next(s.pending) ~= nil
+    clear_slot(s, slot)
+    local spec = {slot = slot, force = force.index, surface = surface.index, position = util.pos(position), key = key,
+        icon = icon or {type = "virtual", name = "signal-info"}, suffix = suffix}
+    if not make(spec) then
+        s.pending[slot] = spec
+    end
+    if had_pending ~= (next(s.pending) ~= nil) then events.refresh() end
+    return slot
+end
+
+function M.remove(slot)
+    local s = state()
+    local was_pending = s.pending[slot] ~= nil
+    clear_slot(s, slot)
+    if was_pending and not next(s.pending) then events.refresh() end
+end
+
+-- A pending tag can lose its force or surface without its chunk ever being
+-- charted. Resolve those transitions explicitly to retire the listener.
+local function forget_surface(event)
+    local s = storage.bnl and storage.bnl.tags
+    if not s then return end
+    for slot, spec in pairs(s.pending) do
+        if spec.surface == event.surface_index then s.pending[slot] = nil end
+    end
+    for slot, tag in pairs(s.made) do
+        if not tag.valid then s.made[slot] = nil end
+    end
+    if not next(s.pending) then events.refresh() end
+end
+
+events.on(defines.events.on_surface_deleted, forget_surface)
+events.on(defines.events.on_surface_cleared, forget_surface)
+events.on(defines.events.on_forces_merged, function(event)
+    local s = storage.bnl and storage.bnl.tags
+    if not s then return end
+    for slot, spec in pairs(s.pending) do
+        if spec.force == event.source_index then
+            spec.force = event.destination.index
+            if make(spec) then s.pending[slot] = nil end
+        end
+    end
+    if not next(s.pending) then events.refresh() end
+end)
+
 local function on_chunk_charted(event)
     local s = storage.bnl.tags
     local area = event.area
-    local changed = false
+    local force = event.force.index
     for slot, spec in pairs(s.pending) do
         local p = spec.position
-        if spec.surface == event.surface_index and spec.force == event.force.index
-            and p.x >= area.left_top.x and p.x < area.right_bottom.x and p.y >= area.left_top.y and p.y < area.right_bottom.y then
-            if make(spec) then
-                s.pending[slot] = nil
-                changed = true
-            end
+        if spec.surface == event.surface_index and spec.force == force
+            and p.x >= area.left_top.x and p.x < area.right_bottom.x and p.y >= area.left_top.y and p.y < area.right_bottom.y
+            and make(spec) then
+            s.pending[slot] = nil
         end
     end
-    if changed and not next(s.pending) then events.refresh() end
+    if not next(s.pending) then events.refresh() end
 end
 
 events.dynamic(defines.events.on_chunk_charted, on_chunk_charted, function()

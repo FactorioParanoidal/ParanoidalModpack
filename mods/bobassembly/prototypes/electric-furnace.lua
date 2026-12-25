@@ -159,10 +159,10 @@ if settings.startup["bobmods-assembly-furnaces"].value == true and data.raw.furn
       fast_replaceable_group = "furnace",
     }
 
-    if input.module_slots == 5 or input.module_slots == 6 then
+    if prototype.module_slots == 5 or prototype.module_slots == 6 then
       prototype.icons_positioning[1].max_icons_per_row = 3
     end
-    if input.module_slots > 4 then
+    if prototype.module_slots > 4 then
       prototype.icons_positioning[1].multi_row_initial_height_modifier = -0.3
     end
 

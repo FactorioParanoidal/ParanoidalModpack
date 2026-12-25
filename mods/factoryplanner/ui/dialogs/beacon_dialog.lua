@@ -1,9 +1,11 @@
+local Object = require("backend.data.Object")
 local Beacon = require("backend.data.Beacon")
 
 ---@class BeaconDialogModalData: ModuleConfiguratorModalData
 ---@field line_id ObjectID
 ---@field object Beacon
 ---@field beacon_backup Beacon
+---@field legacy_ratio_input number? Draft ratio for an unresolved old total
 
 -- ** LOCAL UTIL **
 ---@param player LuaPlayer
@@ -103,6 +105,13 @@ local function add_beacon_frame(parent_flow, modal_data)
         width=36}, tooltip={"fp.expression_textfield"}}
     textfield_ratio.style.width = 36
     modal_elements["beacon_per_machine"] = textfield_ratio
+
+    if beacon.legacy_total_amount ~= nil then
+        local notice = parent_flow.add{type="label", caption={"fp.beacon_legacy_total", beacon.legacy_total_amount}}
+        notice.style.single_line = false
+        notice.style.maximal_width = MAGIC_NUMBERS.module_dialog_element_width
+        modal_elements.legacy_forget = parent_flow.add{type="checkbox", state=false, caption={"fp.beacon_legacy_forget"}}
+    end
 end
 
 
@@ -143,12 +152,12 @@ local function update_dialog_submit_button(modal_data)
     local beacon_amount = modal_data.object.amount
 
     local message  ---@type LocalisedString
-    if not beacon_amount or beacon_amount == 0 then
+    if not beacon_amount or beacon_amount <= 0 or beacon_amount % 1 ~= 0 then
         message = {"fp.beacon_issue_set_amount"}
     elseif modal_data.module_set.module_count == 0 then
         message = {"fp.beacon_issue_no_modules"}
     elseif modal_data.modal_elements.beacon_per_machine.text ~= ""
-        and modal_data.object.amount_per_machine == nil then
+        and modal_data.object.amount_per_machine == nil and modal_data.legacy_ratio_input == nil then
         message = {"fp.beacon_issue_per_machine"}
     end
     modal_dialog.set_submit_button_state(modal_data.modal_elements, (message == nil), message)
@@ -179,9 +188,10 @@ local function handle_beacon_change(player, _, _)
         return  -- nothing changed
     end
 
-    -- Change the beacon to the new type
-    beacon.proto = prototyper.util.find("beacons", elem_value.name, nil)
-    beacon.quality_proto = prototyper.util.find("qualities", elem_value.quality, nil)
+    local proto = prototyper.util.find("beacons", elem_value.name, nil)
+    local quality = prototyper.util.find("qualities", elem_value.quality, nil)
+    if not proto or not quality then beacon_button.elem_value = beacon:elem_value(); return end
+    beacon.proto, beacon.quality_proto = proto, quality
     beacon.module_set:normalize({compatibility=true, trim=true, effects=true})
 
     refresh_beacon_controls(modal_data)
@@ -194,7 +204,7 @@ local function handle_amount_change(player, _, _)
     local textfield = modal_data.modal_elements.beacon_amount
 
     local amount = lib.gui.parse_expression_field(textfield, true)
-    local valid = (amount ~= nil and amount % 1 == 0)  ---@cast amount integer
+    local valid = (amount ~= nil and amount > 0 and amount % 1 == 0)  ---@cast amount integer
     lib.gui.update_expression_field(textfield, valid)
 
     modal_data.object.amount = (valid) and amount or 0
@@ -244,7 +254,18 @@ end
 local function close_beacon_dialog(player, action)
     local modal_data = lib.globals.modal_data(player)  ---@as BeaconDialogModalData
 
+    local line = modal_data.line
+    if OBJECT_INDEX[line.id] ~= line or line.beacon ~= modal_data.object then
+        Object.unindex(modal_data.beacon_backup)
+        return
+    end
+    if action == "submit" or action == "delete" then Object.unindex(modal_data.beacon_backup) end
     if action == "submit" then
+        local beacon = modal_data.object
+        if beacon.legacy_total_amount ~= nil and (modal_data.legacy_ratio_input ~= nil or modal_data.modal_elements.legacy_forget.state) then
+            beacon.amount_per_machine = modal_data.legacy_ratio_input
+            beacon.legacy_total_amount = nil
+        end
         solver.update(player)
         lib.gui.run_refresh(player, "production")
 
@@ -284,7 +305,11 @@ listeners.gui = {
                 lib.gui.update_expression_field(event.element, ratio ~= nil or event.element.text == "")
 
                 local modal_data = lib.globals.modal_data(player)  ---@as BeaconDialogModalData
-                modal_data.object.amount_per_machine = ratio
+                if modal_data.object.legacy_total_amount ~= nil then
+                    modal_data.legacy_ratio_input = ratio
+                else
+                    modal_data.object.amount_per_machine = ratio
+                end
                 update_dialog_submit_button(modal_data)
             end
         }

@@ -87,7 +87,7 @@ data:extend({
             name = "rampantFixed--unitAndSpawnerFadeTime",
             setting_type = "startup",
             minimum_value = 1,
-            maximum_value = 30000000 * 60,
+            maximum_value = math.floor((2 ^ 32 - 1) / 60), -- CorpsePrototype.time_before_removed is uint32 ticks.
             default_value = 5 * 60,
             order = "b[modifier]-f[wave]",
             per_user = false
@@ -509,6 +509,14 @@ data:extend({
         --     per_user = false
         -- },
 
+        {
+            type = "bool-setting",
+            name = "rampantFixed--legacyAI",
+            setting_type = "startup",
+            default_value = false,
+            order = "a[ai]-0[legacyAI]"
+        },
+
         -- Reforged Paranoidal: learning AI (libs/AIBrain.lua, FlyerAI.lua, HeavyTactics.lua)
         {
             type = "bool-setting",
@@ -528,6 +536,29 @@ data:extend({
             per_user = false
         },
 
+        {
+            type = "bool-setting",
+            name = "rampantFixed--colonyMind",
+            setting_type = 'runtime-global',
+            default_value = true,
+            order = "m[total]-0ba[ai]",
+            per_user = false
+        },
+        {
+            type = "bool-setting",
+            name = "rampantFixed--colonyOrders",
+            setting_type = 'runtime-global',
+            default_value = true,
+            order = "m[total]-0bb[ai]"
+        },
+
+        {
+            type = "bool-setting",
+            name = "rampantFixed--campaignPacing",
+            setting_type = "runtime-global",
+            default_value = false,
+            order = "m[total]-0bc[ai]"
+        },
         {
             type = "bool-setting",
             name = "rampantFixed--champions",

@@ -1,5 +1,3 @@
-local data_util = require('data-util')
-local fallback_tile = "landfill"
 local transitions = require("prototypes/tile/tile-transitions-static")
 
 require("prototypes/phase-3/collision-common")
@@ -18,28 +16,31 @@ end
 -- it may be tempting to completely remove all vegetation entities from the game for this
 -- but that would be bad becuase it would affect existing chunks and break mods
 if settings.startup["alien-biomes-disable-vegetation"].value == "Enabled" then
-  for _, prototype in pairs(data.raw['tree']) do
+  local nauvis = data.raw.planet.nauvis
+  local groups = nauvis and nauvis.map_gen_settings and nauvis.map_gen_settings.autoplace_settings
+  local function disable(prototype, kind)
     prototype.autoplace = nil
+    local group = groups and groups[kind]
+    if group and group.settings then group.settings[prototype.name] = nil end
+  end
+  for _, prototype in pairs(data.raw['tree']) do
+    disable(prototype, "entity")
   end
   for _, prototype in pairs(data.raw['tile']) do
     if string.find(prototype.name, "grass") then
-      prototype.autoplace = nil
-    end
-  end
-  for _, prototype in pairs(data.raw['tile']) do
-    if string.find(prototype.name, "grass") then
-      prototype.autoplace = nil
+      disable(prototype, "tile")
     end
   end
   local block_decorative_words = {"grass", "asterisk", "fluff", "garballo", "bush", "croton", "pita", "cane"}
   for _, prototype in pairs(data.raw['optimized-decorative']) do
     for _, word in pairs(block_decorative_words) do
       if string.find(prototype.name, word) then
-        prototype.autoplace = nil
+        disable(prototype, "decorative")
+        break
       end
     end
   end
-  data.raw['fish']['fish'].autoplace = nil
+  disable(data.raw['fish']['fish'], "entity")
 end
 
 data.raw.tile.landfill.map_color = { r = 68, g = 61, b = 55 }
@@ -65,6 +66,12 @@ for _, tile in pairs(data.raw.tile) do
       pollution = 0.0000075,
       --pollen = 0.0000075, --?
     }
+  elseif tile.name == "angels-bio-tile" and settings.startup["angels-bio-tile-pollution-absorbtion-multiplier"] then
+    -- Keep Angel's doubling scale, but give it diminishing returns instead of a flat road cap.
+    -- At setting 2 a bio tile matches grass. Even setting 10 stays below twice that rate.
+    local level = settings.startup["angels-bio-tile-pollution-absorbtion-multiplier"].value
+    local limit = 0.000015 / (1 + 2 ^ (2 - level))
+    tile.absorptions_per_second.pollution = math.min(tile.absorptions_per_second.pollution or limit, limit)
   elseif string.find(tile.name, "grass") or string.find(tile.name, "frozen") then
     tile.absorptions_per_second.pollution = math.min(tile.absorptions_per_second.pollution or 0.0000075, 0.0000075)
   elseif string.find(tile.name, "dirt") then
@@ -74,140 +81,89 @@ for _, tile in pairs(data.raw.tile) do
   end
 end
 
-local function swap_tile_restriction(prototypes, old_name, new_name)
+-- Bio Tile's EN and RU descriptions share the same per-second argument.
+local bio_tile = data.raw.tile["angels-bio-tile"]
+local bio_item = data.raw.item["angels-bio-tile"]
+local bio_description = bio_item and bio_item.localised_description
+if bio_tile and type(bio_description) == "table" and bio_description[1] == "item-description.angels-bio-tile" then
+  bio_description[2] = string.format("%.12f", bio_tile.absorptions_per_second.pollution):gsub("0+$", ""):gsub("%.$", "")
+end
+
+local function swap_tile_restriction(prototypes, aliases)
   for _, prototype in pairs(prototypes) do
     if prototype.autoplace and prototype.autoplace.tile_restriction then
-      for _, restriction in pairs(prototype.autoplace.tile_restriction) do
-        if restriction == old_name then
-            prototype.autoplace.tile_restriction[_] = new_name
-        end
+      local restrictions = prototype.autoplace.tile_restriction
+      for key, name in pairs(restrictions) do
+        local replaced = aliases[name]
+        if replaced ~= nil then restrictions[key] = replaced or nil end
       end
     end
   end
 end
 
 
-local function swap_tile_restrictions(old_name, new_name)
-
-  -- decoratives on tiles
-  swap_tile_restriction(data.raw["optimized-decorative"], old_name, new_name)
-
-  -- simple-entities on tiles
-  swap_tile_restriction(data.raw["simple-entity"], old_name, new_name)
-
-  -- trees on tiles
-  swap_tile_restriction(data.raw["tree"], old_name, new_name)
-
-  if data.raw["plant"] then
-    -- seeds on tiles
-    swap_tile_restriction(data.raw["plant"], old_name, new_name)
-  end
-
+local function swap_tile_restrictions(aliases)
+  swap_tile_restriction(data.raw["optimized-decorative"], aliases)
+  swap_tile_restriction(data.raw["simple-entity"], aliases)
+  swap_tile_restriction(data.raw.tree, aliases)
+  if data.raw.plant then swap_tile_restriction(data.raw.plant, aliases) end
 end
 
-local function remove_from_transitions(remove_tile)
+local function remove_from_transitions(aliases)
   for _, tile in pairs(data.raw.tile) do
     if tile.transitions then
       for _, transition in pairs(tile.transitions) do
         if transition.to_tiles then
-          for _, to_tile in pairs(transition.to_tiles) do
-            if to_tile == remove_tile then
-              transition.to_tiles[_] = nil
-            end
+          for key, to_tile in pairs(transition.to_tiles) do
+            if aliases[to_tile] ~= nil then transition.to_tiles[key] = nil end
           end
         end
       end
     end
-    if tile.next_direction == remove_tile then
+    if aliases[tile.next_direction] ~= nil then
       tile.next_direction = nil
     end
   end
 end
 
-local function remove_tile(tile_name)
-  data.raw.tile[tile_name] = nil
-  remove_from_transitions(tile_name)
-  swap_tile_restrictions(tile_name, nil)
-
-  for _, character in pairs(data.raw.character) do
-    if character.footprint_particles then
-      for i, particle in pairs(character.footprint_particles) do
-        if particle.tiles and table_size(particle.tiles) > 0 then
-          data_util.remove_from_table(particle.tiles, tile_name)
-          if table_size(particle.tiles) == 0 then
-            table.remove(character.footprint_particles, i)
-          end
-        end
-      end
-      if table_size(character.footprint_particles) == 0 then
-        character.footprint_particles = nil
-      end
-    end
-
-    if character.synced_footstep_particle_triggers then
-      for i, particle in pairs(character.synced_footstep_particle_triggers) do
-        if particle.tiles and table_size(particle.tiles) > 0 then
-          data_util.remove_from_table(particle.tiles, tile_name)
-          if table_size(particle.tiles) == 0 then
-            table.remove(character.synced_footstep_particle_triggers, i)
-          end
-        end
-      end
-      if table_size(character.synced_footstep_particle_triggers) == 0 then
-        character.synced_footstep_particle_triggers = nil
-      end
-    end
+local function replace_tiles(aliases)
+  -- Keep this order even when prototypes reference the same table in different roles.
+  for _, item in pairs(data.raw.item) do
+    local place = item.place_as_tile
+    local replacement = place and aliases[place.result]
+    if replacement then place.result = replacement end
   end
-
-  for _, car in pairs(data.raw.car) do
-    if car.track_particle_triggers then
-      for i, particle in pairs(car.track_particle_triggers) do
-        if particle.tiles and table_size(particle.tiles) > 0 then
-          data_util.remove_from_table(particle.tiles, tile_name)
-          if table_size(particle.tiles) == 0 then
-            table.remove(car.track_particle_triggers, i)
-          end
-        end
-      end
-      if table_size(car.track_particle_triggers) == 0 then
-        car.track_particle_triggers = nil
-      end
-    end
-  end
-
+  remove_from_transitions(aliases)
+  swap_tile_restrictions(aliases)
 end
 
-local function replace_tile_with_tile(old_name, new_name)
-
-  if data.raw.tile[new_name] then
-    -- items that place tiles
-    for _, prototype in pairs(data.raw["item"]) do
-      if prototype.place_as_tile and prototype.place_as_tile.result == old_name then
-          prototype.place_as_tile.result = new_name
+local function apply_tile_aliases(aliases)
+  local enabled = {}
+  for old_name, new_name in pairs(aliases) do
+    -- Test ALL sources, even those whose destinations are missing. Chained aliases
+    -- must see each preceding write, including changes to a shared restriction list.
+    if aliases[new_name] ~= nil then
+      for old, new in pairs(aliases) do
+        if data.raw.tile[new] then replace_tiles({[old] = new}) end
       end
+      return
     end
-
-    remove_from_transitions(old_name)
-
-    swap_tile_restrictions(old_name, new_name)
+    if data.raw.tile[new_name] then enabled[old_name] = new_name end
   end
-
+  if next(enabled) then replace_tiles(enabled) end
 end
-
--- make things use the alien biomes tile if possible.
-for old_name, new_name in pairs(alien_biomes.tile_alias) do
-  replace_tile_with_tile(old_name, new_name)
-end
+apply_tile_aliases(alien_biomes.tile_alias)
 
 
 local function set_decals_to_layer(decal_layer)
-  log("Setting decals to layer " .. decal_layer)
   for _, decal in pairs(data.raw['optimized-decorative']) do
-    if decal.render_layer == "decals" and decal.tile_layer == default_decal_layer then
+    if decal.render_layer == "decals" and decal.tile_layer == nil then
       decal.tile_layer = decal_layer
     end
   end
 end
+
+local ab_by_name = alien_biomes.all_tiles()
 
 -- there are lots of terrain layers now
 -- most constructed tiles / flooring do not expect that and have a layer that is too low
@@ -215,14 +171,14 @@ end
 local function sort_tile_layers()
   -- See TileRenderLayer type;
   local tile_render_layers = {
-    ["zero"] = {max_layers = 64, tile_count = 0, proto_defined_layers = {}, ab_chosen_layer = {},
+    ["zero"] = {
       overrides = {
         ["out-of-map"] = 0,
         ["tile-unknown"] = 0,
         ["empty-space"] = 0,
       }
     },
-    ["water"] = {max_layers = 16, tile_count = 0, proto_defined_layers = {}, ab_chosen_layer = {},
+    ["water"] = {
       overrides = {
         ["water"] = 3, --previously AB overrode this to 1
         ["water-green"] = 3, --previously AB overrode this to 1
@@ -235,7 +191,7 @@ local function sort_tile_layers()
         ["lava-hot"] = 5,
       }
     },
-    ["water-overlay"] = {max_layers = 64, tile_count = 0, proto_defined_layers = {}, ab_chosen_layer = {},
+    ["water-overlay"] = {
       overrides = {
         ["wetland-blue-slime"] = 1,
         ["gleba-deep-lake"] = 1,
@@ -263,7 +219,7 @@ local function sort_tile_layers()
         ["lowland-red-infection"] = 48,
       }
     },
-    ["ground-natural"] = {max_layers = 256, tile_count = 0, proto_defined_layers = {}, ab_chosen_layer = {},
+    ["ground-natural"] = {
       overrides = {
         ["water-wube"] = 2,
         ["oil-ocean-shallow"] = 4,
@@ -344,7 +300,7 @@ local function sort_tile_layers()
         ["overgrowth-jellynut-soil"] = 90,
       }
     },
-    ["ground-artificial"] = {max_layers = 128, tile_count = 0, proto_defined_layers = {}, ab_chosen_layer = {},
+    ["ground-artificial"] = {
       overrides = {
         ["tutorial-grid"] = 5,
         ["foundation"] = 9,
@@ -377,7 +333,7 @@ local function sort_tile_layers()
         ["lab-white"] = 70,
       }
     },
-    ["top"] = {max_layers = 1, tile_count = 0, proto_defined_layers = {}, ab_chosen_layer = {},
+    ["top"] = {
       overrides = {        
       }
     },
@@ -391,36 +347,16 @@ local function sort_tile_layers()
     data.next_layer = group_start_layer
   end
 
-  local ab_by_name = alien_biomes.all_tiles()
-
   for _, tile in pairs(data.raw.tile) do
-    local layer_group = tile.layer_group and tile.layer_group or "ground-natural"
-    local layer = tile.layer and tile.layer or -1
-
-    tile_render_layers[layer_group] = tile_render_layers[layer_group] and tile_render_layers[layer_group] or {tile_count = 0, proto_defined_layers = {}}
-    tile_render_layers[layer_group].tile_count = tile_render_layers[layer_group].tile_count + 1
-    tile_render_layers[layer_group].proto_defined_layers[layer] = tile_render_layers[layer_group].proto_defined_layers[layer] and tile_render_layers[layer_group].proto_defined_layers[layer] or {}
-
-    local ab_layer = layer -- Ensure non-AB tiles without a layer defined don't crash _our_ code.
-    if not tile_render_layers[layer_group].overrides[tile.name] then
-      -- Let tiles that have layers defined retain them. But enforce the __base__ / __space-age__ tile definition layers as we might build off of them.
-      if tile.layer then
-        ab_layer = tile.layer
-      -- AB tiles only get their layers defined here so they are in a defined order relative to each other, and above the __base__ / __space-age__ tiles.
-      elseif ab_by_name[tile.name] then
-        ab_layer = tile_render_layers[layer_group].next_layer
-        tile_render_layers[layer_group].next_layer = ab_layer + 1
-      end
-    else
-      ab_layer = tile_render_layers[layer_group].overrides[tile.name]
+    local group = tile_render_layers[tile.layer_group or "ground-natural"]
+    -- Base and Space Age overrides win, then explicit layers. Only unassigned
+    -- Alien Biomes tiles advance the cursor used for decals.
+    local layer = group.overrides[tile.name] or tile.layer
+    if not layer and ab_by_name[tile.name] then
+      layer = group.next_layer
+      group.next_layer = layer + 1
     end
-    tile_render_layers[layer_group].ab_chosen_layer[ab_layer] = tile_render_layers[layer_group].ab_chosen_layer[ab_layer] and tile_render_layers[layer_group].ab_chosen_layer[ab_layer] or {}
-    table.insert(tile_render_layers[layer_group].proto_defined_layers[layer], tile.name)
-    table.insert(tile_render_layers[layer_group].ab_chosen_layer[ab_layer], tile.name)
-    tile.layer = ab_layer
-
-    --log("Added tile " .. tile.name .. " to group " .. layer_group .. " with layer " .. layer)
-    --log(serpent.block(tile_render_layers[layer_group]))
+    tile.layer = layer or -1
   end
 
   -- set decals to final terrain layer
@@ -428,22 +364,9 @@ local function sort_tile_layers()
 end
 sort_tile_layers()
 
-local function log_tiles()
-  log("logging tile layers")
-  local log_data = {}
-  for _, tile in pairs(data.raw.tile) do
-    log_data["layer " .. tile.layer] = log_data["layer " .. tile.layer] and log_data["layer " .. tile.layer] .. ", " .. tile.name or tile.name
-  end
-  log( serpent.block( log_data, {comment = false, numformat = '%1.8g' } ) )
-end
---log_tiles()
-
 local function tiles_enabled(tile_name)
-  if data.raw.tile[tile_name] then
-    return true
-  else
-    return false
-  end
+  local tile = data.raw.tile[tile_name]
+  return tile and tile.autoplace ~= nil
 end
 
 local function update_nauvis_autoplace()
@@ -466,8 +389,8 @@ local function update_nauvis_autoplace()
         nauvis_tile_settings[old_name] = nil
       end
     end
-    for name, _tile in pairs(alien_biomes.all_tiles()) do
-      if not nauvis_tile_settings[name] and data.raw.tile[name].autoplace ~= nil then
+    for name in pairs(ab_by_name) do
+      if not nauvis_tile_settings[name] and tiles_enabled(name) then
         nauvis_tile_settings[name] = {}
       end
     end
@@ -479,13 +402,18 @@ local function update_nauvis_autoplace()
   end
   if nauvis_controls then
     -- Add the hot and cold controls to nauvis
-    nauvis_controls["cold"] = {}
-    nauvis_controls["hot"] = {}
+    nauvis_controls["cold"] = nauvis_controls["cold"] or {}
+    nauvis_controls["hot"] = nauvis_controls["hot"] or {}
   end
 end
 update_nauvis_autoplace()
 
-data.raw["utility-constants"].default.entity_renderer_search_box_limits.bottom = 6 -- reduce tall tree pop
+-- Cultivated tiles share terrain layers, but never participate in terrain generation.
+require("prototypes/reforged/meadows")(ab_by_name)
+require("prototypes/reforged/field-guide")(ab_by_name)
+
+local limits = data.raw["utility-constants"].default.entity_renderer_search_box_limits
+limits.bottom = math.max(limits.bottom or 0, 6) -- never shrink a larger tree search margin
 
 --log( serpent.block( data.raw, {comment = false, numformat = '%1.8g' } ) )
 --log( serpent.block( data.raw["tree"], {comment = false, numformat = '%1.8g' } ) )

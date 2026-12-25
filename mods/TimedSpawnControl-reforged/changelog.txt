@@ -1,9 +1,12 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026-11-11
+  Optimizations:
+    - Ignore unrelated GUI clicks before looking up the player and read each button's action tags once.
   Graphics:
     - Uses the user's improved 144x144 thumbnail.png without re-encoding it.
   Bugfixes:
+    - If the proposed position or nearby-enemy warning changes, update the map and require a new confirmation without spending the cooldown.
     - Validate a shifted respawn point before replacing it or consuming the shift cooldown; recheck on confirmation and at respawn.
     - Discard stale death dialogs after a surface is deleted or the personal point changes; cancel dialogs with Escape.
     - Own and repair the mod's buttons instead of relying on foreign GUI elements and tags.

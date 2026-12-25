@@ -1,5 +1,5 @@
 local util = scripts.util
-local config = require("config")
+require("config")
 local protocache = require("scripts.protocache")
 local entity = scripts.helpers
 local _ = scripts.helpers.on
@@ -14,6 +14,7 @@ function entity:isIgnored(player)
 end
 
 function entity:recipe()
+	if not util.isCraftingMachine(self) then return _(nil) end
 	local recipe = self.get_recipe()
 	if not recipe and self.type == "furnace" then
 		local previous = self.previous_recipe -- 2.0: { name = LuaRecipePrototype, quality = ... }

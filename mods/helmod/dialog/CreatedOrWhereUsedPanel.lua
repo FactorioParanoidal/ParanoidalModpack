@@ -148,7 +148,7 @@ function CreatedOrWhereUsedPanel:AddTableRecipes(parent, recipes)
     for _, recipe in pairs(recipes) do
         local color = nil
 
-        local ok , err = pcall(function()
+        pcall(function()
             local recipe_prototype = RecipePrototype(recipe.name)
             local icon_type, icon_name = recipe_prototype:getIcon()
 

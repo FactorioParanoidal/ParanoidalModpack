@@ -5,30 +5,23 @@ if not bobmods.plates then
   bobmods.plates = {}
 end
 
-if bobmods.ores.bauxite.create_autoplace then
-  bobmods.ores.bauxite.create_autoplace()
-  bobmods.ores.gold.create_autoplace()
-  bobmods.ores.lead.create_autoplace()
-  bobmods.ores.quartz.create_autoplace()
-  bobmods.ores.rutile.create_autoplace()
-  bobmods.ores.silver.create_autoplace()
-  bobmods.ores.tin.create_autoplace()
-  bobmods.ores.tungsten.create_autoplace()
-  bobmods.ores.zinc.create_autoplace()
-  if bobmods.ores.settings and bobmods.ores.settings.LeadGivesNickel == false then
-    bobmods.ores.nickel.create_autoplace()
-  end
-  if bobmods.ores.settings and bobmods.ores.settings.GemsFromOtherOres == false then
-    bobmods.ores.gems.create_autoplace()
-  end
-  if settings.startup["bobmods-plates-groundwater"].value == false then
-    bobmods.ores.water.create_autoplace()
-    if not mods["space-age"] then
-      bobmods.ores.lithia_water.create_autoplace()
-    end
-  end
-  bobmods.ores.thorium.create_autoplace()
+local ores = bobmods.ores
+local function enable(key)
+  local ore = ores[key]
+  local resource = ore and data.raw.resource[ore.name]
+  if not (resource and ore.create_autoplace) then return end
+  -- A startup selection may have registered the same Core placement already.
+  -- Do not overwrite that placement (or a patch applied since registration).
+  if not (ore.enabled and resource.autoplace) then ore.create_autoplace() end
 end
+for _, key in ipairs({"bauxite", "gold", "lead", "quartz", "rutile", "silver", "tin", "tungsten", "zinc"}) do enable(key) end
+if ores.settings and ores.settings.LeadGivesNickel == false then enable("nickel") end
+if ores.settings and ores.settings.GemsFromOtherOres == false then enable("gems") end
+if not settings.startup["bobmods-plates-groundwater"].value then
+  enable("water")
+  if not mods["space-age"] then enable("lithia_water") end
+end
+enable("thorium")
 
 require("prototypes.category")
 
@@ -70,7 +63,7 @@ require("prototypes.technology-alien")
 require("prototypes.tips-and-tricks")
 
 if feature_flags["quality"] then
-  table.insert(data.raw["assembling-machine"]["bob-electrolyser"].allowed_effects, "quality")
-  table.insert(data.raw["assembling-machine"]["bob-electric-chemical-furnace"].allowed_effects, "quality")
-  table.insert(data.raw["assembling-machine"]["bob-electric-mixing-furnace"].allowed_effects, "quality")
+  for _, name in ipairs({"bob-electrolyser", "bob-electric-chemical-furnace", "bob-electric-mixing-furnace"}) do
+    bobmods.lib.machine.allow_quality(data.raw["assembling-machine"][name])
+  end
 end

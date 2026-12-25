@@ -1,9 +1,8 @@
 -- optional, only with a mod that brings the freezing mechanic (Space Age).
 --
--- on a cold planet a building has to touch a heat source above 30 degrees, there
--- is no heating radius in the game. so every RITEG gets a hidden heat source of
--- its own size placed under it, and the buildings around the RITEG can draw from
--- that one. suggested by tabr:
+-- A separate heat interface follows each live RITEG. The prototype's heating
+-- radius and the heat buffer's four connection points are distinct mechanisms.
+-- Original suggestion by tabr:
 -- https://mods.factorio.com/mod/RITEG/discussion/6772c389ef4345a5520ca647
 
 local mod_name = "__RITEG__"
@@ -20,7 +19,7 @@ end
 data:extend({
 	{
 		type = "heat-interface",
-		name = "RITEG-heater",
+		name = require('RITEG-model').heater,
 		icon = mod_name .. "/graphics/icons/RITEG-1.png",
 		icon_size = 32,
 		flags = {"placeable-off-grid", "not-on-map", "not-blueprintable", "not-deconstructable",
@@ -29,6 +28,7 @@ data:extend({
 		hidden_in_factoriopedia = true,
 		selectable_in_game = false,
 		gui_mode = "none",
+		heating_radius = 1, -- explicit 2.1 HeatInterfacePrototype default
 		max_health = 1,
 		-- the same footprint as the RITEG, so the buildings next to the RITEG
 		-- touch it, but no collision at all so both stand on the same tiles

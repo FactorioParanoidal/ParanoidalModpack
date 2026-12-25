@@ -3,8 +3,6 @@
 ---@class Settings
 Settings = newclass(Form)
 
-local dropdown = {}
-
 -------------------------------------------------------------------------------
 ---On initialization
 function Settings:onInit()
@@ -15,7 +13,7 @@ end
 ---Get or create about settings panel
 ---@return LuaGuiElement
 function Settings:getAboutSettingsPanel()
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local _, content_panel = self:getPanel()
   if content_panel["about-settings"] ~= nil and content_panel["about-settings"].valid then
     return content_panel["about-settings"]
   end

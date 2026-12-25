@@ -3,7 +3,7 @@
   "version": "1.1.5",
   "date": "2021-07-20",
   "title": "Rocket Explosions",
-  "description": "First rocket launches are totally not safe",
+  "description": "Not every launch succeeds. A failure can damage the silo or set its construction back. The panel next to the silo window shows the estimated chance of success and the factors that affect it. Reliability research, launch experience and silo quality help. Leave space around the silo and keep valuable buildings away. M.I.R.V. silos are unaffected. Risk can be configured.",
   "author": "darkfrei",
   "license": "MIT",
   "dependencies": [

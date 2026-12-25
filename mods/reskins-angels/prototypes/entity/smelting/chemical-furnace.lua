@@ -61,12 +61,12 @@ for name, map in pairs(tier_map) do
 				frame_count = 36,
 				stripes = {
 					{
-						filename = "__angelssmeltinggraphics__/graphics/entity/chemical-furnace/chemical-furnace-base_01.png",
+						filename = "__reskins-angels__/graphics/entity/smelting/chemical-furnace/chemical-furnace-baked_01.png",
 						width_in_frames = 6,
 						height_in_frames = 3,
 					},
 					{
-						filename = "__angelssmeltinggraphics__/graphics/entity/chemical-furnace/chemical-furnace-base_02.png",
+						filename = "__reskins-angels__/graphics/entity/smelting/chemical-furnace/chemical-furnace-baked_02.png",
 						width_in_frames = 6,
 						height_in_frames = 3,
 					},
@@ -75,7 +75,7 @@ for name, map in pairs(tier_map) do
 				shift = util.by_pixel(-1, -11.5),
 				scale = 0.5,
 			},
-			-- Mask
+			-- Shared additive tier color, split across the original two stripes.
 			{
 				priority = "extra-high",
 				width = 332,
@@ -95,29 +95,7 @@ for name, map in pairs(tier_map) do
 				},
 				animation_speed = 0.5,
 				tint = inputs.tint,
-				shift = util.by_pixel(-1, -11.5),
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				priority = "extra-high",
-				width = 332,
-				height = 374,
-				frame_count = 36,
-				stripes = {
-					{
-						filename = "__reskins-angels__/graphics/entity/smelting/chemical-furnace/chemical-furnace-highlights_01.png",
-						width_in_frames = 6,
-						height_in_frames = 3,
-					},
-					{
-						filename = "__reskins-angels__/graphics/entity/smelting/chemical-furnace/chemical-furnace-highlights_02.png",
-						width_in_frames = 6,
-						height_in_frames = 3,
-					},
-				},
-				animation_speed = 0.5,
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 				shift = util.by_pixel(-1, -11.5),
 				scale = 0.5,
 			},

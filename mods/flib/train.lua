@@ -11,13 +11,9 @@ local table = table
 --- @param train LuaTrain
 --- @return LuaEntity? locomotive The primary locomotive entity or `nil` when no locomotive was found
 function flib_train.get_main_locomotive(train)
-  if
-    train.valid
-    and train.locomotives
-    and (#train.locomotives.front_movers > 0 or #train.locomotives.back_movers > 0)
-  then
-    return train.locomotives.front_movers and train.locomotives.front_movers[1] or train.locomotives.back_movers[1]
-  end
+  if not train or not train.valid then return end
+  local locos = train.locomotives
+  return locos.front_movers[1] or locos.back_movers[1]
 end
 
 --- Get the backer_name of the main locomotive in a given train.
@@ -32,27 +28,22 @@ end
 --- @param entity LuaEntity
 --- @return boolean rotated `true` when rotation was successful.
 function flib_train.rotate_carriage(entity)
-  local disconnected_back = entity.disconnect_rolling_stock(defines.rail_direction.back)
-  local disconnected_front = entity.disconnect_rolling_stock(defines.rail_direction.front)
-  entity.rotate({})
-  -- Only reconnect the side that was disconnected
-  local reconnected_front = disconnected_front
-  local reconnected_back = disconnected_back
-  if disconnected_back then
-    reconnected_back = entity.connect_rolling_stock(defines.rail_direction.front)
-  end
-  if disconnected_front then
-    reconnected_front = entity.connect_rolling_stock(defines.rail_direction.back)
-  end
-
-  if disconnected_front and not reconnected_front then
-    return false
-  end
-  if disconnected_back and not reconnected_back then
-    return false
-  end
-  return true
+  if not entity.valid then return false end
+  local back, front = defines.rail_direction.back, defines.rail_direction.front
+  local disconnected_back = entity.disconnect_rolling_stock(back)
+  if not entity.valid then return false end
+  local disconnected_front = entity.disconnect_rolling_stock(front)
+  if not entity.valid then return false end
+  local rotated = entity.rotate({})
+  -- A refused rotation leaves the couplers on their original sides. Always
+  -- try both connections, even if rotation or the first connection failed.
+  if rotated then back, front = front, back end
+  local back_ok = not disconnected_back or (entity.valid and entity.connect_rolling_stock(back))
+  local front_ok = not disconnected_front or (entity.valid and entity.connect_rolling_stock(front))
+  return rotated and back_ok and front_ok
 end
+
+local wagon_codes = { ["cargo-wagon"] = "C", ["fluid-wagon"] = "F", ["artillery-wagon"] = "A" }
 
 --- Create a string representing train composition, and return a count of locomotives and wagons in the train.
 --- - `<L<`, `>L>`: Locomotives
@@ -66,46 +57,23 @@ function flib_train.get_composition_string(train)
   if train and train.valid then
     local carriages = train.carriages
     local string_table = {}
-    local count_wagons, count_loco_front, count_loco_back, i = 0, 0, 0, 0
-    local locos_front = train.locomotives.front_movers
-    for _, carriage in pairs(carriages) do
-      i = i + 1
-      if carriage.type == "locomotive" then
-        local faces_forward = false
-        for _, loco in pairs(locos_front) do
-          if carriage.unit_number == loco.unit_number then
-            faces_forward = true
-            break
-          end
-        end
-        if faces_forward then
-          string_table[i] = "<L<"
-          count_loco_front = count_loco_front + 1
-        else
-          string_table[i] = ">L>"
-          count_loco_back = count_loco_back + 1
-        end
-      elseif carriage.type == "cargo-wagon" then
-        count_wagons = count_wagons + 1
-        string_table[i] = "C"
-      elseif carriage.type == "fluid-wagon" then
-        count_wagons = count_wagons + 1
-        string_table[i] = "F"
-      elseif carriage.type == "artillery-wagon" then
-        count_wagons = count_wagons + 1
-        string_table[i] = "A"
+    local locos, forward = train.locomotives, {}
+    for _, loco in ipairs(locos.front_movers) do forward[loco.unit_number] = true end
+    for i, carriage in ipairs(carriages) do
+      local kind = carriage.type
+      if kind == "locomotive" then
+        string_table[i] = forward[carriage.unit_number] and "<L<" or ">L>"
       else
-        count_wagons = count_wagons + 1
-        string_table[i] = "?"
+        string_table[i] = wagon_codes[kind] or "?"
       end
     end
-    return table.concat(string_table),
-      {
-        total = i,
-        wagons = count_wagons,
-        front_movers = count_loco_front,
-        back_movers = count_loco_back,
-      }
+    local front, back = #locos.front_movers, #locos.back_movers
+    return table.concat(string_table), {
+      total = #carriages,
+      wagons = #carriages - front - back,
+      front_movers = front,
+      back_movers = back,
+    }
   end
 end
 
@@ -114,14 +82,11 @@ end
 --- @param train LuaTrain
 --- @return boolean `true` if the GUI was opened.
 function flib_train.open_gui(player_index, train)
-  if train and train.valid and game.players[player_index] then
-    local loco = flib_train.get_main_locomotive(train)
-    if loco and loco.valid then
-      game.players[player_index].opened = loco
-      return true
-    end
-  end
-  return false
+  local player = game.get_player(player_index)
+  local loco = player and flib_train.get_main_locomotive(train)
+  if not loco or not loco.valid then return false end
+  player.opened = loco
+  return player.opened == loco
 end
 
 return flib_train

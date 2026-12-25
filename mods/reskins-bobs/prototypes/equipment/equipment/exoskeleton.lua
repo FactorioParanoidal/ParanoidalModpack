@@ -50,7 +50,7 @@ for name, map in pairs(exoskeletons) do
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/equipment/exoskeleton-equipment.png",
+				filename = "__reskins-bobs__/graphics/equipment/equipment/exoskeleton/exoskeleton-equipment-baked.png",
 				width = 128,
 				height = 256,
 				priority = "medium",
@@ -60,21 +60,12 @@ for name, map in pairs(exoskeletons) do
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/equipment/equipment/exoskeleton/exoskeleton-equipment-mask.png",
+				blend_mode = "additive",
 				width = 128,
 				height = 256,
 				priority = "medium",
 				flags = { "no-crop" },
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/equipment/equipment/exoskeleton/exoskeleton-equipment-highlights.png",
-				width = 128,
-				height = 256,
-				priority = "medium",
-				flags = { "no-crop" },
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 		},

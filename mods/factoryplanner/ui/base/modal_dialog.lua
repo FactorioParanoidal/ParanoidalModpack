@@ -366,7 +366,7 @@ function modal_dialog.set_searchfield_state(player)
     if not player_table.ui_state.modal_dialog_type then return end
     local modal_data = player_table.ui_state.modal_data  ---@as ModalData
     local searchfield = modal_data.modal_elements.search_textfield
-    if not searchfield then return end
+    if not searchfield or not searchfield.valid then return end
 
     local status = (player_table.translation_tables ~= nil)
     searchfield.enabled = status  -- disables on nil and false
@@ -375,12 +375,14 @@ end
 
 ---@param player LuaPlayer
 function modal_dialog.run_search(player)
+    if not player or not player.valid then return end
     local modal_data = lib.globals.modal_data(player)
-    if not modal_data or not modal_data.modal_elements then return end
+    if not modal_data or not modal_data.modal_elements or not modal_data.search_handler_name then return end
 
     local searchfield = modal_data.modal_elements.search_textfield
+    if not searchfield or not searchfield.valid then return end
     local search_term = helpers.multilingual_to_lower(searchfield.text)
-    local trimmed_search_term = search_term:gsub("^%s*(.-)%s*$", "%1")
+    local trimmed_search_term = search_term:match("^%s*(.-)%s*$")
     GLOBAL_HANDLERS[modal_data.search_handler_name](player, trimmed_search_term)
 end
 

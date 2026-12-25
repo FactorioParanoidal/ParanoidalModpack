@@ -413,15 +413,6 @@ defines.constant.settings_mod = {
     default_value = true,
     order = "d2"
   },
-  --model-filter-beacon
-  model_filter_beacon = {
-    type = "bool-setting",
-    setting_type = "runtime-global",
-    localised_name = {"helmod_map_settings.model-filter-beacon"},
-    localised_description = {"helmod_map_settings.model-filter-beacon-desc"},
-    default_value = true,
-    order = "d3"
-  },
   --model-filter-factory-module
   model_filter_factory_module = {
     type = "bool-setting",

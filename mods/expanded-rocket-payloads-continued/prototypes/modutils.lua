@@ -7,46 +7,28 @@ local modutils = {}
 ---@param space_ingredients RecipeComponent[]?
 ---@return RecipeComponent[]
 function modutils.select(base, nospace_ingredients, space_ingredients)
-    local adds
-    if mods["space-age"] then
-        adds = space_ingredients
-    else
-        adds = nospace_ingredients
+    local additions = nospace_ingredients
+    if mods["space-age"] then additions = space_ingredients end
+    -- Late patches edit both arrays and the individual amounts inside them.
+    -- Prerequisites are plain strings; ingredients, packs and effects own rows.
+    local result = {}
+    local function append(list)
+        for _, entry in ipairs(list or {}) do
+            result[#result + 1] = type(entry) == 'table' and table.deepcopy(entry) or entry
+        end
     end
-    if not adds then return base end
-    if not base then return adds end
-
-    for _, ingredient in pairs(adds) do
-        table.insert(base, ingredient)
-    end
-    return base
+    append(base)
+    append(additions)
+    return result
 end
 
----@param base any[]?
----@param nospace_elements any[]?
----@param space_elements any[]?
----@return any[]
-function modutils.select_any(base, nospace_elements, space_elements)
-    local adds
-    if mods["space-age"] then
-        adds = space_elements
-    else
-        adds = nospace_elements
-    end
-    if not adds then return base end
-    if not base then return adds end
-
-    for _, ingredient in pairs(adds) do
-        table.insert(base, ingredient)
-    end
-    return base
-end
+modutils.select_any = modutils.select
 
 ---@param recipes string[]
 ---@return {type:"unlock-recipe", recipe:string}[]
 function modutils.unlock_recipes(recipes)
     local result = {}
-    for _, recipe in pairs(recipes) do
+    for _, recipe in ipairs(recipes) do
         table.insert(result,
             {
                 type = "unlock-recipe",

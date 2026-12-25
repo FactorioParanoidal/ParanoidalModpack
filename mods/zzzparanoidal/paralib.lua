@@ -82,10 +82,12 @@ function paralib.utils.EnsureRecipePartExists(partName, recipePart)
 		paralib.ProcessError(partName .. ".name not found!")
 		return
 	end
-	if not recipePart.amount then
-		paralib.ProcessError(partName .. ".amount not found!")
-		return
+	if type(recipePart.amount) == "number" then return true end
+	if partName == "result" and recipePart.amount == nil
+		and type(recipePart.amount_min) == "number" and type(recipePart.amount_max) == "number" then
+		return true
 	end
+	paralib.ProcessError(partName .. ".amount not found!")
 end
 
 function paralib.utils.IsTablesEqual(tbl1, tbl2)
@@ -93,36 +95,7 @@ function paralib.utils.IsTablesEqual(tbl1, tbl2)
 		return false
 	end
 
-	-- check that tbl1 ==> tbl2
-	for k, v in pairs(tbl1) do
-		if tbl2[k] == nil or type(v) ~= type(tbl2[k]) then
-			return false
-		end
-		if type(v) == "table" and not paralib.utils.IsTablesEqual(v, tbl2[k]) then
-			return false
-		end
-		if type(v) == "number" or type(v) == "string" or type(v) == "boolean" then
-			if v ~= tbl2[k] then
-				return false
-			end
-		end
-	end
-
-	-- check that tbl2 ==> tbl1
-	for k, v in pairs(tbl2) do
-		if tbl1[k] == nil or type(v) ~= type(tbl1[k]) then
-			return false
-		end
-		if type(v) == "table" and not paralib.utils.IsTablesEqual(v, tbl1[k]) then
-			return false
-		end
-		if type(v) == "number" or type(v) == "string" or type(v) == "boolean" then
-			if v ~= tbl1[k] then
-				return false
-			end
-		end
-	end
-	return true
+	return table.compare(tbl1, tbl2)
 end
 
 ---Check that given table is array
@@ -131,24 +104,20 @@ function paralib.utils.IsArray(tbl)
 	if type(tbl) ~= "table" then
 		return false
 	end
-	if #tbl == 0 then
-		return true
+	local size, count = #tbl, 0
+	for key in pairs(tbl) do
+		if type(key) ~= "number" or key < 1 or key > size or key % 1 ~= 0 then return false end
+		count = count + 1
 	end
-
-	for i = 1, #tbl do
-		if tbl[i] == nil then
-			return false
-		end
-	end
-	return true
+	return count == size
 end
 
 function paralib.EnsureIngredientExists(ingredient)
-	paralib.utils.EnsureRecipePartExists("ingredient", ingredient)
+	return paralib.utils.EnsureRecipePartExists("ingredient", ingredient)
 end
 
 function paralib.EnsureResultExists(result)
-	paralib.utils.EnsureRecipePartExists("result", result)
+	return paralib.utils.EnsureRecipePartExists("result", result)
 end
 
 -- ---------------------------- --
@@ -173,7 +142,7 @@ function paralib.bobmods.lib.tech.remove_prerequisite(techBase, techRequired)
 		return
 	end
 	local prereqExists = false
-	for _, prereq in ipairs(data.raw.technology[techBase].prerequisites) do
+	for _, prereq in ipairs(data.raw.technology[techBase].prerequisites or {}) do
 		if prereq == techRequired then
 			prereqExists = true
 			break
@@ -235,26 +204,33 @@ end
 
 function paralib.bobmods.lib.recipe.set_result(recipe, result)
 	paralib.EnsureExists("recipe", recipe)
-	paralib.EnsureResultExists(result)
-	bobmods.lib.recipe.set_result(recipe, result)
+	if paralib.EnsureResultExists(result) then bobmods.lib.recipe.set_result(recipe, result) end
 end
 
 function paralib.bobmods.lib.recipe.set_results(recipe, results)
 	assert(bobmods.lib.recipe.set_results == nil, "Перепишите меня, чтобы использовать bobmods.lib.recipe.set_results, пожалуйста!")
 	paralib.EnsureExists("recipe", recipe)
-	data.raw.recipe[recipe].results = results
+	local prototype = data.raw.recipe[recipe]
+	if not prototype then return end
+	if not paralib.utils.IsArray(results) then
+		paralib.ProcessError("Expected an array of products")
+		return
+	end
+	for _, result in ipairs(results) do
+		if not paralib.EnsureResultExists(result) then return end
+	end
+	prototype.results = table.deepcopy(results)
 end
 
 function paralib.bobmods.lib.recipe.add_result(recipe, result)
 	paralib.EnsureExists("recipe", recipe)
-	paralib.EnsureResultExists(result)
-	bobmods.lib.recipe.add_result(recipe, result)
+	if paralib.EnsureResultExists(result) then bobmods.lib.recipe.add_result(recipe, result) end
 end
 
 function paralib.bobmods.lib.recipe.remove_result(recipe, result)
 	paralib.EnsureExists("recipe", recipe)
-	paralib.EnsureResultExists(result)
-	bobmods.lib.recipe.remove_result(recipe, result)
+	paralib.EnsureType(result, "string")
+	if type(result) == "string" then bobmods.lib.recipe.remove_result(recipe, result) end
 end
 
 function paralib.bobmods.lib.recipe.clear_ingredients(recipe)
@@ -292,11 +268,12 @@ function paralib.bobmods.lib.recipe.set_ingredients(recipe, ingredients)
 	paralib.EnsureExists("recipe", recipe)
 	if not paralib.utils.IsArray(ingredients) then
 		paralib.ProcessError("Ingredient expected to be array but it is not!")
+		return
 	end
 	for _, ingredient in ipairs(ingredients) do
-		paralib.EnsureIngredientExists(ingredient)
+		if not paralib.EnsureIngredientExists(ingredient) then return end
 	end
-	bobmods.lib.recipe.set_ingredients(recipe, ingredients)
+	return bobmods.lib.recipe.set_ingredients(recipe, ingredients)
 end
 
 function paralib.bobmods.lib.recipe.set_ingredient(recipe, ingredient)

@@ -1,7 +1,7 @@
 local graphics = {}
 function graphics.hand_base_shadow()
   return {
-    filename = "__boblogistics__/graphics/entity/inserter/inserter-hand-base-shadow.png",
+    filename = "__base__/graphics/entity/burner-inserter/burner-inserter-hand-base-shadow.png",
     priority = "extra-high",
     width = 32,
     height = 132,
@@ -10,7 +10,7 @@ function graphics.hand_base_shadow()
 end
 function graphics.hand_closed_shadow()
   return {
-    filename = "__boblogistics__/graphics/entity/inserter/inserter-hand-closed-shadow.png",
+    filename = "__base__/graphics/entity/burner-inserter/burner-inserter-hand-closed-shadow.png",
     priority = "extra-high",
     width = 72,
     height = 164,
@@ -19,7 +19,7 @@ function graphics.hand_closed_shadow()
 end
 function graphics.hand_open_shadow()
   return {
-    filename = "__boblogistics__/graphics/entity/inserter/inserter-hand-open-shadow.png",
+    filename = "__base__/graphics/entity/burner-inserter/burner-inserter-hand-open-shadow.png",
     priority = "extra-high",
     width = 72,
     height = 164,
@@ -30,7 +30,7 @@ end
 graphics.bulk = {}
 function graphics.bulk.hand_closed_shadow()
   return {
-    filename = "__boblogistics__/graphics/entity/inserter/bulk-inserter-hand-closed-shadow.png",
+    filename = "__base__/graphics/entity/bulk-inserter/bulk-inserter-hand-closed-shadow.png",
     priority = "extra-high",
     width = 100,
     height = 164,
@@ -39,7 +39,7 @@ function graphics.bulk.hand_closed_shadow()
 end
 function graphics.bulk.hand_open_shadow()
   return {
-    filename = "__boblogistics__/graphics/entity/inserter/bulk-inserter-hand-open-shadow.png",
+    filename = "__base__/graphics/entity/bulk-inserter/bulk-inserter-hand-open-shadow.png",
     priority = "extra-high",
     width = 130,
     height = 164,

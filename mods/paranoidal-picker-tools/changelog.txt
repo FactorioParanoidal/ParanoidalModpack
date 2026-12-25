@@ -1,24 +1,33 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
   Locale:
-    - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
-    - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
     - Tape-measure coordinates and dimensions use Russian labels. The demolition-filter warning explains the 255-type limit instead of an internal error code.
+    - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
+    - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
     - Russian hardcoded player-facing text: 6 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-11-01
   Bugfixes:
+    - Defer optional destruction of refused floor stacks until the dolly move succeeds. Guard pipe and underground adjustment after script callbacks and do not credit a changed belt segment as a completed reversal.
+    - Follow actual belt and underground connections including short loaders; stop at side feeds, foreign ends and failed rotations. Expose one get_belt_reversed_event notification per completed segment. Player creation no longer rescans existing players.
+    - Cancel stale blueprint counts on cursor changes, player removal and disabling the counter. Share the preview tick handler and stop counting at zero buildable copies.
+    - Cycle planners with Alt+P by default, leaving Alt+Q to the crafting queue toggle.
+    - Cycling planners preserves the cursor item and the last planner if the next tool cannot be issued.
+    - Ghost revival charges only for accepted modules and keeps the remaining addressed requests on the proxy.
     - Quality scrolling follows the quality chain instead of prototype levels, so all five defect tiers are distinct from normal. Both directions wrap safely and stop after one complete pass, including when no matching item is available.
     - Quality scrolling safely ignores an empty cursor or missing main inventory, swaps real stacks without rebuilding them, and rebuilds its derived order lazily after loading instead of relying on old saved ordering.
   Major Features:
     - Paranoidal: new mod paranoidal-picker-tools. Merges kry-picker-extended 1.1.0, yemtositemcount 0.7.2, belt-reverser-space-age 2.0.1, beltbrush2-reforged 0.2.1 and even-pickier-dollies 2.7.5 into one mod. Custom input, setting, shortcut, item, locale and mod-data names are unchanged, so keybindings and per-player settings stay. The remote interface PickerDollies and its dolly_moved_entity_id event are kept for the mods that use them; the picker interface (set_blacklisted_chests, get_blacklisted_chests) is now named paranoidal-picker-tools.
   Changes:
+    - Removed five commented-out setting definitions and an obsolete commented import. No registered setting changed.
     - Belt brush default keys: type cycling ALT + C / ALT + SHIFT + C (was CONTROL + R, shared with Factory Planner, Bob's Inserters, Factorissimo and RuNames), balancer cycling ALT + B / ALT + SHIFT + B (was CONTROL + B, shared with the planner menu). Rebound keys are kept.
     - Handlers are no longer wrapped in pcall: an error stops the game with its traceback instead of being printed to chat with the action left half done.
     - Belt reverser: only belts of the player's force are reversed; the rotations raise on_player_rotated_entity.
     - Dollies: the default blacklist and oblong lists are merged into storage on init instead of replacing names other mods added before.
     - Removed: Polish dollies locale, locale keys of features the mod no longer has (old belt brush and reverser copies, item count setting, screenshot camera, ore eraser, paste modifier, multiple craft), the 2.6.1 dollies migration, LuaLS type files.
   Optimizations:
+    - Removed seven unused internal inventory, planner and placement helpers. Existing buffer corpse prototypes and module delivery remain available.
+    - Use actual insertion results for chest paste feedback instead of counting destination items. Leave rejected source stacks untouched.
     - One engine registration per event for the whole mod: on_player_cursor_stack_changed (chest limit, item count, dollies), on_selected_entity_changed (searchlight, ghost revival, dollies) and on_built_entity each run one handler list.
     - Belt reverser: one entity search per tile instead of three, and the segment walks are loops instead of recursion (long belts no longer build a deep Lua stack).
     - Item count: setting lookups and the ignored item set are no longer rebuilt on each inventory change; no global functions.

@@ -24,19 +24,42 @@ local function constrain(volume, axes, dimensions)
 end
 
 -- list of {category = colour | "volcanic", volume = ...}
-function geology.boxes(spec, axes)
+function geology.boxes(spec, axes, enabled)
   local boxes = {}
   for _, group_name in ipairs({"mineral", "vegetation"}) do
     local group = spec[group_name]
     for colour, axis in pairs(group.axes) do
-      if map.BY_COLOUR[colour] then
+      if map.BY_COLOUR[colour] and (not enabled or enabled[group_name][colour]) then
         local volume = constrain(constrain({}, axes, group.dimensions), axes, axis.dimensions)
+        local variants = enabled and group_name == "mineral" and enabled.mineral[colour]
+        if type(variants) == "table" and not (variants.dirt and variants.sand) then
+          -- The two families have independent switches. Within the mineral
+          -- zone the sand/dirt boundary is the top of the sand volume.
+          local edge = constrain({}, axes, group.variants["sand-1"].dimensions).moisture_max
+          if variants.sand then volume.moisture_max = edge else volume.moisture_min = edge end
+        end
         boxes[#boxes + 1] = {category = colour, group = group_name, volume = volume}
       end
     end
   end
-  boxes[#boxes + 1] = {category = "volcanic", group = "volcanic", volume = constrain({}, axes, spec.volcanic.dimensions)}
-  table.sort(boxes, function(a, b) return a.group .. a.category < b.group .. b.category end)
+  if not enabled or enabled.volcanic then
+    local live = enabled and enabled.volcanic
+    local all = true
+    if type(live) == "table" then
+      for colour in pairs(spec.volcanic.axes) do if not live[colour] then all = false; break end end
+    end
+    if all then
+      boxes[#boxes + 1] = {category = "volcanic", group = "volcanic", volume = constrain({}, axes, spec.volcanic.dimensions)}
+    else
+      for colour, axis in pairs(spec.volcanic.axes) do
+        if live[colour] then
+          local volume = constrain(constrain({}, axes, spec.volcanic.dimensions), axes, axis.dimensions)
+          boxes[#boxes + 1] = {category = "volcanic", group = "volcanic", colour = colour, volume = volume}
+        end
+      end
+    end
+  end
+  table.sort(boxes, function(a, b) return a.group .. a.category .. (a.colour or "") < b.group .. b.category .. (b.colour or "") end)
   return boxes
 end
 
@@ -68,10 +91,10 @@ local function condition(box, e, grass)
 end
 
 -- {[resource] = expression}
-function geology.expressions(spec, axes)
+function geology.expressions(spec, axes, enabled)
   local e, grass = ends(axes), grass_moisture(spec, axes)
   local terms = {}
-  for _, box in ipairs(geology.boxes(spec, axes)) do
+  for _, box in ipairs(geology.boxes(spec, axes, enabled)) do
     local resources = box.category == "volcanic" and map.VOLCANIC or {map.BY_COLOUR[box.category]}
     for _, resource in ipairs(resources) do
       terms[resource] = terms[resource] or {}
@@ -86,10 +109,10 @@ function geology.expressions(spec, axes)
 end
 
 -- category of a climate point (for the test): the colour or "volcanic" of the first matching box
-function geology.classify(spec, axes, temperature, moisture, aux)
+function geology.classify(spec, axes, temperature, moisture, aux, enabled)
   local point = {temperature = temperature, moisture = moisture, aux = aux}
   local grass = grass_moisture(spec, axes)
-  for _, box in ipairs(geology.boxes(spec, axes)) do
+  for _, box in ipairs(geology.boxes(spec, axes, enabled)) do
     local inside = true
     for _, dim in ipairs({"temperature", "moisture", "aux"}) do
       local lo, hi = box.volume[dim .. "_min"], box.volume[dim .. "_max"]
@@ -103,7 +126,9 @@ end
 
 if data and data.extend then
   if settings.startup["alien-biomes-reforged-geology"].value then
-    local expressions = geology.expressions(alien_biomes.spec, alien_biomes.axes)
+    -- Only generated climate families count; artwork and cultivated tiles never enter the weights.
+    local enabled = require("prototypes/reforged/geography").enabled
+    local expressions = geology.expressions(alien_biomes.spec, alien_biomes.axes, enabled)
     local names = {}
     for resource in pairs(expressions) do names[#names + 1] = resource end
     table.sort(names)

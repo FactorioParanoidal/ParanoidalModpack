@@ -487,7 +487,7 @@ data:extend({
   --  bob_personal_laser_defense_equipment(name, sprite, buffer_capacity, energy_consumption, projectile, damage_modifier, cooldown, range)
   bob_personal_laser_defense_equipment({
     name = "bob-personal-laser-defense-equipment-2",
-    sprite = "__bobequipment__/graphics/icons/technology/personal-laser-defense-equipment-2.png",
+    sprite = "__base__/graphics/equipment/personal-laser-defense-equipment.png",
     buffer_capacity = "380kJ",
     energy_consumption = "60kJ",
     beam = "bob-laser-beam-sapphire",

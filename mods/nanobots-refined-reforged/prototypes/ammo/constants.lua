@@ -1,5 +1,6 @@
 local constants = {}
-constants.projectile_animation = {
+function constants.projectile_animation()
+return {
     layers = {
         {
             filename = '__nanobots-refined-reforged__/graphics/entity/nano-projectile.png',
@@ -25,24 +26,27 @@ constants.projectile_animation = {
         }
     }
 }
+end
 
 function constants.cloud_animation(scale)
     scale = scale or .4
+    local pack = mods['zzzparanoidal'] ~= nil
     return {
-        filename = '__nanobots-refined-reforged__/graphics/entity/cloud/cloud-45-frames.png',
-        --flags = {'compressed'},
+        filename = pack and '__zzzparanoidal__/graphics/entity/cloud/cloud-45-frames.png'
+            or '__base__/graphics/entity/smoke/smoke.png',
         priority = 'low',
-        width = 256,
-        height = 256,
-        frame_count = 45,
+        width = pack and 256 or 152,
+        height = pack and 256 or 120,
+        frame_count = pack and 45 or 60,
         animation_speed = 0.5,
-        line_length = 7,
+        line_length = pack and 7 or 5,
         scale = scale,
         shift = {0.0, 0.75}
     }
 end
 
-constants.impact_splat = {
+function constants.impact_splat()
+return {
     type = 'play-sound',
     play_on_target_position = true,
     max_distance = 100,
@@ -57,5 +61,6 @@ constants.impact_splat = {
         aggregation = {max_count = 5, remove = true, count_already_playing = true, priority = "newest"}
     }
 }
+end
 
 return constants

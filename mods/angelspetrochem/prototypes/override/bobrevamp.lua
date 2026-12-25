@@ -5,18 +5,21 @@ if mods["bobrevamp"] and mods["bobplates"] then
   -----------------------------------------------------------------------------
   -- SOLID FUEL ---------------------------------------------------------------
   -----------------------------------------------------------------------------
-  data.raw.recipe["bob-solid-fuel-from-hydrogen"].icon = nil
-  data.raw.recipe["bob-solid-fuel-from-hydrogen"].icons = angelsmods.functions.create_solid_recipe_icon({
-    { "__angelspetrochemgraphics__/graphics/icons/molecules/hydrogen.png", 72 },
-  }, "solid-fuel")
+  local hydrogen = data.raw.recipe["bob-solid-fuel-from-hydrogen"]
+  if hydrogen then
+    hydrogen.icon = nil
+    hydrogen.icons = angelsmods.functions.create_solid_recipe_icon({
+      { "__angelspetrochemgraphics__/graphics/icons/molecules/hydrogen.png", 72 },
+    }, "solid-fuel")
+  end
 
   -----------------------------------------------------------------------------
   -- RTG ----------------------------------------------------------------------
   -----------------------------------------------------------------------------
-  if mods["bobplates"] and settings.startup["bobmods-revamp-rtg"].value then
-    data.raw["item"]["bob-sodium-cobaltate"].icon =
-      "__angelspetrochemgraphics__/graphics/icons/solid-sodium-cobaltate.png"
-    data.raw["item"]["bob-sodium-cobaltate"].icon_size = 32
+  local cobaltate = data.raw.item["bob-sodium-cobaltate"]
+  if settings.startup["bobmods-revamp-rtg"].value and cobaltate and data.raw.recipe["bob-sodium-cobaltate"] then
+    cobaltate.icon, cobaltate.icons, cobaltate.icon_size =
+      "__angelspetrochemgraphics__/graphics/icons/solid-sodium-cobaltate.png", nil, 32
     move_item("bob-sodium-cobaltate", "angels-petrochem-sodium", "b[sodium]-d[solid-sodium-cobaltate]")
 
     OV.patch_recipes({
@@ -41,6 +44,8 @@ if mods["bobrevamp"] and mods["bobplates"] then
         },
       })
     end
-    OV.add_prereq("bob-rtg", "angels-sodium-processing-2")
+    if data.raw.technology["bob-rtg"] and data.raw.technology["angels-sodium-processing-2"] then
+      OV.add_prereq("bob-rtg", "angels-sodium-processing-2")
+    end
   end
 end

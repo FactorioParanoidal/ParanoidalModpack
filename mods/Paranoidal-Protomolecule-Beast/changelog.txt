@@ -1,8 +1,24 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026-11-03
+  Changes:
+    - Removed an unused local interval from the lair armament script. Attack timing is unchanged.
+    - Paranoidal: forward the existing landing, railway, and outbreak notifications to players in fully isolated Blueprint Sandboxes.
+  Graphics:
+    - Paranoidal: Recompress three creep and furnace fire PNGs losslessly.
+  Optimizations:
+    - Stop the outpost drill count at the required size, and test a moving train's station with only as many fixed and walking inserters as are needed to hold it.
+    - Limit wall, ore and guard counts where only a threshold decides the action. Fighting raids still weigh every turret; lair selection, target order and RNG are unchanged.
   Bugfixes:
-    - Space Age: a turret whose head is drawn as eight sectors of a turn (the railgun turret) is not lifted, like any building with a picture the Beast cannot read; before, the whole set was copied as one layer and loading failed with a missing-width error.
+    - Stop a drill attack when a damage callback removes or reassigns its attacker. Do not hit victims moved to another surface or resume orders on a retired unit.
+    - Create walkers before consuming bodies, inserters or walls. Cancel stale gatherings and retry failed awakenings.
+    - Transfer stacks, burner contents, equipment and fluids with captured bodies; return moved stacks on failed removal.
+    - Keep unrelated rolling stock out of the depot, release detached raid cars and stop steering cured trains.
+    - Handle interrupted landings, lost surfaces, invalid rail plans and unsuccessful cloning, arming and rail placement.
+    - Select drawable machine layers and resolve compound variants and aliases before publishing their source mappings.
+    - Return stored carriages with their recorded health, including when returned as items.
+    - Restore shield charge separately from equipment energy when the equipment fits the receiving grid.
+    - No automatic protomolecule landing on No Enemies maps or surfaces. Manual arrivals and existing outbreaks are unchanged.
     - Preserve the original 20-step garden motion and its 38-step breathing cycle when zzzparanoidal packs the Bio Industries tree animation into 16 unique frames. Other source graphics keep their existing breathing rules.
     - Generator creatures read the animation inside each direction of the Factorio 2.1 picture set; passing its wrapper as a sprite caused a missing-width error on startup.
   Major Features:
@@ -63,15 +79,15 @@ Date: 2026-11-03
     - Buildings taken from a force that has gone since (ruins) are given to the player instead of staying the protomolecule's or failing.
     - Inserters that can't form a creature after all let go of what they were lifting instead of losing what was in it.
   Locale:
-    - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
+    - Rewords the introduction and setting help without revealing the sequence of the outbreak or capture rewards. Keeps intervention and toggle warnings.
     - Russian arrival and railway junction notifications use the requested asteroid-impact and unplanned railway recalculation wording. Their triggers are unchanged.
+    - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
     - Russian locale. Mod settings and the unknown technology message in English.
     - Clinical texts for the landing, research stages and the end of the outbreak; new mod title and description; names of the power, artillery and vehicle creatures; the rail junction message; the alert for a train at a raid.
     - Wire resistance, the name the seed's draw goes by in the power network's statistics; the seed and power settings; the mod description mentions the seed. The 'no carriers formed' message is gone.
   Info:
     - AGENT-NOTES.md: how the mod works, its storage, remote interface and build links, and what to change for Factorio 2.1 (every place marked "-- 2.1:" in the code).
   Compatibility:
-    - Paranoidal Space Age branch: no optional dependency on space-age, so with Space Age enabled the mod loads in the same order as without it; paranoidal-space-age-filter hides the expansion from it in any case.
     - Ported to Factorio 2.1: factorio_version 2.1, base >= 2.1.0; underground belts and piping spread through underground_belt_neighbour and fluidbox_neighbours (LuaEntity.neighbours is gone); generator creatures read the 2.1 pictures; a pumpjack creature takes its frame from the always-drawn working visualisation drawn below the animation (MiningDrillPrototype.base_picture is gone).
     - Generators and logistic chests can be lifted on Factorio 2.1 again: a generator creature reads the animation of the 2.1 GeneratorPictures (the north one first), a logistic chest creature the animation of its robot door, as 2.1 logistic containers have neither picture nor animation.
 ---------------------------------------------------------------------------------------------------

@@ -1,233 +1,117 @@
--- Bosses and leviathan for ZombieHordeFaction
--- requires setting updates to not replace vanilla
--- v1.0   08/2024
+-- Optional ZombieHordeFaction integration (requires its vanilla-preserving mode).
+if not mods.ZombieHordeFaction then return end
+require('__mferrari_lib__/proto')
+require('__mferrari_lib__/prototypes/loot')
+local resistances = require('__mferrari_lib__/prototypes/resistances')
+local melee = require('__mferrari_lib__/prototypes/inherited-melee')
+local level_icons = require('__mferrari_lib__/prototypes/level-icon')
+local colors = require('__mferrari_lib__/colors')
+local path = '__ZombieHordeFaction__/graphics/icons/'
+local hp = mf_hp_multiplier or 1
+local damage = mf_boss_dmg_multiplier or mf_dmg_multiplier or 1
+local nests = data.raw['unit-spawner']
 
-if mods["ZombieHordeFaction"] then
-local resistances = require(path.."prototypes/resistances")
-local zgraph = "__ZombieHordeFaction__/graphics/"
-
-
-
--- The mod calling this may have globals
-local boss_hp_multiplier  = mf_hp_multiplier or 1
-local boss_dmg_multiplier = mf_boss_dmg_multiplier or 1
-
-
--- Boss nest
-local boss_scale = 3.4
-local boss_spawner = table.deepcopy(data.raw["unit-spawner"]["biter-zombie-spawner"])
-boss_spawner.name = "boss-zombie-spawner"
-boss_spawner.max_health = 200000
-boss_spawner.order='z-b-s'
-boss_spawner.icons={{icon=boss_spawner.icon, icon_size=64, scale = 1.1},
-					{icon="__base__/graphics/icons/signal/signal_B.png", scale = 0.4, shift={25,25}}}
-boss_spawner.resistances = resistances.boss_fire_only
-boss_spawner.healing_per_tick = 0.02
-boss_spawner.max_count_of_owned_units = 600
-boss_spawner.max_friends_around_to_spawn = 300
-boss_spawner.collision_box = scale_box(boss_spawner.collision_box, boss_scale)
-boss_spawner.selection_box = scale_box(boss_spawner.selection_box, boss_scale)
-boss_spawner.map_generator_bounding_box = scale_box(boss_spawner.map_generator_bounding_box, boss_scale)
-boss_spawner.spawning_radius = 40
-boss_spawner.call_for_help_radius = 250
-boss_spawner.corpse = "boss-zombie-spawner-corpse"
-boss_spawner.dying_explosion = "blood-explosion-huge"
-boss_spawner.loot = get_mf_Loot() 
-boss_spawner.autoplace=nil
-hack_scale(boss_spawner, boss_scale+1.5)
-boss_spawner.result_units = {
-                     	     {"small-spitter-zombie", {{0.0, 0.3}, {0.3, 0.0}}},
-                     	     {"small-biter-zombie", {{0.0, 0.3}, {0.3, 0.0}}},
-						     {"medium-spitter-zombie", {{0.1, 0.0}, {0.3, 0.3}, {0.35, 0.1}, {0.5, 0}}},
-						     {"medium-biter-zombie", {{0.1, 0.0}, {0.3, 0.3}, {0.35, 0.1}, {0.5, 0}}},
-						     {"big-spitter-zombie", {{0.25, 0.0}, {0.5, 0.4}, {0.7, 0}}},
-						     {"big-biter-zombie", {{0.25, 0.0}, {0.5, 0.4}, {0.7, 0}}},
-						     {"behemoth-spitter-zombie", {{0.45, 0.0}, {0.5, 0.3}, {0.8, 0}}},
-						     {"behemoth-biter-zombie", {{0.45, 0.0}, {0.5, 0.3}, {0.8, 0}}},
-						     {"abomination-spitter-zombie", {{0.5, 0.0}, {0.6, 0.05}, {0.9, 0}}},
-						     {"abomination-biter-zombie", {{0.5, 0.0}, {0.6, 0.05}, {0.9, 0}}},
-							 {"maf-boss-zombie-2", {{0.6, 0.0}, {0.7, 0.03}}},
-							 {"maf-boss-zombie-4", {{0.7, 0.0}, {0.8, 0.03}}},
-							 {"maf-boss-zombie-6", {{0.8, 0.0}, {0.9, 0.03}}},
-							 {"maf-boss-zombie-8", {{0.9, 0.0}, {0.95, 0.03}}},
-							 {"maf-boss-zombie-10", {{0.95, 0.0}, {1, 0.03}}}
-							 }
-
-							 
-local spawner_corpse = table.deepcopy(data.raw["corpse"]["zombie-spawner-corpse"]) 	
-	if spawner_corpse then 						 
-	spawner_corpse.name = "boss-zombie-spawner-corpse"					 
-	hack_scale(spawner_corpse, boss_scale+1.5)
-	data:extend({boss_spawner, spawner_corpse})
-	end
-
-
--- BOSSES UNIT
-local function make_biter_area_damage(damage,radius)
-return  {
-					type = "area",
-					radius = radius,
-					force = "enemy",
-					ignore_collision_condition = true,
-					action_delivery =
-					{
-					  type = "instant",
-					  target_effects =
-					  {
-						{
-						  type = "damage",
-						  damage = {amount = damage, type = "physical"}
-						},
-						{
-						type = "create-particle",
-						repeat_count = 5,
-						particle_name = "explosion-remnants-particle",
-						initial_height = 0.5,
-						speed_from_center = 0.08,
-						speed_from_center_deviation = 0.15,
-						initial_vertical_speed = 0.08,
-						initial_vertical_speed_deviation = 0.15,
-						offset_deviation = {{-0.2, -0.2}, {0.2, 0.2}}
-						},
-					  }
-					}
-                   }
+local function tint_mask(animation, color)
+  local mask = animation and animation.layers and animation.layers[2]
+  if mask then mask.tint = table.deepcopy(color) end
 end
 
-
-local function get_z_resist(k)
-	local base_resist = 20+k*2
-	local resistances =  
-    {
-      {
-        type = "physical",
-        decrease = k,
-        percent = base_resist,
-      },
-      {
-        type = "explosion",
-        decrease = k,
-        percent = base_resist,
-      },
-      {
-        type = "laser",
-        percent = base_resist + 50,
-      },
-      {
-        type = "impact",
-        percent = base_resist,
-      },
-
-      {
-        type = "fire",
-        percent = -50-k,
-      },
-      {
-        type = "electric",
-        percent = base_resist + 50,
-      },
-      {
-        type = "poison",
-        percent = 100,
-      },
-      {
-        type = "acid",
-        percent = 100,
-      },
-    }
-	return resistances
-	end
-
-	local function make_zombie_boss(k)
-		local scale = 1.2 + k/5
-		local zombie = table.deepcopy(data.raw.unit["behemoth-biter-zombie"])
-		hack_scale(zombie, scale)
-		zombie.name="maf-boss-zombie-"..k
-		zombie.icons={{icon=zgraph.."icons/zombie-behemoth.png", icon_size=64, tint={r=0.1,g=0.9,b=0.9}, scale = 1.1},
-						{icon="__base__/graphics/icons/signal/signal_B.png", icon_size=64, scale = 0.4, shift={25,25}}}
-		zombie.order='b-a-k'..k				
-		zombie.localised_name =  {"",{"entity-name.maf-boss-zombie"}," ",tostring(k)}
-		zombie.max_health = 100000 * k * boss_hp_multiplier
-		zombie.vision_distance = 50
-		zombie.call_for_help_radius = 100+k*6
-		zombie.resistances = get_z_resist(k)
-		zombie.absorptions_to_join_attack = { pollution = 100 }
-		zombie.ai_settings = {destroy_when_commands_fail = false}
-		zombie.attack_parameters.range = 2+k/3
-		zombie.attack_parameters.ammo_type.action.action_delivery.target_effects.damage.amount = (300+k*50 * boss_dmg_multiplier)
-		table.insert (zombie.attack_parameters.ammo_type, make_biter_area_damage((100+k*30)* boss_dmg_multiplier,(k+2)/2)     )
-		zombie.attack_parameters.animation.layers[2].tint=colors.cyan
-		zombie.run_animation.layers[2].tint=colors.cyan
-		zombie.loot = get_mf_Loot()
-		
-		local corpse = table.deepcopy(data.raw.corpse[zombie.corpse])
-		corpse.name=zombie.name .. "-corpse"
-		corpse.localised_name =  {"",zombie.localised_name," corpse"}
-		hack_scale(corpse, scale)
-
-		zombie.corpse=corpse.name
-		data:extend({zombie,corpse})
-		end
-
-
-for k=1, 10 do make_zombie_boss(k) end
-
-
-
---leviathan/abomination
-	local scale=1.1
-	local zombie = table.deepcopy(data.raw.unit["behemoth-biter-zombie"])
-	hack_scale(zombie, scale)
-	zombie.name="abomination-biter-zombie"
-	zombie.order='b-a-e'	
-	zombie.icons={{icon=zgraph.."icons/zombie-medium.png", icon_size=64, tint={r=0.9,g=0.2,b=0.9}, scale = 1.1}}
-	zombie.max_health = 80000 
-	zombie.vision_distance = 50
-	zombie.call_for_help_radius = 100	
-	zombie.resistances = get_z_resist(1)
-	zombie.absorptions_to_join_attack = { pollution = 100 }
-	zombie.attack_parameters.range = 2
-	zombie.attack_parameters.ammo_type.action.action_delivery.target_effects.damage.amount = 100 * boss_dmg_multiplier
-	table.insert (zombie.attack_parameters.ammo_type, make_biter_area_damage(100*boss_dmg_multiplier,2) )
-		zombie.attack_parameters.animation.layers[2].tint=colors.purple
-		zombie.run_animation.layers[2].tint=colors.purple
-	local corpse = table.deepcopy(data.raw.corpse[zombie.corpse])
-	corpse.name=zombie.name .. "-corpse"
-	corpse.localised_name =  {"","entity-name.abomination-biter-zombie", " corpse"}
-	hack_scale(corpse, scale)
-	zombie.corpse=corpse.name
-	data:extend({zombie,corpse})
-	
-	data.raw["unit-spawner"]["biter-zombie-spawner"].result_units[5] = {"abomination-biter-zombie", {{0.95, 0.0}, {1.0, 0.035}}}
-
-
-
---leviathan/abomination
-	local zombie = table.deepcopy(data.raw.unit["behemoth-spitter-zombie"])
-	hack_scale(zombie, scale)
-	zombie.name="abomination-spitter-zombie"
-	zombie.order='b-b-e'	
-	zombie.icons={{icon=zgraph.."icons/zombie-medium.png", icon_size=64, tint={r=0.9,g=0.2,b=0.9}, scale = 1.1}}
-	zombie.max_health = 60000 
-	zombie.vision_distance = 50
-	zombie.call_for_help_radius = 100	
-	zombie.resistances = get_z_resist(1)
-	zombie.absorptions_to_join_attack = { pollution = 100 }
-	zombie.attack_parameters.range = 22
-	zombie.attack_parameters.min_attack_distance =11
-	zombie.attack_parameters.damage_modifier = 90 * boss_dmg_multiplier
-    zombie.attack_parameters.ooldown=100
-	zombie.attack_parameters.cooldown_deviation = 0.15
-		zombie.attack_parameters.animation.layers[2].tint=colors.purple
-		zombie.run_animation.layers[2].tint=colors.purple
-	local corpse = table.deepcopy(data.raw.corpse[zombie.corpse])
-	corpse.name=zombie.name .. "-corpse"
-	corpse.localised_name =  {"","entity-name.abomination-spitter-zombie", " corpse"}
-	hack_scale(corpse, scale)
-	zombie.corpse=corpse.name
-	data:extend({zombie,corpse})
-	
-	data.raw["unit-spawner"]["spitter-zombie-spawner"].result_units[5] = {"abomination-spitter-zombie", {{0.95, 0.0}, {1.0, 0.035}}}
-
-
+local function make_zombie(kind, level)
+  local source = data.raw.unit['behemoth-' .. kind .. '-zombie']
+  if not source then return end
+  local unit = table.deepcopy(source)
+  local scale = level and 1.2 + level/5 or 1.1
+  hack_scale(unit, scale)
+  local attack = unit.attack_parameters
+  unit.vision_distance = 50
+  unit.resistances = melee.resistances(level or 1, true)
+  unit.absorptions_to_join_attack = {pollution = 100}
+  local color = level and colors.cyan or colors.purple
+  tint_mask(attack.animation, color)
+  tint_mask(unit.run_animation, color)
+  if level then
+    unit.name, unit.order = 'maf-boss-zombie-' .. level, 'b-a-k' .. level
+    unit.icons = {{icon = path .. 'zombie-behemoth.png', icon_size = 64, tint = {r=0.1,g=0.9,b=0.9}, scale = 1.1}}
+    level_icons(unit, level, 'signal_B')
+    unit.localised_name = {'', {'entity-name.maf-boss-zombie'}, ' ', tostring(level)}
+    unit.max_health = 100000 * level * hp
+    unit.call_for_help_radius = 100 + level*6
+    unit.ai_settings = {destroy_when_commands_fail = false}
+    attack.range = 2 + level/3
+    melee.upgrade(attack, {physical = 300 + level*50*damage}, (100 + level*30)*damage, (level+2)/2)
+    unit.loot = get_mf_Loot()
+  else
+    unit.name = 'abomination-' .. kind .. '-zombie'
+    unit.localised_name = {'entity-name.' .. unit.name}
+    unit.icons = {{icon = path .. 'zombie-medium.png', icon_size = 64, tint = {r=0.9,g=0.2,b=0.9}, scale = 1.1}}
+    unit.call_for_help_radius = 100
+    if kind == 'biter' then
+      unit.order, unit.max_health, attack.range = 'b-a-e', 80000, 2
+      melee.upgrade(attack, {physical = 100*damage}, 100*damage, 2)
+    else
+      unit.order, unit.max_health = 'b-b-e', 60000
+      attack.range, attack.min_attack_distance = 22, 11
+      attack.damage_modifier = 90 * damage
+      attack.cooldown, attack.cooldown_deviation = 100, 0.15
+    end
+  end
+  melee.register(unit, scale, {'entity-name.mf-fake-human-corpse', table.deepcopy(unit.localised_name)})
+  return unit.name
 end
+
+local function add_abomination(kind)
+  local name = make_zombie(kind)
+  local nest = nests[kind .. '-zombie-spawner']
+  if not (name and nest) then return end
+  local entries = nest.result_units
+  -- Other integrations may already own the fifth entry.
+  for _, entry in ipairs(entries) do
+    if (entry.unit or entry[1]) == name then return end
+  end
+  entries[#entries+1] = {name, {{0.95, 0}, {1, 0.035}}}
+end
+
+local function make_nest()
+  local original = nests['biter-zombie-spawner']
+  if not original then return end
+  local nest = table.deepcopy(original)
+  nest.name, nest.order = 'boss-zombie-spawner', 'z-b-s'
+  nest.localised_name = {'entity-name.' .. nest.name}
+  nest.max_health, nest.healing_per_tick = 200000, 0.02
+  if not nest.icons then nest.icons = {{icon = nest.icon, icon_size = nest.icon_size or 64, scale = 1.1}} end
+  level_icons(nest, nil, 'signal_B')
+  nest.resistances = table.deepcopy(resistances.boss_fire_only)
+  nest.max_count_of_owned_units, nest.max_friends_around_to_spawn = 600, 300
+  for _, field in ipairs({'collision_box', 'selection_box', 'map_generator_bounding_box'}) do
+    if nest[field] then nest[field] = scale_box(nest[field], 3.4) end
+  end
+  nest.spawning_radius, nest.call_for_help_radius = 40, 250
+  nest.dying_explosion, nest.loot, nest.autoplace = 'blood-explosion-huge', get_mf_Loot(), nil
+  hack_scale(nest, 4.9)
+  local entries = {}
+  local function add(name, points)
+    if data.raw.unit[name] then entries[#entries+1] = {name, table.deepcopy(points)} end
+  end
+  local function pair(size, points)
+    add(size .. '-spitter-zombie', points)
+    add(size .. '-biter-zombie', points)
+  end
+  pair('small', {{0, 0.3}, {0.3, 0}})
+  pair('medium', {{0.1, 0}, {0.3, 0.3}, {0.35, 0.1}, {0.5, 0}})
+  pair('big', {{0.25, 0}, {0.5, 0.4}, {0.7, 0}})
+  pair('behemoth', {{0.45, 0}, {0.5, 0.3}, {0.8, 0}})
+  pair('abomination', {{0.5, 0}, {0.6, 0.05}, {0.9, 0}})
+  local thresholds = {0.6, 0.7, 0.8, 0.9, 0.95, 1}
+  for i = 1, #thresholds-1 do
+    add('maf-boss-zombie-' .. (2*i), {{thresholds[i], 0}, {thresholds[i+1], 0.03}})
+  end
+  if #entries == 0 then return end
+  nest.result_units = entries
+  if data.raw.corpse['zombie-spawner-corpse'] then nest.corpse = 'zombie-spawner-corpse' end
+  melee.register(nest, 4.9, {'entity-name.boss-zombie-spawner-corpse'})
+end
+
+for level = 1, 10 do make_zombie('biter', level) end
+add_abomination('biter')
+add_abomination('spitter')
+make_nest()

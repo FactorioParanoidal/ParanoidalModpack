@@ -175,6 +175,16 @@ local env = {
 	setting = setting,
 }
 
+-- Angel's optional Bob variants retain their unprefixed 1.x entity IDs.
+-- Use the declared pairs, not a prefix rule for unrelated resources.
+local bob_cores = {}
+if mods["angelsinfiniteores"] and mods["bobores"] then
+	for _, suffix in ipairs({"bauxite-ore", "cobalt-ore", "gem-ore", "gold-ore", "lead-ore", "nickel-ore",
+		"quartz", "rutile-ore", "silver-ore", "thorium-ore", "tin-ore", "zinc-ore"}) do
+		bob_cores["bob-" .. suffix] = "infinite-" .. suffix
+	end
+end
+
 local function collision_size(resource)
 	local box = resource.collision_box
 	if not box then return 1 end
@@ -265,7 +275,7 @@ local function build_enemies(planet_name, e, P, f)
 	-- a base along a field, a bigger guard base by a rich field (vein or infinite core)
 	local along = e.along_resource_probability and fmt("(%s < %s)", f.r_along, num(e.along_resource_probability)) or "0"
 	local guard_chance = setting("rso-guard-chance")
-	expression(P("e_guard"), guard_chance > 0 and fmt("(1 - %s) * max(%s, %s >= %s) * (%s >= %s) * (%s < %s)", f.liq,
+	expression(P("e_guard"), guard_chance > 0 and fmt("(%s) * (1 - %s) * max(%s, %s >= %s) * (%s >= %s) * (%s < %s)", EON, f.liq,
 		f.veinon, f.coretiles, num(C.infinite_core_tiles), f.d, num(C.guard_min_distance), f.r_guard, num(guard_chance)) or "0")
 	expression(P("e_fn"), fmt("%s * if(%s, %s, 1)", P("e_n"), P("e_guard"), num(C.guard_size_mult)))
 	expression(P("e_fr"), radius(P("e_fn")))
@@ -364,7 +374,7 @@ local function build_planet(planet_name, config, ignored)
 	-- per-resource values (index order)
 	local V = {a = {}, liq = {}, smin = {}, sspan = {}, smean = {}, R = {}, Rspan = {}, minA = {}, multiC = {},
 		partner = {}, infC = {}, infMin = {}, infR = {}, spacing = {}, geo = {}, geoname = {}, dw = {}}
-	local radius_sum, ore_count = 0, 0
+	local radius_sum, ore_count, cores = 0, 0, {}
 	for k, name in ipairs(list) do
 		local cfg = config[name]
 		local control = cfg.autoplace_name or name
@@ -423,8 +433,10 @@ local function build_planet(planet_name, config, ignored)
 		end
 		-- infinite variant in the core
 		local infinite = "infinite-" .. name
-		local inf = not liquid and env.has(infinite) and data.raw.resource[infinite]
+		if bob_cores[name] and not env.has(infinite) and not index[name:sub(5)] then infinite = bob_cores[name] end
+		local inf = not liquid and not ignored[infinite] and env.has(infinite) and data.raw.resource[infinite]
 		if inf then
+			cores[name] = infinite
 			-- core radius in field radii; RSO: metaball force above the threshold
 			V.infC[k] = fmt("(%s * %s * %s)", num(C.infinite_core * math.sqrt(1 - threshold)), slider(infinite, "size"), enabled(infinite))
 			V.infMin[k] = inf.minimum or 1
@@ -452,12 +464,15 @@ local function build_planet(planet_name, config, ignored)
 		band = fmt("abs(%%s - %s) < 1.3 * %s", ring, G) -- holds the sites of the ring point cells
 		for k, name in ipairs(list) do
 			local angle = fmt("(2 * pi * (map_seed_normalized + %s))", num((k - 1) / n))
-			expression(P("ring" .. k), fmt("floor((%s + %s * cos(%s)) / %s) * 4096 + floor((%s + %s * sin(%s)) / %s)",
-				start_x, ring, angle, G, start_y, ring, angle, G))
-			ring_terms[#ring_terms + 1] = fmt("%d * %s * (%s == %s)", k, enabled(config[name].autoplace_name or name),
-				P("key"), P("ring" .. k))
-			ring_cell_terms[#ring_cell_terms + 1] = fmt("%d * %s * (ci * 4096 + cj == %s)", k,
-				enabled(config[name].autoplace_name or name), P("ring" .. k))
+			local ri, rj = P("ring_i" .. k), P("ring_j" .. k)
+			expression(ri, fmt("floor((%s + %s * cos(%s)) / %s)", start_x, ring, angle, G))
+			expression(rj, fmt("floor((%s + %s * sin(%s)) / %s)", start_y, ring, angle, G))
+			expression(P("ring" .. k), fmt("%s * 4096 + %s", ri, rj)) -- compatibility, never used for identity
+			local function forced(ci, cj)
+				return fmt("%d * %s * (%s == %s) * (%s == %s)", k, enabled(config[name].autoplace_name or name), ci, ri, cj, rj)
+			end
+			ring_terms[#ring_terms + 1] = forced(P("ci"), P("cj"))
+			ring_cell_terms[#ring_cell_terms + 1] = forced("ci", "cj")
 		end
 	end
 
@@ -836,6 +851,8 @@ local function build_planet(planet_name, config, ignored)
 		veinon = P("veinon"), coretiles = P("coretiles"), d = P("d"), dx = P("dx"), dy = P("dy"),
 		r_along = P("r18"), r_guard = P("r19"), rad = P("rad"), gang = fmt("(%s + pi)", lobe_angle)}) or {}
 
+	if not enemy then expression(P("e_guard"), "0") end -- also queried by the control stage
+
 	-- starting fields: around every start, on an arc away from the starting lake
 	local starting = {}
 	local ore_in_start, oil_in_start = setting("rso-ore-in-start-area"), setting("rso-oil-in-start-area")
@@ -932,13 +949,15 @@ local function build_planet(planet_name, config, ignored)
 			end
 			expression(P("iprob" .. k), iprob)
 			expression(P("irich" .. k), irich)
-			names["infinite-" .. name] = {P("iprob" .. k), P("irich" .. k)}
+			names[cores[name]] = {P("iprob" .. k), P("irich" .. k)}
 		end
 	end
 
 	local enemy_names = {}
 	for _, e in ipairs(enemies) do enemy_names[#enemy_names + 1] = e.name end
-	return names, enemies, {prefix = p, region = REGION, resources = list, enemies = enemy_names, forms = forms}
+	local managed = {}
+	for name in pairs(names) do managed[name] = true end
+	return names, enemies, {prefix = p, region = REGION, resources = list, managed = managed, cores = cores, enemies = enemy_names, forms = forms}
 end
 
 -- autoplace of an enemy prototype placed by RSO: before trees and rocks ("a[tree]", "a[doodad]")
@@ -955,13 +974,13 @@ local function enemy_autoplace(prototype, probability)
 end
 
 -- applies everything; called from data-final-fixes.lua after the vanilla autoplace is switched off
-return function(ignored_resources, ignored_planets)
+return function(ignored_resources, ignored_planets, preserve_resource)
 	local config = loadConfig(env)
 	local planets, free = {}, nil
 	local planet_names = {}
 	for name in pairs(config) do planet_names[#planet_names + 1] = name end
 	table.sort(planet_names)
-	local managed = {}
+	local managed, described_cores = {}, {}
 	for _, planet_name in ipairs(planet_names) do
 		local planet = data.raw.planet[planet_name]
 		if planet and not ignored_planets[planet_name] then
@@ -975,9 +994,17 @@ return function(ignored_resources, ignored_planets)
 				if planet_name == "nauvis" then
 					for resource, pair in pairs(names) do
 						local autoplace = data.raw.resource[resource].autoplace
+						preserve_resource(resource, autoplace)
 						autoplace.probability_expression = pair[1]
 						autoplace.richness_expression = pair[2]
 						autoplace.local_expressions, autoplace.local_functions = nil, nil
+						-- A planet override wins over the entity prototype. Drop only
+						-- the two overrides already superseded by this generator.
+						local overrides = mgs.property_expression_names
+						if overrides then
+							overrides["entity:" .. resource .. ":probability"] = nil
+							overrides["entity:" .. resource .. ":richness"] = nil
+						end
 					end
 					for _, e in ipairs(enemies) do enemy_autoplace(data.raw[e.type][e.name], e.probability) end
 					free = info.prefix .. "free"
@@ -995,7 +1022,16 @@ return function(ignored_resources, ignored_planets)
 					end
 					overrides.rso_free = info.prefix .. "free"
 				end
-				for resource in pairs(names) do managed[resource] = true end
+				for resource in pairs(names) do
+					managed[resource] = true
+					local control = data.raw["autoplace-control"][resource]
+					if resource:sub(1, 9) == "infinite-" and control and not described_cores[resource] then
+						local note = {"autoplace-control-description.rso-infinite-core"}
+						local original = control.localised_description or {"autoplace-control-description." .. resource}
+						control.localised_description = {"?", {"", original, "\n\n", note}, note}
+						described_cores[resource] = true
+					end
+				end
 				for _, e in ipairs(enemies) do managed[e.name] = true end
 			end
 		end
@@ -1023,5 +1059,5 @@ return function(ignored_resources, ignored_planets)
 	expression("rso_free_decor", "1 - max(" .. concat(around, ", ") .. ")")
 	for _, prototype in ipairs(relocate.prototypes()) do define(prototype) end
 	data:extend(defs)
-	data:extend({{type = "mod-data", name = "rso-reforged", data = {planets = planets}}})
+	data:extend({{type = "mod-data", name = "rso-reforged", data = {planets = planets, ignored = ignored_resources}}})
 end

@@ -1,13 +1,19 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.5.10
+  Bugfixes:
+    - Remove duplicate width declarations from legend buttons, keeping their effective width of 38.
+    - Turning off steam colours no longer skips radar, roboport and enemy colouring. Use one palette per belt family, including Bob's current tier names and nuclear splitters and tunnels.
+    - Retire old legend elements owned by this mod at configuration changes. Do not rebuild a disabled legend on research.
   Locale:
     - Rechart reports and legend sprite paths are logged and shown in chat only with paranoidal-debug-chat enabled. Rechart reports are Russian; map and legend behaviour are unchanged.
     - Russian hardcoded player-facing text: 19 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 23/6/2026
   Changes:
     - fix map colors not updating on addition to saves without this mod
+  Bugfixes:
+    - Close responds only to the actual Enhanced Map Colors legend button.
+    - Recharts for numeric upgrades, not downgrades or equal versions; first installation is unchanged.
   Compatibility:
-    - Paranoidal Space Age branch: no optional dependency on space-age, so with Space Age enabled the mod loads in the same order as without it; paranoidal-space-age-filter hides the expansion from it in any case.
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
 ---------------------------------------------------------------------------------------------------
 Version: 1.5.9
@@ -156,22 +162,22 @@ Date:
     - GUI update.
     - Update to factorio version 0.14.x with new colors
 ---------------------------------------------------------------------------------------------------
-Version: 1.3
+Version: 1.3.0
 Date: 
   Changes:
     - Update for factorio version 0.13.x
 ---------------------------------------------------------------------------------------------------
-Version: 1.2
+Version: 1.2.0
 Date: 
   Minor Features:
     - 5dim and DyTech belts are now colored.
 ---------------------------------------------------------------------------------------------------
-Version: 1.1
+Version: 1.1.0
 Date: 
   Minor Features:
     - Bobsmods support
 ---------------------------------------------------------------------------------------------------
-Version: 1.0
+Version: 1.0.0
 Date: 
   Features:
     - Base release

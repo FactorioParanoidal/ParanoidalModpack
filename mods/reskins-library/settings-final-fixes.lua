@@ -1,23 +1,10 @@
 -- Copyright (c) 2024 Kirazy
--- Part of Artisanal Reskins: Library
---
--- See LICENSE.md in the project directory for license information.
+-- Part of Artisanal Reskins: Library. See LICENSE.md for license information.
 
-local valid_prefix = {
-	"reskins%-lib",
-	"reskins%-bobs",
-	"reskins%-angels",
-	"reskins%-compatibility",
-}
-
--- Iterate through the boolean settings table and grab all the reskins settings and set the description
-for _, setting in pairs(data.raw["bool-setting"]) do
-	for _, prefix in pairs(valid_prefix) do
-		if string.find(setting.name, prefix) then
-			setting.localised_description = reskins.lib.concatenate_setting_description(setting)
-			goto continue
-		end
+-- Do not append our defaults to unrelated settings that merely mention a suite mod.
+local scopes = { lib = true, bobs = true, angels = true, compatibility = true }
+for name, setting in pairs(data.raw["bool-setting"]) do
+	if scopes[name:match("^reskins%-([^-]+)%-")] then
+		setting.localised_description = reskins.lib.concatenate_setting_description(setting)
 	end
-
-	::continue::
 end

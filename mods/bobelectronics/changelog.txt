@@ -2,10 +2,18 @@
 Version: 2.1.1
 Date: 06. 06. 2026
   Changes:
+    - Remove migrations for saves from before the Factorio 2.1 port.
     - Paranoidal: the wood stack-size override moved to paranoidal-stack-sizes; item weight is unchanged.
     - Updated Korean locale #524
   Bugfixes:
+    - Assign electronics categories after machine providers have loaded. Refresh reverse recipes with Recycler, independently of quality modules.
+    - Select one silicon source for the three chip grades. Keep the AAI circuit substrate, charge solder once and transfer existing circuit effects without re-creating them.
+    - Handle AAI's optional circuit separately. Keep the original board when tablets are unavailable and move existing circuit unlocks only to a usable destination.
+    - Offer the tin solder alloy on Electronics when the lead route or its research is absent. Keep the normal Plates silver route on Lead processing.
+    - Reuse the Base 2.1 splitter tutorial with Bob electronics research and current GUI selectors.
     - Fixed Basic electronic components using Carbon (with Space Age, without Bob's MCI mod) #597
+  Graphics:
+    - Paranoidal: Reuse the four identical item PNGs for electronics technology icons. Keep the existing item paths and icon sizes.
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
     - Paranoidal port to Factorio 2.1: recipes use categories (RecipePrototype::category and additional_categories were merged into categories; the first entry keeps the meaning of the former main category, a changed main category keeps the other entries).

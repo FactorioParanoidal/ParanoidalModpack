@@ -50,7 +50,7 @@ end
 
 -- Generate water and air pump working visualisation tables
 local recipe_tint_mask = {
-	["water"] = generate_recipe_mask("water", "tint-mask"),
+	["water"] = generate_recipe_mask("water", "tint-attenuation-baked"),
 	["air"] = generate_recipe_mask("air", "tint-mask"),
 }
 
@@ -59,7 +59,8 @@ local recipe_ligtening_mask = {
 	["air"] = generate_recipe_mask("air", "lightening-mask"),
 }
 
-local recipe_tint_highlights = generate_recipe_mask("water", "tint-highlights", "additive")
+-- Preserve the intervening lightening overlay; its attenuation of recipe color is already baked.
+local recipe_color = generate_recipe_mask("water", "tint-color-baked", "additive")
 
 -- Reskin entities, create and assign extra details
 for name, map in pairs(tier_map) do
@@ -84,7 +85,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/plates/" .. map.pump_type .. "-pump/" .. map.pump_type .. "-pump-base.png",
+				filename = "__reskins-bobs__/graphics/entity/plates/" .. map.pump_type .. "-pump/" .. map.pump_type .. "-pump-base-baked.png",
 				width = 148,
 				height = 186,
 				frame_count = 4,
@@ -97,6 +98,7 @@ for name, map in pairs(tier_map) do
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/plates/" .. map.pump_type .. "-pump/" .. map.pump_type .. "-pump-mask.png",
+				blend_mode = "additive",
 				width = 148,
 				height = 186,
 				frame_count = 4,
@@ -105,19 +107,6 @@ for name, map in pairs(tier_map) do
 				animation_speed = 0.5,
 				shift = util.by_pixel(0, -9.5),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/plates/" .. map.pump_type .. "-pump/" .. map.pump_type .. "-pump-highlights.png",
-				width = 148,
-				height = 186,
-				frame_count = 4,
-				line_length = 4,
-				frame_sequence = { 1, 2, 3, 4, 3, 2, 1 },
-				animation_speed = 0.5,
-				shift = util.by_pixel(0, -9.5),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 			-- Shadow
@@ -214,19 +203,19 @@ for name, map in pairs(tier_map) do
 		table.insert(entity.graphics_set.working_visualisations, {
 			apply_recipe_tint = "primary",
 			always_draw = true,
-			north_animation = recipe_tint_highlights.north,
-			east_animation = recipe_tint_highlights.east,
-			south_animation = recipe_tint_highlights.south,
-			west_animation = recipe_tint_highlights.west,
+			north_animation = recipe_color.north,
+			east_animation = recipe_color.east,
+			south_animation = recipe_color.south,
+			west_animation = recipe_color.west,
 		})
 
 		table.insert(entity.graphics_set_flipped.working_visualisations, {
 			apply_recipe_tint = "primary",
 			always_draw = true,
-			north_animation = recipe_tint_highlights.south,
-			east_animation = recipe_tint_highlights.west,
-			south_animation = recipe_tint_highlights.north,
-			west_animation = recipe_tint_highlights.east,
+			north_animation = recipe_color.south,
+			east_animation = recipe_color.west,
+			south_animation = recipe_color.north,
+			west_animation = recipe_color.east,
 		})
 	end
 

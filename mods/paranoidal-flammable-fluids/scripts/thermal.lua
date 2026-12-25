@@ -74,17 +74,23 @@ local function clear_fire(entity)
   }) do fire.destroy() end
 end
 
-local function sample(rec, tick)
-  local entity = rec.entity
-  local elapsed = math.max(0, tick - rec.last)
+local function sample(rec, entity, tick)
+  local last = rec.last
   rec.last = tick
   local fluid = hot_contents(entity)
   local before = rec.exposure
+  -- A fully cold pipe still advances its sample timestamp, but has nothing to cool or clear.
+  if not fluid and before == 0 and rec.hot == nil and rec.warned == nil then return end
+  local elapsed = math.max(0, tick - last)
   if not fluid then
+    if rec.hot and before > 0 then clear_fire(entity) end
     rec.hot = nil
     rec.exposure = math.max(0, before - elapsed / C.PIPE_COOL_TIME)
-    if before > 0 then clear_fire(entity) end
-    if rec.exposure == 0 then rec.warned = nil end
+    if rec.exposure == 0 then
+      rec.warned = nil
+      local exposed = storage.thermal.exposed
+      if exposed then exposed[rec.id] = nil end
+    end
     return
   end
   -- Bound only first detection; sustained backlog must not discard heating time forever.
@@ -92,6 +98,10 @@ local function sample(rec, tick)
   rec.hot = true
   emit(entity, elapsed)
   rec.exposure = math.min(1, before + elapsed / duration(fluid))
+  if before == 0 and rec.exposure > 0 then
+    local exposed = storage.thermal.exposed
+    if exposed then exposed[rec.id] = rec end
+  end
   if not rec.warned then
     rec.warned = true
     FO.alerts.pipe(entity, fluid)
@@ -118,18 +128,24 @@ function M.update(event)
   if not storage.thermal or storage.thermal.schema ~= REGISTRY_SCHEMA then M.sync() end
   local s = storage.thermal
   local list = s.list
-  local count = math.min(#list, C.PIPE_CHECK_BUDGET, math.max(1, math.ceil(#list * FO.safety.STEP / C.PIPE_CHECK_PERIOD)))
+  local length = #list
+  if length == 0 then return end
+  local count = math.min(length, C.PIPE_CHECK_BUDGET, math.max(1, math.ceil(length * FO.safety.STEP / C.PIPE_CHECK_PERIOD)))
   for _ = 1, count do
-    if #list == 0 then break end
-    if s.cursor > #list then s.cursor = 1 end
+    -- Sampling can cause synchronous damage and death; read the current registry length each turn.
+    length = #list
+    if length == 0 then break end
+    if s.cursor > length then s.cursor = 1 end
     local rec = list[s.cursor]
-    if rec.entity.valid then
-      sample(rec, event.tick)
+    local entity = rec.entity
+    if entity.valid and MATERIALS[entity.name] then
+      sample(rec, entity, event.tick)
       s.cursor = s.cursor + 1
     else
+      if s.exposed then s.exposed[rec.id] = nil end
       s.by_id[rec.id] = nil
-      list[s.cursor] = list[#list]
-      list[#list] = nil
+      list[s.cursor] = list[length]
+      list[length] = nil
     end
   end
 end
@@ -138,7 +154,7 @@ end
 -- Debit only this pipe's own share, never the entire connected fluid segment.
 function M.on_died(entity)
   if not MATERIALS[entity.name] then return end
-  local fluid = hot_contents(entity)
+  local fluid, index = hot_contents(entity)
   if not fluid then return end
   local s = storage.thermal
   local rec = s and s.by_id[entity.unit_number]
@@ -146,27 +162,24 @@ function M.on_died(entity)
     emit(entity, math.max(0, game.tick - rec.last))
     rec.last = game.tick -- sample-triggered death has zero remainder; never pay that interval twice
   end
-  local content = FO.fluids.measure(entity)
-  local amount = entity.extract_fluid { name = fluid.name, amount = math.min(fluid.amount, entity.get_fluid_capacity(1)) }
-  if content then
-    local fraction = math.min(1, amount / fluid.amount)
-    content.energy = content.energy * fraction
-    content.amount = content.amount * fraction
-    content.toxic = content.toxic * fraction
-    if fraction == 0 then content.volatile = false end
-  end
+  local amount = entity.extract_fluid {
+    name = fluid.name, temperature = fluid.temperature,
+    amount = math.min(fluid.amount, entity.get_fluid_capacity(index)),
+  }
+  -- get_fluid returned a value, not a live box. Only the extracted share feeds the blast.
+  fluid.amount = amount
   if amount >= C.PIPE_MIN_AMOUNT then
     FO.sched.schedule(1, { kind = "hot-spill", surface = entity.surface, position = entity.position,
       temperature = fluid.temperature, amount = amount })
   end
-  return content
+  return FO.fluids.measure(entity, index, fluid), true
 end
 
 FO.sched.register("hot-spill", function(task)
   local surface, pos = task.surface, task.position
   if not surface.valid then return end
   -- Small local heat pulse, no oil explosion, fuel charge or pipe fuse for a metal melt.
-  local scale = math.min(1, task.amount / 100) * math.min(2, (task.temperature - 200) / 800)
+  local scale = math.min(1, task.amount / 100) * math.min(2, (task.temperature - C.PIPE_SAFE_TEMPERATURE) / 800)
   FO.core.guarded(FO.fx.damage_area, surface, pos, 2, 20 * scale, "neutral", "flo-thermal")
   if not FO.protection.covers(surface, pos) then
     surface.create_entity { name = "flo-hot-spill", position = pos, force = "neutral" }
@@ -187,14 +200,18 @@ end
 function M.extinguish_area(surface_index, position, radius)
   local s = storage.thermal
   if not s then return 0 end
+  -- Build only on first area use, including saves made before this index existed.
+  if not s.exposed then
+    s.exposed = {}
+    for _, rec in ipairs(s.list) do
+      if rec.exposure > 0 then s.exposed[rec.id] = rec end
+    end
+  end
   local count = 0
-  for _, rec in ipairs(s.list) do
+  for _, rec in pairs(s.exposed) do
     local entity = rec.entity
-    if entity.valid and entity.surface_index == surface_index then
-      local p = entity.position
-      local dx, dy = p.x - position.x, p.y - position.y
-      local reach = radius + entity.get_radius()
-      if dx * dx + dy * dy <= reach * reach and M.extinguish(entity) then count = count + 1 end
+    if FO.fx.in_reach(entity, surface_index, position, radius) and M.extinguish(entity) then
+      count = count + 1
     end
   end
   return count

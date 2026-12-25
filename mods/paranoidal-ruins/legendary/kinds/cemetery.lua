@@ -5,14 +5,16 @@
 local C = require("legendary.config")
 local loot = require("legendary.loot")
 
-local KIND = { name = "cemetery", tier = "citadel", size = 128, weight = 1, relic = "pd-relic-funeral-bell" }
+local KIND = { name = "cemetery", tier = "citadel", size = 128, weight = 1, relic = "pd-relic-funeral-bell",
+  requires_enemy_bases = true, fauna_free_guardian = "bm_fake_human_melee_8" }
 
 local WRATH_MAX = 20
 local DEAD = { "bm_fake_human_melee_3", "bm_fake_human_melee_4", "bm_fake_human_pistol_gunner_3" }
 
 function KIND.layout(plan, site)
   local rng, d = plan.rng, site.data
-  plan:fill(function() return rng.pick({ "grass-3", "grass-4", "dirt-4", "grass-3" }) end, -64, -64, 63, 63)
+  local soil = { "grass-3", "grass-4", "dirt-4", "grass-3" }
+  plan:fill(function() return rng.pick(soil) end, -64, -64, 63, 63)
   plan:wall_ring(-62, -62, 61, 61, { { -1, 61 }, { 0, 61 }, { 1, 61 } })
   plan:fill("stone-path", -2, -60, 1, 60)
   plan:fill("stone-path", -60, -2, 59, 1)
@@ -31,8 +33,10 @@ function KIND.layout(plan, site)
         local r = rng.next()
         local fate = r < 0.4 and "treasure" or (r < 0.6 and "empty" or "dead")
         plan:fill("dirt-6", gx - 1, gy + 1, gx + 1, gy + 3)
-        plan:lever("grave-" .. #d.graves + 1, gx, gy)
-        d.graves[#d.graves + 1] = { x = gx, y = gy, fate = fate }
+        local index = #d.graves + 1
+        if plan:lever("grave-" .. index, gx, gy) then
+          d.graves[index] = { x = gx, y = gy, fate = fate }
+        end
       end
     end
   end
@@ -61,18 +65,20 @@ end
 local function wake_founder(site, K, player)
   local d = site.data
   if d.founder then return end
-  d.founder = true
-  local boss = K.spawn(site, "bm_fake_human_melee_8", K.abs(site, 0, -2), C.boss_tier(8))
+  local boss = K.spawn(site, KIND.fauna_free_guardian, K.abs(site, 0, -2), C.boss_tier(8))
     or K.spawn(site, "behemoth-biter", K.abs(site, 0, -2), C.boss_tier(1))
-  if boss then
-    site.lists = site.lists or {}
-    site.lists.guardian = site.lists.guardian or {}
-    table.insert(site.lists.guardian, boss)
-    K.watch(site, boss, "founder")
-    rendering.draw_text({ text = { "pd-legendary-cemetery.founder" }, surface = site.surface, target = { entity = boss, offset = { 0, -2.5 } },
-      color = { 0.6, 0.7, 1 }, scale = 1.5, alignment = "center" })
-    if player and player.character then K.attack(boss, player.character) end
+  if not boss then
+    K.relever(site, "founder", -1, -4)
+    return
   end
+  d.founder = true
+  site.lists = site.lists or {}
+  site.lists.guardian = site.lists.guardian or {}
+  table.insert(site.lists.guardian, boss)
+  K.watch(site, boss, "founder")
+  rendering.draw_text({ text = { "pd-legendary-cemetery.founder" }, surface = site.surface, target = { entity = boss, offset = { 0, -2.5 } },
+    color = { 0.6, 0.7, 1 }, scale = 1.5, alignment = "center" })
+  if player and player.character then K.attack(boss, player.character) end
   rise(site, K, K.abs(site, 0, 0), 8, player and player.character, 5)
   K.say(site, { "pd-legendary-cemetery.founder-wakes" })
 end
@@ -92,13 +98,16 @@ function KIND.lever(site, key, player, entity, K)
   if g.fate == "treasure" then
     local surface = K.surface(site)
     local chest = surface.create_entity({ name = "crash-site-chest-1", position = { pos.x, pos.y + 2 }, force = "neutral" })
-    if chest then
-      local pool = loot.pools.citadel
-      for _ = 1, 2 do
-        local e = pool[math.random(#pool)]
-        if prototypes.item[e[1]] then
-          chest.insert({ name = e[1], count = math.random(e[2], e[3]), quality = C.tier(loot.roll_tier(7, 10)) })
-        end
+    if not chest then
+      g.dug, d.wrath = nil, d.wrath - 1
+      K.relever(site, key, g.x + 0.5, g.y + 0.5)
+      return
+    end
+    local pool = loot.pools.citadel
+    for _ = 1, 2 do
+      local e = pool[math.random(#pool)]
+      if prototypes.item[e[1]] then
+        loot.deliver(chest, e[1], math.random(e[2], e[3]), C.tier(loot.roll_tier(7, 10)))
       end
     end
     K.float(site, pos, { "pd-legendary-cemetery.treasure" }, { 1, 0.85, 0.3 })
@@ -114,7 +123,8 @@ function KIND.lever(site, key, player, entity, K)
     d.swarm = true
     K.say(site, { "pd-legendary-cemetery.swarm" })
     K.feat(site, "cemetery-gravedigger", player)
-    rise(site, K, player and player.position or pos, 16, player and player.character, 6)
+    local origin = player and player.physical_surface_index == site.surface and player.physical_position or pos
+    rise(site, K, origin, 16, player and player.character, 6)
     for n, grave in ipairs(d.graves) do
       local lever = K.get(site, "grave-" .. n)
       if lever then lever.minable_flag = false end

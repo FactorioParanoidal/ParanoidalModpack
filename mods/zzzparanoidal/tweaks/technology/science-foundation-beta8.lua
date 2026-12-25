@@ -1,6 +1,8 @@
 -- Базовые связи науки по финальному normal-дампу Beta 8.
 -- После OV.execute. Эффекты 2.0 сохраняем, кроме переноса открытия спутника.
 -- Цемент III–IV переносится вместе с фиолетовой наукой, иначе возникает цикл.
+-- In Industries tech mode keep its science tree and the silo unlock for the launch trigger.
+if mods["angelsindustries"] and angelsmods.industries.tech then return end
 local prerequisites = {
 	["stone-wall"] = {},
 	["military-science-pack"] = { "military-2", "stone-wall", "gun-turret" },
@@ -25,16 +27,7 @@ if mods["qol_research"] then
 	end
 end
 
-local function finite(name)
-	local technology = data.raw.technology[name]
-	if technology and technology.max_level ~= "infinite" then return technology end
-end
-
-for name, list in pairs(prerequisites) do
-	local technology = finite(name)
-	if technology then technology.prerequisites = list end
-end
-
+local research = require("tweaks.technology.finite-research")
 local units = {
 	["stone-wall"] = { count = 10, time = 10, ingredients = { { "automation-science-pack", 1 } } },
 	["angels-stone-smelting-3"] = {
@@ -53,26 +46,21 @@ local units = {
 		},
 	},
 }
-for name, unit in pairs(units) do
-	local technology = finite(name)
-	if technology then
-		technology.research_trigger = nil
-		technology.unit = unit
+-- Переход цемент III → IV → фиолетовая наука неделим: не оставлять у
+-- цемента прежнее требование фиолетовой науки при изменении обратного ребра.
+local cement = {"angels-stone-smelting-3", "angels-stone-smelting-4", "production-science-pack"}
+for _, name in ipairs(cement) do
+	local technology = data.raw.technology[name]
+	if not technology or technology.max_level == "infinite" or not research.available(name, prerequisites[name], units[name]) then
+		for _, id in ipairs(cement) do prerequisites[id], units[id] = nil, nil end
+		break
 	end
 end
+local installed = research.batch(prerequisites, units)
 
 -- В Beta 8 исследование космической науки открывало спутник, а не наоборот.
-local space = finite("space-science-pack")
-local silo = finite("rocket-silo")
-if space and silo and data.raw.recipe["satellite"] then
-	for index = #(silo.effects or {}), 1, -1 do
-		local effect = silo.effects[index]
-		if effect.type == "unlock-recipe" and effect.recipe == "satellite" then table.remove(silo.effects, index) end
-	end
-	space.effects = space.effects or {}
-	local found = false
-	for _, effect in ipairs(space.effects) do
-		if effect.type == "unlock-recipe" and effect.recipe == "satellite" then found = true end
-	end
-	if not found then table.insert(space.effects, { type = "unlock-recipe", recipe = "satellite" }) end
+-- Если не получилось установить цену вместо триггера, оставляем запуск доступным.
+local space, silo = installed["space-science-pack"], data.raw.technology["rocket-silo"]
+if space and silo and silo.max_level ~= "infinite" and data.raw.recipe["satellite"] then
+	require("tweaks.technology.unlock-batch").move("satellite", silo.name, space.name)
 end

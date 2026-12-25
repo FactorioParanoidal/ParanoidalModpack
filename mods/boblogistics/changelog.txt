@@ -1,18 +1,34 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.1
 Date: 01. 06. 2026
+  Bugfixes:
+    - Preserve quality and adjusted positions on legacy long-inserter replacement. Leave a loaded hand in place, guard research and force changes and limit standalone GUI handlers to the mod's own controls.
+    - Keep existing item fields and train resistances, isolate electric drain settings and respect the non-adjustable inserter marker.
+  Optimizations:
+    - Reuse the earlier Plates technology reset and collect the explicit reverse-recipe tiers in a single batch.
+    - Refresh the standalone inserter panel for connected force members on research changes and reconcile offline players when they join.
+    - Filter long inserter replacements when Bob's Adjustable Inserters handles positioning, recheck validity after position changes and clear deleted player preferences.
   Graphics:
+    - Removed 35 unused inserter, chest, roboport, GUI and technology images. Retained the active bulk inserter layers and all robot variants.
+    - Removed the unused stone and nitinol pipe graphics, old stone pipe names and unused pipe sheets. Kept the restored ceramic pipes.
+    - Paranoidal: Retire eleven superseded robot textures and recompress eight retained PNGs losslessly.
+    - Paranoidal: Use the Core empty image for transparent roboport sprite slots.
+    - Paranoidal: Bake the robot-frame icon highlights while retaining tier colors.
     - Paranoidal: removed seven unreferenced PNG masks from graphics/entity/transport-belt/masks; belt prototypes and settings-dependent graphics are unchanged.
     - Paranoidal: replaced 20 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
     - Paranoidal build: removed four duplicate ceramic pipe images already redirected to canonical files by zzzparanoidal's final graphics pass. Prototype and runtime code are unchanged; settings-dependent original graphics remain available in the modpack.
   Changes:
+    - Removed a repeated cobalt prerequisite request for Bob's Robots 1. Research requirements are unchanged.
+    - Для совпадающих теней манипуляторов и робопорта использованы штатные спрайты; размеры и смещения не изменены.
+    - Remove migrations for saves from before the Factorio 2.1 port.
     - Paranoidal: train and roboport stack-size overrides moved to paranoidal-stack-sizes; the train startup setting, weights and other item properties are unchanged.
     - Updated Korean locale #524
   Bugfixes:
-    - Paranoidal port to Factorio 2.1 (Space Age only): belts, undergrounds, splitters and the basic loader no longer use the recipe category "pressing", which 2.1 removed; like the base 2.1 belts they keep their category and add "metallurgy" (express ones get "crafting", as without Space Age). Loading with Space Age no longer fails.
+    - Link construction robots III to IV and IV to V. Apply AAI belt replacements only with the basic tier. Keep optional recycling recipes and Space Age unlock transfers separate from Quality settings.
+    - Build the three AAI belt upgrades directly with the available metal. Transfer the existing belt effect without dropping its visibility or description.
+    - Keep the current Base request indices, quickbar and recipe selectors in the logistics, pipette and bulk crafting tutorials.
     - Fixed crash when Space Age mod is enabled and Bob's MCI mod is not enabled #593
   Compatibility:
-    - Paranoidal Space Age branch: no optional dependency on space-age, so with Space Age enabled the mod loads in the same order as without it; paranoidal-space-age-filter hides the expansion from it in any case.
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
     - Paranoidal port to Factorio 2.1: assembler pipe pictures are taken from __base__/prototypes/entity/assembler-pictures.lua (2.1 removed the global assembler2pipepictures/assembler3pipepictures and assemblerpipes.lua).
     - Paranoidal port to Factorio 2.1: logistic chest door animation, sound, opened duration and landing offset moved into robot_door (2.1 LogisticContainerPrototype).

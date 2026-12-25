@@ -1,5 +1,6 @@
 -- Shared runtime helpers of legendary ruins: positions, players, effects, entities, messages.
 local C = require("legendary.config")
+local enemy_mode = require("scripts.enemy-mode")
 
 local K = {}
 
@@ -24,11 +25,6 @@ function K.inside(site, pos, margin)
   return math.abs(pos.x - site.x) <= site.half + margin and math.abs(pos.y - site.y) <= site.half + margin
 end
 
----Relative point inside an inclusive tile rectangle {x1, y1, x2, y2} (relative coordinates).
-function K.in_rect(rx, ry, r)
-  return rx >= r[1] and ry >= r[2] and rx < r[3] + 1 and ry < r[4] + 1
-end
-
 function K.dist(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
 
 ---Only the names that exist as entity prototypes (search filters reject unknown names).
@@ -47,13 +43,13 @@ function K.players(site, margin)
   local out = {}
   for _, player in pairs(game.connected_players) do
     local char = player.character
-    if char and char.valid and player.surface_index == site.surface then
+    if char and char.valid and char.surface_index == site.surface then
       local pos = char.position
       if K.inside(site, pos, margin or C.AWAKE_MARGIN) then
         local rx, ry = pos.x - site.x, pos.y - site.y
         out[#out + 1] = {
           player = player, char = char, pos = pos, rx = rx, ry = ry,
-          inside = K.inside(site, pos, 0), vehicle = player.vehicle,
+          inside = K.inside(site, pos, 0), vehicle = player.physical_vehicle,
         }
       end
     end
@@ -67,7 +63,9 @@ end
 
 function K.float(site, pos, text, color)
   for _, p in ipairs(K.players(site, C.AWAKE_MARGIN)) do
-    p.player.create_local_flying_text({ text = text, position = pos, color = color, time_to_live = 120 })
+    if p.player.surface_index == site.surface then
+      p.player.create_local_flying_text({ text = text, position = pos, color = color, time_to_live = 120 })
+    end
   end
 end
 
@@ -187,23 +185,23 @@ function K.arc(site, pos, r, start, angle, color, ttl)
   })
 end
 
----Cone (sector) as a triangle-strip polygon in map coordinates; angle 0 = east, y grows south.
-function K.cone_vertices(pos, r, a, half, steps)
-  steps = steps or 4
+---Local triangle strip facing east. The render object supplies the translation
+---and rotation, so sweeping beams do not need new vertices every update.
+function K.cone_vertices(r, half)
   local v = {}
-  for i = 0, steps do
-    local t = a - half + 2 * half * i / steps
-    if i > 0 then v[#v + 1] = { x = pos.x, y = pos.y } end
-    v[#v + 1] = { x = pos.x + math.cos(t) * r, y = pos.y + math.sin(t) * r }
+  for i = 0, 4 do
+    local t = half * (i / 2 - 1)
+    if i > 0 then v[#v + 1] = { x = 0, y = 0 } end
+    v[#v + 1] = { x = math.cos(t) * r, y = math.sin(t) * r }
   end
   return v
 end
 
 function K.cone(site, pos, r, a, half, color)
-  return rendering.draw_polygon({
-    surface = site.surface, vertices = K.cone_vertices(pos, r, a, half), color = color or { 1, 1, 0.55, 0.2 },
-    draw_on_ground = true,
-  })
+  return keep(site, rendering.draw_polygon({
+    surface = site.surface, target = pos, vertices = K.cone_vertices(r, half), orientation = a / (2 * math.pi),
+    color = color or { 1, 1, 0.55, 0.2 }, draw_on_ground = true,
+  }), true)
 end
 
 function K.light(site, pos, scale, color, persistent)
@@ -240,7 +238,8 @@ end
 
 ---Creates an entity from a plan entry (relative position) and records keys. Returns the entity.
 function K.create(site, surface, entry)
-  if not prototypes.entity[entry.name] then return nil end
+  local prototype = prototypes.entity[entry.name]
+  if not prototype or (enemy_mode.is_fauna(prototype) and not enemy_mode.enabled(surface)) then return nil end
   local quality = entry.quality
   if quality and not prototypes.quality[quality] then quality = nil end
   local params = {
@@ -252,7 +251,7 @@ function K.create(site, surface, entry)
   if entry.recipe then params.recipe = entry.recipe end
   if entry.amount then params.amount = entry.amount end
   local entity = surface.create_entity(params)
-  if not entity then return nil end
+  if not (entity and entity.valid) then return nil end
   K.flags(entity, entry)
   if entry.items then
     for name, count in pairs(entry.items) do
@@ -296,23 +295,31 @@ end
 function K.relever(site, key, rx, ry, delay)
   local L = storage.legend
   L.respawns = L.respawns or {}
-  L.respawns[#L.respawns + 1] = { site = site.id, key = key, x = rx, y = ry, at = game.tick + (delay or 1) }
+  local at = game.tick + (delay or 1)
+  L.respawns[#L.respawns + 1] = { site = site.id, key = key, x = rx, y = ry, at = at }
+  if #L.respawns == 1 or (L.next_respawn and at < L.next_respawn) then L.next_respawn = at end
 end
 
 function K.process_relevers(L, tick)
   local list = L.respawns
-  if not list or #list == 0 then return end
+  if not list or #list == 0 or (L.next_respawn and tick < L.next_respawn) then return end
+  local earliest
   for i = #list, 1, -1 do
     local r = list[i]
     if tick >= r.at then
-      table.remove(list, i)
       local site = L.sites[r.site]
+      local retry = false
       if site and site.state == "dormant" and not K.get(site, r.key) then
         local at = site.lever_pos and site.lever_pos[r.key]
-        K.place(site, "pd-legend-lever", at and at[1] or r.x, at and at[2] or r.y, { force = "neutral", key = r.key, invincible = true })
+        -- A failed recreation must not permanently lock a repeatable puzzle.
+        retry = not K.place(site, "pd-legend-lever", at and at[1] or r.x, at and at[2] or r.y,
+          { force = "neutral", key = r.key, invincible = true })
       end
+      if retry then r.at = tick + 60 else table.remove(list, i) end
     end
+    if r.at > tick and (not earliest or r.at < earliest) then earliest = r.at end
   end
+  L.next_respawn = earliest
 end
 
 function K.get(site, key)
@@ -325,21 +332,27 @@ end
 function K.list(site, key)
   local list = site.lists and site.lists[key]
   if not list then return {} end
-  local out = {}
-  for _, e in ipairs(list) do if e.valid then out[#out + 1] = e end end
-  site.lists[key] = out
-  return out
+  local n = 0
+  for i, e in ipairs(list) do
+    if e.valid then
+      n = n + 1
+      if n ~= i then list[n] = e end
+    end
+  end
+  for i = #list, n + 1, -1 do list[i] = nil end
+  return list
 end
 
 function K.destroy_list(site, key)
-  for _, e in ipairs(K.list(site, key)) do e.destroy() end
+  for _, e in ipairs(K.list(site, key)) do if e.valid then e.destroy() end end
   if site.lists then site.lists[key] = nil end
 end
 
 ---Guardian unit; quality raises its health (+30% per quality level).
 function K.spawn(site, name, pos, quality, force)
   local surface = K.surface(site)
-  if not (surface and prototypes.entity[name]) then return nil end
+  local prototype = prototypes.entity[name]
+  if not (surface and prototype) or (enemy_mode.is_fauna(prototype) and not enemy_mode.enabled(surface)) then return nil end
   local at = surface.find_non_colliding_position(name, pos, 6, 0.5) or pos
   if quality and not prototypes.quality[quality] then quality = nil end
   return surface.create_entity({ name = name, position = at, force = force or C.FORCE, quality = quality })
@@ -352,6 +365,7 @@ function K.command(unit, command)
 end
 
 function K.attack(unit, target, distraction)
+  if not (target and target.valid and unit and unit.valid and target.surface_index == unit.surface_index) then return end
   K.command(unit, { type = defines.command.attack, target = target, distraction = distraction or defines.distraction.by_enemy })
 end
 

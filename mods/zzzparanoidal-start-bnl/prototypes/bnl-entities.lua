@@ -15,14 +15,16 @@ local art = {
     armory = {picture = {370, 374, 0.2, -15.0}, shadow = {398, 402, 18.8, -19.0}, ground = {438, 458, -1.8, -20.0}},
     hydroponics = {picture = {396, 322, 0.0, -12.6}, shadow = {474, 290, 10.5, 12.4}, ground = {490, 290, 0.0, 19.9}},
     engineering = {picture = {346, 330, 0.2, -13.2}, shadow = {426, 352, 10.2, -6.7}},
-    pod = {picture = {200, 152, 0.2, -5.8}, shadow = {212, 128, 34.2, 1.2}},
+    -- The stock pod shadow has a tighter canvas; compensate by one pixel at scale 0.5.
+    pod = {picture = {200, 152, 0.2, -5.8}, shadow = {196, 114, 34.2, 0.2,
+        filename = "__base__/graphics/entity/crash-site-spaceship/spaceship-wreck-medium-2-shadow.png"}},
     safe = {picture = {184, 144, 0.2, -5.5}, shadow = {294, 164, 2.8, -3.5}},
 }
 
 local function sprite(key, kind)
     local a = art[key][kind]
     return {
-        filename = gfx .. key .. "-" .. kind .. ".png",
+        filename = a.filename or gfx .. key .. "-" .. kind .. ".png",
         priority = "very-low",
         width = a[1],
         height = a[2],
@@ -43,7 +45,9 @@ end
 local function flags()
     return {"placeable-neutral", "player-creation", "not-rotatable", "placeable-off-grid", "not-blueprintable"}
 end
-local map_color = {r = 0.95, g = 0.6, b = 0.1, a = 1}
+local function map_color()
+    return {r = 0.95, g = 0.6, b = 0.1, a = 1}
+end
 
 local function salvage(list)
     local results = {}
@@ -65,7 +69,7 @@ local function compartment(key, w, h, extra)
         icon_size = 64,
         flags = flags(),
         hidden = true,
-        map_color = map_color,
+        map_color = map_color(),
         max_health = 4000,
         alert_when_damaged = false,
         allow_copy_paste = false,
@@ -123,7 +127,7 @@ entities[#entities + 1] = {
     icon_size = 64,
     flags = flags(),
     hidden = true,
-    map_color = map_color,
+    map_color = map_color(),
     max_health = 6000,
     alert_when_damaged = false,
     allow_copy_paste = false,
@@ -166,8 +170,8 @@ if ship then
     old.minable = {mining_time = 16, results = salvage({{"steel-plate", 20, 40}, {"iron-plate", 40, 80}, {"pipe", 10, 30}})}
     old.dying_explosion = "big-explosion"
     old.map_color = {r = 0.45, g = 0.55, b = 0.35, a = 1}
-    for _, layer in ipairs(old.picture.layers or {}) do
-        if not layer.draw_as_shadow then
+    for _, layer in ipairs(old.picture and old.picture.layers or {}) do
+        if not layer.draw_as_shadow and layer.filename == "__base__/graphics/entity/crash-site-spaceship/spaceship.png" then
             if mods["mferrari_lib"] then
                 layer.filename = "__mferrari_lib__/graphics/entity/spaceship-infection.png"
                 layer.tint = nil
@@ -180,10 +184,23 @@ if ship then
 end
 
 -- Distress beacon: a radar in BnL orange that only transmits.
-local radar = data.raw.radar.radar
+-- With the baked Reskins radar the old hull tint and its neutral light are already combined.
+local function set_distress_hull(layers, baked, tint)
+    local layer, mask = layers and layers[1], layers and layers[2]
+    if not layer then return end
+    local reskinned = layer.filename == "__base__/graphics/entity/radar/radar.png"
+        and mask and mask.filename == "__reskins-bobs__/graphics/entity/warfare/radar/radar-mask.png"
+    if reskinned or layer.filename == "__reskins-bobs__/graphics/entity/warfare/radar/bnl-distress-beacon-baked.png" then
+        layer.filename, layer.tint = baked, nil
+    else
+        layer.tint = tint
+    end
+end
+local radar = data.raw.radar and data.raw.radar.radar
 if radar then
     local beacon = table.deepcopy(radar)
     beacon.name = "bnl-distress-beacon"
+    beacon.localised_name, beacon.localised_description = nil, nil
     beacon.icon = icons .. "distress-beacon.png"
     beacon.icon_size = 64
     beacon.icons = nil
@@ -195,7 +212,7 @@ if radar then
     beacon.fast_replaceable_group = nil
     beacon.placeable_by = nil
     local layers = beacon.pictures and beacon.pictures.layers
-    if layers and layers[1] then layers[1].tint = {r = 1, g = 0.7, b = 0.4, a = 1} end
+    set_distress_hull(layers, "__reskins-bobs__/graphics/entity/warfare/radar/bnl-distress-beacon-baked.png", {r = 1, g = 0.7, b = 0.4, a = 1})
     entities[#entities + 1] = beacon
 
     -- After the SOS (scripts/distress.lua) the beacon only listens: an ordinary radar in paler
@@ -208,7 +225,7 @@ if radar then
     receiver.placeable_by = {item = "bnl-distress-beacon", count = 1}
     receiver.hidden_in_factoriopedia = true
     local receiver_layers = receiver.pictures and receiver.pictures.layers
-    if receiver_layers and receiver_layers[1] then receiver_layers[1].tint = {r = 1, g = 0.85, b = 0.7, a = 1} end
+    set_distress_hull(receiver_layers, "__reskins-bobs__/graphics/entity/warfare/radar/bnl-distress-receiver-baked.png", {r = 1, g = 0.85, b = 0.7, a = 1})
     entities[#entities + 1] = receiver
 end
 

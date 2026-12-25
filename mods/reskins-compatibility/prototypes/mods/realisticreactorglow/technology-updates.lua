@@ -1,44 +1,25 @@
 -- Copyright (c) 2024 Kirazy
--- Part of Artisanal Reskins: Compatibility
---
--- See LICENSE.md in the project directory for license information.
+-- Part of Artisanal Reskins: Compatibility. See LICENSE.md for license information.
 
--- Check to see if reskinning needs to be done.
-if not mods["RealisticReactorGlow"] then
-	return
+local power = reskins.bobs and reskins.bobs.triggers.power
+if not (mods["RealisticReactorGlow"] and power and power.technologies and power.nuclear) then return end
+local index = reskins.bobs.nuclear_reactor_index or {}
+local color = reskins.lib.settings.get_value("RealisticReactorGlow-cyan") and "_cyan" or ""
+local technologies = {}
+for tier, material in ipairs({ "aluminum-invar", "silver-titanium", "gold-copper" }) do
+	local reactor = tier == 1 and "nuclear-reactor" or "bob-nuclear-reactor-" .. tier
+	local tech = tier == 1 and "nuclear-power" or "bob-nuclear-power-" .. tier
+	-- A nil tint in an existing row means use the normal tier colour.
+	if index[reactor] and data.raw.technology[tech] then
+		technologies[tech] = {
+			tier = tier, prog_tier = tier + 2, tint = index[reactor].tint,
+			icon_base = "nuclear-power-" .. material .. "-color" .. color,
+		}
+	end
 end
-if not (reskins.bobs and reskins.bobs.triggers.power.technologies) then
-	return
+if next(technologies) then
+	reskins.internal.create_icons_from_list(technologies, {
+		mod = "compatibility", group = "realisticreactorglow", type = "technology",
+		technology_icon_size = 256, icon_name = "nuclear-power",
+	})
 end
-if not (reskins.bobs and reskins.bobs.triggers.power.nuclear) then
-	return
-end
-
----@type CreateIconsFromListInputs
-local inputs = {
-	mod = "compatibility",
-	group = "realisticreactorglow",
-	type = "technology",
-	technology_icon_size = 256,
-	icon_name = "nuclear-power",
-}
-
-local light_color = ""
-if reskins.lib.settings.get_value("RealisticReactorGlow-cyan") then
-	light_color = "_cyan"
-end
-
-local material_tiers = {
-	"aluminum-invar",
-	"silver-titanium",
-	"gold-copper",
-}
-
----@type CreateIconsFromListTable
-local technologies = {
-	["nuclear-power"] = { tier = 1, prog_tier = 3, icon_base = "nuclear-power-" .. material_tiers[1] .. "-color" .. light_color, tint = reskins.bobs.nuclear_reactor_index["nuclear-reactor"].tint }, -- t3 reactor
-	["bob-nuclear-power-2"] = { tier = 2, prog_tier = 4, icon_base = "nuclear-power-" .. material_tiers[2] .. "-color" .. light_color, tint = reskins.bobs.nuclear_reactor_index["bob-nuclear-reactor-2"].tint }, -- t4 reactor
-	["bob-nuclear-power-3"] = { tier = 3, prog_tier = 5, icon_base = "nuclear-power-" .. material_tiers[3] .. "-color" .. light_color, tint = reskins.bobs.nuclear_reactor_index["bob-nuclear-reactor-3"].tint }, -- t5 reactor
-}
-
-reskins.internal.create_icons_from_list(technologies, inputs)

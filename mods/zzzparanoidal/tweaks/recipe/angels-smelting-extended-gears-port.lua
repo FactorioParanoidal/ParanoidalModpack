@@ -145,23 +145,23 @@ table.insert(recipes, {
 
 -- 3. Alloy gear-wheel casting: 6 металлов × 3 варианта = 18 рецептов.
 local gear_alloys = {
-	{ metal = "steel",        gear = "bob-steel-gear-wheel" },
+	{ metal = "steel",        gear = "bob-steel-gear-wheel", regular_yield = 8, sand_yield = 11 },
 	{ metal = "nitinol",      gear = "bob-nitinol-gear-wheel" },
 	{ metal = "titanium",     gear = "bob-titanium-gear-wheel" },
 	{ metal = "brass",        gear = "bob-brass-gear-wheel" },
 	{ metal = "cobalt-steel", gear = "bob-cobalt-steel-gear-wheel" },
-	{ metal = "tungsten",     gear = "bob-tungsten-gear-wheel", sinter = true },
+	{ metal = "tungsten",     gear = "bob-tungsten-gear-wheel", sinter = true, regular_yield = 12 },
 }
 
 for _, m in ipairs(gear_alloys) do
 	local metal, gear = m.metal, m.gear
 	local subgroup = "angels-" .. metal .. "-casting"
-	-- Tungsten: 12 casting-powder-tungsten + angels-sintering.
+	-- Вольфрам: 6 единиц смеси без форм, 4 с формами.
 	-- Остальные: 40 molten metal для всех вариантов + angels-casting.
 	local regular_input, ext_input, category, tint
 	if m.sinter then
-		regular_input = { type = "item", name = "angels-casting-powder-tungsten", amount = 12 }
-		ext_input = regular_input
+		regular_input = { type = "item", name = "angels-casting-powder-tungsten", amount = 6 }
+		ext_input = { type = "item", name = "angels-casting-powder-tungsten", amount = 4 }
 		category = "angels-sintering"
 		tint = nil
 	else
@@ -181,7 +181,7 @@ for _, m in ipairs(gear_alloys) do
 		enabled = false,
 		auto_recycle = false,
 		ingredients = { regular_input },
-		results = { { type = "item", name = gear, amount = 9 } },
+		results = { { type = "item", name = gear, amount = m.regular_yield or 9 } },
 		order = "yc",
 		crafting_machine_tint = tint,
 	})
@@ -200,7 +200,7 @@ for _, m in ipairs(gear_alloys) do
 			{ type = "item", name = "ASE-sand-die", amount = 2 },
 		},
 		results = {
-			{ type = "item", name = gear, amount = 11 },
+			{ type = "item", name = gear, amount = m.sand_yield or 12 },
 			{ type = "item", name = "angels-solid-sand", amount = 5 },
 		},
 		main_product = gear,

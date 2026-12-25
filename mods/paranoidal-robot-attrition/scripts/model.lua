@@ -35,9 +35,16 @@ function M.wind_multiplier()
   if not (api and api.get_wind) then return 1 end
   local ok, wind = pcall(remote.call, "Wind-Turbines-Reforged", "get_wind")
   if not (ok and type(wind) == "table") then return 1 end
-  local output = math.min(tonumber(wind.output or wind.share) or 0, shared.storm_cap)
-  if output <= shared.storm_start then return 1 end
+  local output = tonumber(wind.output or wind.share)
+  if not output or not (output > shared.storm_start) then return 1 end
+  output = math.min(output, shared.storm_cap)
   return 1 + (output - shared.storm_start) / shared.storm_span
+end
+
+function M.force_enabled(force)
+  local override = storage.force_enabled[force.index]
+  if override ~= nil then return override end
+  return #force.players > 0
 end
 
 function M.surface_multiplier(surface_index)

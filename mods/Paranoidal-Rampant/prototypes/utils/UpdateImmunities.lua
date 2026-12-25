@@ -1,267 +1,162 @@
-local constants = require ("__Paranoidal-Rampant__.libs.Constants")
-local FACTION_SET = constants.FACTION_SET
-
+local factions = require("__Paranoidal-Rampant__.libs.Constants").FACTION_SET
 local immunityUpdates = {}
 
+local families = {
+    {"biter", "unit"}, {"flyer", "unit"}, {"spitter", "unit"},
+    {"spitter-spawner", "unit-spawner"}, {"biter-spawner", "unit-spawner"},
+    {"worm", "turret"}, {"hive", "unit-spawner"}, {"super-hive", "unit-spawner"},
+}
 
-local function setResistancePercent(entity, resistanceType, setPercent)
-	local entityResist
-	for i = 1, #entity.resistances do
-		if entity.resistances[i].type == resistanceType then
-			entityResist = entity.resistances[i]
-			break
-		end
-	end
-	if not setPercent then
-		if entityResist then
-			return entityResist.percent or 0
-		else
-			return 0
-		end	
-	end
-	if not entityResist then
-		entity.resistances[#entity.resistances+1] = {type = resistanceType, decrease = 0, percent = 0}
-		entityResist = entity.resistances[#entity.resistances]
-	end	
-	entityResist.percent = setPercent
-	return entityResist.percent
+-- Keep the generator's order and its first-missing-variant boundary. Do not
+-- match champions, unrelated spawners or similarly named third-party units.
+local function visit(faction, firstTier, apply)
+    for _, family in ipairs(families) do
+        local group = data.raw[family[2]]
+        local prefix = faction .. "-" .. family[1] .. "-v"
+        for tier = firstTier, 10 do
+            local suffix = "-t" .. tier .. "-rampant"
+            for variant = 1, 20 do
+                local entity = group[prefix .. variant .. suffix]
+                if not entity then break end
+                apply(entity, tier)
+            end
+        end
+    end
 end
 
-local function setResistanceDecrease(entity, resistanceType, setDecrease)
-	local entityResist
-	for i = 1, #entity.resistances do
-		if entity.resistances[i].type == resistanceType then
-			entityResist = entity.resistances[i]
-			break
-		end
-	end
-	if not setDecrease then
-		if entityResist then
-			return entityResist.decrease or 0
-		else
-			return 0
-		end	
-	end
-	if not entityResist then
-		entity.resistances[#entity.resistances+1] = {type = resistanceType, decrease = 0, percent = 0}
-		entityResist = entity.resistances[#entity.resistances]
-	end	
-	entityResist.decrease = setDecrease
-	return entityResist.decrease
+local function append(entity, damage, percent)
+    local rows = entity.resistances or {}
+    local row = {type = damage, decrease = 0, percent = percent}
+    rows[#rows + 1] = row
+    entity.resistances = rows
+    return row
 end
 
+-- Prototype resistances are arrays. The first matching row owns a change;
+-- retain its flat decrease and any other fields unless explicitly overridden.
+local function find(entity, damage)
+    local rows = entity.resistances
+    if rows then
+        for i = 1, #rows do
+            if rows[i].type == damage then return rows[i] end
+        end
+    end
+end
+
+local function ensure(entity, damage)
+    return find(entity, damage) or append(entity, damage, 0)
+end
+
+local function raise(row, minimum)
+    row.percent = math.max(row.percent or 0, minimum)
+end
 
 function immunityUpdates.setPlasmaImmunities()
-	local names = {{"biter", "unit"}, {"flyer", "unit"}, {"spitter", "unit"}, {"spitter-spawner", "unit-spawner"}, {"biter-spawner", "unit-spawner"}, {"worm", "turret"}, {"hive", "unit-spawner"}, {"super-hive", "unit-spawner"}}
-	local immuneFactions = {"laser", "electric", "troll", "suicide", "nuclear", "energy-thief"}
+    local plasma = data.raw["electric-turret"]["bob-plasma-turret-1"]
+    local function apply(entity)
+        local electric = find(entity, "electric")
+        if plasma then
+            electric = electric or append(entity, "electric", 0)
+            raise(electric, 70)
+        end
+        append(entity, "bob-plasma", math.max(electric and electric.percent or 0, plasma and 90 or 70))
+    end
+    for _, name in ipairs({"laser", "electric", "troll", "suicide", "nuclear", "energy-thief"}) do
+        visit(name, 1, apply)
+    end
+    local dummy = data.raw.radar["targetDummyPlasma-rampant"]
+    if dummy then append(dummy, "bob-plasma", 100) end
+end
 
-	local bobPlasmaFound = data.raw["electric-turret"]["bob-plasma-turret-1"]
-	
-	local plasma = data.raw["damage-type"]["bob-plasma"]
-	for i=1,#immuneFactions do
-		local factionName = immuneFactions[i]
-		for u=1,#names do
-			local name_type = names[u]
-			for tier = 1, 10 do
-				for variant = 1, 20 do
-					entity_name = factionName .. "-" .. name_type[1] .. "-v"..variant.."-t" ..tier.."-rampant"
-					local entity = data.raw[name_type[2]][entity_name]
-					if not entity then
-						break
-					end
-					
-					if bobPlasmaFound then						
-						electicResist = setResistancePercent(entity, "electric")
-						electicResist = setResistancePercent(entity, "electric", math.max(electicResist, 70))
-						
-						entity.resistances[#entity.resistances+1] = {
-							type = "bob-plasma",
-							decrease = 0,
-							percent =  math.max(electicResist, 90)
-							}
-					else	
-						electicResist = setResistancePercent(entity, "electric")
-						entity.resistances[#entity.resistances+1] = {
-							type = "bob-plasma",
-							decrease = 0,
-							percent =  math.max(electicResist, 70)
-							}
-					end
-					
-				end	
-			end	
-		end
-	end	
-	
-	local targetDummy = data.raw["radar"]["targetDummyPlasma-rampant"]
-	if targetDummy then
-		targetDummy.resistances[#targetDummy.resistances+1] = {
-			type = "bob-plasma",
-			decrease = 0,
-			percent = 100
-			}
-	end
-	
+local function applyPierce(entity)
+    local row = find(entity, "physical")
+    local physical = row and row.percent or 0
+    if physical > 0 then
+        local pierce = physical + math.max((40 - physical) / 4, 0.5)
+        append(entity, "bob-pierce", math.min(pierce + 10, 100))
+    end
 end
 
 function immunityUpdates.setPierceImmunities()
-	local names = {{"biter", "unit"}, {"flyer", "unit"}, {"spitter", "unit"}, {"spitter-spawner", "unit-spawner"}, {"biter-spawner", "unit-spawner"}, {"worm", "turret"}, {"hive", "unit-spawner"}, {"super-hive", "unit-spawner"}}
-	--local immuneFactions = {"laser", "electric", "troll", "suicide", "nuclear", "energy-thief"}
-
-	for i=1,#FACTION_SET do
-		local factionName = FACTION_SET[i].type
-		for u=1,#names do
-			local name_type = names[u]
-			for tier = 1, 10 do
-				for variant = 1, 20 do
-					entity_name = factionName .. "-" .. name_type[1] .. "-v"..variant.."-t" ..tier.."-rampant"
-					local entity = data.raw[name_type[2]][entity_name]
-					if not entity then
-						break
-					end
-					local physResistance = 0
-					for i = 1, #entity.resistances do
-						if entity.resistances[i].type == "physical" then
-							physResistance = entity.resistances[i]["percent"] or 0
-							break
-						end
-					end
-					if physResistance>0 then
-						pierceResistance = physResistance + math.max((40 - physResistance)/4, 0.5)		-- just becouse no pierce "decrease"
-						--error("pierceResistance = "..pierceResistance)
-						if not (pierceResistance==0) then
-							entity.resistances[#entity.resistances+1] = {
-								type = "bob-pierce",
-								decrease = 0,
-								percent = math.min(pierceResistance+10, 100)
-								}
-						end	
-					end	
-				end	
-			end	
-		end
-	end	
-	
-	local targetDummy = data.raw["radar"]["targetDummyPhysical-rampant"]
-	--if targetDummy then
-		targetDummy.resistances["bob-pierce"] = {
-			type = "bob-pierce",
-			percent = 100
-			}
-	--end
-	
+    for _, faction in ipairs(factions) do visit(faction.type, 1, applyPierce) end
+    local dummy = data.raw.radar["targetDummyPhysical-rampant"]
+    if dummy then ensure(dummy, "bob-pierce").percent = 100 end
 end
 
 function immunityUpdates.setArmorLaserElectricImmunities()
-	local electricResist
-	local electricResist
-	local laserResist
-	local entity 
-	
-	entity = data.raw["armor"]["modular-armor"]
-	fireResist = setResistancePercent(entity, "fire")
-	electricResist = setResistancePercent(entity, "electric")
-	laserResist = setResistancePercent(entity, "laser")
-	setResistancePercent(entity, "electric", math.max(electricResist, fireResist*0.5))
-	setResistanceDecrease(entity, "electric", 3)
-	setResistancePercent(entity, "laser", math.max(laserResist, fireResist*0.5))
-	
-	entity = data.raw["armor"]["power-armor"]
-	fireResist = setResistancePercent(entity, "fire")
-	electricResist = setResistancePercent(entity, "electric")
-	laserResist = setResistancePercent(entity, "laser")	
-	setResistancePercent(entity, "electric", math.max(electricResist, fireResist*0.5))	
-	setResistancePercent(entity, "laser", math.max(laserResist, fireResist*0.5))
-	
-	entity = data.raw["armor"]["power-armor-mk2"]
-	fireResist = setResistancePercent(entity, "fire")
-	electricResist = setResistancePercent(entity, "electric")
-	laserResist = setResistancePercent(entity, "laser")	
-	setResistancePercent(entity, "electric", math.max(electricResist, fireResist*0.5))	
-	setResistancePercent(entity, "laser", math.max(laserResist, fireResist*0.5))
-	
-	entity = data.raw["armor"]["heavy-armor"]
-	setResistancePercent(entity, "electric", 15)
-	setResistanceDecrease(entity, "electric", 2)	
-	setResistancePercent(entity, "laser", 10)
-	
-	entity = data.raw["armor"]["light-armor"]
-	setResistancePercent(entity, "electric", 10)
-	setResistanceDecrease(entity, "electric", 1)	
-	
+    local armor = data.raw.armor
+    for _, name in ipairs({"modular-armor", "power-armor", "power-armor-mk2"}) do
+        local entity = armor[name]
+        if entity then
+            local fire = find(entity, "fire")
+            local minimum = (fire and fire.percent or 0) * 0.5
+            local electric = ensure(entity, "electric")
+            raise(electric, minimum)
+            if name == "modular-armor" then electric.decrease = 3 end
+            raise(ensure(entity, "laser"), minimum)
+        end
+    end
+    local heavy, light = armor["heavy-armor"], armor["light-armor"]
+    if heavy then
+        local electric = ensure(heavy, "electric")
+        electric.percent, electric.decrease = 15, 2
+        ensure(heavy, "laser").percent = 10
+    end
+    if light then
+        local electric = ensure(light, "electric")
+        electric.percent, electric.decrease = 10, 1
+    end
 end
 
-function immunityUpdates.setResistanceToUnknownDamageTypes()
-	local knownDamageTypes = {}
-	knownDamageTypes["impact"] = true
-	knownDamageTypes["acid"] = true
-	knownDamageTypes["fire"] = true
-	knownDamageTypes["poison"] = true
-	knownDamageTypes["physical"] = true
-	knownDamageTypes["laser"] = true
-	knownDamageTypes["electric"] = true
-	knownDamageTypes["explosion"] = true
-	knownDamageTypes["bob-plasma"] = true
-	knownDamageTypes["bob-pierce"] = true				
-	
-	knownDamageTypes["rampant-longRangeImmunity"] = true
-	knownDamageTypes["rampant-overdamageProtection"] = true
-	knownDamageTypes["healing"] = true
-	
-	local names = {{"biter", "unit"}, {"flyer", "unit"}, {"spitter", "unit"}, {"spitter-spawner", "unit-spawner"}, {"biter-spawner", "unit-spawner"}, {"worm", "turret"}, {"hive", "unit-spawner"}, {"super-hive", "unit-spawner"}}
-	
-    for damageType, _ in pairs(data.raw["damage-type"]) do
-		if not knownDamageTypes[damageType] then
-			log("update immunities to "..damageType)
-			for i=1,#FACTION_SET do
-				local factionName = FACTION_SET[i].type
-				for u=1,#names do
-					local name_type = names[u]
-					if not (factionName=="neutral") then
-						for tier = 2, 10 do
-							for variant = 1, 20 do
-								entity_name = factionName .. "-" .. name_type[1] .. "-v"..variant.."-t" ..tier.."-rampant"
-								local entity = data.raw[name_type[2]][entity_name]
-								if not entity then
-									break
-								end
-								entity.resistances[damageType] = {
-									type = damageType,
-									percent = math.min((tier - 1)*10, 70)
-								}
-							end	
-						end
-					end	
-				end
-			end	
-		end	
-    end		
+local known = {
+    impact = true, acid = true, fire = true, poison = true, physical = true,
+    laser = true, electric = true, explosion = true, healing = true,
+    ["bob-plasma"] = true, ["bob-pierce"] = true,
+    ["rampant-longRangeImmunity"] = true, ["rampant-overdamageProtection"] = true,
+}
 
-	local entity
-    for damageType, _ in pairs(data.raw["damage-type"]) do
-		if not knownDamageTypes[damageType] then
-			entity =  data.raw["radar"]["targetDummyPlasma-rampant"]
-			entity.resistances[damageType] = {
-				type = damageType,
-				percent = 99.99
-			}
-			entity =  data.raw["radar"]["targetDummyFire-rampant"]
-			entity.resistances[damageType] = {
-				type = damageType,
-				percent = 99.99
-			}
-			entity =  data.raw["radar"]["targetDummyPhysical-rampant"]
-			entity.resistances[damageType] = {
-				type = damageType,
-				percent = 99.99
-			}
-			entity =  data.raw["radar"]["targetDummyLaser-rampant"]
-			entity.resistances[damageType] = {
-				type = damageType,
-				percent = 99.99
-			}
-		end
-	end	
+function immunityUpdates.setResistanceToUnknownDamageTypes()
+    local extra, wanted = {}, {}
+    for damage in pairs(data.raw["damage-type"]) do
+        if not known[damage] then
+            log("update immunities to " .. damage)
+            extra[#extra + 1] = damage
+            wanted[damage] = true
+        end
+    end
+    if #extra == 0 then return end
+
+    -- One variant lookup and one scan of existing resistances per enemy,
+    -- regardless of how many extra damage types the pack adds. Append in
+    -- damage prototype order; allocate an index only on an existing match.
+    local function apply(entity, tier)
+        local percent = math.min((tier - 1) * 10, 70)
+        local rows, existing = entity.resistances, nil
+        if rows then
+            for i = 1, #rows do
+                local row = rows[i]
+                if wanted[row.type] then
+                    existing = existing or {}
+                    existing[row.type] = existing[row.type] or row
+                end
+            end
+        end
+        for _, damage in ipairs(extra) do
+            local row = existing and existing[damage]
+            if row then row.percent = percent else append(entity, damage, percent) end
+        end
+    end
+    for _, faction in ipairs(factions) do
+        if faction.type ~= "neutral" then visit(faction.type, 2, apply) end
+    end
+    local dummies = {"targetDummyPlasma-rampant", "targetDummyFire-rampant",
+        "targetDummyPhysical-rampant", "targetDummyLaser-rampant"}
+    for _, damage in ipairs(extra) do
+        for _, name in ipairs(dummies) do
+            local dummy = data.raw.radar[name]
+            if dummy then ensure(dummy, damage).percent = 99.99 end
+        end
+    end
 end
 
 return immunityUpdates

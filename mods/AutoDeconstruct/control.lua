@@ -1,130 +1,107 @@
-require "script.autodeconstruct"
-local paranoidal_debug = require("paranoidal-debug-chat")
+local autodeconstruct = require("script.autodeconstruct")
+local fifo = require("script.queue")
+local events = defines.events
 
-function msg_all(message)
-  if message[1] == "autodeconstruct-debug" then
-    table.insert(message, 2, debug.getinfo(2).name)
-  end
-  log(message)
-  local technical = message[1] == "autodeconstruct-debug" or message[1] == "autodeconstruct-err-specific"
-  if technical and not storage.debug and not paranoidal_debug.enabled() then return end
-  for _,p in pairs(game.players) do
-    p.print(message)
-  end
-end
-
-
-function debug_message_with_position(entity, msg)
-  if not storage.debug then return end
-  msg_all({"autodeconstruct-debug", entity.surface.name .. ":" .. util.positiontostr(entity.position) .. " " .. entity.name  .. " " .. msg})
-end
-
--- Use a prime number interval so we don't regularly collide with any even-numbered events
+-- Use a prime interval to avoid systematic collisions with even-numbered events.
 local UPDATE_INTERVAL = 17
+local ticking, watching, on_nth_tick, on_destroyed
+local function update_events()
+  local wanted = storage.drill_queue ~= nil and fifo.first(storage.drill_queue) ~= nil
+  if wanted ~= ticking then
+    script.on_nth_tick(UPDATE_INTERVAL, wanted and on_nth_tick or nil)
+    ticking = wanted
+  end
+  local linked = storage.transit ~= nil and next(storage.transit) ~= nil
+  if linked ~= watching then
+    script.on_event(events.on_object_destroyed, linked and on_destroyed or nil)
+    watching = linked
+  end
+end
 
-local function on_nth_tick()
+on_destroyed = function(event)
+  if autodeconstruct.on_destroyed(event) then update_events() end
+end
+
+on_nth_tick = function()
   autodeconstruct.process_queue()
-  if not next(storage.drill_queue) then
-    script.on_nth_tick(UPDATE_INTERVAL, nil)
-  end
+  -- An order can synchronously queue more work.
+  update_events()
 end
 
-local function update_tick_event()
-  if storage.drill_queue and next(storage.drill_queue) then
-    -- Make sure event is enabled when queue has entries
-    script.on_nth_tick(UPDATE_INTERVAL, on_nth_tick)
-  else
-    -- Make sure event is disabled when queue is empty
-    script.on_nth_tick(UPDATE_INTERVAL, nil)
-  end
+local function initialize()
+  autodeconstruct.init_globals()
+  update_events()
 end
 
-
--- Debug command
-function cmd_debug(params)
+local function cmd_debug(params)
+  local player = params.player_index and game.get_player(params.player_index)
+  if params.player_index and not player then return end
+  if player and game.is_multiplayer() and not player.admin then
+    player.print({"autodeconstruct-admin-only"})
+    return
+  end
   local cmd = params.parameter
-  if cmd == "on" then
-    storage.debug = true
-    game.print("Отладочные сообщения AutoDeconstruct включены")
-  elseif cmd == "off" then
-    storage.debug = false
-    game.print("Отладочные сообщения AutoDeconstruct отключены")
+  if not cmd or cmd == "" or cmd == "on" or cmd == "off" then
+    if cmd == "on" then storage.debug = true
+    elseif cmd == "off" then storage.debug = false
+    else storage.debug = not storage.debug end
+    game.print({storage.debug and "autodeconstruct-debug-on" or "autodeconstruct-debug-off"})
   elseif cmd == "init" then
-    game.print("Сохранённое состояние AutoDeconstruct сброшено")
-    autodeconstruct.init_globals()
-    update_tick_event()
+    initialize()
+    game.print({"autodeconstruct-rebuild"})
   elseif cmd == "print" then
-    game.print("Максимальный радиус AutoDeconstruct (storage.max_radius) = "..tostring(storage.max_radius))
-  elseif cmd == "dump" then
-    game.print(serpent.block(storage))
-  elseif cmd == "dumplog" then
+    local text = {"autodeconstruct-search-width", storage.max_radius}
+    if player then player.print(text) else log(text) end
+  elseif cmd == "dump" and player then
+    player.print(serpent.block(storage))
+  elseif cmd == "dumplog" or cmd == "dump" then
     log(serpent.block(storage))
-    game.print("Содержимое storage записано в журнал")
-  else
-    storage.debug = not storage.debug
-    if storage.debug then
-      game.print("Отладочные сообщения AutoDeconstruct включены")
-    else
-      game.print("Отладочные сообщения AutoDeconstruct отключены")
-    end
-  end
+    if player then player.print({"autodeconstruct-logged"}) end
+  elseif player then player.print({"autodeconstruct-command-help"}) end
 end
-commands.add_command("ad-debug", "Использование: ad-debug [on | off | init]", cmd_debug)
+commands.add_command("ad-debug", {"autodeconstruct-command-help"}, cmd_debug)
 
+script.on_init(initialize)
+script.on_load(update_events)
+script.on_configuration_changed(initialize)
 
-
-script.on_init(function()
-  autodeconstruct.init_globals()
-  update_tick_event()
-end)
-
-script.on_load(function()
-  update_tick_event()
-end)
-
-script.on_configuration_changed(function()
-  -- Check the pipe settings for valid entity prototypes
-  autodeconstruct.init_globals()
-  update_tick_event()
-end)
-
-script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
-  if( event.setting == "autodeconstruct-pipe-name" or 
-      event.setting == "autodeconstruct-remove-fluid-drills" or 
-      event.setting == "autodeconstruct-remove-wired" or
-      event.setting == "autodeconstruct-blacklist" or
-      event.setting == "autodeconstruct-ore-blacklist" ) then
-    autodeconstruct.init_globals()
+-- Only settings affecting drill eligibility or the prototype cache require a
+-- fresh scan. Belt removal and auxiliary options are read when processing jobs.
+local rebuild_for = {
+  ["autodeconstruct-pipe-name"] = true,
+  ["autodeconstruct-remove-fluid-drills"] = true,
+  ["autodeconstruct-fluid-drill-mode"] = true,
+  ["autodeconstruct-remove-wired"] = true,
+  ["autodeconstruct-blacklist"] = true,
+  ["autodeconstruct-ore-blacklist"] = true,
+  ["autodeconstruct-build-pipes"] = true,
+  ["autodeconstruct-preserve-inserter-chains"] = true,
+}
+script.on_event(events.on_runtime_mod_setting_changed, function(event)
+  if event.setting_type == "runtime-global" and rebuild_for[event.setting] then
+    autodeconstruct.init_globals(event.setting)
+    update_events()
   end
-  update_tick_event()
 end)
-
-script.on_event(defines.events.on_cancelled_deconstruction,
-  function(event)
-    autodeconstruct.on_cancelled_deconstruction(event)
-    update_tick_event()
-  end,
-  {{filter="type", type="mining-drill"}}
-)
-
-script.on_event(defines.events.on_resource_depleted, function(event)
+script.on_event(events.on_cancelled_deconstruction, function(event)
+  autodeconstruct.on_cancelled_deconstruction(event)
+  update_events()
+end, {{filter="type", type="mining-drill"}})
+script.on_event(events.on_resource_depleted, function(event)
   autodeconstruct.on_resource_depleted(event)
-  update_tick_event()
+  -- Depletion can only append checks, never retire jobs or change watches.
+  if not ticking and storage.drill_queue and fifo.first(storage.drill_queue) then update_events() end
 end)
 
-------------------------------------------------------------------------------------
---                    FIND LOCAL VARIABLES THAT ARE USED GLOBALLY                 --
---                              (Thanks to eradicator!)                           --
-------------------------------------------------------------------------------------
-setmetatable(_ENV,{
-  __newindex=function (self,key,value) --locked_global_write
+-- Global lock (thanks to eradicator!).
+setmetatable(_ENV, {
+  __newindex = function(_, key, value)
     error('\n\n[ER Global Lock] Запись глобальной переменной запрещена:\n'
-      .. serpent.line{key=key or '<nil>',value=value or '<nil>'}..'\n')
-    end,
-  __index   =function (self,key) --locked_global_read
+      .. serpent.line{key=key or '<nil>',value=value or '<nil>'} .. '\n')
+  end,
+  __index = function(_, key)
     error('\n\n[ER Global Lock] Чтение глобальной переменной запрещено:\n'
-      .. serpent.line{key=key or '<nil>'}..'\n')
-    end ,
-  })
-
+      .. serpent.line{key=key or '<nil>'} .. '\n')
+  end,
+})
 if script.active_mods["gvv"] then require("__gvv__.gvv")() end

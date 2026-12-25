@@ -15,7 +15,7 @@
 -- One scheduler job refreshes every config.goals.interval while something can change by itself;
 -- config.goals.retire after the landing the unfinished recorder and antenna reminders go into the
 -- journal and the job ends (the safe line changes only by events that call M.refresh). Each player
--- can switch the window off (per-user setting bnl-goals).
+-- can switch chat announcements off (per-user setting bnl-goals).
 local config = require("bnl-config")
 local util = require("scripts.util")
 local scheduler = require("scripts.scheduler")
@@ -43,6 +43,14 @@ end
 function M.init()
     storage.bnl.goals = storage.bnl.goals or {stages = {}, done = {}, found = 0, briefed = {}, variants = {},
         keys = {}, water_had = {}, water_warned = {}, remarks = {}}
+end
+
+function M.retire(index)
+    local s = state()
+    if not s then return end
+    for _, field in ipairs({"briefed", "keys", "water_had", "water_warned"}) do
+        if s[field] then s[field][index] = nil end
+    end
 end
 
 -- Parts --------------------------------------------------------------------------------------------
@@ -164,16 +172,20 @@ end
 -- Water barrels of a player (nil without a character).
 local function water_of(player)
     local character = player.character
-    if not (character and character.valid and prototypes.item[cfg.water]) then return nil end
-    return character.get_item_count(cfg.water)
+    if not (character and character.valid) then return nil end
+    local count = 0
+    for _, name in ipairs(config.fire.water.items) do
+        if prototypes.item[name] then count = count + character.get_item_count({name = name}) end
+    end
+    return count
 end
 
 -- The lines of one player: the fire line carries the player's own water.
 local function lines_for(s, player)
-    local out = {}
+    if not s.stages.fires then return s.lines or {}, nil end
+    local out, water = {}, water_of(player)
     for _, line in ipairs(s.lines or {}) do
         if type(line) == "table" and line.fire then
-            local water = water_of(player)
             if water == nil then
                 out[#out + 1] = {"bnl.goal-fires", line.fire}
             elseif water > 0 then
@@ -190,17 +202,18 @@ local function lines_for(s, player)
             out[#out + 1] = line
         end
     end
-    return out
+    return out, water
 end
 
 -- The goals live in the BnL journal (pinned on top); a new stage is also told in the chat.
 local function render(s, player, news)
     local root = player.gui.goal
     if root and root[FLOW] then root[FLOW].destroy() end -- the objectives window of the first version
-    local key = helpers.table_to_json(lines_for(s, player))
+    local lines, water = lines_for(s, player)
+    local key = tostring(s.revision or 0) .. ":" .. tostring(water)
     if s.keys[player.index] ~= key then
         s.keys[player.index] = key
-        journal.refresh(player)
+        journal.refresh(player, lines)
     end
     if news and news[1] and wanted(player) then
         for _, caption in ipairs(news) do
@@ -281,7 +294,11 @@ function M.refresh(silent, only)
     remarks(s)
     local lines, news = lines_now(s)
     trail.update_tags()
-    s.lines = lines
+    local signature = helpers.table_to_json(lines)
+    if signature ~= s.signature then
+        s.lines, s.signature = lines, signature
+        s.revision = (s.revision or 0) + 1
+    end
     if silent then news = nil end
     for _, player in pairs(game.connected_players) do
         render(s, player, news)
@@ -293,9 +310,21 @@ end
 -- {"", a, ", ", b, ...} without hitting the 20 parameters of a localised string.
 local function join(list)
     if not list[1] then return {"bnl.act-nobody"} end
-    local result = list[#list]
-    for i = #list - 1, 1, -1 do result = {"", list[i], ", ", result} end
-    return result
+    -- Ten names + nine separators per node; depth grows logarithmically
+    -- instead of exceeding the engine's nesting limit on large servers.
+    while #list > 1 do
+        local groups = {}
+        for i = 1, #list, 10 do
+            local group = {"", list[i]}
+            for j = i + 1, math.min(i + 9, #list) do
+                group[#group + 1] = ", "
+                group[#group + 1] = list[j]
+            end
+            groups[#groups + 1] = group
+        end
+        list = groups
+    end
+    return list[1]
 end
 
 local function clock(ticks)
@@ -319,7 +348,7 @@ function M.act(open)
     local chosen = storage.bnl.professions and storage.bnl.professions.chosen or {}
     for index, key in pairs(chosen) do
         local player = game.get_player(index)
-        if player then people[#people + 1] = {"", player.name, " (", {"bnl-profession." .. key}, ")"} end
+        if player then people[#people + 1] = {"", util.display_name(player), " (", {"bnl-profession." .. key}, ")"} end
     end
     local stars = 5
     if lost > 10 then stars = stars - 1 end
@@ -327,7 +356,7 @@ function M.act(open)
     if not (d and d.sent) then stars = stars - 1 end
     if not decoded then stars = stars - 1 end
     local rating = string.rep("★", stars) .. string.rep("☆", 5 - stars)
-    journal.add("insurance-act", {quenched, burnt, lost, sos, s.found or parts_found(), cfg.parts,
+    journal.add("insurance-act", {quenched, burnt, lost, sos, s.antenna_briefed and parts_found() or s.found or 0, cfg.parts,
         {decoded and "bnl.act-yes" or "bnl.act-no"}, join(people), rating}, {open = open})
 end
 
@@ -351,8 +380,7 @@ end
 
 -- Something can still change by itself.
 local function busy(s)
-    if fire.active() or fire.burning_count() > 0 then return true end
-    if falling_line() then return true end
+    if fire.active() or s.stages.fires or s.stages.falling then return true end
     if not s.retired then
         local tech = util.player_force().technologies[TECH]
         if storage.bnl.falling and not (tech and tech.researched) then return true end
@@ -396,9 +424,9 @@ function M.brief(player)
     if util.enabled("bnl-start-wreck-fires") then
         scheduler.at(at, "goals-brief-fire", {player = player.index})
     end
-    if not s.antenna_planned then
+    if not s.antenna_planned and util.enabled("bnl-start-debris-trail") then
         s.antenna_planned = true
-        if util.enabled("bnl-start-debris-trail") then scheduler.at(at + cfg.antenna_delay, "goals-brief-antenna") end
+        scheduler.at(at + cfg.antenna_delay, "goals-brief-antenna")
     end
     M.wake()
 end
@@ -439,13 +467,13 @@ end
 -- The only lab that reads the recorder died: is any left (built, or carried by a player)?
 local function lab_left(dying)
     for _, surface in pairs(game.surfaces) do
-        for _, lab in pairs(surface.find_entities_filtered({name = LAB})) do
+        for _, lab in pairs(surface.find_entities_filtered({name = LAB, limit = 2})) do
             if lab ~= dying then return true end
         end
     end
     for _, player in pairs(game.players) do
         local character = player.character
-        if character and character.valid and character.get_item_count(LAB) > 0 then return true end
+        if character and character.valid and character.get_item_count({name = LAB}) > 0 then return true end
     end
     return false
 end
@@ -462,13 +490,13 @@ end, {{filter = "name", name = LAB}})
 
 local function on_lab_built(event)
     local s = state()
-    local entity = event.entity
+    local entity = event.entity or event.destination
     if s and s.lab_lost and entity and entity.valid and entity.name == LAB then
         s.lab_lost = nil
         M.refresh()
     end
 end
-for _, id in ipairs({"on_built_entity", "on_robot_built_entity", "script_raised_built", "script_raised_revive"}) do
+for _, id in ipairs({"on_built_entity", "on_robot_built_entity", "script_raised_built", "script_raised_revive", "on_entity_cloned"}) do
     events.on(defines.events[id], on_lab_built, {{filter = "name", name = LAB}})
 end
 

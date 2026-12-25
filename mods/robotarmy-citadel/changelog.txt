@@ -1,9 +1,48 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.1.0
+Date: 2026.11.26
+  Changes:
+    - Track the city frontier in discovery order, keep eight site candidates and consume queued jobs by head and tail. Retain the queue on loss of the campaign surface.
+    - Check current module, force and surface ownership for foundries, key buildings, hubs and squads. Do not clear ground stacks, vehicles or character corpses as neutral terrain.
+    - Move the tracked chart marker after successful hive relocation. Retry failed hub links separately from missing hubs.
+    - Limit ammo remapping, enemy rows and Factoriopedia hiding to the citadel catalogue, not every mod sharing a name prefix.
+  Bugfixes:
+    - Losing the hive while a foundry is under construction no longer triggers premature victory, and a finished defeat cancels pending construction without interrupting the cleanup of the city.
+    - A replacement hive is announced only after it actually stands; stalled or failed construction is not mistaken for a surviving foundry.
+    - Long raids skip impassable waypoints and try one unsegmented route if the march fails. Surviving droids can re-form after losing their group on the way out.
+    - Retreating squads check whether their droids actually returned and retry failed routes before releasing survivors.
+    - A raid never requires more droids than the city's configured population limit.
+    - Stale target chunks are checked and cleared in bounded batches; squad reports use the buildings' actual chunks.
+    - Ruined modules and lost power hubs can recover after a temporary placement failure, with a cooldown instead of permanent abandonment.
+    - Only working radars scout, and the power estimate counts reactors that actually stand.
+    - Disabling the citadel pauses its construction queue without losing progress; admin setting overrides are validated and applied atomically.
+    - Idle droids stranded beyond recruitment range no longer block raids at the unit cap: only the slots needed for the next raid are freed, without loot or kill credit.
+    - Raids check for nearby player buildings before using long-range radar targets, even on maps without a developed base at the player spawn.
+    - The garrison can defend without a muster plaza and return after one is available. Admin growth no longer creates a second hive; a legacy duplicate cannot cause defeat while the real hive stands.
+    - Armour upgrades preserve higher innate resistances and adapt to Bob's plasma and pierce damage when present.
+    - A capacity-limited muster checks all local recruits before retiring anyone. Above a lowered limit it recalls idle droids on foot instead of deleting the surplus.
+    - Retreats keep detached survivors on the original return roster; cleanup removes only the citadel's own saved chart tags.
+    - Base shields work without Defence Tower research; the city no longer plans ineffective capacity or regeneration upgrades.
+    - Transferred droids release their population slots on the registry sweep; defeat and queued cleanup recheck current ownership before removing entities.
+    - Recyclers keep their parts when placement fails and bound bonus production attempts per heartbeat.
+    - Squad sightings no longer erase or renew a full radar survey; fresh sightings survive the expiry of older information.
+  Changes:
+    - Two observed short marches to the same target (segmented route and bypass) temporarily favour another verified target without delaying a raid on its only target.
+    - squads() reports actual observed movement, order reason and living stragglers. status() reports the work of the last jammer pulse; its timing and coverage are unchanged.
+    - Check power at registered radar modules without a surface-wide search. Take one roster snapshot per departing group and skip building a reservation list for a full garrison.
+    - Recolour each droid family's animations once at startup, retaining independent prototypes for every mark and focus.
+  Locale:
+    - Updated English and Russian setting descriptions for construction pauses, repair retries and raid size limits.
+---------------------------------------------------------------------------------------------------
 Version: 1.0.0
 Date: 2026.10.26
+  Bugfixes:
+    - Native No Enemies prevents automatic citadel warnings and placement without withdrawing any existing city or blocking manual placement.
+    - Merging the replicator force suspends its campaign and build queue without recreating the force, reverting ownership, destroying transferred assets or declaring victory; suspension persists across reloads and configuration changes.
   Changes:
     - Paranoidal packaging: moved standalone mock tests out of the distributed mod into the local test collection.
   Locale:
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
     - Russian hardcoded player-facing text: 1 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
@@ -27,7 +66,7 @@ Date: 2026.10.26
     - The citadel clears its surroundings: every one to two minutes it removes a few biter nests and worms within 5 chunks of the city (removed by script: no evolution).
     - Loot: destroyed replicator droids drop parts of their bodies by kind (gears, plates of Bob's metals, bearing balls and bearings, rods, cables, circuit boards, electronic components, circuits), destroyed key buildings drop replicator cores; the core decryption recipe (learned when the citadel appears) takes a core apart into advanced parts.
     - Remote interface robotarmy-citadel: status(), modules(), squads(), spawn(x, y), grow(n, type), defeat() and configure(overrides) (map settings for this save, e.g. growth_ticks, stun_ticks; configure(nil) clears them).
-    - Messages: a warning at 45 % evolution, the place of the citadel (map tag and chat link), the shield and acceleration stages, the fall of the hive, a new hive, the defeat. Command /citadel shows its state.
+    - Messages: a warning at 45 % evolution, the place of the citadel (map tag and chat link), the shield and acceleration stages, the fall of the hive, a new hive, the defeat. The state command was introduced as /citadel (now /signal).
   Compatibility:
     - The replicator droids and towers fire their own hidden ammo categories ("replicator-<category>", copies of the Robot Army droid categories and of "capsule"), so the droid damage and rate research of the players no longer lists the replicators in its tooltip (it never boosted them: the bonuses belong to a force).
     - Kills of replicator droids by Robot Army droids count for the droid ranks (remote function credit_kill of Robot Army Reforged); Robot Army droids attack the citadel like any enemy.

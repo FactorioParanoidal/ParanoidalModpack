@@ -2,7 +2,6 @@
 local BioInd = require('common')('Bio_Industries_2')
 BioInd.writeDebug("Entered prototypes.hidden_lamps.lua of \"%s\".", {BioInd.modName})
 
-local ICONPATH = BioInd.modRoot .. "/graphics/icons/"
 local ICONPATH_E = BioInd.modRoot .. "/graphics/icons/entity/"
 
 ------------------------------------------------------------------------------------
@@ -26,15 +25,12 @@ h_entity.light = {intensity = 1, size = 45}
 h_entity.light_when_colored= {intensity = 0, size = 0}
 h_entity.signal_to_color_mapping = {}
 
-h_entity.circuit_connector_sprites = {}
-for l, led in ipairs({"red", "green", "blue", "light"}) do
-  h_entity.circuit_connector_sprites["led_" .. led] = BI.hidden_entities.picture
-  h_entity.circuit_connector_sprites["led_" .. led].intensity = 0
-end
-
-h_entity.picture_off = BI.hidden_entities.picture
-
-h_entity.picture_on = BI.hidden_entities.picture
+-- Circuit control belongs to the visible farm, not the invisible lamp.
+h_entity.circuit_connector = nil
+h_entity.circuit_wire_max_distance = 0
+h_entity.circuit_connector_sprites = nil
+h_entity.picture_off = table.deepcopy(BI.hidden_entities.picture)
+h_entity.picture_on = table.deepcopy(BI.hidden_entities.picture)
 
 
 ------------------------------------------------------------------------------------

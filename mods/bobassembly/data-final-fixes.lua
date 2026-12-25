@@ -7,8 +7,11 @@ bobmods.lib.machine.copy_categories_from("assembling-machine", "chemical-plant",
 bobmods.lib.machine.copy_categories_from("furnace", "steel-furnace", "bob-fluid-furnace")
 bobmods.lib.machine.copy_categories_from("furnace", "electric-furnace", "bob-electric-furnace-2")
 bobmods.lib.machine.copy_categories_from("furnace", "electric-furnace", "bob-electric-furnace-3")
-bobmods.lib.machine.copy_categories_from("furnace", "electric-furnace", "bob-multi-purpose-furnace-1")
-bobmods.lib.machine.copy_categories_from("furnace", "electric-furnace", "bob-multi-purpose-furnace-2")
+-- The multi-purpose technology IDs are not furnace prototypes. Their
+-- buildings are assemblers and keep both Bob mixing and chemistry categories.
+for _, name in ipairs({"bob-electric-chemical-mixing-furnace", "bob-electric-chemical-mixing-furnace-2"}) do
+  bobmods.lib.machine.copy_categories_from("furnace", "electric-furnace", name, "assembling-machine")
+end
 
 if not mods["aai-industry"] and settings.startup["bobmods-assembly-burner"].value == true then
   bobmods.lib.machine.copy_categories_from(

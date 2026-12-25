@@ -134,6 +134,7 @@ local function add_watch(unit, entity, player_index)
 		rec = {
 			entity = entity,
 			surface = entity.surface_index,
+			force = entity.force_index,
 			limit = turret_limit(entity.name),
 			watchers = {},
 			nwatch = 0,
@@ -184,7 +185,21 @@ local function remove_watch(unit, player_index)
 	rec.watchers[player_index] = nil
 	rec.nwatch = rec.nwatch - 1
 	rec.seen_m = nil
-	if rec.nwatch <= 0 then remove_record(unit) end
+	if rec.nwatch <= 0 then remove_record(unit); return end
+	-- Visibility is access-sensitive. Don't leave a departed viewer on a
+	-- shared object until its next round-robin update. Empty means everyone
+	-- to the renderer, so remove the object instead of assigning {}.
+	local viewers = rec.viewers
+	for i = 1, #viewers do
+		if viewers[i] == player_index then
+			table.remove(viewers, i)
+			if rec.obj and rec.obj.valid then
+				if #viewers > 0 then rec.obj.players = viewers
+				else rec.obj.destroy(); rec.obj = nil end
+			end
+			break
+		end
+	end
 end
 
 local function drop_player(player_index)
@@ -316,21 +331,27 @@ local function refresh(unit)
 		return true
 	end
 
-	local m, value, inv, first_stack, slots
-	if disp_mode == "shot" then
-		inv = e.get_inventory(TURRET_INV)
-		m, slots = 0, 0
-		if inv then
-			slots = #inv
-			if slots == 1 then
-				local s = inv[1]
-				if s.valid_for_read then m, first_stack = s.count, s end
-			else
-				m = inv.get_item_count()
-			end
+	-- Even a silent transfer can retain the entity and unit number. A draw
+	-- target on the new surface cannot be reused with the old viewer set.
+	if rec.surface ~= e.surface_index or rec.force ~= e.force_index then
+		remove_record(unit)
+		mark_all_for_rescan()
+		return true
+	end
+
+	-- Never include the contents of auxiliary inventories in the deficit.
+	local inv = e.get_inventory(TURRET_INV)
+	local m, value, first_stack, slots = 0, nil, nil, 0
+	if disp_mode == "shot" and inv then
+		slots = #inv
+		if slots == 1 then
+			local s = inv[1]
+			if s.valid_for_read then m, first_stack = s.count, s end
+		else
+			m = inv.get_item_count()
 		end
 	else
-		m = e.get_item_count()
+		m = inv and inv.get_item_count() or 0
 		value = m
 	end
 
@@ -399,12 +420,14 @@ local function refresh(unit)
 	local r = m / limit
 	local scale = disp_mode == "scaled-icon" and 1 / (1 + r) or 1
 	local k, tint = r * 2, nil
+	-- Both halves meet at the low colour, including its alpha. Only fade
+	-- towards the fill limit, not towards an invisible midpoint.
 	if k < 1 then
 		k = 1 - k
-		tint = {colorbase_r + k * crit_r, colorbase_g + k * crit_g, colorbase_b + k * crit_b, (colorbase_a + crit_a) * (k / 2)}
+		tint = {colorbase_r + k * crit_r, colorbase_g + k * crit_g, colorbase_b + k * crit_b, (colorbase_a + k * crit_a) / 2}
 	else
 		k = k - 1
-		tint = {colorbase_r + k * norm_r, colorbase_g + k * norm_g, colorbase_b + k * norm_b, (colorbase_a + norm_a) * (1 - k) / 2}
+		tint = {colorbase_r + k * norm_r, colorbase_g + k * norm_g, colorbase_b + k * norm_b, (colorbase_a + k * norm_a) * (1 - k) / 2}
 	end
 	if not obj then
 		rec.obj = rendering.draw_sprite{
@@ -455,21 +478,35 @@ end
 
 local function on_turret_built(event)
 	local entity = event.entity or event.destination
-	if not (entity and entity.valid) then return end
+	if not (entity and entity.valid and entity.type == "ammo-turret" and entity.unit_number) then return end
 	ensure_state()
 	local surface_index = entity.surface_index
 	local pos = entity.position
 	local unit = entity.unit_number
 	local force = entity.force
+	local own, friends = force.index, nil
 	for pi, ps in pairs(storage.players) do
 		if ps.tick and ps.surface == surface_index and not ps.set[unit] then
-			local dx, dy = pos.x - ps.x, pos.y - ps.y
-			if dx * dx + dy * dy <= RADIUS_SQ then
-				local p = game.get_player(pi)
-				local pf = p and p.force
-				if pf and (force.index == pf.index or force.get_friend(pf)) then
-					ps.set[unit] = true
-					add_watch(unit, entity, pi)
+			local p = game.get_player(pi)
+			local here = p and p.connected and p.surface_index == surface_index and p.position
+			local dx, dy = here and pos.x - here.x, here and pos.y - here.y
+			if here and dx * dx + dy * dy <= RADIUS_SQ then
+				local pf = p.force
+				if pf then
+					local index = pf.index
+					local visible = index == own
+					if not visible then
+						friends = friends or {}
+						visible = friends[index]
+						if visible == nil then
+							visible = force.get_friend(pf)
+							friends[index] = visible
+						end
+					end
+					if visible then
+						ps.set[unit] = true
+						add_watch(unit, entity, pi)
+					end
 				end
 			end
 		end
@@ -509,15 +546,32 @@ local function on_player_gone(event)
 	drop_player(event.player_index)
 end
 
-local function on_forces_changed()
+local function on_friends_changed(event)
 	ensure_state()
-	mark_all_for_rescan()
+	-- The owner of a turret grants visibility to other_force, not vice versa.
+	for _, player in pairs(event.other_force.connected_players) do
+		local ps = storage.players[player.index]
+		if ps then
+			if not event.added then
+				for unit in pairs(ps.set) do
+					local rec = storage.turrets[unit]
+					if rec and rec.force == event.force.index then
+						ps.set[unit] = nil
+						remove_watch(unit, player.index)
+					end
+				end
+			end
+			ps.tick = nil
+		end
+	end
 end
 
-local function on_player_changed_force(event)
+local function on_teleported(event)
+	local entity = event.entity
+	if not (entity and entity.valid and entity.unit_number) then return end
 	ensure_state()
-	local ps = storage.players[event.player_index]
-	if ps then ps.tick = nil end
+	remove_record(entity.unit_number)
+	on_turret_built(event)
 end
 
 script.on_init(function()
@@ -540,9 +594,10 @@ script.on_nth_tick(RESCAN_CHECK_TICKS, on_scan_tick)
 script.on_event(defines.events.on_runtime_mod_setting_changed, on_setting_changed)
 script.on_event(defines.events.on_player_left_game, on_player_gone)
 script.on_event(defines.events.on_player_removed, on_player_gone)
-script.on_event(defines.events.on_player_changed_force, on_player_changed_force)
-script.on_event(defines.events.on_force_friends_changed, on_forces_changed)
-script.on_event(defines.events.on_forces_merged, on_forces_changed)
+script.on_event(defines.events.on_player_changed_force, on_player_gone)
+script.on_event(defines.events.on_player_changed_surface, on_player_gone)
+script.on_event(defines.events.on_force_friends_changed, on_friends_changed)
+script.on_event(defines.events.on_forces_merged, reset_state)
 
 local turret_filter = {{filter = "type", type = "ammo-turret"}}
 script.on_event(defines.events.on_built_entity, on_turret_built, turret_filter)
@@ -550,3 +605,5 @@ script.on_event(defines.events.on_robot_built_entity, on_turret_built, turret_fi
 script.on_event(defines.events.script_raised_built, on_turret_built, turret_filter)
 script.on_event(defines.events.script_raised_revive, on_turret_built, turret_filter)
 script.on_event(defines.events.on_entity_cloned, on_turret_built, turret_filter)
+script.on_event(defines.events.on_space_platform_built_entity, on_turret_built, turret_filter)
+script.on_event(defines.events.script_raised_teleported, on_teleported, turret_filter)

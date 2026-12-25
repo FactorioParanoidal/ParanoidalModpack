@@ -6,8 +6,6 @@
  * See LICENSE.MD in the project directory for license information.
 --]]
 
-myModName="__Picks-Inserter__"
-
 require("prototypes.selector")
 require("prototypes.mark")
 require("prototypes.custom-inputs")

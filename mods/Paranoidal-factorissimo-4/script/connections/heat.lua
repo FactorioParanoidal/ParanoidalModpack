@@ -12,6 +12,7 @@ Heat.connect = function(factory, cid, cpos, outside_entity, inside_entity)
         raise_built = false,
         force = inside_entity.force
     }
+    if not inside_link then return end
     inside_link.destructible = false
     inside_link.disabled_by_script = true -- Factorio 2.1: LuaEntity::active is read-only
 
@@ -22,6 +23,10 @@ Heat.connect = function(factory, cid, cpos, outside_entity, inside_entity)
         raise_built = false,
         force = outside_entity.force
     }
+    if not outside_link then
+        inside_link.destroy()
+        return
+    end
     outside_link.destructible = false
     outside_link.disabled_by_script = true
 
@@ -58,7 +63,7 @@ Heat.direction = function(conn)
     return "b" .. make_valid_delay(conn._settings.delay or DEFAULT_DELAY), defines.direction.north
 end
 
-Heat.rotate = factorissimo.beep
+Heat.rotate = factorissimo.connection_direction_not_adjustable
 
 Heat.adjust = function(conn, positive)
     local delay = conn._settings.delay or DEFAULT_DELAY
@@ -101,9 +106,9 @@ end
 -- Moves both ends to a common temperature while conserving heat energy: heat pipes of different
 -- prototypes can store different energy per degree.
 Heat.tick = function(conn)
+    if not Heat.recheck(conn) then return false end
     local outside = conn.outside
     local inside = conn.inside
-    if not outside.valid or not inside.valid then return false end
 
     local delay = conn._settings.delay or DEFAULT_DELAY
     local temp_1, temp_2 = outside.temperature, inside.temperature

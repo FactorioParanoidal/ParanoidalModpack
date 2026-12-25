@@ -5,7 +5,7 @@
 	"author": "Karoschl, SEO-master",
 	"contact": "",
 	"homepage": "https://github.com/nicolas-lang/factorio.InserterCranes",
-	"description": "Local Paranoidal fork for Factorio 2.0 without redundant filter crane variants. This fork is not published on the Mod Portal.",
+	"description": "Local Paranoidal fork for Factorio 2.1 without redundant filter crane variants. This fork is not published on the Mod Portal.",
 	"factorio_version": "2.1",
 	"dependencies": [
 		"base >= 2.0.77",

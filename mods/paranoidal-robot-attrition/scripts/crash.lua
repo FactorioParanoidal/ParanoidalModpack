@@ -40,13 +40,24 @@ local function inspect(robot, ctx)
   ctx.covered = ctx.busy <= model.safety_level(ctx.force) * shared.safety_per_level
   ctx.detonate, ctx.ignite, ctx.wreck = false, false, nil
   local cargo = robot.get_inventory(cargo_inventory)
-  if not cargo or cargo.is_empty() or not settings.global[shared.setting_cargo].value then return end
+  if not cargo or not settings.global[shared.setting_cargo].value then return end
   local stack = cargo[1]
+  if not (stack and stack.valid_for_read) then return end
   local class = cargo_class(stack.name)
   if class == "explosive" then
     ctx.detonate = true
     local left = stack.count - math.ceil(stack.count * shared.explosive_loss)
-    if left > 0 then stack.count = left else stack.clear() end
+    if left > 0 then
+      -- Reducing a stack must not turn a partially spent magazine into a fresh one.
+      local ammo = stack.is_ammo and stack.ammo
+      local health, spoil_tick = stack.health, stack.spoil_tick
+      stack.count = left
+      if ammo and stack.ammo ~= ammo then stack.ammo = ammo end
+      if stack.health ~= health then stack.health = health end
+      if spoil_tick > game.tick and stack.spoil_tick ~= spoil_tick then stack.spoil_tick = spoil_tick end
+    else
+      stack.clear()
+    end
   elseif class == "flammable" and not ctx.covered then
     ctx.ignite = true
   end
@@ -57,48 +68,70 @@ end
 -- Without a wreck entity both are spilled.
 local function drop(robot, ctx)
   local cargo = robot.get_inventory(cargo_inventory)
-  local stack = cargo and not cargo.is_empty() and cargo[1] or nil
+  local stack = cargo and cargo[1]
   local wreck_name = wreck_item(robot.name)
-  if not (stack or wreck_name) then return end
+  if not ((stack and stack.valid_for_read) or wreck_name) then return end
   local surface, force, position = ctx.surface, ctx.force, robot.position
   local wreck = surface.create_entity{name = shared.wreck_entity, position = position, force = force,
     create_build_effect_smoke = false}
   if wreck then
     wreck.destructible = false
     local inventory = wreck.get_inventory(chest_inventory)
-    if stack then inventory[1].transfer_stack(stack) end
-    if wreck_name then inventory.insert{name = wreck_name, count = 1} end
-    if wreck.valid then
-      wreck.order_deconstruction(force)
-      ctx.wreck = wreck
-    end
-  else
-    if wreck_name then
-      surface.spill_item_stack{position = position, stack = {name = wreck_name, count = 1}, force = force,
-        allow_belts = false}
+    if inventory and inventory.valid then
+      -- An oversized cargo can occupy both slots; a plain wreck item can spill separately.
+      if stack and stack.valid_for_read then inventory.transfer_from_stack(stack) end
+      if wreck_name and inventory.insert{name = wreck_name, count = 1} == 1 then wreck_name = nil end
     end
   end
+  -- Mark ground items only after removing their originals: orders can invoke other mods immediately.
+  local ground, debris
   if stack and stack.valid_for_read then
-    surface.spill_item_stack{position = position, stack = stack, force = force, allow_belts = false,
-      drop_full_stack = true}
-    stack.clear()
+    ground = surface.spill_item_stack{position = position, stack = stack, allow_belts = false,
+      drop_full_stack = true, use_start_position_on_failure = true}
+    if ground[1] then stack.clear() end
+  end
+  if wreck_name then
+    debris = surface.spill_item_stack{position = position, stack = {name = wreck_name, count = 1},
+      allow_belts = false, drop_full_stack = true, use_start_position_on_failure = true}
+  end
+  if ground and ground[1] and ground[1].valid then ground[1].order_deconstruction(force) end
+  if not (force.valid and surface.valid) then return end
+  if debris and debris[1] and debris[1].valid then debris[1].order_deconstruction(force) end
+  if not (force.valid and surface.valid) then return end
+  -- This can raise on_marked_for_deconstruction synchronously. Finish all
+  -- transfers before a listener can mine the wreck or invalidate the robot.
+  if wreck and wreck.valid then
+    wreck.order_deconstruction(force)
+    if wreck.valid then ctx.wreck = wreck end
   end
 end
 
--- At most one alert per force and surface in alert_interval, pointing at the wreck.
+-- Dangerous cargo has separate cooldowns, so an ordinary crash cannot mask a fire or detonation.
 local function alert(robot, ctx)
   local wreck = ctx.wreck
   if not (wreck and wreck.valid) then return end
   local force_index, surface_index = ctx.force.index, ctx.surface.index
-  local last = storage.alerts[force_index]
-  if not last then
-    last = {}
-    storage.alerts[force_index] = last
+  local danger = ctx.detonate and "explosive" or (ctx.ignite and "fire" or nil)
+  if danger then
+    storage.cargo_alerts = storage.cargo_alerts or {}
+    local forces = storage.cargo_alerts
+    forces[force_index] = forces[force_index] or {}
+    local surfaces = forces[force_index]
+    surfaces[surface_index] = surfaces[surface_index] or {}
+    local last = surfaces[surface_index]
+    if last[danger] and game.tick - last[danger] < shared.danger_alert_interval then return end
+    last[danger] = game.tick
+  else
+    local last = storage.alerts[force_index]
+    if not last then
+      last = {}
+      storage.alerts[force_index] = last
+    end
+    if last[surface_index] and game.tick - last[surface_index] < shared.alert_interval then return end
+    last[surface_index] = game.tick
   end
-  if last[surface_index] and game.tick - last[surface_index] < shared.alert_interval then return end
-  last[surface_index] = game.tick
   local icon = {type = "entity", name = robot.name}
-  local message = {"pra.alert-crash", robot.prototype.localised_name}
+  local message = {danger and ("pra.alert-crash-" .. danger) or "pra.alert-crash", robot.prototype.localised_name}
   for _, player in pairs(ctx.force.connected_players) do
     if player.mod_settings[shared.setting_alerts].value then
       player.add_custom_alert(wreck, icon, message, true)
@@ -111,7 +144,7 @@ local function notify(robot, ctx)
   alert(robot, ctx)
   if M.event_id then
     script.raise_event(M.event_id, {robot = robot, force = ctx.force, surface_index = ctx.surface.index,
-      busy = ctx.busy, wreck = ctx.wreck, detonated = ctx.detonate, ignited = ctx.ignite})
+      busy = ctx.busy, wreck = ctx.wreck, covered = ctx.covered, detonated = ctx.detonate, ignited = ctx.ignite})
   end
 end
 
@@ -139,7 +172,8 @@ function M.run(robot, ctx)
   local steps = M.steps
   for i = 1, #steps do
     steps[i](robot, ctx)
-    if not robot.valid then return end
+    if not robot.valid or not ctx.force.valid or not ctx.surface.valid
+      or robot.force ~= ctx.force or robot.surface ~= ctx.surface then return end
   end
 end
 

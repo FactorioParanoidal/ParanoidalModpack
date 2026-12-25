@@ -7,15 +7,11 @@ local number_of_fires = 12 --napalm number of spawned fires
 
 local function napalm_target_effects()
   local nte = {}
-  local fire = {
-    type = "create-fire",
-    entity_name = "napalm_fire_flame",
-    --show_in_tooltip = true,
-    offset_deviation = {{-fire_dev, -fire_dev}, {fire_dev, fire_dev}}
-  }
-  for i=1,number_of_fires do
-    table.insert(nte, fire)
-    --i = i+1
+  for i = 1, number_of_fires do
+    nte[i] = {
+      type = "create-fire", entity_name = "napalm_fire_flame",
+      offset_deviation = {{-fire_dev, -fire_dev}, {fire_dev, fire_dev}}
+    }
   end
   return nte
 end
@@ -40,26 +36,33 @@ napalm_fire_flame.lifetime_increase_by = 200
 napalm_fire_flame.lifetime_increase_cooldown = 1
 napalm_fire_flame.maximum_lifetime = 5000
 napalm_fire_flame.delay_between_initial_flames = 1
-napalm_fire_flame.smoke[1].deviation = {1.5, 1.5}
-napalm_fire_flame.smoke[1].frequency = 0.15 -- was 0.4
-napalm_fire_flame.smoke[1].vertical_speed_slowdown = 0.5
+local smoke = napalm_fire_flame.smoke and napalm_fire_flame.smoke[1]
+if smoke then
+  smoke.deviation = {1.5, 1.5}
+  smoke.frequency = 0.15
+  smoke.vertical_speed_slowdown = 0.5
+end
 napalm_fire_flame.light = {intensity = 0.1, size = 12, color = napalm_tint} -- size was 25
 napalm_fire_flame.smoke_fade_in_duration = 90
 napalm_fire_flame.smoke_fade_out_duration = 120
 napalm_fire_flame.fade_in_duration = 45
 napalm_fire_flame.fade_out_duration = 60 -- was 300
 
-local norendertiles = { "water", "deepwater", "water-green", "deepwater-green", "water-shallow", "water-mud", "water-wube" }
-for _,tile in pairs(norendertiles) do
-  if not (mods["alien-biomes"] or mods["Paranoidal-Alien-biomes"]) then
-    if data.raw["tile"][tile] then
-      table.insert(napalm_fire_flame.burnt_patch_alpha_variations, {tile = tile, alpha = 0})
+if not (mods["alien-biomes"] or mods["Paranoidal-Alien-biomes"]) then
+  -- Base already supplies water entries. Respect any custom alpha inherited from fire-flame.
+  local variations = napalm_fire_flame.burnt_patch_alpha_variations or {}
+  local present = {}
+  for _, variation in ipairs(variations) do present[variation.tile] = true end
+  for _, tile in ipairs({ "water", "deepwater", "water-green", "deepwater-green", "water-shallow", "water-mud", "water-wube" }) do
+    if not present[tile] and data.raw.tile[tile] then
+      variations[#variations + 1] = {tile = tile, alpha = 0}
     end
   end
+  napalm_fire_flame.burnt_patch_alpha_variations = variations
 end
 
-for _,picture in pairs(napalm_fire_flame.pictures) do
-  picture.tint = napalm_tint
+for _,picture in pairs(napalm_fire_flame.pictures or {}) do
+  picture.tint = table.deepcopy(napalm_tint)
   picture.scale = 0.7
   --picture.shift[2] = picture.shift[2] - 0.3
 end

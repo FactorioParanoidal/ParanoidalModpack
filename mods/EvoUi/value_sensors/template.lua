@@ -22,13 +22,13 @@ function ValueSensor.new(name)
         end
     end
 
-    function sensor:update_ui(owner)
+    function sensor:update_ui(owner, samples)
         local player = game.players[owner.player_index]
         local sensor_settings = storage.EvoUi[player.name].sensor_settings[self.name]
 
         self.settings = sensor_settings
 
-        owner[self.name].caption = self:get_line(player)
+        owner[self.name].caption = self:get_line(player, samples)
         owner[self.name].style.font_color = self.color
     end
 
@@ -46,7 +46,8 @@ function ValueSensor.new(name)
         if string.starts_with(event.element.name, "EvoUi_sensor_" .. self.name .. "_checkbox_") then
             local len = string.len("EvoUi_sensor_" .. self.name .. "_checkbox_")
             local function_name = event.element.name:sub(len + 1,-1)
-            self[function_name](event)
+            local handler = self[function_name]
+            if type(handler) == "function" and event.element.type == "checkbox" then handler(event) end
         else
             self:close_settings_gui(event.player_index)
         end
@@ -56,9 +57,11 @@ function ValueSensor.new(name)
         local player = game.players[player_index]
         local root_name = self:settings_root_name()
 
-        player.gui.center[root_name].destroy()
-
-        if self.settings_gui_closed then self.settings_gui_closed(player_index) end
+        local editor = player.gui.center[root_name]
+        if not editor or editor.get_mod() ~= script.mod_name then return end
+        local draft = editor.tags
+        editor.destroy()
+        EvoUi.EvoUi_settings({player_index = player_index, draft = draft})
     end
 
     function sensor:make_on_click_checkbox_handler(setting_name)
@@ -86,6 +89,29 @@ function ValueSensor.get_by_name(sensor_name)
         end
     end
     return nil
+end
+
+-- These bundled providers register read-only endpoints at control load.
+-- Keep only their metadata, and only for one synchronous update_gui pass.
+local bundled_status, bundled_calendar
+do
+    local active = script.active_mods
+    bundled_status = active["Paranoidal-Rampant"] and active["ToxicPollution2-reforged"]
+    bundled_calendar = active.NightBrightness
+end
+
+function ValueSensor.status_interface(name, samples)
+    local bundled = (bundled_status and (name == "rampantFixed" or name == "toxic_pollution"))
+        or (bundled_calendar and name == "NightBrightness")
+    if not (bundled and samples) then return remote.interfaces[name] end
+    local interfaces = samples.status_interfaces
+    if not interfaces then
+        local all = remote.interfaces
+        interfaces = {rampantFixed = all.rampantFixed, toxic_pollution = all.toxic_pollution,
+            NightBrightness = all.NightBrightness}
+        samples.status_interfaces = interfaces
+    end
+    return interfaces[name]
 end
 
 return ValueSensor

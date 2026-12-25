@@ -1,5 +1,0 @@
----------------------------------------------------------------------------------------------------
-Version: 9.20.0
-Date: 2026-11-16
-  Major Features:
-    - The Factorissimo fork of the build is renamed to Paranoidal-factorissimo-4. factorissimo-2-notnotmelon stays as a bridge without content for saves made before the rename: it keeps their Factorissimo state until Paranoidal-factorissimo-4 takes it over on the first load, then it is emptied and its old dispatcher button, windows and render objects are removed (the shared mod button bar stays). Earlier versions of factorissimo-2-notnotmelon are in the changelog of Paranoidal-factorissimo-4.

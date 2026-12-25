@@ -59,11 +59,7 @@ end
 --- @param pos2 P
 --- @return number
 function flib_position.distance(pos1, pos2)
-  local x1 = pos1.x or pos1[1]
-  local y1 = pos1.y or pos1[2]
-  local x2 = pos2.x or pos2[1]
-  local y2 = pos2.y or pos2[2]
-  return math.sqrt((x1 - x2) ^ 2 + (y1 - y2) ^ 2)
+  return math.sqrt(flib_position.distance_squared(pos1, pos2))
 end
 
 --- Calculate the squared distance between two positions.
@@ -72,11 +68,9 @@ end
 --- @param pos2 P
 --- @return number
 function flib_position.distance_squared(pos1, pos2)
-  local x1 = pos1.x or pos1[1]
-  local y1 = pos1.y or pos1[2]
-  local x2 = pos2.x or pos2[1]
-  local y2 = pos2.y or pos2[2]
-  return (x1 - x2) ^ 2 + (y1 - y2) ^ 2
+  local dx = (pos1.x or pos1[1]) - (pos2.x or pos2[1])
+  local dy = (pos1.y or pos1[2]) - (pos2.y or pos2[2])
+  return dx * dx + dy * dy
 end
 
 --- Divide two positions.
@@ -223,11 +217,10 @@ end
 --- @param amount number
 --- @return P
 function flib_position.lerp(pos1, pos2, amount)
-  if pos1.x then
-    return { x = flib_math.lerp(pos1.x, pos2.x, amount), y = flib_math.lerp(pos1.y, pos2.y, amount) }
-  else
-    return { flib_math.lerp(pos1[1], pos2[1], amount), flib_math.lerp(pos1[2], pos2[2], amount) }
-  end
+  local x = flib_math.lerp(pos1.x or pos1[1], pos2.x or pos2[1], amount)
+  local y = flib_math.lerp(pos1.y or pos1[2], pos2.y or pos2[2], amount)
+  if pos1.x then return { x = x, y = y } end
+  return { x, y }
 end
 
 --- Test if `pos1` is less than `pos2`.
@@ -325,12 +318,6 @@ end
 --- Convert a `MapPosition` into a `TilePosition` by flooring.
 --- @param pos MapPosition
 --- @return TilePosition
-function flib_position.to_tile(pos)
-  if pos.x then
-    return { x = math.floor(pos.x), y = math.floor(pos.y) }
-  else
-    return { math.floor(pos[1]), math.floor(pos[2]) }
-  end
-end
+flib_position.to_tile = flib_position.floor
 
 return flib_position

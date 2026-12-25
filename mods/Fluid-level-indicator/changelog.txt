@@ -1,13 +1,24 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.9.9
 Date: 09 May 2025
+  Graphics:
+    - Paranoidal: Recompress 13 PNGs losslessly, including the shared display sprite sheet.
   Changes:
+    - Removed eight old MK2–MK5 icons and four superseded pipe display sprites.
+    - Removed unused pipe and player lookups and two unused references to newly created picker controls.
+    - Paranoidal: carry the target level through clones, settings paste and blueprint tags. Refresh open pickers on the same indicator and ignore stale controls.
+    - Keep a circular update queue and retire destroyed indicators by unit number. Use the tank's live capacity, colour the rounded number and rebuild a damaged display as a unit.
+    - Remove migrations for saves from before the Factorio 2.1 port.
+    - Remove the six unused Bob compatibility files; the active indicator and Krastorio compatibility stay unchanged.
     - Paranoidal packaging: moved the release shell script out of the distributed mod into the local development workspace.
+    - Paranoidal: added red display readouts to the fluid level indicator technology and both standard icons.
   Locale:
+    - Describe the three retained level modes in the manual and all bundled languages; remove text advertising the old flow meter.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Minor Changes:
     - Added Krastorio 2 compatibility back for steel pipes.
   Optimizations:
+    - Avoid repeating the force-wide unlock check inside the old 0.7.1 migration.
     - Paranoidal: build events are filtered by the indicator names (RSO Reforged raises script_raised_built for every ore tile).
     - Paranoidal: the per-tick handler compared a function instead of calling it ("players present" was always true),
       read both runtime settings every tick and re-targeted every render object on every update (4 writes per
@@ -22,6 +33,12 @@ Date: 09 May 2025
     - Paranoidal: mining, robot mining, script destroy, clone and platform events are filtered by the indicator names
       (before, every mined or script-removed entity of any kind ran the handler).
   Bugfixes:
+    - Forget a deleted player's open indicator even when the picker closed without a GUI event. Keep other players' selections and indicator modes.
+    - Configuration changes now discard modes of invalid indicators missed by the regular sweep, without resetting live indicators.
+    - Repeated build notifications do not duplicate an indicator's display or reset its selected mode. Invalid clone destinations are ignored.
+    - A failed mining attempt keeps the indicator, its display and its selected level mode. Cleanup follows successful mining.
+    - Restart a completed update pass without an empty update or a second visit to the same indicator in a slice.
+    - Building an indicator no longer moves the update cursor past existing indicators; repeated construction can no longer keep their percentages stale in this way.
     - Paranoidal: an indicator removed without an event or mid-iteration no longer breaks the update cursor;
       missing render objects are recreated instead of erroring.
     - Paranoidal: removed the unused set_color helper that called the removed rendering.set_color API.

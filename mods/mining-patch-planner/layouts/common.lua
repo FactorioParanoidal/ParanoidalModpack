@@ -1,12 +1,13 @@
 local mpp_util = require("mpp.mpp_util")
-local render_util = require("mpp.render_util")
+require("mpp.render_util")
 local belt_planner = require("mpp.belt_planner")
 
 local common = {}
+local product_amount = require("util").product_amount
 
 local floor, ceil = math.floor, math.ceil
 local min, max = math.min, math.max
-local sqrt, log = math.sqrt, math.log
+local log = math.log
 local EAST, NORTH, SOUTH, WEST = mpp_util.directions()
 
 ---@alias HeuristicMinerPlacement fun(tile: GridTile): boolean
@@ -14,12 +15,11 @@ local EAST, NORTH, SOUTH, WEST = mpp_util.directions()
 ---@param miner MinerStruct
 ---@return HeuristicMinerPlacement
 function common.simple_miner_placement(miner)
-	local size, area = miner.size, miner.area
+	local size = miner.size
 	local neighbor_cap = ceil((size / 2) ^ 2)
 
 	return function(tile)
 		return tile.neighbors_inner > neighbor_cap
-		-- return tile.neighbor_count > neighbor_cap or tile.far_neighbor_count > leech
 	end
 end
 
@@ -57,7 +57,7 @@ end
 function common.overfill_layout_heuristic(heuristic, miner, coords)
 	local centricity = 1 / (1 + log(1 + heuristic.centricity, 20))
 	local outer_density = 1 + log(heuristic.outer_density + 1, 10)
-	local drills = 1 + log(heuristic.drill_count ^ 0.5, 2)
+	local drills = 1 + log(max(1, heuristic.drill_count) ^ 0.5, 2)
 	local value = 1
 		* drills
 		* outer_density
@@ -79,9 +79,6 @@ function common.heuristic_penalties(attempt)
 		end
 		if no_first_row then
 			no_first_row = miner.line ~= 1
-		end
-		if only_postponed then
-			only_postponed = miner.postponed ~= true
 		end
 		if not (only_postponed or no_first_column or no_first_row) then
 			break
@@ -153,7 +150,7 @@ function common.add_heuristic_values(H, M, tile, postponed)
 	H.outer_neighbor_sum = H.outer_neighbor_sum + tile.neighbors_outer
 	H.empty_space = H.empty_space + (M.size_sq - tile.neighbors_inner)
 	H.leech_sum = H.leech_sum + max(0, tile.neighbors_outer - tile.neighbors_inner)
-	H.biggest_resource = max(H.biggest_resource, tile.amount)
+	H.biggest_resource = max(H.biggest_resource, tile.neighbors_amount)
 
 	if postponed then H.postponed_count = H.postponed_count + 1 end
 end
@@ -162,30 +159,31 @@ end
 ---@param block HeuristicsBlock
 ---@param coords Coords
 function common.finalize_heuristic_values(attempt, block, coords)
-	local count = block.drill_count
-	local biggest = block.biggest_resource
 	block.drill_count = #attempt.miners
 	block.lane_count = #attempt.lane_layout
-	block.inner_density = block.inner_neighbor_sum / block.drill_count
-	block.outer_density = block.outer_neighbor_sum / block.drill_count
+	local count, biggest = max(1, block.drill_count), max(1, block.biggest_resource)
+	block.inner_density = block.inner_neighbor_sum / count
+	block.outer_density = block.outer_neighbor_sum / count
+	-- All layouts used to return a zero price, bypassing the per-tick budget.
+	attempt.price = max(1, block.drill_count + #attempt.postponed, block.lane_count)
 	
 	local function centricity(m1, m2, size)
 		local center = size / 2
 		local drill_middle = m1+(m2-m1)/2
 		return center - drill_middle
 	end
-	local x = centricity(attempt.bx, attempt.b2x, coords.w)
-	local y = centricity(attempt.by, attempt.b2y, coords.h)
+	local x = centricity(attempt.bx, attempt.b2x, coords.tw)
+	local y = centricity(attempt.by, attempt.b2y, coords.th)
 	block.centricity = (x * x + y * y) ^ 0.5
 
 	local resource_sum_deviation, resource_sum_avg = 0, block.resource_sum / biggest / count
-	local outer_sum_deviation, outer_sum_avg = 0, block.outer_neighbor_sum / biggest / count
-	local inner_sum_deviation, inner_sum_avg = 0, block.inner_density / biggest / count
+	local outer_sum_deviation, outer_sum_avg = 0, block.outer_density
+	local inner_sum_deviation, inner_sum_avg = 0, block.inner_density
 	
 	for _, miner in ipairs(attempt.miners) do
 		resource_sum_deviation = resource_sum_deviation + (miner.tile.neighbors_amount / biggest - resource_sum_avg) ^ 2
-		outer_sum_deviation = outer_sum_deviation + (miner.tile.convolve_outer / biggest - outer_sum_avg) ^ 2
-		inner_sum_deviation = inner_sum_deviation + (miner.tile.convolve_inner / biggest - inner_sum_avg) ^ 2
+		outer_sum_deviation = outer_sum_deviation + (miner.tile.neighbors_outer - outer_sum_avg) ^ 2
+		inner_sum_deviation = inner_sum_deviation + (miner.tile.neighbors_inner - inner_sum_avg) ^ 2
 	end
 	block.resource_sum_deviation = (resource_sum_deviation / count) ^ 0.5
 	block.outer_sum_deviation = (outer_sum_deviation / count) ^ 0.5
@@ -193,72 +191,80 @@ function common.finalize_heuristic_values(attempt, block, coords)
 	block.penalty = common.heuristic_penalties(attempt)
 end
 
----Utility to fill in postponed miners on unconsumed resources
----@param state SimpleState
----@param attempt PlacementAttempt
----@param miners MinerPlacement[]
----@param postponed MinerPlacement[]
----@return number #Cost of operation
-function common.process_postponed(state, attempt, miners, postponed)
-	local price = 0
-	local grid = state.grid
-	local M = state.miner
+local function more_uncovered(a, b)
+	if a.unconsumed ~= b.unconsumed then return a.unconsumed > b.unconsumed end
+	local left, right = a.tile, b.tile
+	if left.neighbors_outer ~= right.neighbors_outer then return left.neighbors_outer > right.neighbors_outer end
+	return left.neighbors_inner > right.neighbors_inner
+end
 
-	local ext_negative, ext_positive = M.extent_negative, M.extent_positive
-	local area, size = M.area, M.size
-	local area_sq = M.area_sq
-	local consume_cache = {}
-	
-	grid:clear_consumed(state.resource_tiles)
-	
-	for _, miner in ipairs(miners) do
-		-- grid:consume(miner.x+ext_negative, miner.y+ext_negative, area)
-		grid:consume_separable_horizontal(miner.x+ext_negative, miner.y+ext_negative, area, consume_cache)
-		price = price + area
-	end
-
-	for tile, _ in pairs(consume_cache) do
-		grid:consume_separable_vertical(tile.x, tile.y, area)
-	end
-	
-	for _, miner in ipairs(postponed) do
-		miner.unconsumed = grid:get_unconsumed(miner.x+ext_negative, miner.y+ext_negative, area)
-		price = price + area
-	end
-
-	table.sort(postponed, function(a, b)
-		if a.unconsumed == b.unconsumed then
-			local atile, btile = a.tile, b.tile
-			if atile.neighbors_outer == btile.neighbors_outer then
-				return atile.neighbors_inner > btile.neighbors_inner
+-- Only one attempt owns the grid's consumed flags at a time. Each stage
+-- resumes on an array index, never an iterator or a sorted table key.
+-- The optional debug snapshot caller requests the whole pass in one call.
+---@return number? cost nil until this attempt's coverage is known
+function common.process_postponed(state, attempt, miners, postponed, budget)
+	local grid, m, tiles = state.grid, state.miner, state.resource_tiles
+	local off, area, square = m.extent_negative, m.area, m.area_sq
+	local work = attempt.coverage or {phase="clear", index=1, columns={}, seen={}, missed=0}
+	attempt.coverage = work
+	local spent, limit = 0, budget or math.huge
+	while spent < limit do
+		local i, phase = work.index, work.phase
+		if phase == "clear" then
+			local last = min(#tiles, i + ceil(limit - spent) - 1)
+			for j = i, last do tiles[j].consumed = false end
+			spent, work.index = spent + last - i + 1, last + 1
+			if last == #tiles then work.phase, work.index = "across", 1 end
+		elseif phase == "across" then
+			local drill = miners[i]
+			if drill then
+				grid:consume_separable_horizontal(drill.x + off, drill.y + off, area, work.seen, work.columns)
+				spent, work.index = spent + area, i + 1
+			else
+				work.phase, work.index, work.seen = "down", 1, nil
 			end
-			return atile.neighbors_outer > btile.neighbors_outer
-		end
-		return a.unconsumed > b.unconsumed
-	end)
-
-	for _, miner in ipairs(postponed) do
-		local tile = miner.tile
-		local unconsumed_count = grid:get_unconsumed(miner.x+ext_negative, miner.y+ext_negative, area)
-		if unconsumed_count > 0 then
-			common.add_heuristic_values(attempt.heuristics, M, tile, true)
-
-			grid:consume(tile.x+ext_negative, tile.y+ext_negative, area)
-			price = price + area_sq
-			miners[#miners+1] = miner
-			miner.postponed = true
+		elseif phase == "down" then
+			local tile = work.columns[i]
+			if tile then
+				grid:consume_separable_vertical(tile.x, tile.y, area)
+				spent, work.index = spent + area, i + 1
+			else
+				work.phase, work.index, work.columns = "rank", 1, nil
+			end
+		elseif phase == "rank" then
+			local drill = postponed[i]
+			if drill then
+				drill.unconsumed = grid:get_unconsumed(drill.x + off, drill.y + off, area)
+				spent, work.index = spent + square, i + 1
+			else
+				table.sort(postponed, more_uncovered)
+				work.phase, work.index = "cover", 1
+			end
+		elseif phase == "cover" then
+			local drill = postponed[i]
+			-- Coverage only grows. A zero from the ranking pass is final.
+			if not drill or drill.unconsumed == 0 then
+				work.phase, work.index = "count", 1
+			else
+				local x, y = drill.x + off, drill.y + off
+				if grid:get_unconsumed(x, y, area) > 0 then
+					common.add_heuristic_values(attempt.heuristics, m, drill.tile, true)
+					grid:consume(x, y, area)
+					spent = spent + square
+					miners[#miners+1], drill.postponed = drill, true
+				end
+				spent, work.index = spent + square, i + 1
+			end
+		else
+			local last = min(#tiles, i + ceil(limit - spent) - 1)
+			for j = i, last do if not tiles[j].consumed then work.missed = work.missed + 1 end end
+			spent, work.index = spent + last - i + 1, last + 1
+			if last == #tiles then
+				attempt.heuristics.unconsumed, attempt.coverage = work.missed, nil
+				return spent
+			end
 		end
 	end
-	local unconsumed_sum = 0
-	for _, tile in ipairs(state.resource_tiles) do
-		if not tile.consumed then unconsumed_sum = unconsumed_sum + 1 end
-	end
-	attempt.heuristics.unconsumed = unconsumed_sum
-	-- attempt.bx, attempt.by = bx, by
-	
-	-- grid:clear_consumed(state.resource_tiles)
-	
-	return price + #state.resource_tiles
 end
 
 local seed
@@ -354,13 +360,6 @@ local alignment = {
 	east={"center", "center"},
 	north={"left", "right"},
 	south={"right", "left"},
-}
-
-local bound_alignment = {
-	west="right",
-	east="left",
-	north="center",
-	south="center",
 }
 
 ---Draws a belt lane overlay
@@ -493,11 +492,11 @@ function common.draw_belt_stats(state, belt, belt_speed, speed1, speed2, stagger
 	stagger = stagger or 0
 	local r = state._render_objects
 	local c, ttl, player = state.coords, 0, {state.player}
-	local x1, y1, x2, y2 = belt.x_start, belt.y, belt.x2, belt.y
+	local x1, y1 = belt.x_start, belt.y
 	local function l2w(x, y) -- local to world
 		return mpp_util.revert(c.gx, c.gy, state.direction_choice, x, y, c.tw, c.th)
 	end
-	local c1, c2, c3, c4 = {.9, .9, .9}, {0, 0, 0}, {1, .2, 0}, {.4, .4, .4}
+	local c1, c3, c4 = {.9, .9, .9}, {1, .2, 0}, {.4, .4, .4}
 	x1 = x1 + stagger
 	local capacity_mult = 1
 	if state.miner.drops_full_belt_stacks then
@@ -595,31 +594,43 @@ end
 
 ---@param state State
 ---@return number
-function common.get_mining_drill_production_from_state(state)
-	local drill_speed = prototypes.entity[state.miner_choice].mining_speed
-	local belt_speed = prototypes.entity[state.belt_choice].belt_speed * 60 * 4
-	local dominant_resource = state.resource_counts[1].name
-	local resource_hardness = prototypes.entity[dominant_resource].mineable_properties.mining_time or 1
-	local drill_productivity, module_speed = 1, 1
+function common.get_mining_drill_production_from_state(state, blueprint_drill)
+	if not blueprint_drill and state.estimated_drill_rate then return state.estimated_drill_rate end
+	local drill = prototypes.entity[state.miner_choice]
+	local dominant_resource = state.ore_filtering_selected or state.resource_counts[1].name
+	local mineable = prototypes.entity[dominant_resource].mineable_properties
+	local yield = 0
+	for _, product in pairs(mineable.products or {}) do
+		if product.type == "item" then yield = yield + product_amount(product) end
+	end
+	local productivity, speed = 1, 1
 	if state.miner.uses_force_mining_productivity_bonus then
-		drill_productivity = drill_productivity + state.player.force.mining_drill_productivity_bonus
+		productivity = productivity + state.player.force.mining_drill_productivity_bonus
 	end
-	local function quality_clamp(val, level) return floor((val + val * .3 * level) * 100)/100 end
-	if state.module_choice ~= "none" then
-		local mod = prototypes.item[state.module_choice]
-		local level = prototypes.quality[state.module_quality_choice].level
-		local speed = mod.module_effects.speed and mod.module_effects.speed or 0
-		local productivity = mod.module_effects.productivity and mod.module_effects.productivity or 0
-		if mod.category == "speed" then
-			speed = quality_clamp(speed, level)
-		elseif mod.category == "productivity" then
-			productivity = quality_clamp(productivity, level)
+	local allowed = drill.allowed_module_categories
+	local function add_module(name, quality, count)
+		local item = prototypes.item[name]
+		if not item or item.type ~= "module" or (allowed and not allowed[item.category]) then return end
+		local effects = item.get_module_effects(quality or "normal") or {}
+		speed = speed + (effects.speed or 0) * count
+		productivity = productivity + (effects.productivity or 0) * count
+	end
+	if blueprint_drill then
+		for _, plan in pairs(blueprint_drill.items or {}) do
+			local count = 0
+			for _, slot in pairs(plan.items.in_inventory or {}) do
+				if slot.inventory == defines.inventory.mining_drill_modules then count = count + (slot.count or 1) end
+			end
+			if count > 0 then add_module(plan.id.name, plan.id.quality, count) end
 		end
-		module_speed = module_speed + speed * state.miner.module_inventory_size
-		drill_productivity = drill_productivity + productivity * state.miner.module_inventory_size
+	elseif state.module_choice ~= "none" then
+		add_module(state.module_choice, state.module_quality_choice, state.miner.module_inventory_size)
 	end
-	local multiplier = drill_speed / resource_hardness * module_speed * drill_productivity
-	return multiplier
+	-- Nominal items/s on the selected (or dominant) ore, without external beacons.
+	local time = mineable.mining_time or 1
+	local rate = time > 0 and drill.mining_speed / time * max(.2, speed) * max(0, productivity) * yield or 0
+	if not blueprint_drill then state.estimated_drill_rate = rate end
+	return rate
 end
 
 ---@class BeltThroughput
@@ -636,8 +647,6 @@ function common.create_belt_building_environment(state)
 	local G, M, B = state.grid, state.miner, state.belt
 	local table_insert = table.insert
 
-	local belts = state.belts
-	local belt_count = #belts
 	local belt_choice = state.belt_choice
 	local underground_choice = B.related_underground_belt
 	local quality_choice = state.belt_quality_choice
@@ -730,15 +739,43 @@ function common.create_belt_building_environment(state)
 			s1, s2 = 0, -1
 		end
 		for y = y1+s1, y2+s2 do
-			local tile = G[y][x]
-			if tile.built_thing then
+			local tile = G:get_tile(x, y)
+			if not tile or tile.built_thing then
 				return false, 0, 0
 			end
 		end
 		return true, y1+s1, y2+s2
 	end
 	environment.gap_exists = gap_exists
-	
+
+	-- A capacity match is tentative until a physical path has been found.
+	-- A slave before its feeder was already skipped; later slaves will be
+	-- emitted by the normal loop once their reservation is released.
+	local function separate(belt, target)
+		local skipped = target.merge_slave and target.index < belt.index
+		belt.throughput1 = belt.unmerged1 or belt.throughput1
+		belt.throughput2 = belt.unmerged2 or belt.throughput2
+		belt.unmerged1, belt.unmerged2 = nil, nil
+		belt.is_output, belt.merge_strategy, belt.merge_direction = true, nil, nil
+		target.merge_slave, target.merge_strategy = nil, nil
+		belt.merged_throughput1, belt.merged_throughput2 = belt.throughput1, belt.throughput2
+		target.merged_throughput1, target.merged_throughput2 = target.throughput1, target.throughput2
+		return skipped
+	end
+
+	local function return_bend(belt, target)
+		local from, to = G[belt.y], G[target.y]
+		if not from or not to then return end
+		local entry = max(belt.x2+1, target.x2)
+		for x = entry, max(belt.x2, target.x_end)+M.size do
+			if from[x-1] and to[x-1] and from[x+1] and to[x]
+				and not (from[x-1].built_thing or to[x-1].built_thing or from[x+1].built_thing or to[x].built_thing) then
+				local free, y1, y2 = gap_exists(x, belt.y, target.y, belt.merge_direction)
+				if free then return x, y1, y2 end
+			end
+		end
+	end
+
 	---@param belt BaseBeltSpecification
 	local function make_side_merge_belt(belt)
 		---@type defines.direction.east | defines.direction.west
@@ -789,8 +826,7 @@ function common.create_belt_building_environment(state)
 				place_horizontal_belt(target.x2+1, merge_x+1, target.y, WEST) -- target merge accomodation
 			end
 		else
-			-- fallback
-			belt.is_output = true
+			separate(belt, target)
 			make_output_belt(belt)
 		end
 	end
@@ -803,7 +839,7 @@ function common.create_belt_building_environment(state)
 		local y = belt.y
 		local yt = target.y
 		
-		local merge_x = nil
+		local merge_x, exists, y1, y2, accomodation
 		local entry = max(belt.x2+1, target.x2+1)
 		for x = entry, max(belt.x2, target.x2)+M.size do
 			exists, y1, y2 = gap_exists(x, belt.y, target.y, vertical_dir)
@@ -819,75 +855,45 @@ function common.create_belt_building_environment(state)
 			place_horizontal_belt(target.x2+1, merge_x, target.y, WEST) -- target merge accomodation
 			target.overlay_line = {{target.x_start, yt}, {merge_x, yt}, {merge_x, y}, {belt.x1, y}}
 		else
-			place_horizontal_belt(belt.x_start, belt.x2, y, WEST)
+			separate(belt, target)
+			make_output_belt(belt)
 		end
 	end
 	environment.make_back_merge_belt = make_back_merge_belt
 	
-	---@param x1 number
-	---@param x2 number
-	---@param y number
-	---@param open_capstone boolean If open, place an underground output belt
-	local function place_interleaved_belt_west(x1, x2, y, open_capstone)
-		local row = G[y]
-		local tile_before, tile, tile_ahead = nil, row[x1-1], row[x1]
-		
-		for x = x1, x2-1 do
-			tile_before, tile, tile_ahead = tile, tile_ahead, row[x+1]
-			local free = tile.built_thing
-			if free ~= nil then
-				-- no op
-			elseif tile_before.built_thing ~= nil then
-				create_underground(x, y, WEST, "input")
-			elseif tile_ahead.built_thing ~= nil then
-				create_underground(x, y, WEST, "output")
+	-- Inspect only this segment. An obstacle beyond a turn is not the start
+	-- of a tunnel, and the same cell cannot be the end of two different pairs.
+	local reach
+	local function interleaved(x1, x2, y, direction)
+		local row, x = G[y], x1
+		if not row or x1 > x2 then return false end
+		while x <= x2 do
+			if not row[x] or row[x].built_thing then return false end
+			if x == x2 or (row[x+1] and not row[x+1].built_thing) then
+				create_belt(x, y, direction)
+				x = x + 1
 			else
-				create_belt(x, y, WEST)
+				if not reach then
+					-- In an old job the saved belt struct can predate the current prototype.
+					local proto = underground_choice and prototypes.entity[underground_choice]
+					reach = proto and proto.type == "underground-belt" and proto.max_underground_distance or 0
+				end
+				local other = x + 1
+				while other <= x2 and row[other] and row[other].built_thing do other = other + 1 end
+				if other > x2 or not row[other] or other - x > reach then return false end
+				create_underground(x, y, direction, direction == WEST and "output" or "input")
+				create_underground(other, y, direction, direction == WEST and "input" or "output")
+				x = other + 1
 			end
 		end
-		
-		tile_before, tile, tile_ahead = tile, tile_ahead, row[x2+1]
-		if open_capstone and tile_ahead.built_thing ~= nil then
-			create_belt(x2, y, WEST)
-		elseif tile_before.built_thing ~= nil then
-			create_underground(x2, y, WEST, "input")
-		else
-			create_belt(x2, y, WEST)
-		end
+		return true
 	end
-	environment.place_interleaved_belt_west = place_interleaved_belt_west
 
 	---@param belt BaseBeltSpecification
-	local function make_interleaved_output_belt(belt, open_capstone)
-		place_interleaved_belt_west(belt.x_start, belt.x2, belt.y, open_capstone)
+	local function make_interleaved_output_belt(belt)
+		if not interleaved(belt.x_start, belt.x2, belt.y, WEST) then environment.blocked = true end
 	end
 	environment.make_interleaved_output_belt = make_interleaved_output_belt
-
-	local function place_interleaved_belt_east(x1, x2, y)
-		local row = G[y]
-		local tile_before, tile, tile_ahead = nil, row[x1], row[x1+1]
-		
-		if tile_ahead.built_thing ~= nil then
-			create_underground(x1, y, WEST, "output")
-		else
-			create_belt(x1, y, EAST)
-		end
-		
-		for x = x1+1, x2 do
-			tile_before, tile, tile_ahead = tile, tile_ahead, row[x+1]
-			local free = tile.built_thing
-			if free ~= nil then
-				-- no op
-			elseif tile_before.built_thing ~= nil then
-				create_underground(x, y, EAST, "output")
-			elseif tile_ahead.built_thing ~= nil then
-				create_underground(x, y, EAST, "input")
-			else
-				create_belt(x, y, EAST)
-			end
-		end
-	end
-	environment.place_interleaved_belt_east = place_interleaved_belt_east
 
 	---@param belt BaseBeltSpecification
 	local function make_interleaved_back_merge_belt(belt)
@@ -896,32 +902,20 @@ function common.create_belt_building_environment(state)
 		local y = belt.y
 		local yt = target.y
 		
-		local s_row, t_row = G[y], G[target.y]
-		
-		local merge_x = nil
-		local entry = max(belt.x2+1, target.x2)
-		local free_entry = s_row[entry-1].built_thing == nil and t_row[entry-1].built_thing == nil
-		for x = entry, max(belt.x2, target.x_end)+M.size do
-			if s_row[x-1].built_thing or s_row[x+1].built_thing then
-				goto continue
+		local merge_x, y1, y2 = return_bend(belt, target)
+		local mark = #builder_belts
+		if merge_x and interleaved(belt.x1, merge_x-1, y, EAST) then
+			place_vertical_belt(merge_x, y1, y2, vertical_dir)
+			if interleaved(target.x_start, merge_x, target.y, WEST) then
+				target.overlay_line = {{target.x_start, yt}, {merge_x, yt}, {merge_x, y}, {belt.x1, y}}
+				return
 			end
-			exists, y1, y2 = gap_exists(x, belt.y, target.y, vertical_dir)
-			if free_entry and exists then
-				merge_x, accomodation = x, -1
-				break
-			end
-			::continue::
-			free_entry = s_row[x].built_thing == nil and t_row[x].built_thing == nil
 		end
-		
-		if merge_x then
-			place_interleaved_belt_east(belt.x1, merge_x+accomodation, y) -- main belt
-			place_vertical_belt(merge_x, y1, y2, vertical_dir) -- vertical segment
-			place_interleaved_belt_west(target.x_start, merge_x, target.y, merge_x == target.x2)
-			target.overlay_line = {{target.x_start, yt}, {merge_x, yt}, {merge_x, y}, {belt.x1, y}}
-		else
-			state.player.print("Не удалось разместить конвейер")
-		end
+		-- The grid is committed only after all rows are ready. Roll back just
+		-- this proposed bend, including a partial second leg, before splitting.
+		for i = #builder_belts, mark + 1, -1 do builder_belts[i] = nil end
+		if separate(belt, target) then make_interleaved_output_belt(target) end
+		make_interleaved_output_belt(belt)
 	end
 	environment.make_interleaved_back_merge_belt = make_interleaved_back_merge_belt
 	
@@ -969,31 +963,15 @@ function common.create_belt_building_environment(state)
 		local y = belt.y
 		local yt = target.y
 		
-		local s_row, t_row = G[y], G[target.y]
-		
-		local merge_x = nil
-		local entry = max(belt.x2+1, target.x2)
-		local free_entry = s_row[entry-1].built_thing == nil and t_row[entry-1].built_thing == nil
-		for x = entry, max(belt.x2, target.x_end)+M.size do
-			if s_row[x-1].built_thing or s_row[x+1].built_thing then
-				goto continue
-			end
-			exists, y1, y2 = gap_exists(x, belt.y, target.y, vertical_dir)
-			if free_entry and exists then
-				merge_x, accomodation = x, -1
-				break
-			end
-			::continue::
-			free_entry = s_row[x].built_thing == nil and t_row[x].built_thing == nil
-		end
-		
+		local merge_x, y1, y2 = return_bend(belt, target)
 		if merge_x then
-			place_sparse_belt(belt, {x1 = belt.x1, direction = EAST, x2 = merge_x+accomodation})
+			place_sparse_belt(belt, {x1 = belt.x1, direction = EAST, x2 = merge_x-1})
 			place_vertical_belt(merge_x, y1, y2, vertical_dir) -- vertical segment
 			place_sparse_belt(target, {x1 = target.x_start, x2 = merge_x}) -- target belt
 			target.overlay_line = {{target.x_start, yt}, {merge_x, yt}, {merge_x, y}, {belt.x1, y}}
 		else
-			state.player.print("Не удалось разместить конвейер")
+			if separate(belt, target) then place_sparse_belt(target) end
+			place_sparse_belt(belt)
 		end
 	end
 	environment.make_sparse_back_merge_belt = make_sparse_back_merge_belt
@@ -1058,19 +1036,18 @@ function common.display_lane_filling(state)
 
 		local speed1, speed2 = belt.merged_throughput1, belt.merged_throughput2
 
-		throughput_capped1 = throughput_capped1 + math.min(capacity_mult, speed1)
-		throughput_capped2 = throughput_capped2 + math.min(capacity_mult, speed2)
-		throughput_total1 = throughput_total1 + speed1
-		throughput_total2 = throughput_total2 + speed2
+		-- Blueprint exits can use different tiers. Clamp at each exit's own
+		-- capacity before expressing totals in lanes of the reference belt.
+		local lane_speed = belt.lane_speed or belt_speed
+		local ratio = belt_speed > 0 and lane_speed / belt_speed or 0
+		throughput_capped1 = throughput_capped1 + min(capacity_mult, speed1) * ratio
+		throughput_capped2 = throughput_capped2 + min(capacity_mult, speed2) * ratio
+		throughput_total1 = throughput_total1 + speed1 * ratio
+		throughput_total2 = throughput_total2 + speed2 * ratio
 
 		common.draw_belt_lane(state, belt)
-		if do_stagger ~= true then
-			common.draw_belt_stats(state, belt, belt_speed, speed1, speed2, 0)
-		elseif i % 2 == 0 then
-			common.draw_belt_stats(state, belt, belt_speed, speed1, speed2, -y_stagger)
-		else
-			common.draw_belt_stats(state, belt, belt_speed, speed1, speed2, y_stagger)
-		end
+		local stagger = do_stagger and (i % 2 == 0 and -y_stagger or y_stagger) or 0
+		common.draw_belt_stats(state, belt, lane_speed, speed1, speed2, stagger)
 		::continue::
 	end
 	
@@ -1101,7 +1078,7 @@ end
 function common.commit_built_tiles_to_grid(grid, things, typ)
 	typ = typ or "other"
 	for _, v in pairs(things) do
-		grid[v.grid_y][v.grid_x].built_thing = typ
+		grid:build_thing_simple(v.grid_x, v.grid_y, typ)
 	end
 end
 
@@ -1109,7 +1086,10 @@ end
 function common.give_belt_blueprint(state)
 	local belts = state.belts
 	
-	if belts == nil or #belts == 0 then return end
+	if not belts or #belts == 0 or not state.surface.valid or not state.player.valid then return end
+	if state.force and state.force ~= state.player.force then return end
+	local prototype = state.belt_choice and prototypes.entity[state.belt_choice]
+	if not prototype or prototype.type ~= "transport-belt" then return end
 	
 	---@type BeltPlannerSpecification
 	local belt_planner_spec = {
@@ -1118,21 +1098,26 @@ function common.give_belt_blueprint(state)
 		coords = state.coords,
 		direction_choice = state.direction_choice,
 		belt_choice = state.belt_choice,
+		belt_quality_choice = state.belt_quality_choice or "normal",
+		deconstruction_choice = state.deconstruction_choice,
+		force = state.player.force,
 		count = 0,
 		ungrouped = true,
 		_renderables = {},
 	}
 	
-	table.sort(belts, function(a, b) return a.y < b.y end)
-	
 	local count = 0
-	for index, belt in pairs(belts) do
-		if belt.is_output == true then
+	for _, belt in ipairs(belts) do
+		if belt.is_output and belt.x_start then
 			count = count + 1
-			belt.index = count
-			belt_planner_spec[count] = table.deepcopy(belt)
+			-- A continuation needs the endpoint, not every miner and grid tile.
+			belt_planner_spec[count] = {x_start=belt.x_start, y=belt.y}
 		end
 	end
+	if count == 0 then return end
+	table.sort(belt_planner_spec, function(a, b)
+		return a.y < b.y or (a.y == b.y and a.x_start < b.x_start)
+	end)
 	
 	local converter = mpp_util.reverter_delegate(state.coords, state.direction_choice)
 	
@@ -1164,9 +1149,12 @@ function common.give_belt_blueprint(state)
 	belt_planner_spec.count = count
 	belt_planner_spec.ungrouped = true
 	
-	belt_planner.push_belt_planner_step(state.player.index, belt_planner_spec)
-
-	return belt_planner.give_blueprint(state, belt_planner_spec)
+	local stack = belt_planner.give_blueprint(state, belt_planner_spec)
+	if stack then
+		belt_planner.clear_belt_planner_stack(storage.players[state.player.index])
+		belt_planner.push_belt_planner_step(state.player.index, belt_planner_spec)
+	end
+	return stack
 end
 
 function common.create_pipe_building_environment(state)
@@ -1223,9 +1211,9 @@ function common.create_pipe_building_environment(state)
 		end
 	end
 	local function joiner_vertical(x, y, h, belt_y)
-		if h <= span then return end
-		local quotient, remainder = math.divmod(h, span)
-		function make_points(step_size)
+		if not span or h <= span then return end
+		local quotient = math.divmod(h, span)
+		local function make_points(step_size)
 			local t = {}
 			for i = 1, quotient do
 				t[#t+1] = y+i*step_size-1
@@ -1286,10 +1274,13 @@ function common.create_pipe_building_environment(state)
 	end
 	
 	local function process_specification(spec)
+		local missing_join = false
 		for _, p in ipairs(spec) do
 			local structure = p.structure
 			local x1, w, y1, h = p.x, p.w, p.y, p.h
 			if structure == "horizontal" then
+				-- Consecutive drill ports leave an empty (negative-width) gap.
+				if w < 0 then goto continue_pipe end
 				if not ground_pipe then
 					horizontal_filled(x1, y1, w)
 					goto continue_pipe
@@ -1307,16 +1298,19 @@ function common.create_pipe_building_environment(state)
 					horizontal_filled(x, y1, remainder)
 				end
 			elseif structure == "vertical" then
-				vertical_filled(x, y1, h)
+				vertical_filled(x1, y1, h)
 			elseif structure == "cap_vertical" then
 				cap_vertical(x1, y1, p.skip_up, p.skip_down)
 			elseif structure == "joiner_vertical" then
+				if not ground_pipe then missing_join = true end
 				joiner_vertical(x1, y1, h, p.belt_y)
 			elseif structure == "cap_vertical_high" then
+				if not ground_pipe then missing_join = true end
 				cap_vertical_high(x1, y1, p.skip_up, p.skip_down, p.lane1, p.lane2)
 			end
 			::continue_pipe::
 		end
+		if missing_join then state.player.print{"mpp.msg_pipe_joins_skipped"} end
 	end
 	environment.process_specification = process_specification
 	

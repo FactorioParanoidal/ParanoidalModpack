@@ -1,0 +1,24 @@
+Helion — sound sources
+
+Kenney (www.kenney.nl), Sci-Fi Sounds 1.0, 2020-10-11
+https://kenney.nl/assets/sci-fi-sounds
+https://opengameart.org/content/sci-fi-sounds
+Source archive: https://opengameart.org/sites/default/files/sci-fi_sounds.zip
+License.txt in the archive: Creative Commons Zero (CC0 1.0 Universal).
+https://creativecommons.org/publicdomain/zero/1.0/
+Use, adaptation and redistribution allowed; credit is optional.
+
+The following mixes contain processed excerpts of the listed Audio/ files:
+  breakdown.wav (ignite): spaceEngineLow_003.ogg, thrusterFire_003.ogg,
+    forceField_002.ogg. Rising speed, reversed field, swept oscillator.
+  rundown.wav (release): spaceEngineLow_003.ogg, thrusterFire_003.ogg,
+    forceField_002.ogg. Falling pitch, stretched field and decay envelope.
+  extinction.wav (quench): impactMetal_003.ogg, laserLarge_004.ogg,
+    forceField_002.ogg, thrusterFire_003.ogg, spaceEngineLow_003.ogg.
+    Staggered discharges, generated crackle and short low-frequency tail.
+
+arc.wav (scraping discharge) and field.wav (magnetic spin-up) are original
+synthesised cues with no third-party samples.
+
+evacuation.wav (siren) is an original synthesised cycle, repeated in the hall
+once per second while evacuation is active. It contains no third-party sample.

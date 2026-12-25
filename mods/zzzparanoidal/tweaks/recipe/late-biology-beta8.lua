@@ -18,16 +18,14 @@ local ingredients = {
 	["angels-nutrient-extractor-3"] = { { ["type"] = "item", ["name"] = "angels-nutrient-extractor-2", ["amount"] = 1 }, { ["type"] = "item", ["name"] = "bob-titanium-plate", ["amount"] = 4 }, { ["type"] = "item", ["name"] = "processing-unit", ["amount"] = 2 }, { ["type"] = "item", ["name"] = "refined-concrete", ["amount"] = 5 }, { ["type"] = "item", ["name"] = "bob-titanium-pipe", ["amount"] = 6 }, { ["type"] = "item", ["name"] = "bob-titanium-gear-wheel", ["amount"] = 6 } },
 	["angels-seed-extractor-3"] = { { ["type"] = "item", ["name"] = "angels-seed-extractor-2", ["amount"] = 1 }, { ["type"] = "item", ["name"] = "bob-aluminium-plate", ["amount"] = 4 }, { ["type"] = "item", ["name"] = "advanced-circuit", ["amount"] = 4 }, { ["type"] = "item", ["name"] = "concrete", ["amount"] = 5 }, { ["type"] = "item", ["name"] = "bob-brass-gear-wheel", ["amount"] = 6 } },
 }
-for name, list in pairs(ingredients) do
-	local recipe = data.raw.recipe[name]
-	if recipe then recipe.ingredients = list end
-end
+require("tweaks.recipe.fixed-bill").inputs(ingredients)
 
 -- Финал Beta 8 и API 1.1: только 100 атмосферы, без добавленного в 2.0 возврата 20 кислого газа.
 local puffing = data.raw.recipe["angels-puffer-puffing-23"]
-if puffing then
-	for index = #(puffing.results or {}), 1, -1 do
-		local product = puffing.results[index]
-		if product.type == "fluid" and product.name == "angels-gas-acid" then table.remove(puffing.results, index) end
+if puffing and puffing.results then
+	local results = {}
+	for _, product in ipairs(puffing.results) do
+		if product.type ~= "fluid" or product.name ~= "angels-gas-acid" then results[#results + 1] = product end
 	end
+	if #results > 0 and #results < #puffing.results then puffing.results = results end
 end

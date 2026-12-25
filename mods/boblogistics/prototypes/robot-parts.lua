@@ -32,7 +32,7 @@ if settings.startup["bobmods-logistics-flyingrobotframes"].value == true then
   item.icon = nil
   item.icons = {
     {
-      icon = "__boblogistics__/graphics/icons/flying-robot-frame/flying-robot-frame-icon-base.png",
+      icon = "__boblogistics__/graphics/icons/flying-robot-frame/flying-robot-frame-icon-baked.png",
       icon_size = 64,
       scale = 0.5,
     },
@@ -40,13 +40,7 @@ if settings.startup["bobmods-logistics-flyingrobotframes"].value == true then
       icon = "__boblogistics__/graphics/icons/flying-robot-frame/flying-robot-frame-icon-mask.png",
       icon_size = 64,
       scale = 0.5,
-      tint = util.copy(bobmods.lib.standard_tier_colors[2]), -- T2
-    },
-    {
-      icon = "__boblogistics__/graphics/icons/flying-robot-frame/flying-robot-frame-icon-highlights.png",
-      icon_size = 64,
-      scale = 0.5,
-      tint = { 1, 1, 1, 0 },
+      tint = util.get_color_with_alpha(bobmods.lib.standard_tier_colors[2], 0), -- T2
     },
   }
   bobmods.lib.recipe.remove_ingredient("flying-robot-frame", "electronic-circuit")
@@ -57,7 +51,7 @@ if settings.startup["bobmods-logistics-flyingrobotframes"].value == true then
       name = "bob-flying-robot-frame-2",
       icons = {
         {
-          icon = "__boblogistics__/graphics/icons/flying-robot-frame/flying-robot-frame-icon-base.png",
+          icon = "__boblogistics__/graphics/icons/flying-robot-frame/flying-robot-frame-icon-baked.png",
           icon_size = 64,
           scale = 0.5,
         },
@@ -65,13 +59,7 @@ if settings.startup["bobmods-logistics-flyingrobotframes"].value == true then
           icon = "__boblogistics__/graphics/icons/flying-robot-frame/flying-robot-frame-icon-mask.png",
           icon_size = 64,
           scale = 0.5,
-          tint = util.copy(bobmods.lib.standard_tier_colors[3]), -- T3
-        },
-        {
-          icon = "__boblogistics__/graphics/icons/flying-robot-frame/flying-robot-frame-icon-highlights.png",
-          icon_size = 64,
-          scale = 0.5,
-          tint = { 1, 1, 1, 0 },
+          tint = util.get_color_with_alpha(bobmods.lib.standard_tier_colors[3], 0), -- T3
         },
       },
       subgroup = "bob-robot-parts",
@@ -87,7 +75,7 @@ if settings.startup["bobmods-logistics-flyingrobotframes"].value == true then
       name = "bob-flying-robot-frame-3",
       icons = {
         {
-          icon = "__boblogistics__/graphics/icons/flying-robot-frame/flying-robot-frame-icon-base.png",
+          icon = "__boblogistics__/graphics/icons/flying-robot-frame/flying-robot-frame-icon-baked.png",
           icon_size = 64,
           scale = 0.5,
         },
@@ -95,13 +83,7 @@ if settings.startup["bobmods-logistics-flyingrobotframes"].value == true then
           icon = "__boblogistics__/graphics/icons/flying-robot-frame/flying-robot-frame-icon-mask.png",
           icon_size = 64,
           scale = 0.5,
-          tint = util.copy(bobmods.lib.standard_tier_colors[4]), -- T4
-        },
-        {
-          icon = "__boblogistics__/graphics/icons/flying-robot-frame/flying-robot-frame-icon-highlights.png",
-          icon_size = 64,
-          scale = 0.5,
-          tint = { 1, 1, 1, 0 },
+          tint = util.get_color_with_alpha(bobmods.lib.standard_tier_colors[4], 0), -- T4
         },
       },
       subgroup = "bob-robot-parts",
@@ -117,7 +99,7 @@ if settings.startup["bobmods-logistics-flyingrobotframes"].value == true then
       name = "bob-flying-robot-frame-4",
       icons = {
         {
-          icon = "__boblogistics__/graphics/icons/flying-robot-frame/flying-robot-frame-icon-base.png",
+          icon = "__boblogistics__/graphics/icons/flying-robot-frame/flying-robot-frame-icon-baked.png",
           icon_size = 64,
           scale = 0.5,
         },
@@ -125,13 +107,7 @@ if settings.startup["bobmods-logistics-flyingrobotframes"].value == true then
           icon = "__boblogistics__/graphics/icons/flying-robot-frame/flying-robot-frame-icon-mask.png",
           icon_size = 64,
           scale = 0.5,
-          tint = util.copy(bobmods.lib.standard_tier_colors[5]), -- T5
-        },
-        {
-          icon = "__boblogistics__/graphics/icons/flying-robot-frame/flying-robot-frame-icon-highlights.png",
-          icon_size = 64,
-          scale = 0.5,
-          tint = { 1, 1, 1, 0 },
+          tint = util.get_color_with_alpha(bobmods.lib.standard_tier_colors[5], 0), -- T5
         },
       },
       subgroup = "bob-robot-parts",

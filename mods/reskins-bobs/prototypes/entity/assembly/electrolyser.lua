@@ -51,11 +51,11 @@ for name, map in pairs(tier_map) do
 	reskins.lib.setup_standard_entity(name, tier, inputs)
 
 	-- Reskin entities
-	entity.graphics_set.animation = reskins.lib.sprites.make_4way_animation_from_spritesheet({
+	local sheet = {
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/assembly/electrolyser/electrolyser-" .. tier .. "-base.png",
+				filename = "__reskins-bobs__/graphics/entity/assembly/electrolyser/electrolyser-" .. tier .. (tier == 1 and "-base-baked.png" or "-base.png"),
 				width = 272,
 				height = 260,
 				shift = util.by_pixel(17, 0),
@@ -64,6 +64,7 @@ for name, map in pairs(tier_map) do
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/assembly/electrolyser/electrolyser-" .. tier .. "-mask.png",
+				blend_mode = tier == 1 and "additive" or nil,
 				width = 272,
 				height = 260,
 				shift = util.by_pixel(17, 0),
@@ -71,25 +72,26 @@ for name, map in pairs(tier_map) do
 				scale = 0.5,
 			},
 			-- Highlights
-			{
+			tier ~= 1 and {
 				filename = "__reskins-bobs__/graphics/entity/assembly/electrolyser/electrolyser-" .. tier .. "-highlights.png",
 				width = 272,
 				height = 260,
 				shift = util.by_pixel(17, 0),
 				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
-			},
-			-- Shadow
-			{
-				filename = "__reskins-bobs__/graphics/entity/assembly/electrolyser/electrolyser-" .. map.shadow_tier .. "-shadow.png",
-				width = 272,
-				height = 260,
-				shift = util.by_pixel(17, 0),
-				draw_as_shadow = true,
-				scale = 0.5,
-			},
+			} or nil,
 		},
-	})
+	}
+	-- Tier 1 has baked highlights. Append after the last actual layer, not a nil slot.
+	sheet.layers[#sheet.layers + 1] = {
+		filename = "__reskins-bobs__/graphics/entity/assembly/electrolyser/electrolyser-" .. map.shadow_tier .. "-shadow.png",
+		width = 272,
+		height = 260,
+		shift = util.by_pixel(17, 0),
+		draw_as_shadow = true,
+		scale = 0.5,
+	}
+	entity.graphics_set.animation = reskins.lib.sprites.make_4way_animation_from_spritesheet(sheet)
 
 	entity.water_reflection = util.copy(data.raw["storage-tank"]["storage-tank"].water_reflection)
 

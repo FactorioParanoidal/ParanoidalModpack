@@ -2,11 +2,12 @@
 -- consume/flush fluids, change disabled_by_script, or script the mining itself.
 local M = {version = "9.0.0"}
 local PERIOD = 120 -- distribute registered drills over two seconds
+local NO_PORTS = {}
 local eligible, resources, choices = {}, {}, {}
 local eligible_names = {}
 
 local function prepare()
-    eligible, resources, choices = {}, {}, {}
+    eligible, resources, choices, eligible_names = {}, {}, {}, {}
     local config = prototypes.mod_data["automatic-cursed-fmd"]
     if not config then return end
     for name in pairs(config.data.drills) do
@@ -45,11 +46,20 @@ local function prepare()
         end
         table.sort(list)
         table.sort(wet)
-        -- A real wet resource is also the safe waiting filter: unlike an empty
-        -- filter list it cannot accidentally enable unrestricted dry mining.
-        if wet[1] then choices[name] = {all = list, wet = wet} else eligible[name] = nil end
+        -- Keep the original alphabetical tie-breaker within each supply.
+        -- No per-drill pass over ores that need a different fluid.
+        if wet[1] then
+            local groups = {}
+            for _, resource in ipairs(list) do
+                local key = resources[resource].fluid or false
+                local group = groups[key] or {}
+                group[#group + 1], groups[key] = resource, group
+            end
+            choices[name] = {groups = groups, wet = wet}
+        else
+            eligible[name] = nil
+        end
     end
-    eligible_names = {}
     for name in pairs(eligible) do eligible_names[#eligible_names + 1] = name end
     table.sort(eligible_names)
 end
@@ -63,10 +73,9 @@ local function contains(box, position)
         and position.y >= box.left_top.y and position.y <= box.right_bottom.y
 end
 
+-- Callers have checked that the live storage exists (a dry-only target can
+-- have fewer storages than the prototype has ports).
 local function fluid_in(entity, index)
-    -- Dry-only targets can leave the process input completely unallocated.
-    -- Prototype indices are not live storages.
-    if index > entity.fluids_count then return nil end
     local fluid = entity.get_fluid(index)
     if not fluid and entity.has_fluid_segment(index) then fluid = entity.get_fluid_segment_fluid(index) end
     return fluid and fluid.amount > 0 and fluid.name or nil
@@ -80,12 +89,16 @@ local function supplied_fluid(entity, input)
     if input > entity.fluids_count then return nil end
     local inside = fluid_in(entity, input)
     if inside then return inside end
-    local found = {}
-    for _, connection in pairs(entity.get_fluid_box_pipe_connections(input)) do
+    local supply
+    for _, connection in pairs(entity.get_fluid_box_pipe_connections(input) or NO_PORTS) do
         if connection.flow_direction ~= "output" then
             if connection.target then
-                local fluid = fluid_in(connection.target, connection.target_fluidbox_index)
-                if fluid then found[fluid] = true end
+                local target, index = connection.target, connection.target_fluidbox_index
+                if index <= target.fluids_count then
+                    local fluid = fluid_in(target, index)
+                    if fluid and supply and supply ~= fluid then return nil end
+                    supply = fluid or supply
+                end
             else
                 -- A previous ore can filter the empty input against the incoming
                 -- liquid, so the engine connection may not exist yet. Inspect only
@@ -93,12 +106,15 @@ local function supplied_fluid(entity, input)
                 -- or a drill's unrelated fuel box.
                 for _, neighbour in pairs(entity.surface.find_entities_filtered({position = connection.target_position})) do
                     if neighbour ~= entity and neighbour.valid then
+                        -- Wagon contents and turret buffers are storages without pipe ports.
                         for index = 1, neighbour.fluids_count do
-                            for _, port in pairs(neighbour.get_fluid_box_pipe_connections(index)) do
+                            for _, port in pairs(neighbour.get_fluid_box_pipe_connections(index) or NO_PORTS) do
                                 if port.flow_direction ~= "input" and same_position(port.position, connection.target_position)
                                     and same_position(port.target_position, connection.position) then
                                     local fluid = fluid_in(neighbour, index)
-                                    if fluid then found[fluid] = true end
+                                    if fluid and supply and supply ~= fluid then return nil end
+                                    supply = fluid or supply
+                                    break -- the other ports of this box share its fluid
                                 end
                             end
                         end
@@ -107,12 +123,7 @@ local function supplied_fluid(entity, input)
             end
         end
     end
-    local fluid
-    for name in pairs(found) do
-        if fluid then return nil end -- conflicting supplies: do not guess or flush
-        fluid = name
-    end
-    return fluid
+    return supply
 end
 
 local function usable(record, resource, area)
@@ -130,34 +141,35 @@ local function choose(record)
     local old = resources[record.resource]
     if old and ((record.fluid and old.fluid == record.fluid) or (not record.fluid and not old.fluid))
         and usable(record, record.resource, area) then record.waits = nil; return record.resource end
-    -- Still waiting (below) on the same ore under the drill, with the same or no fluid.
-    if record.waits ~= nil and record.waits == (record.fluid or false) and usable(record, record.resource, area) then
-        return record.resource
-    end
-
     local list = choices[entity.name]
-    local allowed = {}
-    for _, name in ipairs(list.all) do
-        local fluid = resources[name].fluid
-        if (record.fluid and fluid == record.fluid) or (not record.fluid and not fluid) then
-            allowed[#allowed + 1] = name
+    local key = record.fluid or false
+    local candidates = list.groups[key]
+    local surface = entity.surface
+    local probe = {area = area, type = "resource", limit = 1}
+    -- A waiting witness only proves that a *wrong* ore is still present.
+    -- A scripted deposit can appear under a stationary drill meanwhile.
+    if candidates then
+        probe.name = candidates
+        if #candidates == 1 or surface.count_entities_filtered(probe) > 0 then
+            for _, name in ipairs(candidates) do
+                probe.name = name
+                local found = surface.find_entities_filtered(probe)[1]
+                if found then record.resource, record.witness, record.waits = name, found, nil; return name end
+            end
         end
     end
-    -- Retain one ore type until its last cell is exhausted. A cached witness avoids
-    -- searching the full mining area every cycle. The sort is deterministic in MP.
-    for _, name in ipairs(allowed) do
-        local found = entity.surface.find_entities_filtered({area = area, type = "resource", name = name, limit = 1})[1]
-        if found then record.resource, record.witness, record.waits = name, found, nil; return name end
-    end
-    -- Nothing to mine with this fluid, or no fluid yet and no dry ore: wait on a wet ore that lies
-    -- under the drill rather than admitting every resource. Without its own fluid it is not mined,
-    -- and the filter shows the player the real ore and the fluid it needs. Name order, as above.
-    for _, name in ipairs(list.wet) do
-        if resources[name].fluid ~= record.fluid then -- ores of the known fluid were searched above
-            local found = entity.surface.find_entities_filtered({area = area, type = "resource", name = name, limit = 1})[1]
-            if found then
-                record.resource, record.witness, record.waits = name, found, record.fluid or false
-                return name
+    if record.waits == key and usable(record, record.resource, area) then return record.resource end
+    -- With only unmineable dry resources, one bounded query suffices.
+    probe.name = list.wet
+    if #list.wet == 1 or surface.count_entities_filtered(probe) > 0 then
+        for _, name in ipairs(list.wet) do
+            if resources[name].fluid ~= record.fluid then
+                probe.name = name
+                local found = surface.find_entities_filtered(probe)[1]
+                if found then
+                    record.resource, record.witness, record.waits = name, found, key
+                    return name
+                end
             end
         end
     end
@@ -165,10 +177,7 @@ local function choose(record)
     -- No wet ore under the drill either (exhausted, or only dry ore with a known fluid): any real
     -- wet resource still blocks mining. A real supply, including one initially rejected by this
     -- filter, is detected above.
-    local waiting = list.wet[1]
-    for _, name in ipairs(list.wet) do
-        if resources[name].fluid == record.fluid then waiting = name; break end
-    end
+    local waiting = record.fluid and candidates and candidates[1] or list.wet[1]
     record.resource = waiting
     return waiting
 end
@@ -187,20 +196,25 @@ local function manual(record)
     for index = 2, entity.filter_slot_count do
         if entity.get_filter(index) then return true end
     end
-    if not first then return false end
-    -- record.resource is always the filter last applied here (choose returns it).
-    return first ~= record.resource or entity.mining_drill_filter_mode ~= "whitelist"
+    -- choose only reads the engine. Reuse this snapshot until the first write.
+    local mode = entity.mining_drill_filter_mode
+    if first and (first ~= record.resource or mode ~= "whitelist") then return true end
+    return false, first, mode
 end
 
 local function update(record)
     local entity = record.entity
-    if manual(record) then return end
+    local overridden, first, mode = manual(record)
+    if overridden then return end
     local wanted = choose(record)
-    if entity.mining_drill_filter_mode ~= "whitelist" then entity.mining_drill_filter_mode = "whitelist" end
-    if filter_name(entity, 1) ~= wanted then entity.set_filter(1, wanted) end
+    if mode ~= "whitelist" then
+        entity.mining_drill_filter_mode = "whitelist"
+        first = filter_name(entity, 1)
+    end
+    if first ~= wanted then entity.set_filter(1, wanted) end
 end
 
-local function add(entity)
+local function add(entity, source)
     if not (entity and entity.valid and entity.type == "mining-drill" and eligible[entity.name]) then return end
     local s = state()
     if not s then return end
@@ -208,6 +222,11 @@ local function add(entity)
     local record = s.records[id]
     if not record then
         record = {entity = entity, input = eligible[entity.name]}
+        -- A native clone carries its filter. Inherit automatic ownership only
+        -- from the actual source, never its deposit or its old pipe contents.
+        local donor = source and source.valid and s.records[source.unit_number]
+        if donor and donor.entity == source and source.name == entity.name and not manual(donor)
+            and donor.resource == filter_name(entity, 1) then record.resource = donor.resource end
         s.records[id] = record
         local slot = id % PERIOD
         s.buckets[slot] = s.buckets[slot] or {}
@@ -226,13 +245,11 @@ function M.sync()
     local previous = state()
     local s = {version = M.version, records = {}, buckets = {}, wake = {}, max_reach = 0}
     storage.automatic_cursed_fmd = s
-    local names = {}
-    for name in pairs(eligible) do names[#names + 1] = name end
-    if not names[1] then return end
+    if not eligible_names[1] then return end
     for _, surface in pairs(game.surfaces) do
-        for _, entity in pairs(surface.find_entities_filtered({type = "mining-drill", name = names})) do
+        for _, entity in pairs(surface.find_entities_filtered({type = "mining-drill", name = eligible_names})) do
             local id = entity.unit_number
-            local old = previous and previous.records[id]
+            local old = previous and previous.records and previous.records[id]
             if old and old.entity == entity then
                 s.records[id] = {entity = entity, input = eligible[entity.name], fluid = old.fluid,
                     resource = old.resource, witness = old.witness}
@@ -247,7 +264,8 @@ end
 
 local function depleted(event)
     local s, resource = state(), event.entity
-    if not s or not s.wake or s.max_reach == 0 or resource.prototype.infinite_resource then return end
+    if not s or not s.wake or not s.max_reach or s.max_reach == 0 or not (resource and resource.valid)
+        or not resources[resource.name] or resource.prototype.infinite_resource then return end
     local p, r = resource.position, s.max_reach
     for _, entity in pairs(resource.surface.find_entities_filtered({
         area = {{p.x - r, p.y - r}, {p.x + r, p.y + r}}, type = "mining-drill", name = eligible_names,
@@ -262,19 +280,20 @@ local function depleted(event)
 end
 
 local function tick(event)
-    if not state() or not state().wake then M.sync() end -- existing saves after a code-only update
     local s = state()
-    local wake = s.wake
+    if not s or not s.wake then M.sync(); s = state() end -- existing saves after a code-only update
+    local wake, bucket = s.wake, s.buckets[event.tick % PERIOD]
     for id in pairs(wake) do
         wake[id] = nil
         local record = s.records[id]
-        if record and record.entity.valid then update(record) end
+        if not (bucket and bucket[id]) and record and record.entity.valid and eligible[record.entity.name] then
+            update(record)
+        end
     end
-    local bucket = s.buckets[event.tick % PERIOD]
     if not bucket then return end
     for id in pairs(bucket) do
         local record = s.records[id]
-        if not record.entity.valid or not eligible[record.entity.name] then
+        if not record or not record.entity.valid or not eligible[record.entity.name] then
             s.records[id], bucket[id] = nil, nil
         else
             update(record)
@@ -295,9 +314,10 @@ end
 function M.install()
     prepare() -- local prototype caches are reconstructed on load; no storage writes
     for _, event in ipairs({defines.events.on_built_entity, defines.events.on_robot_built_entity,
-        defines.events.script_raised_built, defines.events.script_raised_revive, defines.events.on_entity_cloned}) do
-        on(event, function(e) add(e.destination or e.entity) end)
+        defines.events.script_raised_built, defines.events.script_raised_revive, defines.events.on_space_platform_built_entity}) do
+        on(event, function(e) add(e.entity) end)
     end
+    on(defines.events.on_entity_cloned, function(e) add(e.destination, e.source) end)
     for _, event in ipairs({defines.events.on_entity_settings_pasted, defines.events.on_blueprint_settings_pasted,
         defines.events.script_raised_teleported, defines.events.on_player_rotated_entity, defines.events.on_player_flushed_fluid}) do
         on(event, function(e) add(e.destination or e.entity) end)

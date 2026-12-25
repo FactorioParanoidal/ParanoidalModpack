@@ -15,13 +15,18 @@ if angelsmods.trigger.smelting_products["solder"].wire then
     OV.copy_item_properties("angels-solder", "bob-solder")
     OV.global_replace_icon(
       "__bobelectronics__/graphics/icons/solder.png",
-      "__angelssmeltinggraphics__/graphics/icons/solder.png"
+      { icon = "__angelssmeltinggraphics__/graphics/icons/solder.png", icon_size = 32 }
     )
     OV.remove_unlock("bob-electronics", "bob-solder")
 
     OV.disable_recipe({ "bob-solder-alloy", "bob-solder-alloy-lead", "bob-solder" })
     angelsmods.functions.hide("bob-solder-alloy")
+    -- Electronics may unlock the tin route itself when lead processing is absent.
+    OV.remove_unlock("bob-electronics", "bob-solder-alloy")
     OV.remove_unlock("bob-electronics", "bob-solder-alloy-lead")
+    if data.raw.technology["bob-lead-processing"] then
+      OV.remove_unlock("bob-lead-processing", "bob-solder-alloy")
+    end
     OV.remove_prereq("bob-electronics", "bob-alloy-processing")
 
     OV.add_prereq("bob-electronics", "angels-solder-smelting-1")

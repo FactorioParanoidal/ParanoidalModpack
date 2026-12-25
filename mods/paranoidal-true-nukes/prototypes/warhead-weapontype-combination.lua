@@ -1,7 +1,7 @@
 local sounds = require ("__base__.prototypes.entity.sounds")
-local sizes = require("warheads")
+require("warheads")
 local generateAppearance = require("appearance-util")
-local weapontype_sanitise = require("__paranoidal-true-nukes__.prototypes.weapontype-sanitise")
+require("__paranoidal-true-nukes__.prototypes.weapontype-sanitise")
 
 local function combineAppearances(weapontypeGeneral, weaponAppearance, warheadWeapon)
 

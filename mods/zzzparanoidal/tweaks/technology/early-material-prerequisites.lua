@@ -1,5 +1,7 @@
--- Материалы должны быть доступны из предков технологии, открывающей их потребителей.
+-- Материалы, образцы и лаборатории должны быть доступны из предков технологии-потребителя.
 -- После OV.execute и восстановления дерева; рецептуры и цены не меняются.
+local vehicle_port = data.raw.technology["bob-vehicle-roboport-equipment-1"] and "bob-vehicle-roboport-equipment-1"
+    or "bob-vehicle-roboport-modular-equipment-1"
 local prerequisites = {
     { "basic-logistics", "steam-power" },
     { "angels-coal-processing", "steam-power" },
@@ -27,7 +29,8 @@ local prerequisites = {
     { "petroleum-generator", "angels-metallurgy-3" },
     { "petroleum-generator", "bob-steam-engine-3" },
     { "bob-robo-modular-1", "concrete" },
-    { "bob-vehicle-roboport-equipment-1", "concrete" },
+    { vehicle_port, "concrete" },
+    { vehicle_port, "advanced-circuit" }, -- Антенна и зарядная площадка.
     { "angels-bio-refugium-fish-2", "concrete" },
     { "angels-bio-refugium-fish-2", "angels-bio-temperate-farming-1" },
     { "roboport-interface", "bob-robo-modular-1" },
@@ -39,6 +42,7 @@ local prerequisites = {
     { "angels-advanced-chemistry-3", "mercury-processing-1" },
     { "offshore-mk3-pump", "bob-titanium-processing" },
     { "processing-unit", "angels-rubber" },
+    { "processing-unit", "automation-3" }, -- Процессор и продвинутый интерфейс не помещаются в МК2.
     { "bob-boiler-4", "angels-tungsten-smelting-1" },
     { "texugo-wind-turbine3", "electric-energy-distribution-2" },
     { "angels-coolant-2", "angels-steel-smelting-3" },
@@ -75,9 +79,15 @@ local prerequisites = {
     { "life-support-systems", "advanced-osmium-smelting" },
     { "life-support-systems", "bob-productivity-module-8" },
     { "space-thrusters", "advanced-osmium-smelting" },
+    -- Рецепты с жидкостями в сборочном автомате и зависимые от них цепочки.
+    { "electric-engine", "automation-2" },
+    { "angels-ore-powderizer", "automation-2" },
+    { "angels-plastic-1", "automation-2" },
+    { "angels-stone-smelting-2", "automation-2" },
     -- Машины и материалы для открываемых рецептов (аудит свежего дампа).
     { "angels-bio-paper-1", "angels-basic-chemistry" },
     { "angels-bio-wood-processing", "angels-bio-farm-1" },
+    { "angels-bio-wood-processing-2", "bi-tech-ash" }, -- Коксовая печь для древесного угля.
     { "angels-bio-processing-green", "angels-stone-smelting-1" },
     { "angels-bio-processing-green", "steel-processing" },
     { "angels-zinc-smelting-1", "remelting-alloy-mixer-1" },
@@ -99,6 +109,12 @@ local prerequisites = {
     { "remelting-alloy-mixer-3", "angels-bronze-smelting-3" },
     { "angels-brass-smelting-3", "remelting-alloy-mixer-3" },
     { "thorium-nuclear-fuel-reprocessing-2", "rocket-fuel" },
+    -- Данные нужны в рецептах, а не в цене исследований.
+    { "automation-8", "observation-satellite" },
+    { "bob-power-armor-4", "observation-satellite" },
+    { "automation-9", "space-lab" },
+    { "bob-power-armor-5", "space-lab" },
+    { "automation-9", "advanced-depleted-uranium-smelting-1" },
     -- Комплектующие фабрикатора и его шаттла, без переноса космических открытий.
     { "orbital-autonomous-fabricators", "advanced-material-processing-4" },
     { "orbital-autonomous-fabricators", "bob-drills-5" },
@@ -123,7 +139,21 @@ local prerequisites = {
     { "garden-mutation", "utility-science-pack" },
     { "toolbelt-5", "bob-advanced-logistic-science-pack" },
     { "follower-robot-count-4", "utility-science-pack" },
+    -- Источники лабораторий, образцов и комплектующих, выявленные аудитом дерева 2.1.
+    { "extremely-advanced-rocket-payloads", "erp-lab" },
+    { "angels-bio-refugium-hatchery", "angels-gardens" },
+    { "bob-boiler-4", "bob-ceramics" },
+    { "bob-heat-exchanger-3", "bob-ceramics" },
+    { "bob-area-drills-4", "bob-drills-5" },
+    { "angels-water-washing-3", "bob-drills-3" },
+    { "pickup-tower-1", "radar" },
+    { "roboport-interface", "radar" },
 }
+-- Затравка для фрагментов требует порошок скорлупы из измельчителя МК2.
+local flotation = data.raw.technology["angels-ore-advanced-floatation"]
+if flotation and flotation.enabled ~= false and not flotation.hidden then
+    prerequisites[#prerequisites + 1] = { "angels-bio-processing-crystal-shard-1", flotation.name }
+end
 for _, pair in ipairs(prerequisites) do
     if data.raw.technology[pair[1]] and data.raw.technology[pair[2]] then
         paralib.bobmods.lib.tech.add_prerequisite(pair[1], pair[2])

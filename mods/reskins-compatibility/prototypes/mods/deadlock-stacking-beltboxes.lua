@@ -4,13 +4,10 @@
 -- See LICENSE in the project directory for license information.
 
 -- Check to see if reskinning needs to be done.
--- if not reskins.bobs then return end
 if not mods["deadlock-beltboxes-loaders"] then
 	return
 end
-if reskins.bobs and (reskins.bobs.triggers.logistics.entities == false) then
-	return
-end
+local logistics = reskins.bobs and reskins.bobs.triggers.logistics
 
 -- Set input parameters
 local inputs = {
@@ -53,7 +50,7 @@ local function tweak_tint(tint)
 end
 
 -- Reskin entities
-for name, map in pairs(tier_map) do
+for name, map in pairs(logistics and logistics.entities == false and {} or tier_map) do
 	-- Determine type
 	if map.is_loader then
 		inputs.type = "loader-1x1"
@@ -132,6 +129,7 @@ for name, map in pairs(tier_map) do
 end
 
 -- Technology
+if logistics and logistics.technologies == false then return end
 local tech_map = {
 	["basic-transport-belt-beltbox"] = 0,
 	["deadlock-stacking-1"] = 1,

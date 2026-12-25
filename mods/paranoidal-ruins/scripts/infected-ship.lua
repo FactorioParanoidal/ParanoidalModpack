@@ -26,9 +26,29 @@ function M.on_entity_died(event)
   if storage.infected_ship_deaths[id] then return end
   storage.infected_ship_deaths[id] = {
     surface = entity.surface_index,
-    position = {x = entity.position.x, y = entity.position.y},
+    position = entity.position,
     direction = entity.direction, quality = entity.quality.name,
   }
+end
+
+-- A delayed death notification must not recreate a hull on a cleared world
+-- or in a regenerated chunk. Mining and direct deletion never enter this queue.
+function M.discard(index, chunks)
+  local pending = storage.infected_ship_deaths
+  if not pending then return end
+  for id, death in pairs(pending) do
+    if death.surface == index then
+      if chunks then
+        local x, y = math.floor(death.position.x / 32), math.floor(death.position.y / 32)
+        for _, chunk in pairs(chunks) do
+          if chunk.x == x and chunk.y == y then pending[id] = nil; break end
+        end
+      else
+        pending[id] = nil
+      end
+    end
+  end
+  if not next(pending) then storage.infected_ship_deaths = nil end
 end
 
 function M.on_object_destroyed(event)

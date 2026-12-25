@@ -1,6 +1,7 @@
 local const = require("scripts/constants")
 local utils = require("scripts/utils")
 local highlight_entity = require("scripts/highlight")
+local budget = require("scripts/budget")
 local get_belt_type = utils.get_belt_type
 local connectables = const.connectables
 local lane_cycle = const.lane_cycle
@@ -10,10 +11,13 @@ local e = defines.events
 -- Paranoidal loaders are selected through presentation shells. Resolve only UI/event
 -- entry points; the traversal already receives native belt-connectable entities.
 local function resolve_selected(entity)
-    if entity and entity.valid and entity.type == "constant-combinator" then
+    if not (entity and entity.valid) then return end
+    if entity.type == "constant-combinator" then
         local interface = remote.interfaces.paranoidal_loaders
         if interface and interface.resolve then
-            return remote.call("paranoidal_loaders", "resolve", entity) or entity
+            local native = remote.call("paranoidal_loaders", "resolve", entity)
+            if native and native.valid then return native end
+            if not entity.valid then return end
         end
     end
     return entity
@@ -44,9 +48,9 @@ local function setup_globals()
     storage.in_progress = {}
     storage.refresh = {}
     storage.belt_lines = {}
-    storage.clear = storage.clear or {}
+    storage.clear = {}
+    storage.bv_last_slice = nil
     storage.hover = storage.hover or {}
-    -- global.colors = const.generate_colors()
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -98,18 +102,14 @@ local function next_belt(entity, belt_type)
     return step_belt(entity, belt_type, entity.belt_neighbours, true)
 end
 
-local function walk_belt(belt, forward, belt_line, max_steps, ghost, include)
+local function walk_belt(belt, forward, belt_line, max_steps, data, include)
     for _ = 1, max_steps do
-        if not (belt and belt.valid) then return end
+        if not utils.can_visit(data, belt) then return end
         local unit_number = belt.unit_number --[[@as number]]
         -- already visited: closed loop or the other walk got here first
         if belt_line[unit_number] then return end
-        local belt_type = belt.type
-        if belt_type == "entity-ghost" then
-            if not ghost then return end
-            belt_type = belt.ghost_type
-        end
-        if belt_type == "splitter" then return end
+        local belt_type = get_belt_type(belt)
+        if belt_type ~= "transport-belt" and belt_type ~= "underground-belt" and belt_type ~= "linked-belt" then return end
         if include then
             belt_line[unit_number] = true
         end
@@ -128,12 +128,11 @@ end
 
 local function cache_belt_line(data, max_steps)
     local belt_line = data.belt_line
-    local ghost = data.ghost
     if data.head then
-        data.head = walk_belt(data.head, true, belt_line, max_steps, ghost)
+        data.head = walk_belt(data.head, true, belt_line, max_steps, data)
     end
     if data.tail then
-        data.tail = walk_belt(data.tail, false, belt_line, max_steps, ghost, true)
+        data.tail = walk_belt(data.tail, false, belt_line, max_steps, data, true)
     end
 end
 
@@ -146,6 +145,7 @@ local function clear(index)
     local data = storage.data[index]
     if not data then return end
     data.checked = nil
+    data.refresh_units = nil
     data.belt_line = nil
     data.refresh_deadline = nil
     data.head = nil
@@ -155,6 +155,7 @@ local function clear(index)
     data.drawn_arcs = nil
     data.drawn_shapes = nil
     data.passthrough = nil
+    data.has_loaders, data.containers, data.surfaces = nil, nil, nil
     local render = data.render
     if render and next(render) then
         storage.clear[render] = true
@@ -167,6 +168,12 @@ end
 -- Frees traversal-only state once the whole network has been drawn
 local function finish(data)
     storage.in_progress[data.index] = nil
+    -- Once drawing is complete, refresh only needs membership. Older jobs
+    -- have no parallel set and must keep their original, complete index.
+    if data.refresh_units then
+        data.checked = data.refresh_units
+        data.refresh_units = nil
+    end
     data.next_entities = nil
     data.head = nil
     data.tail = nil
@@ -182,9 +189,15 @@ end
 local function start(data, entity, belt_type)
     local index = data.index
     local unit_number = entity.unit_number --[[@as number]]
+    if not unit_number then return end
+    data.force_index = entity.force_index
+    data.surfaces = {[entity.surface_index] = true}
+    data.has_loaders = false
     local lanes = lane_cycle[data.cycle]
     local sides = belt_type == "splitter" and side_cycle.both or nil
     data.checked = {[unit_number] = utils.empty_check(belt_type)}
+    -- Collect alongside traversal rather than sweeping the network on its last tick.
+    data.refresh_units = {[unit_number] = true}
     data.next_entities = {}
     for path = 1, 2 do
         data.next_entities[path] = {entity = entity, lanes = lanes, path = path}
@@ -213,7 +226,11 @@ end
 local function refresh(data)
     clear(data.index)
     local entity = data.origin
-    if not (entity and entity.valid) then return end
+    local player = game.get_player(data.index)
+    if not (player and player.connected and entity and entity.valid and entity.unit_number) then
+        data.origin, data.cycle = nil, nil
+        return
+    end
     local belt_type = get_belt_type(entity)
     if not connectables[belt_type] then return end
     if belt_type ~= entity.type and not data.ghost then return end
@@ -238,6 +255,10 @@ end)
 script.on_event(e.on_runtime_mod_setting_changed, function(event)
     if event.setting == "bv-highlight-maximum" then
         highlight_maximum = nil
+    elseif event.setting == "bv-container-passthrough" then
+        for index, data in pairs(storage.data) do
+            if (not event.player_index or index == event.player_index) and data.checked then refresh(data) end
+        end
     end
 end)
 
@@ -250,8 +271,9 @@ local function remove_player(event)
 end
 
 -- The shortcut toggle state survives leaving the game, so the hover state is kept too
-script.on_event(e.on_player_left_game, function(event)
+script.on_event({e.on_player_left_game, e.on_player_changed_force}, function(event)
     clear(event.player_index)
+    storage.data[event.player_index] = nil
 end)
 script.on_event(e.on_player_removed, remove_player)
 
@@ -261,9 +283,9 @@ local function highlight(event, cycle_lanes)
     local index = event.player_index
     clear(index)
     local player = game.get_player(index) --[[@as LuaPlayer]]
-    local selected = resolve_selected(player.selected)
-    if not selected then return end
-    local ghost = event.input_name ~= "bv-highlight-belt" or selected.type == "entity-ghost"
+    local selected = player and resolve_selected(player.selected)
+    if not (selected and selected.unit_number) then return end
+    local ghost = event.input_name ~= "bv-highlight-belt"
     local type = selected.type
     if type == "entity-ghost" then
         if ghost then
@@ -274,9 +296,9 @@ local function highlight(event, cycle_lanes)
     local data = storage.data[index] or {}
     storage.data[index] = data
     local unit_number = selected.unit_number --[[@as number]]
-    local filter = utils.get_cursor_name(player)
+    local filter, filter_quality = utils.get_cursor_item(player)
     local repeat_origin = data.origin and data.origin.valid and data.origin.unit_number == unit_number
-    if cycle_lanes and data.filter == filter and repeat_origin and data.cycle then
+    if cycle_lanes and data.ghost == ghost and data.filter == filter and data.filter_quality == filter_quality and repeat_origin and data.cycle then
         -- one step past the lane modes is "off"
         data.cycle = data.cycle % (#lane_cycle + 1) + 1
     else
@@ -284,7 +306,7 @@ local function highlight(event, cycle_lanes)
     end
     data.index = index
     data.ghost = ghost
-    data.filter = filter
+    data.filter, data.filter_quality = filter, filter_quality
     data.origin = selected
     if not lane_cycle[data.cycle] then return end -- off: the highlight is already cleared
     start(data, selected, type)
@@ -293,6 +315,7 @@ end
 -- Paranoidal: the key cycles the lanes in hover mode too instead of freezing the highlight.
 -- "disabled" (the old frozen hover state kept in storage) goes back to hover mode.
 local function keybind(event)
+    if event.in_gui then return end
     local index = event.player_index
     if storage.hover[index] == "disabled" then
         storage.hover[index] = "on"
@@ -311,22 +334,41 @@ script.on_event(e.on_selected_entity_changed, function(event)
     if not (hover or belt_line) then return end
     local player = game.get_player(index) --[[@as LuaPlayer]]
     local selected = resolve_selected(player.selected)
-    if selected and belt_line and belt_line[selected.unit_number] and connectables[get_belt_type(selected)] then
-        data.origin = selected
-        return
+    if selected and belt_line and utils.can_visit(data, selected) and belt_line[selected.unit_number] and connectables[get_belt_type(selected)] then
+        local name, quality = utils.get_cursor_item(player)
+        if data.filter == name and data.filter_quality == quality then
+            data.origin = selected
+            return
+        end
     end
     if not hover then return end
     highlight(event)
 end)
 
+script.on_event(e.on_player_cursor_stack_changed, function(event)
+    local index = event.player_index
+    if storage.hover[index] ~= "on" then return end
+    local data = storage.data[index]
+    local player = game.get_player(index)
+    if not (player and data and data.checked) then return end
+    local name, quality = utils.get_cursor_item(player)
+    if name == data.filter and quality == data.filter_quality then return end
+    data.filter, data.filter_quality = name, quality
+    refresh(data)
+end)
+
+script.on_event({e.on_player_changed_surface, e.on_player_joined_game}, function(event)
+    if storage.hover[event.player_index] == "on" then highlight(event) end
+end)
+
 local function toggle_hover(event)
+    if event.in_gui then return end
     local index = event.player_index
     local player = game.get_player(index) --[[@as LuaPlayer]]
     local toggle = not player.is_shortcut_toggled("bv-toggle-hover")
     storage.hover[index] = toggle and "on" or "off"
     player.set_shortcut_toggled("bv-toggle-hover", toggle)
-    -- switching hover mode off removes the highlight it left behind
-    if not toggle then clear(index) end
+    if toggle then highlight(event) else clear(index) end
 end
 
 script.on_event("bv-toggle-hover", toggle_hover)
@@ -354,6 +396,13 @@ local function highlightable(data, entity)
     if not checked then return false end
     if entity.type == "entity-ghost" and not data.ghost then return false end
     if checked[entity.unit_number] then return true end
+    if not utils.can_visit(data, entity) then return false end
+    local kind = get_belt_type(entity)
+    if not connectables[kind] then return false end
+    if data.containers and entity.type ~= "entity-ghost" and (kind == "loader" or kind == "loader-1x1") then
+        local box = entity.loader_container
+        if box and box.valid and data.containers[box.unit_number] then return true end
+    end
     local belt_neighbours = entity.belt_neighbours
     for _, input in pairs(belt_neighbours.inputs) do
         if checked[input.unit_number] then return true end
@@ -372,11 +421,31 @@ local function highlightable(data, entity)
     return false
 end
 
+local containers = {["container"] = true, ["logistic-container"] = true, ["infinity-container"] = true}
 local function entity_modified(entity, tick)
     if not (entity and entity.valid) then return end
+    local container = containers[entity.type]
+    local loaders
     for _, data in pairs(storage.data) do
-        if highlightable(data, entity) then
-            schedule_refresh(data, tick)
+        if not container then
+            if highlightable(data, entity) then schedule_refresh(data, tick) end
+        elseif data.checked and data.container_passthrough and data.has_loaders ~= false and utils.can_visit(data, entity) then
+            if data.containers and data.containers[entity.unit_number] then
+                schedule_refresh(data, tick)
+            else
+                -- A newly built chest has no previous membership. Search the
+                -- occupied area only once, and only if a loader route is active.
+                if not loaders then
+                    local box = entity.bounding_box
+                    loaders = entity.surface.find_entities_filtered{
+                        area = {{box.left_top.x - 2, box.left_top.y - 2}, {box.right_bottom.x + 2, box.right_bottom.y + 2}},
+                        type = {"loader", "loader-1x1"}, force = entity.force,
+                    }
+                end
+                for _, loader in pairs(loaders) do
+                    if data.checked[loader.unit_number] then schedule_refresh(data, tick); break end
+                end
+            end
         end
     end
 end
@@ -386,6 +455,7 @@ local function on_entity_modified(event)
 end
 
 local filter = {{filter = "transport-belt-connectable"}}
+for kind in pairs(containers) do filter[#filter + 1] = {filter = "type", type = kind} end
 for _, belt_type in pairs(connectable_types) do
     filter[#filter + 1] = {filter = "ghost_type", type = belt_type}
 end
@@ -400,6 +470,28 @@ script.on_event(e.on_robot_mined_entity, on_entity_modified, filter)
 script.on_event(e.script_raised_destroy, on_entity_modified, filter)
 script.on_event(e.on_entity_died, on_entity_modified, filter)
 script.on_event(e.on_pre_ghost_deconstructed, on_entity_modified, filter)
+script.on_event(e.on_space_platform_built_entity, on_entity_modified, filter)
+script.on_event(e.on_space_platform_mined_entity, on_entity_modified, filter)
+script.on_event(e.script_raised_teleported, on_entity_modified, filter)
+
+script.on_event(e.on_gui_closed, function(event)
+    if event.gui_type ~= defines.gui_type.entity then return end
+    local entity = resolve_selected(event.entity)
+    local kind = entity and get_belt_type(entity)
+    if kind == "splitter" or kind == "lane-splitter" then entity_modified(entity, event.tick) end
+end)
+
+script.on_event({e.on_surface_deleted, e.on_surface_cleared}, function(event)
+    for _, data in pairs(storage.data) do
+        if data.checked and (not data.surfaces or data.surfaces[event.surface_index]) then refresh(data) end
+    end
+end)
+script.on_event(e.on_forces_merged, function(event)
+    for _, data in pairs(storage.data) do
+        if data.checked and (not data.force_index or data.force_index == event.source_index
+            or data.force_index == event.destination.index) then refresh(data) end
+    end
+end)
 
 -- Splitter filter/priority pasted from another splitter
 script.on_event(e.on_entity_settings_pasted, function(event)
@@ -453,35 +545,39 @@ end
 
 script.on_event(e.on_player_rotated_entity, on_entity_reoriented)
 script.on_event(e.on_player_flipped_entity, on_entity_reoriented)
+script.on_event(e.on_blueprint_settings_pasted, function(event)
+    if event.previous_direction or event.mirrored then on_entity_reoriented(event); return end
+    local entity = resolve_selected(event.entity)
+    if entity and connectables[get_belt_type(entity)] then entity_modified(entity, event.tick) end
+end)
 
 ---------------------------------------------------------------------------------------------------
 -- Per-tick work: refreshes, destroying old renders, drawing new ones
 
-local function destroy_renders(budget)
-    local clear_queue = storage.clear
-    local per_job = math.max(math.floor(budget / table_size(clear_queue)), 1)
-    for renders in pairs(clear_queue) do
-        local n = #renders
-        if n > 0 then
-            local stop = math.max(n - per_job, 0)
-            for i = n, stop + 1, -1 do
-                renders[i].destroy()
-                renders[i] = nil
+local function draw_slice(index, allowance)
+    local data = storage.data[index]
+    if not (data and data.next_entities) then storage.in_progress[index] = nil; return end
+    if not (data.origin and data.origin.valid) then clear(index); return end
+    cache_belt_line(data, allowance)
+    local queue, current = data.next_entities, data.next_index
+    local surfaces = data.surfaces or {}
+    data.surfaces = surfaces
+    for _ = 1, allowance do
+        local job = queue[current]
+        if not job then break end
+        queue[current] = nil
+        current = current + 1
+        local entity = job.entity
+        if utils.can_visit(data, entity) then
+            local draw = highlight_entity[get_belt_type(entity)]
+            if draw and entity.direction % 4 == 0 then
+                surfaces[entity.surface_index] = true
+                draw(data, entity, job.lanes, job.path)
             end
-            n = stop
-        end
-        if n == 0 then
-            -- render tables saved by older versions are keyed by render id
-            local c = 0
-            for id, render in pairs(renders) do
-                if c >= per_job then break end
-                render.destroy()
-                renders[id] = nil
-                c = c + 1
-            end
-            if not next(renders) then clear_queue[renders] = nil end
         end
     end
+    data.next_index = current
+    if not queue[current] then finish(data) end
 end
 
 on_tick = function(event)
@@ -499,37 +595,8 @@ on_tick = function(event)
     end
 
     local maximum = get_highlight_maximum()
-    if next(storage.clear) then
-        destroy_renders(maximum * 8)
-    end
-
-    local in_progress = storage.in_progress
-    if next(in_progress) then
-        local max_highlights = maximum / table_size(in_progress)
-        for index in pairs(in_progress) do
-            local data = storage.data[index]
-            if not (data and data.next_entities) then
-                in_progress[index] = nil
-            else
-                cache_belt_line(data, max_highlights)
-                local next_entities = data.next_entities
-                local c = 0
-                while c < max_highlights do
-                    local next_index = data.next_index
-                    local next_data = next_entities[next_index]
-                    if not next_data then break end
-                    local entity = next_data.entity
-                    if entity.valid then
-                        highlight_entity[get_belt_type(entity)](data, entity, next_data.lanes, next_data.path)
-                        c = c + 1
-                    end
-                    next_entities[next_index] = nil
-                    data.next_index = next_index + 1
-                end
-                if not next_entities[data.next_index] then finish(data) end
-            end
-        end
-    end
+    if next(storage.clear) then budget.erase(storage.clear, maximum * 8) end
+    if next(storage.in_progress) then budget.draw(storage.in_progress, maximum, draw_slice) end
 
     if not has_work() then set_tick_handler(false) end
 end

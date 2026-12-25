@@ -1,5 +1,6 @@
 -- Items of the BnL start: flight recorder (a lab input of its decoding research), antenna parts
 -- and the distress beacon, the note of the previous expedition and the BnL advertising flyer.
+local config = require("bnl-config")
 local icons = "__zzzparanoidal-start-bnl__/graphics/icons/"
 local item_sounds = require("__base__.prototypes.item_sounds")
 
@@ -105,7 +106,7 @@ data:extend({
         enabled = true,
         energy_required = 10,
         ingredients = {
-            {type = "item", name = "bnl-antenna-part", amount = 3},
+            {type = "item", name = "bnl-antenna-part", amount = config.goals.parts},
             {type = "item", name = "copper-cable", amount = 20},
             {type = "item", name = data.raw.item["bob-basic-circuit-board"] and "bob-basic-circuit-board" or "electronic-circuit", amount = 10},
         },

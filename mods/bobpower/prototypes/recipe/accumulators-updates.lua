@@ -1,38 +1,18 @@
-if settings.startup["bobmods-power-accumulators"].value == true then
-  if data.raw.item["bob-battery-2"] then
-    bobmods.lib.recipe.replace_ingredient("bob-large-accumulator-2", "battery", "bob-battery-2")
-    bobmods.lib.recipe.replace_ingredient("bob-fast-accumulator-2", "battery", "bob-battery-2")
-    bobmods.lib.recipe.replace_ingredient("bob-slow-accumulator-2", "battery", "bob-battery-2")
-    bobmods.lib.tech.add_prerequisite("bob-electric-energy-accumulators-2", "bob-battery-2")
-  end
-
-  if data.raw.item["bob-titanium-plate"] then
-    bobmods.lib.recipe.replace_ingredient("bob-large-accumulator-3", "steel-plate", "bob-titanium-plate")
-    bobmods.lib.recipe.replace_ingredient("bob-fast-accumulator-3", "steel-plate", "bob-titanium-plate")
-    bobmods.lib.recipe.replace_ingredient("bob-slow-accumulator-3", "steel-plate", "bob-titanium-plate")
-    bobmods.lib.tech.add_prerequisite("bob-electric-energy-accumulators-3", "bob-titanium-processing")
-  else
-    if data.raw.item["bob-aluminium-plate"] then
-      bobmods.lib.recipe.replace_ingredient("bob-large-accumulator-3", "steel-plate", "bob-aluminium-plate")
-      bobmods.lib.recipe.replace_ingredient("bob-fast-accumulator-3", "steel-plate", "bob-aluminium-plate")
-      bobmods.lib.recipe.replace_ingredient("bob-slow-accumulator-3", "steel-plate", "bob-aluminium-plate")
-      bobmods.lib.tech.add_prerequisite("bob-electric-energy-accumulators-3", "bob-aluminium-processing")
-    end
-  end
-
-  if data.raw.item["bob-battery-3"] then
-    bobmods.lib.recipe.replace_ingredient("bob-large-accumulator-3", "battery", "bob-battery-3")
-    bobmods.lib.recipe.replace_ingredient("bob-fast-accumulator-3", "battery", "bob-battery-3")
-    bobmods.lib.recipe.replace_ingredient("bob-slow-accumulator-3", "battery", "bob-battery-3")
-    bobmods.lib.tech.add_prerequisite("bob-electric-energy-accumulators-3", "bob-battery-3")
-  else
-    if data.raw.item["bob-battery-2"] then
-      bobmods.lib.recipe.replace_ingredient("bob-large-accumulator-3", "battery", "bob-battery-2")
-      bobmods.lib.recipe.replace_ingredient("bob-fast-accumulator-3", "battery", "bob-battery-2")
-      bobmods.lib.recipe.replace_ingredient("bob-slow-accumulator-3", "battery", "bob-battery-2")
-    end
-  end
-
-  bobmods.lib.recipe.add_ingredient("accumulator", { type = "item", name = "electronic-circuit", amount = 2 })
-  bobmods.lib.recipe.set_ingredient("accumulator", { type = "item", name = "battery", amount = 10 })
+if not settings.startup['bobmods-power-accumulators'].value then return end
+local material = require('prototypes.recipe.materials')
+local titanium = data.raw.item['bob-titanium-plate'] ~= nil
+local frame = titanium and 'bob-titanium-plate' or 'bob-aluminium-plate'
+local research = titanium and 'bob-titanium-processing' or 'bob-aluminium-processing'
+local battery = data.raw.item['bob-battery-3'] and 'bob-battery-3' or 'bob-battery-2'
+local second, third = 'bob-electric-energy-accumulators-2', 'bob-electric-energy-accumulators-3'
+for _, variant in ipairs({'large', 'fast', 'slow'}) do
+  local stem = 'bob-' .. variant .. '-accumulator-'
+  material.replace(stem .. '2', 'battery', 'bob-battery-2', 'bob-battery-2', second)
+  material.replace(stem .. '3', 'steel-plate', frame, research, third)
+  -- Tier II normally supplies the fallback battery prerequisite already.
+  material.replace(stem .. '3', 'battery', battery, battery == 'bob-battery-3' and battery or nil, third)
+end
+if data.raw.recipe.accumulator then
+  material.add('accumulator', 'electronic-circuit', 2)
+  bobmods.lib.recipe.set_ingredient('accumulator', {type = 'item', name = 'battery', amount = 10})
 end

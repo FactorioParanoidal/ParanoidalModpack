@@ -1,11 +1,32 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.3
 Date: 01.06.2026
+  Optimizations:
+    - Removed unused helper aliases and a redundant artifact flag from the override files.
+    - Build crop source lists from one ordered traversal after recipe overrides. Use shared tier definitions for yield modules, their bills and research.
+    - Share fish descriptors across placement, capsules, stock returns, breeding and processing. Separate the four tile masks and distinguish polluted water in pipes.
+    - Preserve pre-existing map generation entries, tree mining metadata and externally requested paper production. Supply the compost route for individual crop requests.
+    - Build each fish, tree, garden and nest Factoriopedia background with one tile batch, retaining edge correction.
+    - Align the compact refugium, bioprocessor and butchery animations outside the pack.
+    - Filter Alien Biomes tiles once for the six gardens and trees, keeping their placement lists independent.
+    - Copy the flat list of allowed module category names directly, keeping each machine's list independent.
+    - Use one artifact and paste catalog, tiered processor and beacon ingredients, and ordered batches of crop and seed compost recipes.
+    - Give labs their own bio token input lists and leave disabled garden and tree placement alone when applying Alien Biomes restrictions.
+  Locale:
+    - Describe the grass-rate default and diminishing returns of bio tiles with Paranoidal Alien Biomes.
+    - Localise crop and seed pairs and describe actual terrain restrictions instead of fixed moisture targets.
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
   Bugfixes:
+    - Use the shipped split fish and puffer refugium animations when the pack's late graphics conversion is absent.
+    - Type the seed helper ingredient and tolerate trees that cannot be mined in the tree helper.
+    - Limit the returned puffer's statistics exclusion to one unit; breeding yields and probabilities are unchanged.
+    - Correct indentation of historical changelog continuations.
     - Paranoidal: angelsbioprocessinggraphics is now a plain required dependency instead of "~" (load order is unchanged): Factorio 2.0 never reuses the data stage cache (cache-prototype-data) while any enabled mod has a "~" dependency.
+    - Fixed broken crop icons in the tooltips of all six farming products.
     - Fixed Agriculture module recipe speed (with Bob's Modules mod) (1255)
     - Fixed crystals not being added to Quality module recipes (1271)
   Changes:
+    - Remove migrations for saves from before the Factorio 2.1 port.
     - Paranoidal: cellulose acetate uses a general repeat-unit formula with variable degree of acetylation and an explanatory tooltip; fluid properties and recipes are unchanged. The long rich-text formula is stored in locale, not as a Lua LocalisedString literal, to respect the prototype-stage 200-character limit.
     - Allowed Crystal powder recipes to be selected as signals (1262)
     - Moved Sodium carbonate from Brown alge recipe later in the tech tree (1264)
@@ -17,6 +38,8 @@ Date: 01.06.2026
     - Paranoidal port to Factorio 2.1: product probability renamed to independent_probability (recipe results, minable results, generated products).
     - Paranoidal port to Factorio 2.1: items use fuel_categories (ItemPrototype::fuel_category was removed).
     - Factorio 2.1: removed the recipe fields always_show_products and show_amount_in_title (removed in 2.1, silently ignored).
+  Graphics:
+    - Paranoidal: Use one repeated frame for the bioprocessor background, retaining the recipe tint and animation duration.
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.2
 Date: 18.01.2026
@@ -130,7 +153,7 @@ Date: 19.12.2021
       - Added better walking sounds
     - Alien plant-life samples changes (720):
       - Reworked farming technologies such that garden duplication can be unlocked when
-        playing with a high tech cost modifier.
+      playing with a high tech cost modifier.
       - Advanced farming recipes now require specialized farms
       - More techs now require Alien plant-life samples to research
     - Updated Acetic acid recipe to take Red metal catalyst instead of Green (692)
@@ -315,7 +338,7 @@ Date: 29.05.2020
       - Added recipes to turn the trees into bio products to get rid of unwanted trees
     - Increased productivity of liquid products from tree farming: (245)
       - Increased the bio product yields from tree farming
-        tier 1: 2 -> 4; tier 2: 4 -> 7; extra: special tree gives 10
+      tier 1: 2 -> 4; tier 2: 4 -> 7; extra: special tree gives 10
       - Increased the liquid yield for each bio product (5 -> 10 liquid/bio product)
     - Added earlier steps to obtain crystals: (245)
       - Crystalizing Polluted Fish Water for crystal splinters (green science)

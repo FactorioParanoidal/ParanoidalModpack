@@ -91,7 +91,7 @@ for index, size in ipairs(pieces) do
 		picture = {filename = wreck .. index .. ".png", width = size[1], height = size[2], scale = 0.3, priority = "high"},
 		shadow = {filename = wreck .. index .. "-shadow.png", width = size[3], height = size[4], scale = 0.3,
 			priority = "high", draw_as_shadow = true},
-		chart_picture = chart_picture,
+		chart_picture = table.deepcopy(chart_picture),
 		action = {type = "direct", action_delivery = {type = "instant", target_effects = {
 			area_damage(2.5, 60),
 			{type = "create-entity", entity_name = "explosion"},

@@ -2,17 +2,19 @@
 -- controlled force), war with every player force. The player force list is cached (rebuilt when
 -- forces or players change, and at most once per tick: game state only, so every peer gets the same).
 local S = require("lib.shared")
+local U = require("script.util")
 
 local F = {}
 
 local cache = nil  -- {players = array of LuaForce, names = array of names, truce = array of names}
 
 function F.is_truce(force)
-  return force.name ~= S.force and (force.name == "enemy" or force.ai_controllable)
+  if not (force and force.valid) or force.name == S.force or force.name == "neutral" or force.name == "player" then return false end
+  return force.name == "enemy" or (force.ai_controllable and #force.players == 0)
 end
 
 function F.is_player(force)
-  if force.name == S.force or force.name == "neutral" or F.is_truce(force) then return false end
+  if not (force and force.valid) or force.name == S.force or force.name == "neutral" or F.is_truce(force) then return false end
   return force.name == "player" or #force.players > 0
 end
 
@@ -58,8 +60,30 @@ function F.get()
   return game.forces[S.force]
 end
 
+--- A saved entity reference is not proof of current campaign ownership.
+function F.owns(c, entity)
+  if not (entity and entity.valid) or c.surface_retired or entity.force.name ~= S.force then return false end
+  if c.surface_ref then return entity.surface == c.surface_ref end
+  return entity.surface.index == c.surface
+end
+
+-- Area filters also return entities whose hit boxes cross the chunk boundary.
+-- The centre, not an overlapping corner, determines the owning module.
+function F.in_module(c, m, entity, name)
+  if not m or not F.owns(c, entity) or (name and entity.name ~= name) then return false end
+  local x, y = U.chunk_of(entity.position)
+  return x == m.x and y == m.y
+end
+
+function F.key(c, m, entity)
+  if not F.in_module(c, m, entity) then return false end
+  local id = entity.unit_number
+  return id and c.key_of[id] == m.key and m.keys[id] == entity or false
+end
+
 --- Creates the citadel force and sets the diplomacy with every force.
 function F.ensure()
+  if storage.citadel and storage.citadel.phase == "suspended_merge" then return end
   local force = game.forces[S.force] or game.create_force(S.force)
   -- needed to create unit groups by script; without unit spawners the force neither expands nor
   -- sends pollution attacks on its own

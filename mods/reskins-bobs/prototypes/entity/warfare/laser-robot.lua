@@ -24,6 +24,7 @@ local function robot_animation()
 	---@type data.RotatedAnimation
 	local animation = {
 		filename = "__reskins-bobs__/graphics/entity/warfare/laser-robot/bob-laser-robot.png",
+		direction_count = 1,
 		width = 64,
 		height = 64,
 		scale = 0.5,
@@ -37,6 +38,7 @@ local function robot_shadow()
 	---@type data.RotatedAnimation
 	local animation = {
 		filename = "__reskins-bobs__/graphics/entity/warfare/laser-robot/bob-laser-robot-shadow.png",
+		direction_count = 1,
 		width = 64,
 		height = 64,
 		draw_as_shadow = true,
@@ -46,7 +48,7 @@ local function robot_shadow()
 	return animation
 end
 
-local name = "bob-laser-robot"
+local name = "bob-laser-robot-entity"
 
 local robot = data.raw["combat-robot"][name]
 if not robot then

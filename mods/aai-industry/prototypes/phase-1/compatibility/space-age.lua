@@ -10,15 +10,30 @@ for _,item in pairs ({
     {name = "logistic-robot", capacity = 50},
     {name = "construction-robot", capacity = 50},
 }) do
-    data.raw["item"][item.name].weight = 1000000/item.capacity
+    local prototype = data.raw.item[item.name]
+    if prototype then prototype.weight = 1000000 / item.capacity end
 end
 
-local boiler_surface_conditions = data.raw["boiler"]["boiler"].surface_conditions
-data.raw["burner-generator"]["burner-turbine"].surface_conditions = boiler_surface_conditions
-data.raw["assembling-machine"]["fuel-processor"].surface_conditions = boiler_surface_conditions
-data.raw["assembling-machine"]["burner-assembling-machine"].surface_conditions = boiler_surface_conditions
+local boiler = data.raw.boiler.boiler
+local machines = data.raw["assembling-machine"]
+local assembler = machines["burner-assembling-machine"]
+local function inherit_conditions(machine)
+    if boiler and machine then machine.surface_conditions = table.deepcopy(boiler.surface_conditions) end
+end
+inherit_conditions(data.raw["burner-generator"]["burner-turbine"])
+inherit_conditions(machines["fuel-processor"])
+inherit_conditions(assembler)
 if mods["space-age"] then
-    -- Factorio 2.1 removed "pressing": belts keep "crafting" and list "metallurgy" for the foundry, so nothing to add.
-    table.insert(data.raw["assembling-machine"]["burner-assembling-machine"].crafting_categories, "electronics")
-    data.raw.recipe["small-iron-electric-pole"].categories = {"electronics"} -- Factorio 2.1: category -> categories
+    local categories = data.raw["recipe-category"]
+    if assembler then
+        local list = table.deepcopy(assembler.crafting_categories)
+        local seen = {}
+        for _, name in ipairs(list) do seen[name] = true end
+        for _, name in ipairs({"pressing", "electronics"}) do
+            if categories[name] and not seen[name] then list[#list + 1] = name end
+        end
+        assembler.crafting_categories = list
+    end
+    local pole = data.raw.recipe["small-iron-electric-pole"]
+    if pole and categories.electronics then pole.categories = {"electronics"} end
 end

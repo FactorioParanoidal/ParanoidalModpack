@@ -14,7 +14,6 @@ end
 
 local utilization_tab = {}
 
-local TAB = "utilization_tab"
 local CACHE_DURATION_TICKS = 300 -- 5 seconds at 60 UPS
 
 -- Button i shows analytics.UTILIZATION_INTERVALS[i], which spans exactly the time its caption names (unit-tested).

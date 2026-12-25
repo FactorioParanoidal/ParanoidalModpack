@@ -16,7 +16,7 @@
 --  * looks: bigger than a hive of its level (prototype), an aura drawn by this script: a soft glow of the faction
 --    colour (constants.superHiveAuraColor) that fades out at the aura radius, no ring; a light of the same colour at
 --    night (prototype) and a blue map colour (prototype);
---  * heart of the nest: every PULSE_TICKS it heals the damaged nests and worms of its force around it; a heal makes
+--  * heart of the nest: after at least PULSE_TICKS it heals nearby damaged nests and worms of its force; a heal makes
 --    the aura flare up and fade;
 --  * the lair of the champions (libs/Champions.lua): an hour boss always, a champion with 50% leaves from a random
 --    super-hive within reach of its target and comes back to it to regenerate; its unit and faction come from a random
@@ -34,6 +34,8 @@ local superHives = {}
 
 local constants = require("Constants")
 local foreignEnemies = require("ForeignEnemies")
+local hiveClock = require("HiveClock")
+local colonyLife = require("ColonyLife")
 
 local isForeign = foreignEnemies.isForeign
 
@@ -55,7 +57,7 @@ local MIN_START_DISTANCE = 96       -- ...down to this at 100%
 local PLAYER_RADIUS = 96            -- no entity of a force at war with the enemy within
 local LIMIT_BASE = 6                -- super-hives per surface at 0% evolution...
 local LIMIT_EVO = 36                -- ...plus this at 100%
-local PULSE_TICKS = 300             -- heart of the nest: every 5 seconds per super-hive
+local PULSE_TICKS = 300             -- earliest next pulse; a shared saturated queue can delay it
 local HEART_RADIUS = 28
 local HEAL_SHARE = 0.025            -- of the max health of a nest or worm per pulse...
 local HEAL_FLAT = 25                -- ...plus this
@@ -107,10 +109,23 @@ end
 local function forget(data, unitNumber)
     local record = data.records[unitNumber]
     if record then
+        hiveClock.drop(data.clock, unitNumber)
         data.records[unitNumber] = nil
         local index = record.surfaceIndex
-        data.counts[index] = mMax(0, (data.counts[index] or 1) - 1)
+        if record.revision == (data.revisions and data.revisions[index]) then
+            data.counts[index] = mMax(0, (data.counts[index] or 1) - 1)
+        end
     end
+end
+
+-- A clear/delete invalidates the count immediately. The bounded sweep can
+-- drop old records later without decrementing the next world's count.
+function superHives.retireSurface(universe, index)
+    local data = universe.superHives
+    if not data then return end
+    data.revisions = data.revisions or {}
+    data.revisions[index] = (data.revisions[index] or 0) + 1
+    data.counts[index] = nil
 end
 
 -- aura colour by faction (constants.superHiveAuraColor), built on first use from the startup faction set
@@ -162,19 +177,13 @@ end
 local function dropOldAuras(data)
     data.auraVersion = AURA_VERSION
     local records = data.records
-    -- auras drawn before the rename to Paranoidal-Rampant belong to the mod RampantFixed (now the save bridge)
-    local owners = {script.mod_name}
-    if script.active_mods["RampantFixed"] then
-        owners[2] = "RampantFixed"
-    end
-    for _, owner in ipairs(owners) do
-        for _, object in pairs(rendering.get_all_objects(owner)) do
-            local kind = object.valid and object.type
-            local target = ((kind == "sprite") or (kind == "circle")) and object.target
-            local entity = target and target.entity
-            if entity and entity.valid and entity.unit_number and records[entity.unit_number] then
-                object.destroy()
-            end
+    -- migrates_from also transfers ownership of pre-rename render objects.
+    for _, object in pairs(rendering.get_all_objects(script.mod_name)) do
+        local kind = object.valid and object.type
+        local target = ((kind == "sprite") or (kind == "circle")) and object.target
+        local entity = target and target.entity
+        if entity and entity.valid and entity.unit_number and records[entity.unit_number] then
+            object.destroy()
         end
     end
     for _, record in pairs(records) do
@@ -197,6 +206,7 @@ function superHives.register(universe, entity)
     data.records[unitNumber] = {
         entity = entity,
         surfaceIndex = index,
+        revision = data.revisions and data.revisions[index],
         x = position.x,
         y = position.y,
         nextPulse = game.tick + mRandom(PULSE_TICKS)
@@ -205,7 +215,10 @@ function superHives.register(universe, entity)
     if data.auraVersion ~= AURA_VERSION then
         dropOldAuras(data)
     end
-    drawAura(universe, data.records[unitNumber])
+    local record = data.records[unitNumber]
+    data.clock = data.clock or hiveClock.new()
+    hiveClock.add(data.clock, unitNumber, record.nextPulse)
+    drawAura(universe, record)
 end
 
 ----------------------------------------------------------------------------------------------------------------------
@@ -254,14 +267,11 @@ local function placeAvailable(universe, map, position, evo)
     end
     local spacing2 = MIN_SPACING * MIN_SPACING
     for _, record in pairs(data.records) do
-        if record.surfaceIndex == index then
+        if record.surfaceIndex == index and record.entity and record.entity.valid
+                and record.revision == (data.revisions and data.revisions[index]) then
             local dx = record.x - position.x
             local dy = record.y - position.y
-            if ((dx * dx) + (dy * dy)) < spacing2 then
-                if record.entity and record.entity.valid then
-                    return false
-                end
-            end
+            if ((dx * dx) + (dy * dy)) < spacing2 then return false end
         end
     end
     return true
@@ -293,7 +303,18 @@ function superHives.rollPlacement(universe, map, position)
     else
         chance = BASE_CHANCE + EVO_CHANCE * evo
     end
-    if mRandom() >= chance then
+    local roll = mRandom()
+    if roll >= chance then return false end
+    return farFromPlayers(surface, position), roll
+end
+
+-- Recheck a displaced candidate before creating it. The original placement
+-- roll still applies at the new resource distance. Evolution has its own roll.
+function superHives.acceptMoved(universe, map, position, roll)
+    local surface = map.surface
+    local evo = game.forces.enemy.get_evolution_factor(surface)
+    if not placeAvailable(universe, map, position, evo) then return false end
+    if roll and roll >= BASE_CHANCE + EVO_CHANCE * evo and not resourceNear(surface, position) then
         return false
     end
     return farFromPlayers(surface, position)
@@ -311,29 +332,101 @@ end
 ----------------------------------------------------------------------------------------------------------------------
 -- heart of the nest
 
-local healQuery = {position = {x = 0, y = 0}, radius = HEART_RADIUS, force = "enemy", type = HEALED_TYPES}
+local HEAL_QUERY_LIMIT = 128
+local GRID = 4
+local CELL_SIZE = 2 * HEART_RADIUS / GRID
+local HEAL_CELLS_PER_PULSE = 3
+local CELL_QUERY_LIMIT = 64
+local healQuery = {position = {x = 0, y = 0}, radius = HEART_RADIUS, force = "enemy", type = HEALED_TYPES,
+    limit = HEAL_QUERY_LIMIT + 1}
+local cellQuery = {area = {{0, 0}, {0, 0}}, force = "enemy", type = HEALED_TYPES, limit = CELL_QUERY_LIMIT}
+
+local function healTargets(found, record, healed, x, y, size, slot)
+    -- Advance independently in each cell, including the unsplit radius query.
+    local first = record.healOffsets and record.healOffsets[slot] or 1
+    if first > #found then first = 1 end
+    for n = 0, #found - 1 do
+        local i = first + n
+        if i > #found then i = i - #found end
+        local target = found[i]
+        if target.valid and target ~= record.entity and not isForeign(target.name) then
+            local eligible = true
+            if x then
+                -- A building may overlap two cells. Only its centre's cell
+                -- heals it, and partitioning never extends the heart's radius.
+                local p = target.position
+                local dx, dy = p.x - record.x, p.y - record.y
+                local right, bottom = x + size, y + size
+                eligible = p.x >= x and (p.x < right or (p.x == right and dx == HEART_RADIUS))
+                    and p.y >= y and (p.y < bottom or (p.y == bottom and dy == HEART_RADIUS))
+                    and dx * dx + dy * dy <= HEART_RADIUS * HEART_RADIUS
+            end
+            if eligible then
+                local maxHealth, health = target.max_health, target.health
+                if health < maxHealth then
+                    target.health = mMin(maxHealth, health + maxHealth * HEAL_SHARE + HEAL_FLAT)
+                    healed = healed + 1
+                    if healed >= HEAL_TARGETS then
+                        record.healOffsets = record.healOffsets or {}
+                        record.healOffsets[slot] = i < #found and i + 1 or 1
+                        break
+                    end
+                end
+            end
+        end
+    end
+    return healed
+end
 
 local function pulse(universe, record, tick)
     record.nextPulse = tick + PULSE_TICKS
     local entity = record.entity
     local surface = entity.surface
-    healQuery.position.x = record.x
-    healQuery.position.y = record.y
-    local found = surface.find_entities_filtered(healQuery)
     local healed = 0
-    for i = 1, #found do
-        local target = found[i]
-        if (target ~= entity) and target.valid and (not isForeign(target.name)) then
-            local maxHealth = target.max_health
-            local health = target.health
-            if health < maxHealth then
-                target.health = mMin(maxHealth, health + maxHealth * HEAL_SHARE + HEAL_FLAT)
-                healed = healed + 1
-                if healed >= HEAL_TARGETS then
-                    break
+    if not record.healCell then
+        healQuery.position.x, healQuery.position.y = record.x, record.y
+        local found = surface.find_entities_filtered(healQuery)
+        healed = healTargets(found, record, 0, nil, nil, nil, 0)
+        if #found > HEAL_QUERY_LIMIT then record.healCell = 0 end
+    else
+        -- Dense clusters rotate cells; never let the same full-health prefix
+        -- starve an entire side of the hive. Recheck density after each sweep.
+        local cell, part, subpart = record.healCell, record.healPart, record.healSubpart
+        for _ = 1, HEAL_CELLS_PER_PULSE do
+            local x = record.x - HEART_RADIUS + (cell % GRID) * CELL_SIZE
+            local y = record.y - HEART_RADIUS + math.floor(cell / GRID) * CELL_SIZE
+            local size = CELL_SIZE
+            if part then
+                size = size * 0.5
+                x, y = x + (part % 2) * size, y + math.floor(part / 2) * size
+                if subpart then
+                    size = size * 0.5
+                    x, y = x + (subpart % 2) * size, y + math.floor(subpart / 2) * size
                 end
             end
+            local area = cellQuery.area
+            area[1][1], area[1][2] = x, y
+            area[2][1], area[2][2] = x + size, y + size
+            local found = surface.find_entities_filtered(cellQuery)
+            if #found >= CELL_QUERY_LIMIT and not subpart then
+                -- A 7x7 square can still clip more than 64 small worms.
+                -- Split again within the same three-query budget, never heal a parent twice.
+                if part then subpart = 0 else part = 0 end
+            else
+                if #found >= CELL_QUERY_LIMIT then record.saturated = (record.saturated or 0) + 1 end
+                local slot = subpart and (GRID * GRID * 5 + cell * 16 + part * 4 + subpart + 1)
+                    or (cell * 5 + (part and part + 2 or 1))
+                healed = healTargets(found, record, healed, x, y, size, slot)
+                if subpart and subpart < 3 then
+                    subpart = subpart + 1
+                else
+                    subpart = nil
+                    if part and part < 3 then part = part + 1 else cell, part = cell + 1, nil end
+                end
+            end
+            if cell >= GRID * GRID or healed >= HEAL_TARGETS then break end
         end
+        record.healCell, record.healPart, record.healSubpart = cell < GRID * GRID and cell or nil, part, subpart
     end
     if healed > 0 then
         local color = auraColor(universe, entity.name)
@@ -357,7 +450,9 @@ function superHives.update(universe, tick)
     if data.auraVersion ~= AURA_VERSION then
         dropOldAuras(data)
     end
-    local pulses = 0
+    local clock = data.clock or hiveClock.new()
+    data.clock = clock
+    -- Admit legacy records and clean up script removals in the old bounded sweep.
     for _ = 1, STEPS_PER_UPDATE do
         local nextKey, record = next(records, key)
         if nextKey == nil then
@@ -371,16 +466,36 @@ function superHives.update(universe, tick)
             if record.aura ~= AURA_VERSION then
                 drawAura(universe, record)  -- registered before the aura existed or with an old one
             end
-            if tick >= record.nextPulse then
-                pulse(universe, record, tick)
-                pulses = pulses + 1
-                if pulses >= PULSES_PER_UPDATE then
-                    break
-                end
+            if universe.maps[record.surfaceIndex] then
+                hiveClock.add(clock, nextKey, record.nextPulse)
+            else
+                hiveClock.drop(clock, nextKey)
             end
         end
     end
     data.iterator = key
+    for _ = 1, PULSES_PER_UPDATE do
+        local id, due = hiveClock.take(clock, tick)
+        if not id then break end
+        local record = records[id]
+        local entity = record and record.entity
+        if entity and entity.valid then
+            local map = universe.maps[record.surfaceIndex]
+            if map and map.surface == entity.surface then
+                if entity.force.name == "enemy" then
+                    record.lastDelay = tick - due
+                    data.maxPulseDelay = mMax(data.maxPulseDelay or 0, record.lastDelay)
+                    if universe.colonyOrders then colonyLife.heartbeat(map,entity,tick) end
+                    pulse(universe, record, tick)
+                else
+                    record.nextPulse = tick + PULSE_TICKS
+                end
+                hiveClock.add(clock, id, record.nextPulse)
+            end
+        else
+            forget(data, id)
+        end
+    end
 end
 
 ----------------------------------------------------------------------------------------------------------------------
@@ -453,7 +568,8 @@ function superHives.report(universe, surfaceIndex)
         if entity and entity.valid and ((not surfaceIndex) or (record.surfaceIndex == surfaceIndex)) then
             result[#result + 1] = {
                 unitNumber = unitNumber, name = entity.name, surfaceIndex = record.surfaceIndex,
-                position = {x = record.x, y = record.y}, health = entity.health, maxHealth = entity.max_health
+                position = {x = record.x, y = record.y}, health = entity.health, maxHealth = entity.max_health,
+                lastDelay = record.lastDelay, saturated = record.saturated
             }
         end
     end

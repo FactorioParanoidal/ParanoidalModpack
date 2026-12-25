@@ -2,11 +2,31 @@
 Version: 2.8.3
 Date: 2026-06-28
   Changes:
+    - Isolate machine paste lists, donor artwork and research unlocks. Inherit the active fast replacement group and use typed Nullius ingredients and categories.
+    - Paranoidal: selecting a new output opens a local draft; only confirmation writes its value. Use the last edited field, distinguish an incomplete expression from zero and keep refused edits open. Reject stale section, count, mask and description edits.
+    - Stage recipe requests before removing the old item sections. An empty machine or a ghost without a live crafting speed is not an instruction to erase requests.
+    - Resolve copied section roles on clones and retire cached roles after silent destruction. Limit remote editing to the player's force and global sorting to administrators in multiplayer.
+    - Treat mask input as a 32-bit value. Ignore grouping spaces, not arbitrary characters; show the high bit as a signed decimal count in the encoder.
+  Optimizations:
+    - Removed nine unused internal slot, section and sorting helpers. The registered combinator metatable, editor actions and remote interface are unchanged.
+    - Removed two unused GUI property reads from logistic group captions and confirmation.
+    - Reuse the GUI tags for each slot click, group edit and window ownership check.
+  Bugfixes:
+    - Read ghost captions from the same native field as the editor. Retire only the legacy description tag, keeping unrelated tags and existing nonempty native text.
+    - Sorting keeps weighted, disabled and shared configurations intact and only consumes signals accepted in the destination.
+    - The editor keeps shared filters intact, updates Cybersyn settings by signal identity and refuses edits targeting replaced sections.
+    - Fixed stale signal icons, weighted request totals, group selection and deletion, repeated mask confirmations and role cleanup on death and settings paste.
+    - Remote opening follows actual red and green wire connections in 2.1; commands requiring a selected entity or player window give a console response instead of looking up a nil player.
+  Changes:
+    - Remove migrations for saves from before the Factorio 2.1 port.
     - Update to support Factorio 2.1.
   Locale:
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Russian hardcoded player-facing text: 108 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
     - ru: the mod name and description name the Cybersyn constant combinator "Комбинатор заявок" (request combinator) and the train network "диспетчерская сеть" (user decision 2026-11-06), the same as in ParanoidalLocale; the full Russian translation of the build lives in ParanoidalLocale (cybersyn-combinator.mod.cfg).
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
+  Graphics:
+    - Paranoidal: Use the Core empty image for the transparent frame, preserving its layout.
 ---------------------------------------------------------------------------------------------------
 Version: 2.8.2
 Date: 2026-02-01

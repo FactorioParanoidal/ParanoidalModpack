@@ -82,7 +82,7 @@ local function on_gui(id, pattern, handler)
         local element = event.element
         if element and element.valid then
             local match = element.name:match(pattern)
-            if match then
+            if match and element.get_mod() == script.mod_name then
                 event.match = match
                 return handler(event, match)
             end

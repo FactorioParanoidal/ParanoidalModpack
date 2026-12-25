@@ -11,8 +11,9 @@ local P = require("prototypes.paranoidal.lib")
 local waste = { ["y-ac-slag2uc"] = true, ["y-ac-crystal2uc"] = true, ["y-ac-toxic2uc"] = true, ["y-ac-mud2uc"] = true,
 	["y-ac-y-res12uc"] = true, ["y-ac-y-res22uc"] = true }
 local sold, bought = 0, 0
-for name, recipe in pairs(data.raw.recipe) do
-	if name:find("^y%-ac%-uc2") or name == "y-uc2crudeoil" then
+for name in pairs(YUOKI_PARANOIDAL.owned_recipes) do
+	local recipe = data.raw.recipe[name]
+	if recipe and (name:find("^y%-ac%-uc2") or name == "y-uc2crudeoil") then
 		for _, r in pairs(recipe.results or {}) do
 			if r.name ~= "y-unicomp-a2" then
 				r.amount = math.max(1, math.floor(r.amount / 2))
@@ -22,7 +23,7 @@ for name, recipe in pairs(data.raw.recipe) do
 		table.insert(recipe.ingredients, { type = "item", name = "y-raw-fuelnium", amount = 1 })
 		recipe.energy_required = 10
 		bought = bought + 1
-	elseif name:find("^y%-ac%-.+2uc$") and not waste[name] then
+	elseif recipe and name:find("^y%-ac%-.+2uc$") and not waste[name] then
 		for _, i in pairs(recipe.ingredients or {}) do
 			if i.name ~= "y-unicomp-a2" then
 				i.amount = i.amount * 5

@@ -2,6 +2,22 @@
 Version: 9.0.0
 Date: 2026.10.25
   Changes:
+    - Use one accounting source for fully event-covered deployment intervals. Keep the counter fallback for legacy intervals and missing event hooks.
+    - Keep unconfirmed drops and tagged pods in custody after removal, avoid transfers to a replacement controller and move artifacts directly from their ground stacks. Refund only a paid duplicate loot chest after successful removal.
+    - Use Factorio 2.1 recipe completion events for paid deployments, keeping recipe quality through circuit changes. Compress consecutive queue entries without merging different qualities.
+    - Keep the guard roster distinct during responses and manual sorties. A hunt radius of zero disables automatic hunts. Refresh the location and ownership of moved deployers.
+    - Preserve pod quality on scripted placement, avoid duplicate loading during removal callbacks and back off blocked landings. Return unspent mines on command-tool pickup.
+    - Page the army list by squad ID, reuse selection marks and counter icons, and keep automatic output out of named logistic groups.
+  Bugfixes:
+    - Keep paid deployments and pod contents pending if Unit Control is active but cannot supply its spawn event. Resolve the event before creating a droid.
+    - Keep paid runs of unavailable droid kinds with their deployer without blocking later kinds. Count them while parked, reconsider them after configuration changes and include them in normal removal accounting.
+    - Recover droids from deploy crafts that finished just before mining, death or a script-raised removal, even if the deployer had not been polled yet. Ignore destruction notifications belonging to non-entity IDs.
+    - Resume deployer rotation at the immediate successor of a removed deployer.
+    - Remove the trailing changelog separator without a version.
+    - Force merges preserve discovered patrol chunks, pending scans and visit times.
+    - Drop pods retain blocked or failed droid landings and retry without duplicating successful landings; the remaining payload stays protected from mining and keeps its saved attributes.
+    - Droid deployers retain all completed crafts instead of truncating their pending queue at 20, while keeping the per-check deployment limit; reentrant removal cannot spill the droid just deployed.
+  Changes:
     - Quick reaction squads no longer announce their deployment with a custom alert, regardless of the saved alert setting. Response behaviour and squad problem alerts are unchanged.
     - Rank droids are hidden prototypes: the ammo damage and shooting speed research tooltips list only the base droids; the bonuses of the ammo categories still apply to every rank.
   Info:
@@ -32,7 +48,11 @@ Date: 2026.10.25
     - Bob's gun, laser and flamethrower drones join the army after "Bob's drones in the army" (after Army robotics and Bob's drone research): deploy recipes for the droid assembler, drones placed by hand join squads, and they get ranks too.
     - The droid counter also outputs the squads hunting, fighting, gathering, recalled and patrolling, the droids waiting to deploy and an alarm signal (1 while squads respond to a destroyed building); a panel next to its window explains every signal and shows its value.
   Optimizations:
-    - Limit native nearby-droid counts to the assembler's current spawn threshold; preserve deployment allowance at the assembler and distant rally point.
+    - Count waiting droids across forces in one pass between counter writes. Skip entity queries for empty queues and recount after possible slot events.
+    - Keep squad icons in place when the displayed kinds and overflow marker match. Update their counts without rebuilding the row's icon list.
+    - Collect active patrol surfaces in one pass over the force's squads; the round-robin chunk scan budget is unchanged.
+    - At a distant rally point count only the remaining places after the assembler area has been checked; deployment order and positive allowance are unchanged.
+    - Limit native nearby-droid counts to the assembler's current spawn threshold; preserve deployment allowance at the assembler and distant rally point. Skip the rally count when the assembler area alone already prevents deployment.
     - The squad integrity check no longer reads the unit group member list once per member (was O(n^2) API calls per check); membership is read from each droid's parent group.
     - script.active_mods is no longer read every tick for every force and on every squad update (each read built a table of all active mods).
     - on_entity_died uses event filters (force and unit types) instead of handling every death in the game; QRF settings are cached.
@@ -78,12 +98,15 @@ Date: 2026.10.25
     - Storage schema 3: a save with older data of this mod starts the mod state over (droids and buildings on the map are picked up again, their ranks with them; kill counters start at 0).
     - The droid counter outputs every droid type as the item signal of its droid (all ranks of a kind together, flying units and Bob's drones included) plus "Droids alive"; the five per-type virtual signals and their icons are removed.
   Graphics:
+    - Тень контейнера добычи использует штатный спрайт железного сундука; параметры отрисовки не изменены.
     - Droid counter activity LED uses the 2.0 sprite size; the loot chest has a 2.0 circuit connector.
     - Symmetric selection boxes of the ground droids.
     - Deploy recipes show the droid icon.
+    - The CB4 Sniper Droid icon has a crosshair so it is distinguishable from Yuoki's wearable CB4 armour.
     - Item, unit and technology icons of the new droids are tinted copies of the existing ones; their models are the existing droid sprites with a tint on the body layer (shadows untinted). With Yuoki Industries active, the Sniper Droid uses the animated CB4 walker and the Laser Rifleman the ROBO1 walker of that mod (walking 8 directions x 22 frames, aiming 18 directions; files referenced from Yuoki, not copied); without it they keep the tinted sprites.
     - Rank droids have a star per rank in their icon and over them.
   Locale:
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
     - Russian hardcoded player-facing text: 1 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
     - Messages are localised (en, ru); descriptions match the current behaviour. New droids, ranks, tooltips, buttons, panels, signals, research and the repair setting in en and ru; de/pl/pt-BR fall back to English for the new strings.
@@ -277,4 +300,3 @@ Version: 0.4.5
   Changes:
     - Compatible with 0.18.27 (by using the new raise_built flag instead of calling script raise entity event).
     - biter factions should no longer cause a tick error for squads/forces
----------------------------------------------------------------------------------------------------

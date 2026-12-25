@@ -48,7 +48,7 @@ function EvoUi.mod_update(data)
             --mod_update_0_4_205()
         end
 
-        EvoUi.validate_sensors(data.mod_changes)
+        EvoUi.validate_sensors()
     end
 end
 
@@ -60,7 +60,7 @@ function EvoUi.on_gui_click(event)
     elseif string.starts_with(event.element.name, "EvoUi_sensor_") then
         for _, sensor in pairs(EvoUi.value_sensors) do
             -- if the gui element name matches 'EvoUi_sensor_' + sensor_name, send it the on_click event.
-            if string.starts_with(event.element.name, "EvoUi_sensor_" .. sensor.name) then
+            if sensor.settings_gui and string.starts_with(event.element.name, "EvoUi_sensor_" .. sensor.name .. "_") then
                 sensor:on_click(event)
                 break
             end
@@ -68,32 +68,48 @@ function EvoUi.on_gui_click(event)
     end
 end
 
--- Iterate through all value_sensors, if any are associated with a mod_name that
--- has been removed, remove the sensor from the list of value_sensors.
-function EvoUi.validate_sensors(mod_changes)
+function EvoUi.validate_sensors()
+    local active_mods = script.active_mods
+    local retired = {}
+    -- Optional built-in sensors may not exist at all in the new Lua session.
+    if not active_mods.NightBrightness then retired.season = true end
+    for name, sensor_data in pairs(storage.remote_sensors or {}) do
+        if not active_mods[sensor_data.mod_name] then
+            storage.remote_sensors[name] = nil
+            retired["remote_sensor_" .. name] = true
+        end
+    end
     for i = #EvoUi.value_sensors, 1, -1 do
         local sensor = EvoUi.value_sensors[i]
-        if sensor.mod_name and mod_changes[sensor.mod_name] then
-            -- mod removed, remove sensor from ui
-            if mod_changes[sensor.mod_name].new_version == nil then
-                EvoUi.hide_sensor(sensor)
-                table.remove(EvoUi.value_sensors, i)
-            end
+        if sensor.mod_name and not active_mods[sensor.mod_name] then
+            retired[sensor.name] = true
+            table.remove(EvoUi.value_sensors, i)
         end
     end
+    for name in pairs(retired) do EvoUi.retire_sensor(name, true) end
+    if next(retired) or not storage.remote_registry_checked then
+        -- An old save can have stale settings rows even if all providers are still active.
+        for _, player in pairs(game.players) do EvoUi.refresh_settings_sensors(player) end
+    end
+    storage.remote_registry_checked = true
 end
 
-function EvoUi.hide_sensor(sensor)
-    for player_name, data in pairs(storage.EvoUi) do
-        if data.always_visible then
-            data.always_visible[sensor["name"]] = false
-        end
+function EvoUi.retire_sensor(name, defer_refresh)
+    for _, data in pairs(storage.EvoUi or {}) do
+        if data.always_visible then data.always_visible[name] = nil end
+        if data.in_popup then data.in_popup[name] = nil end
+        if data.sensor_settings then data.sensor_settings[name] = nil end
     end
     for _, player in pairs(game.players) do
-        local player_settings = storage.EvoUi[player.name]
-
-        local sensor_flow = player.gui.top.EvoUi_root.sensor_flow
-        EvoUi.update_av(player, sensor_flow.always_visible)
+        local root = player.gui.top.EvoUi_root
+        if root and root.valid and root.get_mod() == script.mod_name and root.sensor_flow then
+            for _, flow in pairs(root.sensor_flow.children) do
+                if flow[name] then flow[name].destroy() end
+            end
+        end
+        local editor = player.gui.center[name .. "_settings"]
+        if editor and editor.get_mod() == script.mod_name then editor.destroy() end
+        if not defer_refresh then EvoUi.refresh_settings_sensors(player) end
     end
 end
 
@@ -106,10 +122,7 @@ function EvoUi.new_player(event)
 end
 
 
-function EvoUi.update_gui(event)
-    if (event.tick % storage.settings.update_delay) ~= 0 then return end
-
-    for _, player in pairs(game.connected_players) do
+local function update_player(player, samples)
         local player_index = player.index
         local player_settings = storage.EvoUi[player.name]
         -- saves converted from SP with no username to MP won't raise EvoUi.new_player
@@ -118,7 +131,8 @@ function EvoUi.update_gui(event)
             EvoUi.new_player({player_index = player_index})
             player_settings = storage.EvoUi[player.name]
         else
-            if not (player_settings.sensor_settings and player_settings.sensor_settings.season) then
+            if not player_settings.sensor_settings or
+               (script.active_mods.NightBrightness and not player_settings.sensor_settings.season) then
                 -- Saves made before the season sensor: add its defaults without a version change.
                 EvoUi.create_player_globals(player)
             end
@@ -127,11 +141,22 @@ function EvoUi.update_gui(event)
             end
         end
 
-        local sensor_flow = player.gui.top.EvoUi_root.sensor_flow
-        EvoUi.update_av(player, sensor_flow.always_visible)
+        local root = player.gui.top.EvoUi_root
+        if not root or root.get_mod() ~= script.mod_name then return end
+        local sensor_flow = root.sensor_flow
+        EvoUi.update_av(player, sensor_flow.always_visible, samples)
         if player_settings.popup_open then
-            EvoUi.update_ip(player, sensor_flow.in_popup)
+            EvoUi.update_ip(player, sensor_flow.in_popup, samples)
         end
+end
+
+function EvoUi.update_gui(event)
+    -- The scheduled callback already applies the shared delay. Share readings
+    -- only within this pass; a broken player window must not skip the next one.
+    local samples = {}
+    for _, player in pairs(game.connected_players) do
+        local ok, err = pcall(update_player, player, samples)
+        if not ok then EvoUi.report("update_player:"..player.index, err) end
     end
 end
 
@@ -185,7 +210,7 @@ function EvoUi.create_player_globals(player)
 
     -- Paranoidal: the season sensor (NightBrightness) gets its options once, also in older saves;
     -- it is hidden by default (the player enables it in the EvoUI settings).
-    if not player_settings.sensor_settings['season'] then
+    if script.active_mods.NightBrightness and not player_settings.sensor_settings['season'] then
         player_settings.sensor_settings['season'] = {
             ['show_season_day'] = true,
             ['show_next'] = false,
@@ -213,6 +238,7 @@ end
 
 function EvoUi.create_sensor_display(player)
     local root = player.gui.top.EvoUi_root
+    if root and root.get_mod() ~= script.mod_name then return end
     local destroyed = false
     if root then
         player.gui.top.EvoUi_root.destroy()
@@ -251,38 +277,49 @@ function EvoUi.create_sensor_display(player)
                         name="in_popup",
                         direction="vertical",
                         style="EvoUi_cramped_flow_v"}
-    end
-end
 
-
-local function update_sensors(element, sensor_list, active_sensors)
-    for _, sensor in ipairs(sensor_list) do
-        if active_sensors[sensor.name] then
-            local status, err = pcall(sensor.create_ui, sensor, element)
-            if err then error({"err_specific", sensor.name, "create_ui", err}) end
-            status, err = pcall(sensor.update_ui, sensor, element)
-            if err then error({"err_specific", sensor.name, "update_ui", err}) end
-        else
-            local status, err = pcall(sensor.delete_ui, sensor, element)
-            if err then error({"err_specific", sensor.name, "delete_ui", err}) end
+        local unifier = remote.interfaces.GUI_Unifyer
+        if unifier and unifier.evo_layout_changed then
+            remote.call("GUI_Unifyer", "evo_layout_changed", player.index)
         end
     end
 end
 
 
-function EvoUi.update_av(player, element)
-    local always_visible = storage.EvoUi[player.name].always_visible
+local function sensor_call(sensor, method, element, samples)
+    local ok, err = pcall(sensor[method], sensor, element, samples)
+    if not ok then EvoUi.report(sensor.name .. ":" .. method, err) end
+    return ok
+end
 
-    update_sensors(element, EvoUi.value_sensors, always_visible)
+local function update_sensors(element, sensor_list, active_sensors, samples)
+    for _, sensor in ipairs(sensor_list) do
+        if active_sensors[sensor.name] then
+            local updated = sensor_call(sensor, "create_ui", element)
+                and sensor_call(sensor, "update_ui", element, samples)
+            if not element.valid then return end
+            -- Never present another surface's last successful reading as current.
+            if not updated and element[sensor.name] then
+                sensor_call(sensor, "delete_ui", element)
+            end
+        elseif element[sensor.name] then
+            sensor_call(sensor, "delete_ui", element)
+        end
+    end
 end
 
 
-function EvoUi.update_ip(player, element)
+function EvoUi.update_av(player, element, samples)
+    local always_visible = storage.EvoUi[player.name].always_visible
+    update_sensors(element, EvoUi.value_sensors, always_visible, samples)
+end
+
+
+function EvoUi.update_ip(player, element, samples)
     if not storage.EvoUi[player.name].popup_open then return end
 
     local in_popup = storage.EvoUi[player.name].in_popup
-
-    update_sensors(element, EvoUi.value_sensors, in_popup)
+    update_sensors(element, EvoUi.value_sensors, in_popup, samples)
 end
 
 

@@ -48,7 +48,8 @@ end
 local function get_priority_solver(line)
     local floor = line.parent  ---@as Floor
     -- A defining recipe's priority applies when its subfloor is scaled by the parent
-    if floor.level > 1 and floor.first == line then
+    while floor.level > 1 and floor.first == line do
+        line = floor
         floor = floor.parent  ---@as Floor
     end
     return floor.solver
@@ -105,11 +106,11 @@ end
 ---@param line LineObject
 ---@param parent_flow LuaGuiElement
 ---@param metadata ProductionTableMetadata
-function builders.done(line, parent_flow, metadata)
+---@param relevant_line Line?
+function builders.done(line, parent_flow, metadata, _, relevant_line)
     local first_subfloor_line = (line.parent.level > 1 and line.previous == nil)
-    if metadata.fold_out_subfloors and first_subfloor_line then return end
+    if not relevant_line or (metadata.fold_out_subfloors and first_subfloor_line) then return end
 
-    local relevant_line = (line.class == "Floor") and line.first or line
     ---@class CheckmarkLineTags
     ---@field line_id ObjectID
     local tags = {mod="fp", on_gui_checked_state_changed="checkmark_line", line_id=line.id}
@@ -120,9 +121,9 @@ end
 ---@param parent_flow LuaGuiElement
 ---@param metadata ProductionTableMetadata
 ---@param indent integer
-function builders.recipe(line_object, parent_flow, metadata, indent)
-    local relevant_line = (line_object.class == "Floor") and line_object.first or line_object
-    ---@cast relevant_line Line
+---@param relevant_line Line?
+function builders.recipe(line_object, parent_flow, metadata, indent, relevant_line)
+    if not relevant_line then return end
 
     parent_flow.style.vertical_align = "center"
     parent_flow.style.horizontal_spacing = 3
@@ -287,6 +288,8 @@ function builders.beacon(line, parent_flow, metadata)
             style = "fflib_slot_button_blue"
             table.insert(tooltip, {"", "\n", {"fp.beacon_build_ratio",
                 lib.format.number(beacon.amount_per_machine, 4)}})
+        elseif beacon.legacy_total_amount ~= nil then
+            table.insert(tooltip, {"", "\n", {"fp.beacon_legacy_total", beacon.legacy_total_amount}})
         end
         table.insert(tooltip, format_effects_tooltip(beacon.effects_tooltip))
 
@@ -607,8 +610,9 @@ end
 
 ---@param line LineObject
 ---@param parent_flow LuaGuiElement
-function builders.line_comment(line, parent_flow, _)
-    local relevant_line = (line.class == "Floor") and line.first or line
+---@param relevant_line Line?
+function builders.line_comment(line, parent_flow, _, indent, relevant_line)
+    if not relevant_line then return end
 
     ---@class LineCommentTags
     ---@field line_id ObjectID
@@ -686,9 +690,10 @@ local function refresh_production_table(player)
     ---@param indent integer
     local function render_lines(render_floor, indent)
         for line in render_floor:iterator() do
+            local relevant_line = lib.gui.defining_line(line)
             for _, column_data in ipairs(production_columns) do
                 local flow = table_production.add{type="flow", direction="horizontal"}
-                builders[column_data.name](line, flow, metadata, indent)
+                builders[column_data.name](line, flow, metadata, indent, relevant_line)
             end
             table_production.add{type="empty-widget"}
 

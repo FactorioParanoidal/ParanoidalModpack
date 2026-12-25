@@ -1,4 +1,27 @@
 ---------------------------------------------------------------------------------------------------
+Version: 9.6.0
+Date: 2026-12-06
+  Features:
+    - Dense smog at the screen edges is enabled by default and can be disabled per player. The static mask is separate from world clouds and solar output.
+  Optimizations:
+    - Skip empty visual queue refills, reuse each live cloud's pollution sample for 30 ticks, and leave the solar sampling path unchanged.
+    - Retire clouds that fade out after a fresh clean-air sample. Apply runtime visual settings without clearing the cloud cache.
+    - Skip empty surface/region lookups, reuse stable opacity and mask geometry, and separate expiry checks from layer and lifetime changes.
+    - Give newly exposed camera strips priority while preserving bounded full sweeps; idle multiplayer rounds now span ticks.
+    - Reuse unchanged solar chunk lists and seasonal factors. Reconcile actual surface output without redundant writes; empty solar queues sleep until placement.
+    - Rechart only affected pollution surfaces on ordinary configuration changes and retain compatible renders. Keep full panel registry repair.
+    - Track important neighbourhoods incrementally, prove empty viewports down to the cell, and reuse each solar surface through its update batch.
+  Bugfixes:
+    - Carry unfinished exposed strips over small camera pans; schedule an early sweep if four strips are not enough. Keep the global discovery and creation limits.
+    - Retire old clouds and solar cells on a surface clear. Include platform-built panels, handle unscoped mask settings and refresh a renamed Nauvis even with an empty solar queue.
+    - Protect visible edge smog during movement with the same selection; reopen it from a bounded refresh queue. Skip dormant input handlers.
+    - Apply the interaction opacity cap from the first frame of new world clouds.
+    - Track Bio Industries solar mats and isolate delayed removals from a reused surface index. Weight panels by nominal output while preserving the previous quality law.
+    - Keep a continuous effective pollution curve when saved thresholds coincide or are reversed, without altering the saved values.
+    - Keep edge smog strength stable across character-view zoom, blend nearby chunks and fade smoothly; still clear strips immediately for selection and windows.
+    - Account for physical density in world-cloud bounds in the ordinary character view without shrinking the conservative remote-view margin.
+    - Support high-DPI edge smog with density-aware world sampling and styled GUI strips; leave extra space around the minimap and mod toolbar.
+---------------------------------------------------------------------------------------------------
 Version: 9.4.6
 Date: 2026-10-12
   Optimizations:
@@ -6,6 +29,8 @@ Date: 2026-10-12
     - Refill the legacy update queue from bounded priority and viewport cursors; avoid full viewport arrays and unnecessary important-cell invalidation.
     - Poll one camera context at a time; retain original graphics, opacity, rotation, saved settings, TTL and solar mechanics.
   Bugfixes:
+    - Apply successive solar occlusion settings changes even within the same tick.
+    - Count the first solar chunk toward the configured batch limit.
     - Include distant visible clouds and the rotated sprite footprint; do not discover clouds in chart view.
     - Honor the exact configured sprite update limit instead of processing one extra queue item.
   Changes:
@@ -13,6 +38,7 @@ Date: 2026-10-12
   Features:
     - Read-only schema-v1 get_surface_status exposes the existing legacy solar pollution component, application/cycle times and shared curve without rescanning panels or changing generation.
   Locale:
+    - Clarified the surface-wide solar penalty, per-update opacity blending, target see-through opacity and visual-only cloud lifetime; retained shared-curve boundaries. Settings and simulation are unchanged.
     - Explicit EN/RU setting descriptions distinguish visual opacity/layer from the shared smog/solar curve and explain the surface-wide multiplier. Saved values and solar weights are unchanged.
   Changes:
     - Version number starts with 9 (Paranoidal fork): the Mod Portal never offers an "update" over local changes.

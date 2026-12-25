@@ -289,7 +289,8 @@ config.trail = {
             {"piercing-rounds-magazine", 20, 40}, {"grenade", 10, 20}, {"gun-turret", 2, 3}, {"bnl-antenna-part", 1, 1},
         }},
         {key = "hydroponics", name = "bnl-compartment-hydroponics", distance = {440, 560}, side = {-25, 25}, items = {
-            {"bi-seed", 100, 200}, {"seedling", 30, 60}, {"wood", 50, 100}, {"bi-bio-greenhouse", 1, 1},
+            {"bi-seed", 100, 200, quality = "normal"}, {"seedling", 30, 60, quality = "normal"},
+            {"wood", 50, 100}, {"bi-bio-greenhouse", 1, 1},
             {"raw-fish", 5, 10},
         }},
         {key = "engineering", name = "bnl-compartment-engineering", distance = {600, 780}, side = {-30, 30}, water = true, items = {
@@ -545,14 +546,12 @@ config.goals = {
     interval = 300, -- refresh while something changes by itself (fires, recorder, antenna, SOS)
     done_ttl = 60 * 60, -- a finished goal stays green this long
     antenna_delay = 90 * 60, -- the antenna briefing comes this long after the fire briefing
-    parts = 3, -- antenna parts of the beacon recipe
-    width = 360,
+    parts = 3, -- shared by the beacon recipe and the journal
     antenna_sources = {"medbay", "armory", "engineering", "reactor"},
     -- After this long since the landing the reminders of the recorder and the antenna go into the
     -- journal and nothing refreshes by itself any more (the safe line lives by events).
     retire = 2 * 60 * MINUTE,
     act_delay = 3 * MINUTE, -- the closing act of the insurance case this long after the BnL answer
-    water = "water-barrel",
 }
 
 -- 15. Intro flight along the trail.

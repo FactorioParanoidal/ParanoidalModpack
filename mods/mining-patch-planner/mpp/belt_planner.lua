@@ -1,9 +1,7 @@
 local max, min = math.max, math.min
-local floor, ceil = math.floor, math.ceil
 local builder  = require("mpp.builder")
 local mpp_util = require("mpp.mpp_util")
 local EAST, NORTH, SOUTH, WEST, ROTATION = mpp_util.directions()
-local coord_convert, coord_revert = mpp_util.coord_convert, mpp_util.coord_revert
 
 ---@class BeltinatorState : TaskState
 ---@field x_start number
@@ -74,15 +72,19 @@ local belt_planner = {}
 ---@field y number
 
 ---@param player_data PlayerData
-function belt_planner.clear_belt_planner_stack(player_data)
-	for _, state in pairs(player_data.belt_planner_stack) do
-		for _, r in pairs(state._renderables) do
-			if r.valid then
-				r.destroy()
+function belt_planner.clear_belt_planner_stack(player_data, surface)
+	local stack = player_data.belt_planner_stack or {}
+	for i = #stack, 1, -1 do
+		local spec = stack[i]
+		if not surface or spec.surface == surface then
+			spec.retired = true
+			for _, r in pairs(spec._renderables or {}) do
+				if r.valid then r.destroy() end
 			end
+			table.remove(stack, i)
 		end
 	end
-	player_data.belt_planner_stack = {}
+	player_data.belt_planner_stack = stack
 end
 
 ---@param player LuaPlayer|integer
@@ -100,19 +102,27 @@ end
 ---@param spec BeltPlannerSpecification
 function belt_planner.give_blueprint(state, spec)
 	local ply = state.player
-	local stack = ply.cursor_stack --[[@as LuaItemStack]]
-	stack.set_stack("mpp-blueprint-belt-planner")
+	local stack = ply.cursor_stack
+	if not stack or not stack.valid or ply.cursor_record or ply.surface ~= spec.surface or spec.count == 0 then return end
+	if script.feature_flags.quality and not prototypes.quality[spec.belt_quality_choice or "normal"] then return end
+	-- The layout ran asynchronously: the player may be holding valuable items by now.
+	if stack.valid_for_read and stack.name ~= "mining-patch-planner" and stack.name ~= "mpp-blueprint-belt-planner" then return end
+	if not stack.valid_for_read and ply.cursor_ghost then return end
+	if not stack.set_stack("mpp-blueprint-belt-planner") then return end
+	storage.belt_serial = (storage.belt_serial or 0) + 1
+	spec.serial = storage.belt_serial
 	
 	---@type BlueprintEntity[]
 	local ents = {}
 	
 	for i = 1, spec.count do
-		local tags = {mpp_belt_planner = "delete"}
+		local tags = {mpp_belt_planner = "delete", mpp_serial=spec.serial, mpp_owner=ply.index}
 		if i == 1 then
 			tags.mpp_belt_planner = "main"
 		end
 		ents[i] = {
 			name = state.belt_choice,
+			quality = spec.belt_quality_choice,
 			position = {i, 1},
 			direction = defines.direction.north,
 			entity_number = i,
@@ -128,7 +138,7 @@ function belt_planner.give_blueprint(state, spec)
 end
 
 ---@param state BeltinatorState
-function belt_planner.layout(state)
+local function route(state)
 	local belt_specification = state.belt_specification
 	local count = belt_specification.count
 	local tx, ty = state.belt_x, state.belt_y
@@ -136,16 +146,25 @@ function belt_planner.layout(state)
 	local belt_choice = state.belt_choice
 	local belt_start_x = state.x_start
 	
-	local conv = coord_convert[state.direction_choice]
-	-- local rot = mpp_util.bp_direction[state.direction_choice][direction]
-	-- local bump = state.direction_choice == "north" or state.direction_choice EAST
-	-- local belt_direction = mpp_util.clamped_rotation(((-defines.direction[state.direction_choice]) % ROTATION)-EAST, world_direction)
 	local belt_direction = world_direction
 	
-	local create_entity = builder.create_entity_builder(state, {do_deconstruction=true})
+	-- Adjacent route segments share elbow cells. Resolve them before ordering
+	-- deconstruction; the outgoing segment determines the direction at a turn.
+	local rows, ordered = {}, {}
+	local function create_entity(ghost)
+		local x, y = ghost.grid_x, ghost.grid_y
+		local row = rows[y]
+		if not row then row = {}; rows[y] = row end
+		local current = row[x]
+		if current then
+			current.direction = ghost.direction
+		else
+			ghost.quality = state.belt_quality_choice
+			row[x] = ghost
+			ordered[#ordered + 1] = ghost
+		end
+	end
 	
-	-- rendering.clear()
-
 	local plan_east, plan_vertical, plan_west
 	
 	---@param op_x number
@@ -153,45 +172,6 @@ function belt_planner.layout(state)
 	---@return List<BeltOutputPosition>
 	function plan_west(op_x, op_y)
 		local output_positions = List()
-		--[[ debug rendering
-			for i, belt in ipairs(belt_specification) do
-				local belt_y = belt.y
-				local target_y = ty + i - count
-
-				local gx, gy = converter(belt.x_start-1, belt.y)
-				rendering.draw_circle{
-					surface = state.surface,
-					target = {gx+.5, gy+.5},
-					radius = 0.45,
-					width = 3,
-					color = {1, 0.7, 0},
-				}
-				rendering.draw_text{
-					surface = state.surface,
-					target = {gx+.5, gy},
-					color = {1, 0.7, 0},
-					text = i,
-					alignment= "center",
-					scale = 2,
-				}
-				gx, gy = converter(tx, target_y)
-				rendering.draw_circle{
-					surface = state.surface,
-					target = {gx+.5, gy+.5},
-					radius = 0.45,
-					width = 3,
-					color = {.39, .58, .93},
-				}
-				rendering.draw_text{
-					surface = state.surface,
-					target = {gx+.5, gy},
-					color = {.39, .58, .93},
-					text = i,
-					alignment= "center",
-					scale = 2,
-				}
-			end
-		end --]]
 		
 		local breaking_point = -count
 		
@@ -217,14 +197,6 @@ function belt_planner.layout(state)
 			end
 			local accomodation_shift = math.ceil(math.abs(accomodation_value))
 			
-			-- local gx, gy = converter(belt.x_start-accomodation_shift, belt.y)
-			-- rendering.draw_circle{
-			-- 	surface = state.surface,
-			-- 	target = {gx+.5, gy+.5},
-			-- 	radius = 0.45,
-			-- 	width = 3,
-			-- 	color = {1, 0, 0},
-			-- }
 			
 			if target_y ~= belt.y then
 				belt_planner.build_elbow(create_entity, {
@@ -246,7 +218,7 @@ function belt_planner.layout(state)
 				output_positions:push{
 					x = op_x,
 					y = target_y,
-					direction = belt_choice,
+					direction = WEST,
 					index = i,
 				}
 			else
@@ -260,7 +232,7 @@ function belt_planner.layout(state)
 				output_positions:push{
 					x = op_x,
 					y = target_y,
-					direction = belt_choice,
+					direction = WEST,
 					index = i,
 				}
 			end
@@ -345,11 +317,12 @@ function belt_planner.layout(state)
 					type = "elbow",
 					start_direction = WEST,
 					end_direction = op_direction,
-					x1 = op_x+count,
+					x1 = op_x+count-1,
 					y1 = pos.y,
 					x2 = op_x+count-pos.index,
 					y2 = op_y,
 				})
+				output_positions:push{x=op_x+count-pos.index, y=op_y, direction=NORTH, index=count-pos.index+1}
 			end
 		elseif op_direction == SOUTH and op_y < belt_specification[count].y then
 			local intermediate_positions = plan_west(op_x+1, op_y)
@@ -365,6 +338,7 @@ function belt_planner.layout(state)
 					x2 = op_x-count+pos.index,
 					y2 = op_y,
 				})
+				output_positions:push{x=op_x-count+pos.index, y=op_y, direction=SOUTH, index=count-pos.index+1}
 			end
 		else
 			for i, belt in ipairs(belt_spec) do
@@ -393,7 +367,6 @@ function belt_planner.layout(state)
 	
 	---@param op_x number
 	---@param op_y number
-	---@return List<BeltOutputPosition>
 	function plan_east(op_x, op_y)
 		local op_y1, op_y2 = belt_specification[1].y, belt_specification[belt_specification.count].y
 		local op_direction = op_y < op_y1 and NORTH or SOUTH
@@ -403,7 +376,6 @@ function belt_planner.layout(state)
 		local actual_x = min(belt_start_x, op_x+1)
 		
 		local step_positions = plan_vertical(actual_x+direction_accomodation, intermediate_y, op_direction)
-		local output_positions = List()
 		
 		for _, position in ipairs(step_positions) do
 			---@cast position BeltOutputPosition
@@ -416,39 +388,34 @@ function belt_planner.layout(state)
 				x2 = op_x,
 				y2 = op_y+position.index-1,
 			})
-			output_positions:push{
-				x = op_x,
-				y = op_y+position.index-1,
-				direction = op_direction,
-				index = position.index,
-			}
 		end
-		
-		return output_positions
 	end
 	
-	local output_positions
 	if belt_direction == EAST then
-		output_positions = plan_east(tx, ty)
+		plan_east(tx, ty)
 	elseif belt_direction == WEST then
-		output_positions = plan_west(tx, ty)
+		plan_west(tx, ty)
 	else
-		output_positions = plan_vertical(tx, ty, belt_direction)
+		plan_vertical(tx, ty, belt_direction)
 	end
-	
-	--[[ debug rendering
-	local C = state.coords
-	for _, pos in ipairs(output_positions) do
-		local gx, gy = conv(C.gx+pos.x, C.gy+pos.y)
-		rendering.draw_circle{
-			surface = state.surface,
-			target = {gx, gy},
-			radius = 0.45,
-			width = 3,
-			color = {1, 0, 0},
-		}
+	return ordered
+end
+
+-- Only plain specifications and the cursor survive a tick/save. Recreate the
+-- builder each slice: the surface, player and script inventory may have changed.
+function belt_planner.layout(state)
+	local ordered = state.route or route(state)
+	local first = state.route_next or 1
+	local last = min(first + 63, #ordered)
+	local place = builder.create_entity_builder(state, {do_deconstruction=true})
+	for i = first, last do
+		if state.cancelled or state.belt_specification.retired then return false end
+		place(ordered[i])
+		ordered[i] = false -- keep the sequence dense without retaining placed ghosts
 	end
-	--]]
+	if last == #ordered then return false end
+	state.route, state.route_next = ordered, last + 1
+	return true
 end
 
 

@@ -44,7 +44,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__angelssmeltinggraphics__/graphics/entity/pellet-press/pellet-press-base.png",
+				filename = "__reskins-angels__/graphics/entity/smelting/pellet-press/pellet-press-base-baked.png",
 				priority = "extra-high",
 				width = 200,
 				height = 199,
@@ -54,7 +54,7 @@ for name, map in pairs(tier_map) do
 				shift = util.by_pixel(0, 0),
 				scale = 0.5,
 			},
-			-- Mask
+			-- Shared additive tier color; neutral light is baked into the base.
 			{
 				filename = "__reskins-angels__/graphics/entity/smelting/pellet-press/pellet-press-mask.png",
 				priority = "extra-high",
@@ -65,19 +65,7 @@ for name, map in pairs(tier_map) do
 				animation_speed = 0.5,
 				shift = util.by_pixel(0, 0),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-angels__/graphics/entity/smelting/pellet-press/pellet-press-highlights.png",
-				priority = "extra-high",
-				width = 200,
-				height = 199,
-				line_length = 10,
-				frame_count = 60,
-				animation_speed = 0.5,
-				shift = util.by_pixel(0, 0),
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Shadow

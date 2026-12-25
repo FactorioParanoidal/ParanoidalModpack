@@ -5,7 +5,7 @@ Logger = {}
 
 --- Creates a new logger object.<p>
 -- In debug mode, the logger writes immediately. Otherwise the loggers buffers lines.
--- The logger flushes after 60 seconds has elapsed since the last message.
+-- A log call flushes the buffer after a minute or when the batch is full.
 -- <p>
 -- When loggers are created, a table of options may be specified. The valid options are:
 -- <code>
@@ -71,8 +71,8 @@ function Logger.new(mod_name, log_name, debug_mode, options)
                 table.insert(Logger.buffer, format("%02d:%02d:%02d: %s\n", time_hours, time_minutes % 60, time_s % 60, msg))
             end
 
-            -- write the log every minute
-            if (Logger.debug_mode or (tick - Logger.last_written) > 3600) then
+            -- Bound burst memory without registering a separate tick handler.
+            if Logger.debug_mode or tick - Logger.last_written >= 3600 or #Logger.buffer >= 512 then
                 return Logger.write()
             end
         else
@@ -84,9 +84,9 @@ function Logger.new(mod_name, log_name, debug_mode, options)
     --- Writes out all buffered messages immediately
     -- @return true if there any messages were written, false if not
     function Logger.write()
-        if _G.game then
+        if _G.game and #Logger.buffer > 0 then
             Logger.last_written = game.tick
-            game.write_file(Logger.file_name, table.concat(Logger.buffer), Logger.ever_written)
+            helpers.write_file(Logger.file_name, table.concat(Logger.buffer), Logger.ever_written)
             Logger.buffer = {}
             Logger.ever_written = true
             return true

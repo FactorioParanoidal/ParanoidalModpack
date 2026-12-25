@@ -1,5 +1,9 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.3.0
+  Bugfixes:
+    - Count remaining finite levels in goal and panel estimates. Include negative research speed modifiers, flag incomplete estimates and explain the full-level, current-speed assumption.
+    - Show trigger conditions in technology rows and tooltips. Label first-wave research separately from queue availability and disable panel queue buttons when full.
+    - Guard Ctrl-click against a stale team goal, retire goals on force reset and clear paused goals completed by hand. Handle toolbar changes without a player index.
   Locale:
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
   Major Features:
@@ -9,6 +13,7 @@ Version: 0.3.0
     - Filters: by status (can be researched now, waiting for a game action, queued, still locked, researched, disabled) and by science pack; the "Filters" button shows how many are active.
     - Quick actions on cards: Shift+click adds the technology to the queue, Ctrl+click sets it as the goal; the result is shown at the cursor.
   Features:
+    - Fold repeated links in the selected technology's prerequisites and successors. Expand each group in place without changing the research plan or queue.
     - Search keeps its results when a found technology is selected; Enter selects the first match; the game's "focus search" key (Ctrl+F) puts the cursor into the search field; results are one grid with the science pack icon at the name and "Unlocks: <name>" when a technology was found by what it unlocks.
     - Search translations (technology names, then what they unlock) are requested in the background from joining the game, not only while the window is open; already translated names are kept when the technology graph is rebuilt. While the translation is incomplete, "Search is getting ready: N%" is shown on the toolbar.
     - Selected technology panel: description, level, cost with the research time of one lab (with the research speed bonus), what it gives - unlocked recipes and bonuses with the game's own texts and icons (for example "Character inventory slots: +10") - and the time of the whole path.
@@ -19,11 +24,27 @@ Version: 0.3.0
     - Per-player mod setting "Tech tree button on the panel".
     - Remote interface "paranoidal-tech-tree": open (optionally at a technology), close, is_open, search, show (settings, help, filters, chain, all, none), set_option, set_filter, set_goal.
   Changes:
+    - Replaced the research tree toolbar flask icon.
+    - Removed unused wrappers for recipe icon text and queue movement. The selection details, queue actions and remote interface are unchanged.
+    - Release temporary result lists and era controls when the window closes. Background translations still finish, but no longer fold names for a search refresh that cannot be scheduled.
     - Selecting a technology no longer switches the full tree to the chain view and no longer rebuilds the tree; cards update in place. Toggling an era rebuilds only that era.
     - "Start / add to queue" is now "Add to queue"; prerequisites and next technologies are always titled, with a line when there are none.
     - The "View" menu is replaced by the toolbar buttons and the settings window.
     - Goal messages go only to players who keep "Goal messages in chat" on.
+  Optimizations:
+    - Skip the second player scan when no refresh is due. Reuse the translation step's graph for progress without changing background requests or refresh order.
+    - Collect queue candidates while calculating research costs, then take ready technologies from the sorted first wave without rechecking eligibility.
+    - Build full and visible dependency links in one edge traversal; deduplicate unlocked recipes by their prototype key before looking them up. Graph ordering and translation budgets are unchanged.
+    - Skip redundant graph sorts and share prototype views within one search batch.
+    - Reuse the score of a single successor on acyclic paths; count shared descendants only once at branches.
+    - Reuse technology handles, research ingredients and science-pack classifications within a graph build. The background search and graph order are unchanged.
   Bugfixes:
+    - Refresh stored research paths and unlock search results for the revised tech tree, including saves made with the window open.
+    - Use and name the viewed surface when forecasting the change in enemy evolution.
+    - Retires a removed player's preferences and search state without resetting them on reconnect.
+    - Retires goals of merged forces, keeps the destination goal, and prevents inheritance at a reused force index.
+    - Refreshes remaining research counters when the researched set changes without changing its size.
+    - Goal chat messages omit the actor when no player name is available.
     - Localised search took minutes to show results: every translation answer postponed the result refresh by another half second, so it waited for the whole translation. Now an answer refreshes the results only when it matches the query and never postpones an already scheduled refresh.
     - Technologies that only give bonuses showed an empty "Unlocked recipes" block; the bonuses are listed now.
     - Number agreement of research units in Russian ("1 цикл", "5 циклов").

@@ -3,1500 +3,416 @@
 --
 -- See LICENSE.md in the project directory for license information.
 
-if ... ~= "__reskins-library__.api.icons" then
-	return require("__reskins-library__.api.icons")
-end
+if ... ~= "__reskins-library__.api.icons" then return require("__reskins-library__.api.icons") end
 
---- Provides methods for manipulating icons.
----
----### Examples
----```lua
----local _icons = require("__reskins-library__.api.icons")
----```
+local util = require("util")
 ---@class Reskins.Lib.Icons
-local _icons = {
-	---@type Reskins.Lib.Icons.Pipes
-	pipes = require("__reskins-library__.api.icons.pipes"),
-}
+local icons = { pipes = require("__reskins-library__.api.icons.pipes") }
 
----Basic Icon Utilities
+-- Artisanal Reskins technology composites use a 256-pixel canvas, including
+-- for the explicit equipment and effect offsets. It is not the item canvas.
+local function dimension(technology) return technology and 256 or 32 end
 
----
----Gets an empty icon.
----
----### Returns
----```lua
----local icon_data = {
----    icon = "__core__/graphics/empty.png",
----    icon_size = 1,
----    scale = 32,
----}
----```
----
----### Examples
----```lua
----local icon_data = _icons.empty_icon()
----```
----@return data.IconData
-function _icons.empty_icon()
-	return {
-		icon = "__core__/graphics/empty.png",
-		icon_size = 1,
-		scale = 32,
-	}
+local function named(name, kind)
+	assert(name and name ~= "", "Недопустимый параметр: 'name' не должен быть nil или пустой строкой.")
+	assert(kind and kind ~= "", "Недопустимый параметр: 'type_name' не должен быть nil или пустой строкой.")
+	local group = data.raw[kind]
+	return group and group[name]
 end
 
----
----Gets an empty technology icon.
----
----### Returns
----```lua
----local icon_data = {
----    icon = "__core__/graphics/empty.png",
----    icon_size = 1,
----    scale = 256,
----}
----```
----
----### Examples
----```lua
----local icon_data = _icons.empty_technology_icon()
----```
----@return data.IconData
-function _icons.empty_technology_icon()
-	return {
-		icon = "__core__/graphics/empty.png",
-		icon_size = 1,
-		scale = 256,
-	}
+local function blank(technology)
+	return { icon = "__core__/graphics/empty.png", icon_size = 1, scale = dimension(technology) }
+end
+function icons.empty_icon() return blank(false) end
+function icons.empty_technology_icon() return blank(true) end
+
+local function reskins_layer(layer)
+	return layer and layer.icon and layer.icon:find("__reskins-", 1, true) == 1
 end
 
----
----Checks if the given `icon_datum` is using images from Artisanal Reskins.
----
----### Returns
----@return boolean # `true` if the icon is using images from Artisanal Reskins.
----
----### Parameters
----@param icon_datum data.IconData # An `IconData` object.
-local function is_icon_using_reskins_images(icon_datum)
-	return icon_datum and icon_datum.icon:find("__reskins%-") ~= nil
-end
-
----
----Checks if the given `icon_data` is using images from Artisanal Reskins.
----
----### Returns
----@return boolean # `true` if any of the icons in `icon_data` are using images from Artisanal Reskins.
----
----### Parameters
----@param icon_data data.IconData[] # An icon represented by an array of `IconData` objects.
-function _icons.is_icons_using_reskins_images(icon_data)
-	if icon_data then
-		for i = #icon_data, 1, -1 do
-			if is_icon_using_reskins_images(icon_data[i]) then
-				return true
-			end
-		end
-	end
-
+function icons.is_icons_using_reskins_images(icon_data)
+	if not icon_data then return false end
+	for _, layer in ipairs(icon_data) do if reskins_layer(layer) then return true end end
 	return false
 end
 
----
----Scales the given `icon_data` by the given `scalar`.
----
----### Returns
----@return data.IconData[] # A copy of `icon_data` rescaled by the given `scalar`.
----
----### Examples
----```lua
-------@type data.IconData[]
----local icon_data = {
----    {
----        icon = "__base__/graphics/icons/iron-plate.png",
----        icon_size = 64,
----        scale = 0.5,
----    },
----    {
----        icon = "__base__/graphics/icons/copper-wire.png",
----        icon_size = 64,
----        scale = 0.25,
----        shift = { -16, 16 }
----    },
----}
----
------ Increase the size of the icon by a factor of 2.
----icon_data = _icons.rescale_icon(icon_data, 2)
----```
----
----### Parameters
+function icons.clear_icon_from_prototype_by_reference(prototype)
+	if prototype then prototype.icon, prototype.icon_size, prototype.icons = nil, nil, nil end
+end
+
+function icons.clear_icon_from_prototype_by_name(name, type_name)
+	icons.clear_icon_from_prototype_by_reference(named(name, type_name))
+end
+
+-- Only copy nested tables when present. Keep draw_background, floating and
+-- any additional IconData properties during composition and transforms.
+local function clone_layer(layer)
+	local copy = {}
+	for k, value in pairs(layer) do copy[k] = type(value) == "table" and util.copy(value) or value end
+	return copy
+end
+
+-- Read dimensions without cloning a temporary IconData for ground sprites.
+function icons.layer_dimensions(layer, technology, fallback_size)
+	assert(type(layer) == "table" and not layer[1], "'icon_datum' должен иметь тип IconData, а не быть массивом.")
+	local file = layer.icon
+	assert(type(file) == "string" and file:match("^__[^/]+__/.+%.[%w]+$"), "Недопустимый путь к значку: " .. tostring(file))
+	local size = layer.icon_size or fallback_size or defines.constant.default_icon_size
+	assert(type(size) == "number" and size > 0 and size % 1 == 0, "'icon_size' должен быть положительным целым числом.")
+	return size, layer.scale or dimension(technology) / size
+end
+
+local function normalize(layer, technology, fallback_size)
+	local size, scale = icons.layer_dimensions(layer, technology, fallback_size)
+	local copy = clone_layer(layer)
+	copy.icon_size, copy.scale = size, scale
+	return copy
+end
+
+---@param icon_datum data.IconData
+---@param is_technology_icon? boolean
+---@return data.IconData
+function icons.add_missing_icon_defaults(icon_datum, is_technology_icon)
+	return normalize(icon_datum, is_technology_icon)
+end
+
 ---@param icon_data data.IconData[]
----@param scalar double # The scalar to rescale the icon by.
----@param is_technology_icon? boolean # When `true`, indicates that `icon_data` represents a technology icon.
-function _icons.scale_icon(icon_data, scalar, is_technology_icon)
-	local icon_data_copy = _icons.add_missing_icons_defaults(icon_data, is_technology_icon)
-
-	for _, icon_datum in pairs(icon_data_copy) do
-		icon_datum.scale = icon_datum.scale * scalar
-		icon_datum.shift = icon_datum.shift and util.mul_shift(icon_datum.shift, scalar) or nil
-	end
-
-	return icon_data_copy
-end
-
----
----Clears all icon fields from the given `prototype` object.
----
----Warning! This leaves the prototype in an invalid state!
----Be sure to set a new icon after calling this function.
----
----### Examples
----```
----_icons.clear_icon_from_prototype_by_reference(data.raw.item["iron-plate"])
----```
----
----### Parameters
----@param prototype data.EntityPrototype|data.ItemPrototype|data.FluidPrototype|data.RecipePrototype|data.TechnologyPrototype # The prototype object.
-function _icons.clear_icon_from_prototype_by_reference(prototype)
-	if prototype then
-		prototype.icons = nil
-		prototype.icon = nil
-		prototype.icon_size = nil
-	end
-end
-
----
----Clears all icon fields from the prototype object with the given `name` and `type_name`.
----
----Warning! This leaves the prototype in an invalid state!
----Be sure to set a new icon after calling this function.
----
----### Examples
----```
----_icons.clear_icon_from_prototype_by_name("iron-plate", "item")
----```
----
----### Parameters
----@param name string # The name of the prototype.
----@param type_name string # The type name of the prototype.
-function _icons.clear_icon_from_prototype_by_name(name, type_name)
-	_icons.clear_icon_from_prototype_by_reference(data.raw[type_name][name])
-end
-
----
----Adds default values to missing fields from the given `icon_datum`.<br>
----`icon_data` is not modified.
----
----### Returns
----@return data.IconData # A copy of `icon_datum` with missing fields set to default values.
----
----### Examples
----```lua
-------@type data.IconData
----local icon_datum = {
----    icon = "__base__/graphics/icons/iron-plate.png",
----    icon_size = 64,
----    scale = 0.5,
----}
----
----icon_datum = _icons.add_missing_icon_defaults(icon_datum)
----```
----
----### Parameters
----@param icon_datum data.IconData # An `IconData` object.
----@param is_technology_icon? boolean # When `true`, indicates that `icon_datum` represents a technology icon.
----
----### Exceptions
----*@throws* `string` — Thrown when `icon_dataum` is `nil`<br/>
----*@throws* `string` — Thrown when `icon_dataum.icon` is not a mod-prefixed absolute file path with a valid extension.<br/>
----*@throws* `string` — Thrown when `icon_dataum.icon_size` is not a positive integer.<br/>
----@nodiscard
-function _icons.add_missing_icon_defaults(icon_datum, is_technology_icon)
-	assert(icon_datum, "Отсутствует обязательный параметр: 'icon_datum' не должен быть nil.")
-	assert(not (icon_datum[1] and icon_datum[1].icon), "Недопустимый тип параметра: 'icon_datum' должен иметь тип IconData, получен IconData[].")
-	assert(not icon_datum[1], "Недопустимый тип параметра: 'icon_datum' должен иметь тип IconData, а не быть массивом.")
-
-	-- Validate icon file path.
-	assert(icon_datum.icon and icon_datum.icon ~= "", "Отсутствует обязательное поле: 'icon' не должно быть nil или пустым.")
-	assert(icon_datum.icon:find("^__[%a%d%-%_-]+__"), "Недопустимое имя файла: 'icon' должно быть абсолютным путём к файлу, но указано '" .. icon_datum.icon .. "'.")
-	assert(icon_datum.icon:match("%.([%a%d]+)$"), "Недопустимое имя файла: 'icon' должно иметь допустимое расширение, но указано '" .. icon_datum.icon .. "'.")
-
-	-- Validate icon size, which is now optional.
-	local icon_size = icon_datum.icon_size or defines.constant.default_icon_size
-
-	assert(type(icon_size) == "number", "Недопустимый тип: 'icon_size' должен быть числом, получен тип '" .. type(icon_size) .. "'.")
-	assert(icon_size > 0 and icon_size % 1 == 0, "Недопустимое значение: 'icon_size' должно быть положительным целым числом, получено '" .. icon_size .. "'.")
-
-	return {
-		icon = icon_datum.icon,
-		icon_size = icon_size,
-		scale = icon_datum.scale or (is_technology_icon and 256 / icon_size) or (32 / icon_size),
-		shift = icon_datum.shift or nil,
-		tint = icon_datum.tint or nil,
-	}
-end
-
----
----Adds default values to missing fields from each element of the given `icon_data` array.<br>
----`icon_data` is not modified.
----
----### Returns
----@return data.IconData[] # A copy of `icon_data` with missing fields on each element set to default values.
----
----### Examples
----```
-------@type data.IconData[]
----local icon_data = {
----    {
----        icon = "__base__/graphics/icons/iron-plate.png",
----        icon_size = 64,
----        scale = 0.5,
----    },
----    {
----        icon = "__base__/graphics/icons/copper-wire.png",
----        icon_size = 64,
----        scale = 0.25,
----        shift = { -16, 16 }
----    },
----}
----
----icon_data = _icons.add_missing_icons_defaults(icon_data)
----```
----
----### Parameters
----@param icon_data data.IconData[] # An icon represented by an array of `IconData` objects.
----@param is_technology_icon? boolean # When `true`, indicates that `icon_data` represents a technology icon.
----
----### Exceptions
----*@throws* `string` — Thrown when `icon_data` is `nil`.<br/>
----*@throws* `string` — Thrown when `icon_data[n].icon` is not an absolute file path with a valid extension.<br/>
----*@throws* `string` — Thrown when `icon_data[n].icon_size` is not a positive integer.<br/>
----@nodiscard
-function _icons.add_missing_icons_defaults(icon_data, is_technology_icon)
+---@param is_technology_icon? boolean
+---@return data.IconData[]
+function icons.add_missing_icons_defaults(icon_data, is_technology_icon)
 	assert(icon_data, "Недопустимый параметр: 'icon_data' не должен быть nil.")
+	local result = {}
+	for i, layer in ipairs(icon_data) do result[i] = normalize(layer, is_technology_icon) end
+	return result
+end
 
-	local new_icon_data = {}
-	for n = 1, #icon_data do
-		new_icon_data[n] = _icons.add_missing_icon_defaults(icon_data[n], is_technology_icon)
+function icons.create_icon(icon, icon_size, scale, shift, tint)
+	return normalize({ icon = icon, icon_size = icon_size, scale = scale, shift = shift, tint = tint }, false)
+end
+
+function icons.create_technology_icon(icon, icon_size, scale, shift, tint)
+	return normalize({ icon = icon, icon_size = icon_size, scale = scale, shift = shift, tint = tint }, true)
+end
+
+---Read explicit layers only. Resolving a recipe's implicit product is a separate operation.
+function icons.get_icon_from_prototype_by_reference(prototype)
+	if not prototype then return nil end
+	local technology = prototype.type == "technology"
+	if prototype.icons and prototype.icons[1] then
+		local layers = {}
+		for i, layer in ipairs(prototype.icons) do layers[i] = normalize(layer, technology, prototype.icon_size) end
+		return layers
 	end
-
-	return new_icon_data
+	assert(prototype.icon, "Для прототипа должно быть задано поле 'icon' или 'icons': " .. tostring(prototype.name))
+	return { normalize({ icon = prototype.icon, icon_size = prototype.icon_size }, technology) }
 end
 
----
----Packs the given parameters into an `IconData` object.
----
----No validation or setting of default values is performed.
----
----### Returns
----@return data.IconData # An `IconData` object representing the packed icon data.
----
----### Examples
----```
----local icon_datum = pack_as_icon_data("__base__/graphics/icons/iron-plate.png", 64, 4, 0.5)
----```
----
----### Parameters
----@param icon data.FileName # The file name of the icon to use.
----@param icon_size data.SpriteSizeType # The size of the icon.
----@param scale? double # The scale of the icon.
----@param shift? data.Vector # The shift of the icon.
----@param tint? data.Color # The tint of the icon.
----@nodiscard
-local function pack_as_icon_datum(icon, icon_size, scale, shift, tint)
-	---@type data.IconData
-	local icon_datum = {
-		icon = icon,
-		icon_size = icon_size,
-		scale = scale,
-		shift = shift,
-		tint = tint,
-	}
-
-	return icon_datum
+function icons.get_icon_from_prototype_by_name(name, type_name)
+	return icons.get_icon_from_prototype_by_reference(named(name, type_name))
 end
 
----
----Creates an entity, item or recipe `IconData` object with the specified parameters.
----
----### Returns
----@return data.IconData # An `IconData` object representing the created icon.
----
----### Examples
----```
----local icon_data = _icons.create_icon("__base__/graphics/icons/iron-plate.png", 64, 4, 0.5)
----```
----
----### Parameters
----@param icon data.FileName # The file name of the icon to use.
----@param icon_size data.SpriteSizeType # The size of the icon.
----@param scale? double # The scale of the icon. Default `32 / icon_size`.
----@param shift? data.Vector # The shift of the icon. Default `nil`.
----@param tint? data.Color # The tint of the icon. Default `nil`.
----
----### Exceptions
----*@throws* `string` — Thrown when `icon` is not a mod-prefixed absolute file path with a valid extension.<br/>
----*@throws* `string` — Thrown when `icon_size` is not a positive integer.<br/>
----@nodiscard
-function _icons.create_icon(icon, icon_size, scale, shift, tint)
-	return _icons.add_missing_icon_defaults(pack_as_icon_datum(icon, icon_size, scale, shift, tint), false)
-end
-
----
----Creates a technology `IconData` object with the specified parameters.
----
----### Returns
----@return data.IconData # An `IconData` object representing the created technology icon.
----
----### Examples
----```
----local icon_data = _icons.create_technology_icon("__base__/graphics/technology/logistics-1.png", 256, 4)
----```
----
----### Parameters
----@param icon data.FileName # The file name of the icon to use.
----@param icon_size data.SpriteSizeType # The size of the icon.
----@param scale? double # The scale of the icon. Default `256 / icon_size`.
----@param shift? data.Vector # The shift of the icon. Default `nil`.
----@param tint? data.Color # The tint of the icon. Default `nil`.
----@nodiscard
----
----### Exceptions
----*@throws* `string` — Thrown when `icon` is not a mod-prefixed absolute file path with a valid extension.<br/>
----*@throws* `string` — Thrown when `icon_size` is not a positive integer.<br/>
----@nodiscard
-function _icons.create_technology_icon(icon, icon_size, scale, shift, tint)
-	return _icons.add_missing_icon_defaults(pack_as_icon_datum(icon, icon_size, scale, shift, tint), true)
-end
-
----
----Gets an array of `IconData` objects directly from the given `prototype`.
----
----### Remarks
----- If `prototype` is a `RecipePrototype` object, the `icon` or `icons` field must be defined,
----  otherwise an exception is thrown.
----- Missing icon fields are set to default values as appropriate.
----- `prototype` is not modified.
----
----### Returns
----@return data.IconData[]|nil # A copy of the icon retrieved from the prototype, or `nil` if the prototype does not exist.
----
----### Examples
----```
----local icon_data = _icons.get_icon_from_prototype_by_reference(data.raw.item["iron-plate"])
----```
----
----### Parameters
----@param prototype data.EntityPrototype|data.ItemPrototype|data.FluidPrototype|data.RecipePrototype|data.TechnologyPrototype # The prototype to get the icon from.
----
----### Exceptions
----*@throws* `string` — Thrown when `prototype` has no defined field `icon` or `icons`.<br/>
----@nodiscard
-function _icons.get_icon_from_prototype_by_reference(prototype)
-	if not prototype then
-		return
-	end
-
-	-- Recipes must have an icon or icons field if being passed to this function.
-	assert((prototype.type ~= "recipe" or (prototype.icons or prototype.icon)), "Недопустимый параметр: 'prototype' не должен быть RecipePrototype с незаданным полем 'icon' или 'icons'.")
-
-	assert(prototype.icons or prototype.icon, "Недопустимый параметр: для 'prototype' должно быть задано поле 'icon' или 'icons'.")
-
-	---@type data.IconData[]
-	local icons
-
-	-- Give precedence to an existing icons field.
-	if prototype.icons then
-		---@type data.IconData[]
-		icons = util.copy(prototype.icons)
-
-		-- Ensure icon_size is set for all elements before adding defaults.
-		for n = 1, #icons do
-			icons[n].icon_size = icons[n].icon_size or prototype.icon_size or defines.constant.default_icon_size
+-- Resolve only the product Factorio can inherit from. Do not select the
+-- first row of a mixture or guess between a fluid and a same-named item.
+function icons.recipe_icon_product(recipe)
+	local rows = recipe and recipe.results
+	if not (rows and rows[1]) or recipe.main_product == "" then return end
+	local name = recipe.main_product or (#rows == 1 and (rows[1].name or rows[1][1]))
+	if not name then return end
+	local kind
+	for _, row in ipairs(rows) do
+		if (row.name or row[1]) == name then
+			local current = row.type or "item"
+			if kind and kind ~= current then return end
+			kind = current
 		end
-	else
-		---@type data.IconData[]
-		icons = { {
-			icon = prototype.icon,
-			icon_size = prototype.icon_size,
-		} }
 	end
-
-	return _icons.add_missing_icons_defaults(icons, prototype.type == "technology")
-end
-
----
----Gets a fully defined `IconData` array from the prototype with the given `name` and `type_name`.<br>
----If `type_name` is `"recipe"`, the `icon` or `icons` field on the `RecipePrototype` object must be defined.
----
----Missing icon fields are set to default values as appropriate.
----The prototype is not modified.
----
----### Returns
----@return data.IconData[]|nil # A copy of the icon retrieved from the prototype, or `nil` if the prototype does not exist.
----
----### Examples
----```
----local icon_data = _icons.get_icon_from_prototype_by_name("iron-plate", "item")
----```
----
----### Parameters
----@param name string # The name of the prototype.
----@param type_name string # The type name of the prototype.
----
----### Exceptions
----*@throws* `string` — Thrown when `name` is `nil` or an empty string.<br/>
----*@throws* `string` — Thrown when `type_name` is `nil` or an empty string.<br/>
----*@throws* `string` — Thrown when the prototype has no defined field `icon` or `icons`.<br/>
----@nodiscard
-function _icons.get_icon_from_prototype_by_name(name, type_name)
-	assert(name and name ~= "", "Недопустимый параметр: 'name' не должен быть nil или пустой строкой.")
-	assert(type_name and type_name ~= "", "Недопустимый параметр: 'type_name' не должен быть nil или пустой строкой.")
-
-	return _icons.get_icon_from_prototype_by_reference(data.raw[type_name][name])
-end
-
-local related_prototypes = {
-	["item"] = true,
-	["item-with-entity-data"] = true,
-	["explosion"] = true,
-	["corpse"] = true,
-}
-
----
----Sets the given `icon_data` on the prototype with the given `name` and `type_name`, and the
----related prototypes that follow standard naming conventions, such as the item, explosion and
----remnant prototypes.
----
----Optionally sets the `pictures` field as appropriate with the given `pictures`.
----
----### Examples
----```
-------@type data.IconData
----local icon_datum = {
----    icon = "__base__/graphics/icons/assembling-machine-1.png",
----    icon_size = 64,
----    scale = 0.5,
----}
----
------Get a sprite for display in-world without tier labels.
----local unlabeled_pictures = sprite_tools.create_sprite_from_icon(icon_datum, 1.0)
----
------Add tier labels to the assembling machine icon.
----local labeled_icon = tier_tools.add_tier_labels_to_icon(1, icon_datum)
----
------Update the tier-1 assembly machine prototype and its related prototypes.
----_icons.assign_icons_to_prototype_and_related_prototypes("assembling-machine-1", "assembling-machine", labeled_icon, unlabeled_pictures)
----```
----
----### Parameters
----@param name string # The name of the prototype.
----@param type_name? string # The type name of the prototype.
----@param icon_data data.IconData[] # An icon represented by an array of `IconData` objects.
----@param pictures? data.SpriteVariations # A `SpriteVariations` object. Typical use is when `icon_data` has tier labels and the in-world sprite should not.
----
----### Exceptions
----*@throws* `string` — Thrown when `name` is `nil` or an empty string.<br/>
----*@throws* `string` — Thrown when `icon_data` is `nil`.<br/>
----*@throws* `string` — Thrown when `icon_data[n].icon` is not an absolute file path with a valid extension.<br/>
----*@throws* `string` — Thrown when `icon_data[n].icon_size` is not a positive integer.<br/>
-function _icons.assign_icons_to_prototype_and_related_prototypes(name, type_name, icon_data, pictures)
-	assert(name and name ~= "", "Недопустимый параметр: 'name' не должен быть nil или пустой строкой.")
-
-	local icon_data_copy = _icons.add_missing_icons_defaults(icon_data, type_name == "technology")
-
-	local prototype = (type_name and not related_prototypes[type_name]) and data.raw[type_name][name] or nil
-
-	-- Exclude technologies and recipies from related-prototype updates.
-	if type_name ~= "technology" and type_name ~= "recipe" then
-		local item = data.raw["item"][name]
-		if item then
-			_icons.clear_icon_from_prototype_by_reference(item)
-			item.icons = icon_data_copy
-			item.pictures = pictures
-		end
-
-		local item_with_entity_data = data.raw["item-with-entity-data"][name]
-		if item_with_entity_data then
-			_icons.clear_icon_from_prototype_by_reference(item_with_entity_data)
-			item_with_entity_data.icons = icon_data_copy
-
-			-- The pictures field is ignored as of 1.0, this has been left active
-			-- in the hopes the default behavior is adjusted.
-			item_with_entity_data.pictures = pictures
-		end
-
-		local explosion = data.raw["explosion"][name .. "-explosion"]
-		if explosion then
-			_icons.clear_icon_from_prototype_by_reference(explosion)
-			explosion.icons = icon_data_copy
-		end
-
-		local remnants = data.raw["corpse"][name .. "-remnants"]
-		if remnants then
-			_icons.clear_icon_from_prototype_by_reference(remnants)
-			remnants.icons = icon_data_copy
-		end
-
-		-- Clear out recipes of the same name so that the item icon is inherited properly.
-		-- Possibly a dangerous assumption that all recipes with the same name as the item
-		-- are intended to inherit the icon directly and do not use a custom icon.
-		-- Possible additional checks to make sure the recipe has only one output and it's the item?
-		local recipe = data.raw["recipe"][name]
-		_icons.clear_icon_from_prototype_by_reference(recipe)
-	end
-
-	if prototype then
-		_icons.clear_icon_from_prototype_by_reference(prototype)
-		prototype.icons = icon_data_copy
+	if kind == "fluid" then return data.raw.fluid[name] end
+	if kind ~= "item" then return end
+	if data.raw.item[name] then return data.raw.item[name] end
+	for subtype in pairs(defines.prototypes.item) do
+		local group = data.raw[subtype]
+		if group and group[name] then return group[name] end
 	end
 end
 
----Icon Assignment Utilities
-
----Represents an icon from an array of `IconData` objects that may be stored for deferred assignment.
----@class DeferrableIconData
----@field name string # The name of the prototype to be assigned this icon.
----@field type_name string # The type name of the prototype to be assigned this icon.
----@field icon_data data.IconData[] # The icon data to store for deferred assignment.
----@field pictures? data.SpriteVariations # The pictures data to store for deferred assignment.
-
----Represents an icon from a single `IconData` object that may be stored for deferred assignement.
----@class DeferrableIconDatum
----@field name string # The name of the prototype to be assigned this icon.
----@field type_name string # The type name of the prototype to be assigned this icon.
----@field icon_datum data.IconData # The icon data to store for deferred assignment.
-
----
----Performs validation and sanitization of the given `deferrable_icon`, and adds it to the
----given `deferred_icons` dictionary of `DeferrableIconData` for later assignment in the
----given `stage`.
----
----Pass the same `deferrable_icon` table to the method `_icons.assign_icons_deferred_to_stage` with
----the same `stage` during appropriate stage, to assign the deferred icons to the associated prototypes.
----
----### Examples
----```lua
------ To store an icon created in the data stage for later assignment in the data-updates stage.
----
------ Create the empty table to hold the stored icons. No pre-configuration is required.
------ The lifetime of this variable must continue between stages.
----globals.deferred_icons = {}
----
------ Create the icon data (or use a pre-existing one).
-------@type DeferrableIconsData
----local deferrable_icon = {
----    name = "iron-plate",
----    type_name = "item",
----    icon_data = { {
----        icon = "__base__/graphics/icons/iron-plate.png",
----        icon_size = 64,
----        scale = 0.5,
----    } },
----}
----
------ Store the icon for deferred assignment in the data-updates stage.
----_icons.store_icon_for_deferred_assigment_in_stage(deferred_icons, reskins.defines.stage.data_updates, deferrable_icon)
----```
----
----### Parameters
----@param deferred_icons { [Reskins.Lib.Defines.Stage]: (DeferrableIconData|DeferrableIconDatum)[] } # The dictionary of deferrable icons, indexed by stage, to add the deferrable icon to.
----@param stage Reskins.Lib.Defines.Stage # The key to the data stage to store the deferrable icon in.
----@param deferrable_icon DeferrableIconData|DeferrableIconDatum # The icon data to store for deferred assignment.
----
----### Exceptions
----*@throws* `string` — Thrown when `deferred_icons` is `nil`.<br/>
----*@throws* `string` — Thrown when `stage` is `nil` <br/>
----*@throws* `string` — Thrown when `deferrable_icon` is `nil`.<br/>
----*@throws* `string` — Thrown when `deferrable_icon.name` is `nil` or an empty string.<br/>
----*@throws* `string` — Thrown when `deferrable_icon.type_name` is `nil` or an empty string.<br/>
----*@throws* `string` — Thrown when both `deferrable_icon.icon_data` and `deferrable_icon.icon_datum` is `nil`, or `deferrable_icon.icon_data` is not an array of `IconData` objects, or the `IconData` objects are invalid.
----
----### See Also
----@see Reskins.Lib.Icons.assign_icons_deferred_to_stage
-function _icons.store_icon_for_deferred_assigment_in_stage(deferred_icons, stage, deferrable_icon)
-	assert(deferred_icons, "Недопустимый параметр: 'deferred_icons' не должен быть nil.")
-	assert(stage, "Недопустимый параметр: 'stage' не должен быть nil.")
-
-	-- Validate the deferred icon.
-	assert(deferrable_icon, "Недопустимый параметр: 'deferrable_icon' не должен быть nil.")
-	assert(deferrable_icon.name and deferrable_icon.name ~= "", "Недопустимая операция: 'deferrable_icon.name' не должен быть nil или пустой строкой.")
-	assert(deferrable_icon.type_name and deferrable_icon.type_name ~= "", "Недопустимая операция: 'deferrable_icon.type_name' не должен быть nil или пустой строкой.")
-	assert(deferrable_icon.icon_data or deferrable_icon.icon_datum, "Недопустимая операция: требуется 'deferrable_icon.icon_data' или `deferrable_icon.icon_datum`.")
-	assert(deferrable_icon.icon_data and deferrable_icon.icon_data[1], "Недопустимая операция: 'deferrable_icon.icon_data' не должен быть пустым массивом.")
-
-	-- Validate the icon data and add missing defaults.
-	deferrable_icon.icon_data = _icons.add_missing_icons_defaults(deferrable_icon.icon_data, deferrable_icon.type_name == "technology")
-
-	if not deferred_icons[stage] then
-		deferred_icons[stage] = {}
-	end
-
-	table.insert(deferred_icons[stage], deferrable_icon)
-end
-
----
----Assigns the given `deferrable_icon` to the associated prototype.
----
----### Examples
----```lua
-------@type DeferrableIconData
----local deferrable_icon = {
----    name = "iron-plate",
----    type_name = "item",
----    icon_data = { {
----        icon = "__base__/graphics/icons/iron-plate.png",
----        icon_size = 64,
----        scale = 0.5,
----    } },
----}
----
----_icons.assign_deferrable_icon(deferrable_icon)
----```
----
----### Parameters
----@param deferrable_icon DeferrableIconData|DeferrableIconDatum # An icon configured for deferrable assignment to a prototype.
----
----### Exceptions
----*@throws* `string` — Thrown when a deferred icon's `name` field is `nil` or an empty string.<br/>
----*@throws* `string` — Thrown when a deferred icon's `type_name` field is `nil` or an empty string.<br/>
----*@throws* `string` — Thrown when a deferred icon's `icon_data` field is `nil`<br/>
----*@throws* `string` — Thrown when a deferred icon's `icon_data[n].icon` field is not an absolute file path with a valid extension.<br/>
----*@throws* `string` — Thrown when a deferred icon's `icon_data[n].icon_size` field is not a positive integer.<br/>
----
----### See Also
----@see Reskins.Lib.Icons.assign_icons_to_prototype_and_related_prototypes
-function _icons.assign_deferrable_icon(deferrable_icon)
-	if deferrable_icon.icon_datum then
-		_icons.assign_icons_to_prototype_and_related_prototypes(deferrable_icon.name, deferrable_icon.type_name, { deferrable_icon.icon_datum })
-	elseif deferrable_icon.icon_data then
-		_icons.assign_icons_to_prototype_and_related_prototypes(deferrable_icon.name, deferrable_icon.type_name, deferrable_icon.icon_data, deferrable_icon.pictures)
+-- Keep recipe-specific art and mandatory icons (e.g. main_product = "").
+-- Only an exact copy of the old product icon is redundant on a recipe.
+local function inherit_product_icon(product)
+	local recipe = data.raw.recipe[product.name]
+	if not recipe or not (recipe.icon or recipe.icons) then return end
+	if icons.recipe_icon_product(recipe) ~= product then return end
+	if recipe.icons and product.icons and table.compare(recipe.icons, product.icons) then
+		icons.clear_icon_from_prototype_by_reference(recipe)
+	elseif not recipe.icons and not product.icons and recipe.icon and recipe.icon == product.icon
+		and (recipe.icon_size or 64) == (product.icon_size or 64) then
+		icons.clear_icon_from_prototype_by_reference(recipe)
 	end
 end
 
----
----Assigns the deferrable icons in `deferred_icons[stage]` to the associated prototypes.
----
----### Examples
----```
------ Using the variable created earlier to store deferrable icons.
----reskins._internal.assign_icons_deferred_to_stage(globals.deferred_icons, reskins.defines.stage.data_updates)
----```
----
----### Parameters
----@param deferred_icons { [Reskins.Lib.Defines.Stage]: (DeferrableIconData|DeferrableIconDatum)[] } # The dictionary of deferrable icons, indexed by stage, to assign the deferrable icons from.
----@param stage Reskins.Lib.Defines.Stage # The index of the data stage to source deferrable icons from.
----
----### Exceptions
----*@throws* `string` — Thrown when a deferred icon's `name` field is `nil` or an empty string.<br/>
----*@throws* `string` — Thrown when a deferred icon's `type_name` field is `nil` or an empty string.<br/>
----*@throws* `string` — Thrown when a deferred icon's `icon_data` field is `nil`<br/>
----*@throws* `string` — Thrown when a deferred icon's `icon_data[n].icon` field is not an absolute file path with a valid extension.<br/>
----*@throws* `string` — Thrown when a deferred icon's `icon_data[n].icon_size` field is not a positive integer.<br/>
----
----### See Also
----@see Reskins.Lib.Icons.store_icon_for_deferred_assigment_in_stage
----@see Reskins.Lib.Icons.assign_deferrable_icon
-function _icons.assign_icons_deferred_to_stage(deferred_icons, stage)
-	if not deferred_icons[stage] then
-		return
-	end
-
-	for _, deferrable_icon in pairs(deferred_icons[stage]) do
-		_icons.assign_deferrable_icon(deferrable_icon)
-	end
-end
-
----Composite Icon Utilities
-
----
----Combines the given set of icons defined by `IconData` objects or arrays of `IconData` objects
----into a single icon, with the first icon at the base of the stack and the last icon at the top.
----
----### Returns
----@return data.IconData[] # A single icon built from combining the input icons.
----
----### Remarks
----- Missing icon fields are set to default values as appropriate.
----- Inputs are not modified.
----
----### Parameters
----@param is_technology_icon boolean # When `true`, indicates that the inputs represent a technology icon.
----@param ... data.IconData|data.IconData[] # An variable set of `IconData` or `IconData` arrays to combine.
----
----### See Also
----@see Reskins.Lib.Icons.add_missing_icon_defaults
----@nodiscard
-function _icons.combine_icons(is_technology_icon, ...)
-	---@type data.IconData[]
-	local combined_icon_data = {}
-
-	for _, input_icon in pairs({ ... }) do
-		if input_icon and input_icon.icon then
-			-- It's an IconData object.
-			table.insert(combined_icon_data, _icons.add_missing_icon_defaults(input_icon, is_technology_icon))
-		elseif input_icon[1] and input_icon[1].icon then
-			-- It's an array of IconData objects.
-			for _, icon_datum in pairs(input_icon) do
-				table.insert(combined_icon_data, _icons.add_missing_icon_defaults(icon_datum, is_technology_icon))
-			end
+-- Takes ownership of the detached, normalized stack. Every other recipient
+-- still gets an independent copy, including all mutable tints and shifts.
+local function assign_prepared(name, type_name, layers, pictures)
+	local group = data.raw[type_name]
+	local target = group and group[name]
+	assert(layers[1], "Массив слоёв значка не должен быть пустым.")
+	local used = false
+	local function assign(prototype)
+		if not prototype then return end
+		local is_item = defines.prototypes.item[prototype.type]
+		if is_item or prototype.type == "fluid" then inherit_product_icon(prototype) end
+		prototype.icon, prototype.icon_size = nil, nil
+		if used then
+			local copy = {}
+			for i, layer in ipairs(layers) do copy[i] = clone_layer(layer) end
+			prototype.icons = copy
 		else
-			-- Skip.
+			prototype.icons, used = layers, true
+		end
+		if is_item and pictures then prototype.pictures = util.copy(pictures) end
+	end
+	assign(target)
+	if type_name == "technology" or type_name == "recipe" or type_name == "fluid" then return end
+	if type_name ~= "item" then assign(data.raw.item[name]) end
+	if type_name ~= "item-with-entity-data" then assign(data.raw["item-with-entity-data"][name]) end
+	-- The generated explosion is the one linked by create_explosion. Leave
+	-- the base explosion alone when a separate AR variant exists.
+	assign(data.raw.explosion["ar-" .. name .. "-explosion"] or data.raw.explosion[name .. "-explosion"])
+	assign(data.raw.corpse[name .. "-remnants"])
+end
+
+function icons.assign_icons_to_prototype_and_related_prototypes(name, type_name, icon_data, pictures)
+	assert(name and name ~= "", "Недопустимый параметр: 'name' не должен быть nil или пустой строкой.")
+	assign_prepared(name, type_name, icons.add_missing_icons_defaults(icon_data, type_name == "technology"), pictures)
+end
+
+---@class DeferrableIconData
+---@field name string
+---@field type_name string
+---@field icon_data data.IconData[]
+---@field pictures? data.SpriteVariations
+---@class DeferrableIconDatum
+---@field name string
+---@field type_name string
+---@field icon_datum data.IconData
+---@field pictures? data.SpriteVariations
+
+---The misspelling in this public function name is part of the existing API.
+function icons.store_icon_for_deferred_assigment_in_stage(store, stage, entry)
+	assert(store and stage and entry, "Для отложенного назначения значка нужны хранилище, этап и описание.")
+	assert(entry.name and entry.name ~= "" and entry.type_name and entry.type_name ~= "", "Не указано имя или тип прототипа.")
+	local technology = entry.type_name == "technology"
+	local snapshot = { name = entry.name, type_name = entry.type_name, pictures = util.copy(entry.pictures) }
+	if entry.icon_datum then
+		snapshot.icon_datum = normalize(entry.icon_datum, technology)
+	else
+		assert(entry.icon_data and entry.icon_data[1], "Требуется непустой массив 'icon_data' или поле 'icon_datum'.")
+		snapshot.icon_data = icons.add_missing_icons_defaults(entry.icon_data, technology)
+	end
+	local queue = store[stage] or {}
+	store[stage] = queue
+	queue[#queue + 1] = snapshot
+end
+
+function icons.assign_deferrable_icon(entry)
+	local layers = entry.icon_datum and { entry.icon_datum } or entry.icon_data
+	if layers then icons.assign_icons_to_prototype_and_related_prototypes(entry.name, entry.type_name, layers, entry.pictures) end
+end
+
+function icons.assign_icons_deferred_to_stage(store, stage)
+	local queue = store[stage]
+	if queue then for _, entry in ipairs(queue) do icons.assign_deferrable_icon(entry) end end
+end
+
+-- Only the private, one-shot queue can transfer its normalized snapshots.
+-- The public store above stays replayable and never aliases live prototypes.
+function icons.consume_stage(store, stage)
+	local queue = store[stage]
+	if not queue then return end
+	store[stage] = nil
+	for _, entry in ipairs(queue) do
+		local layers = entry.icon_data or { entry.icon_datum }
+		assign_prepared(entry.name, entry.type_name, layers, entry.pictures)
+	end
+end
+
+---Overlay order follows argument order, including optional nil slots.
+function icons.combine_icons(is_technology_icon, ...)
+	local result = {}
+	for i = 1, select("#", ...) do
+		local input = select(i, ...)
+		if input and input.icon then
+			result[#result + 1] = normalize(input, is_technology_icon)
+		elseif input then
+			for _, layer in ipairs(input) do result[#result + 1] = normalize(layer, is_technology_icon) end
 		end
 	end
-
-	return combined_icon_data
+	return result
 end
 
----
----Transforms the given `icon_data` array by applying the given `scale`, `shift` and `tint` to each
----element of the array.
----
----### Returns
----@return data.IconData[] # A copy of `icon_data` with the transformations applied.
----
----### Remarks
----- Missing icon fields are set to default values as appropriate.
----- `icon_data` is not modified.
----
----### Examples
----```lua
-------@type data.IconData[]
----local icon_data = {
----    {
----        icon = "__base__/graphics/icons/iron-plate.png",
----        icon_size = 64,
----        scale = 0.5,
----    },
----    {
----        icon = "__base__/graphics/icons/copper-wire.png",
----        icon_size = 64,
----        scale = 0.25,
----        shift = { -16, 16 }
----    },
----}
----
------ Transform the icon by scaling it to 1.5 times its original size
------ and shifting it by 16 pixels to the right.
----local transformed_icon_data = _icons.transform_icon(icon_data, 1.5, { 16, 0 })
----```
----
----### Parameters
----@param icon_data data.IconData[] # An array of `IconData` objects to be transformed.
----@param scale? double # The scale to apply to the sourced icon. Default `nil`.
----@param shift? data.Vector # The shift to apply to the sourced icon. Default `nil`.
----@param tint? data.Color # The tint to apply to the sourced icon. Default `nil`.
----@param is_technology_icon? boolean # When `true`, indicates that `icon_data` represents a technology icon.
----
----### Exceptions
----*@throws* `string` — Thrown when `icon_data` is `nil`.<br/>
----*@throws* `string` — Thrown when `icon_data[n].icon` is not an absolute file path with a valid extension.<br/>
----*@throws* `string` — Thrown when `icon_data[n].icon_size` is not a positive integer.<br/>
----@nodiscard
-function _icons.transform_icon(icon_data, scale, shift, tint, is_technology_icon)
-	local icon_data_copy = _icons.add_missing_icons_defaults(icon_data, is_technology_icon)
-	if not scale and not shift and not tint then
-		return icon_data_copy
+-- Transform detached layers in place: scale the existing offset first, then
+-- add the destination shift. Omitting shift is equivalent to adding {0, 0}.
+local function transform(layers, scale, shift, tint)
+	if not scale and not shift and not tint then return layers end
+	for _, layer in ipairs(layers) do
+		if scale then
+			layer.scale = layer.scale * scale
+			layer.shift = util.mul_shift(layer.shift, scale)
+		end
+		if shift then layer.shift = util.add_shift(layer.shift or { 0, 0 }, shift) end
+		if tint then layer.tint = util.copy(tint) end
 	end
-
-	local transformed_icon_data = {}
-	for _, layer in pairs(icon_data_copy) do
-		---@type data.IconData
-		local icon_datum = {
-			icon = layer.icon,
-			icon_size = layer.icon_size,
-			scale = layer.scale * (scale or 1),
-			shift = shift and util.add_shift(util.mul_shift(layer.shift or { 0, 0 }, scale or 1), shift) or layer.shift,
-			tint = tint or layer.tint,
-		}
-
-		table.insert(transformed_icon_data, icon_datum)
-	end
-
-	return transformed_icon_data
+	return layers
 end
 
----
----Adds the icon from the given `prototype` to a copy the given `icon_data` array, and applies any
----of the optional transformations given by `scale`, `shift` or `tint`.
----
----### Returns
----@return data.IconData[] # A copy of `icon_data` with the icon data from `prototype`, if it exists; otherwise, a straight, unmodified copy of `icon_data`.
----
----### Remarks
----- This method assumes that `icon_data` is for a technology icon for purposes of setting
----  missing defaults if `prototype.type == "technology"`.
----- Missing icon fields are set to default values as appropriate.
----- `icon_data` and `prototype` are not modified.
----
----### Examples
----```
-------@type data.IconData[]
----local icon_data = {
----    {
----        icon = "__base__/graphics/icons/iron-plate.png",
----        icon_size = 64,
----        scale = 0.5,
----    },
----}
----
------ Add the copper wire icon at one-half scale to the bottom left corner of the icon.
----local prototype = data.raw["item"]["copper-wire"]
----local iron_plate_with_copper_wire = _icons.add_icons_from_prototype_to_icons_by_reference(icon_data, prototype, 0.5, { -16, 16 })
----```
----
----### Parameters
----@param icon_data data.IconData[] # An array of `IconData` objects to receive the icon from `prototype`.
----@param prototype data.EntityPrototype|data.ItemPrototype|data.FluidPrototype|data.RecipePrototype|data.TechnologyPrototype # The prototype to source the icon from.
----@param scale? double # The scale to apply to the sourced icon. Default `nil`.
----@param shift? data.Vector # The shift to apply to the sourced icon. Default `nil`.
----@param tint? data.Color # The tint to apply to the sourced icon. Default `nil`.
----
----### Exceptions
----*@throws* `string` — Thrown when `icon_data` is `nil`.
----
----### See Also
----@see Reskins.Lib.Icons.add_missing_icons_defaults
----@see Reskins.Lib.Icons.get_icon_from_prototype_by_reference
----@nodiscard
-function _icons.add_icons_from_prototype_to_icons_by_reference(icon_data, prototype, scale, shift, tint)
+function icons.transform_icon(icon_data, scale, shift, tint, is_technology_icon)
+	return transform(icons.add_missing_icons_defaults(icon_data, is_technology_icon), scale, shift, tint)
+end
+
+function icons.scale_icon(icon_data, scalar, is_technology_icon)
+	return icons.transform_icon(icon_data, scalar, nil, nil, is_technology_icon)
+end
+
+local function append(target, layers)
+	for _, layer in ipairs(layers) do target[#target + 1] = layer end
+end
+
+function icons.add_icons_from_prototype_to_icons_by_reference(icon_data, prototype, scale, shift, tint)
 	assert(icon_data, "Недопустимый параметр: 'icon_data' не должен быть nil.")
-
-	if not prototype then
-		return util.copy(icon_data)
-	end
-
-	local icon_data_copy = _icons.add_missing_icons_defaults(icon_data, prototype.type == "technology")
-
-	-- Ensure working with a copy of the prototype.
-	-- This method sets default values for missing fields, so scale is present.
-	local sourced_icon_data = _icons.get_icon_from_prototype_by_reference(prototype)
-	if not sourced_icon_data then
-		return icon_data_copy
-	end
-
-	for _, icon_datum in pairs(sourced_icon_data) do
-		table.insert(icon_data_copy, _icons.transform_icon(icon_datum, scale, shift, tint, prototype.type == "technology"))
-	end
-
-	return icon_data_copy
+	if not prototype then return util.copy(icon_data) end
+	local result = icons.add_missing_icons_defaults(icon_data, prototype.type == "technology")
+	append(result, transform(icons.get_icon_from_prototype_by_reference(prototype), scale, shift, tint))
+	return result
 end
 
----
----Adds the icon from the given `prototype` to a new `IconData[]` array with the given `icon_datum`
----as the base layer, and applies any of the optional transformations given by `scale`, `shift` or
----`tint`.
----
----### Returns
----@return data.IconData[] # An array of `IconData` with a copy of `icon_datum` as the base layer, and the added icon data from `prototype`, if it exists; otherwise, `icon_datum` reformatted as an array of `IconData`.
----
----### Remarks
----- This method assumes that `icon_datum` is for a technology icon for purposes of setting
----  missing defaults if `prototype.type == "technology"`.
----- Missing icon fields are set to default values as appropriate.
----- `icon_datum` and `prototype` are not modified.
----
----### Examples
----```
-------@type data.IconData
----local icon_datum = {
----    icon = "__base__/graphics/icons/iron-plate.png",
----    icon_size = 64,
----    scale = 0.5,
----}
----
------ Add the copper wire icon at one-half scale to the bottom left corner of the icon.
----local prototype = data.raw["item"]["copper-wire"]
----local iron_plate_with_copper_wire = _icons.add_icons_from_prototype_to_icon_by_reference(icon_datum, prototype, 0.5, { -16, 16 })
----```
----
----### Parameters
----@param icon_datum data.IconData # An `IconData` object to be combined with the icon from `prototype`.
----@param prototype data.EntityPrototype|data.ItemPrototype|data.FluidPrototype|data.RecipePrototype|data.TechnologyPrototype # The prototype to source the icon from.
----@param scale? double # The scale to apply to the sourced icon. Default `nil`.
----@param shift? data.Vector # The shift to apply to the sourced icon. Default `nil`.
----@param tint? data.Color # The tint to apply to the sourced icon. Default `nil`.
----
----### Exceptions
----*@throws* `string` — Thrown when `icon_datum` is `nil`.<br/>
----*@throws* `string` — Thrown when `icon_datum` is not an IconData object with a defined `icon` field.
----
----### See Also
----@see Reskins.Lib.Icons.add_icons_from_prototype_to_icons_by_reference
----@nodiscard
-function _icons.add_icons_from_prototype_to_icon_by_reference(icon_datum, prototype, scale, shift, tint)
-	assert(icon_datum, "Недопустимый параметр: 'icon_datum' не должен быть nil.")
-	assert(icon_datum.icon, "Недопустимый параметр: 'icon_datum' должен быть объектом IconData с заданным полем 'icon'.")
-
-	return _icons.add_icons_from_prototype_to_icons_by_reference({ icon_datum }, prototype, scale, shift, tint)
+function icons.add_icons_from_prototype_to_icon_by_reference(icon_datum, prototype, scale, shift, tint)
+	assert(icon_datum and icon_datum.icon, "'icon_datum' должен содержать поле 'icon'.")
+	return icons.add_icons_from_prototype_to_icons_by_reference({ icon_datum }, prototype, scale, shift, tint)
 end
 
----
----Adds the icon from the prototype with the given `name` and `type_name` a copy the given
----`icon_data` array, and applies any of the optional transformations given by `scale`, `shift` or
----`tint`.
----
----### Returns
----@return data.IconData[] # A copy of `icon_data` with the icon data from `prototype`, if it exists; otherwise, a straight, unmodified copy of `icon_data`.
----
----### Remarks
----- This method assumes that `icon_data` is for a technology icon for purposes of setting
----  missing defaults if the prototype has `type == "technology"`.
----- Missing icon fields are set to default values as appropriate.
----- `icon_data` and the prototype are not modified.
----
----### Parameters
----@param icon_data data.IconData[] # An array of `IconData` objects to receive the icon from `prototype`.
----@param name string # The name of the prototype to source the icon from.
----@param type_name string # The type name of the prototype to source the icon from.
----@param scale? double # The scale to apply to the sourced icon. Default `nil`.
----@param shift? data.Vector # The shift to apply to the sourced icon. Default `nil`.
----@param tint? data.Color # The tint to apply to the sourced icon. Default `nil`.
----
----### Exceptions
----*@throws* `string` — Thrown when `icon_data` is `nil`.<br/>
----*@throws* `string` — Thrown when `name` is `nil` or an empty string.<br/>
----*@throws* `string` — Thrown when `type_name` is `nil` or an empty string.
----
----### See Also
----@see Reskins.Lib.Icons.add_icons_from_prototype_to_icons_by_reference
----@nodiscard
-function _icons.add_icons_from_prototype_to_icons_by_name(icon_data, name, type_name, scale, shift, tint)
-	assert(icon_data, "Недопустимый параметр: 'icon_data' не должен быть nil.")
-	assert(name and name ~= "", "Недопустимый параметр: 'name' не должен быть nil или пустой строкой.")
-	assert(type_name and type_name ~= "", "Недопустимый параметр: 'type_name' не должен быть nil или пустой строкой.")
-
-	return _icons.add_icons_from_prototype_to_icons_by_reference(icon_data, data.raw[type_name][name], scale, shift, tint)
+function icons.add_icons_from_prototype_to_icons_by_name(icon_data, name, type_name, scale, shift, tint)
+	return icons.add_icons_from_prototype_to_icons_by_reference(icon_data, named(name, type_name), scale, shift, tint)
 end
 
----
----Adds the icon from the prototype with the given `name` and `type_name` to a new `IconData[]`
----array with the given `icon_datum` as the base layer, and applies any of the optional
----transformations given by `scale`, `shift` or `tint`.
----
----### Returns
----@return data.IconData[] # An array of `IconData` with a copy of `icon_datum` as the base layer, and the added icon data from the prototype, if it exists; otherwise, `icon_datum` reformatted as an array of `IconData`.
----
----### Remarks
----- This method assumes that `icon_datum` is for a technology icon for purposes of setting
----  missing defaults if the prototype has `type == "technology"`.
----- Missing icon fields are set to default values as appropriate.
----- `icon_datum` and the prototype are not modified.
----
----### Examples
----```
-------@type data.IconData
----local icon_datum = {
----    icon = "__base__/graphics/icons/iron-plate.png",
----    icon_size = 64,
----    scale = 0.5,
----}
----
------ Add the copper wire icon at one-half scale to the bottom left corner of the icon.
----local iron_plate_with_copper_wire = _icons.add_icons_from_prototype_to_icon_by_name(icon_datum, "copper-wire", "item", 0.5, { -16, 16 })
----```
----
---- ### Parameters
----@param icon_datum data.IconData # An `IconData` object to be combined with the icon from `prototype`.
----@param name string # The name of the prototype to source the icon from.
----@param type_name string # The type name of the prototype to source the icon from.
----@param scale? double # The scale to apply to the sourced icon. Default `nil`.
----@param shift? data.Vector # The shift to apply to the sourced icon. Default `nil`.
----@param tint? data.Color # The tint to apply to the sourced icon. Default `nil`.
----
----### Exceptions
----*@throws* `string` — Thrown when `icon_datum` is `nil`.<br/>
----*@throws* `string` — Thrown when `icon_datum` is not an IconData object with a defined `icon` field.<br/>
----*@throws* `string` — Thrown when `name` is `nil` or an empty string.<br/>
----*@throws* `string` — Thrown when `type_name` is `nil` or an empty string.
----
----### See Also
----@see Reskins.Lib.Icons.add_icons_from_prototype_to_icons_by_reference
----@nodiscard
-function _icons.add_icons_from_prototype_to_icon_by_name(icon_datum, name, type_name, scale, shift, tint)
-	assert(icon_datum, "Недопустимый параметр: 'icon_datum' не должен быть nil.")
-	assert(icon_datum.icon, "Недопустимый параметр: 'icon_datum' должен быть объектом IconData с заданным полем 'icon'.")
-	assert(name and name ~= "", "Недопустимый параметр: 'name' не должен быть nil или пустой строкой.")
-	assert(type_name and type_name ~= "", "Недопустимый параметр: 'type_name' не должен быть nil или пустой строкой.")
-
-	return _icons.add_icons_from_prototype_to_icons_by_reference({ icon_datum }, data.raw[type_name][name], scale, shift, tint)
+function icons.add_icons_from_prototype_to_icon_by_name(icon_datum, name, type_name, scale, shift, tint)
+	return icons.add_icons_from_prototype_to_icon_by_reference(icon_datum, named(name, type_name), scale, shift, tint)
 end
 
----Provides the icon and optional transformations to a sourced `IconData` object.
----@class IconDatumSource
----@field icon_datum data.IconData # The icon data to be used for the icon.
----@field is_technology_icon? boolean # When `true`, indicates that `icon_datum` represents a technology icon.
----@field scale? double # The scale to apply to the sourced icon. Default `nil`.
----@field shift? data.Vector # The shift to apply to the sourced icon. Default `nil`.
----@field tint? data.Color # The tint to apply to the sourced icon. Default `nil`.
-
----Provides the icon and optional transformations to a sourced array of `IconData` objects.
----@class IconDataSource
----@field icon_data data.IconData[] # The icon data to be used for the icon.
----@field is_technology_icon? boolean # When `true`, indicates that `icon_data` represents a technology icon.
----@field scale? double # The scale to apply to the sourced icon. Default `nil`.
----@field shift? data.Vector # The shift to apply to the sourced icon. Default `nil`.
----@field tint? data.Color # The tint to apply to the sourced icon. Default `nil`.
-
----Provides the name and type information necessary to directly retrieve an icon
----from a source prototype, and apply a shift and scale to that icon.
----@class PrototypeIconSource
----@field name string # The name of the prototype to source the icon from.
----@field type_name string # The type name of the prototype to source the icon from.
----@field scale? double # The scale to apply to the sourced icon. Default `nil`.
----@field shift? data.Vector # The shift to apply to the sourced icon. Default `nil`.
----@field tint? data.Color # The tint to apply to the sourced icon. Default `nil`.
-
+---@class IconTransforms
+---@field scale? number
+---@field shift? data.Vector
+---@field tint? data.Color
+---@field is_technology_icon? boolean
+---@class IconDatumSource : IconTransforms
+---@field icon_datum data.IconData
+---@class IconDataSource : IconTransforms
+---@field icon_data data.IconData[]
+---@class PrototypeIconSource : IconTransforms
+---@field name string
+---@field type_name string
 ---@alias IconSource IconDatumSource|IconDataSource|PrototypeIconSource
+---@alias IconSources IconSource[]
 
----@alias IconSources (IconDatumSource|IconDataSource|PrototypeIconSource)[]
-
----
----Gets an `IconData` object from the given `source`.
----
----### Returns
----@return data.IconData[], boolean # A copy of the icon data from `source`, if it exists; otherwise, a blank icon. When the second return value is `true`, a blank icon was created.
----
----### Remarks
----- Any layer of the icon using a `PrototypeIconSource` for a prototype that does not exist
----  will be replaced with a blank icon.
----- Missing icon fields are set to default values as appropriate.
----- `source` is not modified.
----
----### Examples
----```lua
-------@type PrototypeIconSource
----local icon_datum_source = {
----    name = "iron-plate",
----    type_name = "item",
----}
----
------ Get the icon data from the source.
-------@type data.IconData[]
----local icon_data = _icons.get_icon_from_source(icon_datum_source)
----```
----
----### Parameters
----@param source? IconSource # A source of `icon_data`.
----@param is_technology_icon? boolean # When `true`, indicates that a blank technology icon should be returned if the source is missing.
----@nodiscard
-local function get_icons_from_source(source, is_technology_icon)
-	---@type data.IconData[]
-	local icon_data
-
-	if source and source.icon_data then
-		---@cast source IconDataSource
-		icon_data = _icons.add_missing_icons_defaults(source.icon_data, source.is_technology_icon)
-	elseif source and source.icon_datum then
-		---@cast source IconDatumSource
-		icon_data = { _icons.add_missing_icon_defaults(source.icon_datum, source.is_technology_icon) }
-	elseif source and source.name then
-		---@cast source PrototypeIconSource
-		icon_data = _icons.get_icon_from_prototype_by_name(source.name, source.type_name)
+local function from_source(source)
+	if source.icon_data and source.icon_data[1] then return icons.add_missing_icons_defaults(source.icon_data, source.is_technology_icon) end
+	if source.icon_datum then return { normalize(source.icon_datum, source.is_technology_icon) } end
+	if not source.name or not source.type_name then return end
+	local prototype = named(source.name, source.type_name)
+	if prototype and prototype.type == "recipe" and not (prototype.icon or (prototype.icons and prototype.icons[1])) then
+		prototype = icons.recipe_icon_product(prototype)
 	end
-
-	local is_blank_icon = false
-	if not icon_data then
-		is_blank_icon = true
-		icon_data = is_technology_icon and { _icons.empty_technology_icon() } or { _icons.empty_icon() }
+	if prototype and (prototype.icon or (prototype.icons and prototype.icons[1])) then
+		return icons.get_icon_from_prototype_by_reference(prototype)
 	end
-
-	return icon_data, is_blank_icon
 end
 
----
----Adds the icons from the given `sources` to a copy of the given `icon_data` array, and applies any
----of the optional transformations.
----
----### Returns
----@return data.IconData[], boolean # A copy of `icon_data` with the sourced icons from `sources` transformed and layered on top, if any exist; otherwise, a straight, unmodified copy of `icon_data`. When the second return value is `true`, a blank icon layer was created.
----
----### Remarks
----- Any layer of the icon using a `PrototypeIconSource` for a prototype that does not exist
----  will be replaced with a blank icon.
----- Missing icon fields are set to default values as appropriate.
----- `icon_data` and `sources` are not modified.
----
----### Parameters
----@param icon_data data.IconData[] # An `IconData` object to be combined with the sourced icons from `sources`.
----@param sources IconSources # An array of `IconData` sources to layer on `icon_data`.
----@param is_technology_icon? boolean # When `true`, indicates that `icon_data` represents a technology icon.
----
----### Exceptions
----*@throws* `string` — Thrown when `icon_data` is `nil`.<br/>
----*@throws* `string` — Thrown when `sources` is `nil`.
----
----### See Also
----@see Reskins.Lib.Icons.add_missing_icons_defaults
----@see Reskins.Lib.Icons.add_missing_icon_defaults
----@see Reskins.Lib.Icons.get_icon_from_prototype_by_name
----@nodiscard
-function _icons.add_icons_from_sources_to_icons(icon_data, sources, is_technology_icon)
-	assert(icon_data, "Недопустимый параметр: 'icon_data' не должен быть nil.")
+local function compose_sources(result, sources, technology, first_is_base)
 	assert(sources, "Недопустимый параметр: 'sources' не должен быть nil.")
+	local missing = false
+	for i, source in ipairs(sources) do
+		local layers = from_source(source)
+		if not layers then
+			layers = { blank(technology) }
+			missing = true
+		end
+		if i == 1 and first_is_base then
+			transform(layers, nil, nil, source.tint)
+		else
+			transform(layers, source.scale, source.shift, source.tint)
+		end
+		append(result, layers)
+	end
+	return result, missing
+end
 
-	---@type data.IconData[]
-	local combined_icon = _icons.add_missing_icons_defaults(icon_data, is_technology_icon)
+function icons.add_icons_from_sources_to_icons(icon_data, sources, is_technology_icon)
+	return compose_sources(icons.add_missing_icons_defaults(icon_data, is_technology_icon), sources, is_technology_icon, false)
+end
 
-	local has_blank_layers = false
-	for _, source in pairs(sources) do
-		-- Icon may be blank if the prototype did not exist.
-		local icon, is_blank_icon = get_icons_from_source(source, is_technology_icon)
-		has_blank_layers = has_blank_layers or is_blank_icon
+function icons.create_icons_from_sources(sources)
+	assert(sources and sources[1], "Требуется хотя бы один источник значка.")
+	return compose_sources({}, sources, false, true)
+end
 
-		local transformed_icon = _icons.transform_icon(icon, source.scale, source.shift, source.tint, source.is_technology_icon or source.type_name == "technology")
-
-		for _, icon_datum in pairs(transformed_icon) do
-			table.insert(combined_icon, icon_datum)
+function icons.create_and_assign_combined_icons_from_sources_to_recipe(recipe_icon_source_map)
+	for name, sources in pairs(recipe_icon_source_map) do
+		local recipe = data.raw.recipe[name]
+		if recipe and sources[1] then
+			local layers, missing = icons.create_icons_from_sources(sources)
+			-- A blank is useful for previews, not as the new live recipe icon.
+			if not missing then recipe.icon, recipe.icon_size, recipe.icons = nil, nil, layers end
 		end
 	end
-
-	return combined_icon, has_blank_layers
 end
 
----
----Creates an icon from the given `source`, with the first element providing the base icon layer,
----and the remaining elements layered on top sequentially. Optional transformations are applied to
----each source, though only `tint` is applied to the base icon.
----
----### Returns
----@return data.IconData[], boolean # A new icon created from the sources, with the base icon from the first source, and icons from the remaining sources layered on top. When the second return value is `true`, a blank icon layer was created.
----
----### Remarks
----- Any layer of the icon using a `PrototypeIconSource` for a prototype that does not exist
----  will be replaced with a blank icon, including the base layer.
----- Missing icon fields are set to default values as appropriate.
----- `sources` is not modified.
----
----### Examples
----```lua
------ Define sources for an icon with an iron plate as the base, with two half-size icons sourced
------ from copper wire and copper plate layered on top and shifted to the left and right, respectively.
-------@type (IconDatumSource|PrototypeIconSource)[]
----local sources = {
----    -- Define an icon directly.
----    {
----        icon_datum = {
----            icon = "__base__/graphics/icons/iron-plate.png",
----            icon_size = 64,
----            scale = 0.5,
----        },
----    },
----    -- Retrieve from existing item prototypes.
----    { name = "copper-wire", type_name = "item", scale = 0.5, shift = { -8, -8 } },
----    { name = "copper-plate", type_name = "item", scale = 0.5, shift = { 8, -8 } },
----}
----
------ Create the icon from the sources.
----local icon_data = _icons.create_icons_from_sources(sources)
----```
----
----### Parameters
----@param sources IconSources # An array of `IconData` sources to layer on `icon_data`.
----
----### Exceptions
----*@throws* `string` — Thrown when `sources` is `nil`.<br/>
----@nodiscard
-function _icons.create_icons_from_sources(sources)
-	assert(sources, "Недопустимый параметр: 'sources' не должен быть nil.")
-
-	---@type IconSources
-	local sources_copy = util.copy(sources)
-
-	local has_blank_layers = false
-
-	-- Get the base icon from the first source,
-	local base_source = table.remove(sources_copy, 1)
-	local base_icon_data, is_blank_icon = get_icons_from_source(base_source)
-
-	has_blank_layers = (has_blank_layers or is_blank_icon)
-
-	-- Apply only a tint transformation on the base layer. Scale and shift are not applicable.
-	for _, icon_datum in pairs(base_icon_data) do
-		icon_datum.tint = sources[1].tint or icon_datum.tint
-	end
-
-	local icon_data, added_blank_layers = _icons.add_icons_from_sources_to_icons(base_icon_data, sources_copy)
-	has_blank_layers = (has_blank_layers or added_blank_layers)
-
-	return icon_data, has_blank_layers
-end
-
----
----Assigns the given `icon_data` to the prototype with the given `name` and `type_name`, and to any
----related prototypes, such as items, entities, or recipes.
----
----### Remarks
----- Any layer of the icon using a `PrototypeIconSource` for a prototype that does not exist
----  will be replaced with a blank icon.
----- Missing icon fields are set to default values as appropriate.
----
----### Examples
----```lua
------ A dictionary of recipe names and the icon sources to use to create a combined icon.
------ The first entry in each IconSources is the first layer of the created icon.
-------@type { [string]: IconSources }
----local recipe_icon_source_map = {
----    ["bio-resin-wood-reprocessing"] = {
----        { name = "resin", type_name = "item" },
----        { name = "wood", type_name = "item", scale = 0.5, shift = { -8, -8 } },
----    },
----}
----
----_icons.assign_combined_icons_from_sources_to_recipe(recipe_icon_source_map)
----```
----
----### Parameters
----@param recipe_icon_source_map { [string]: IconSources } # A map of recipe names to the icon sources used to create a combined icon. The first entry in each IconSources is the first layer of the created icon.
-function _icons.create_and_assign_combined_icons_from_sources_to_recipe(recipe_icon_source_map)
-	for recipe_name, sources in pairs(recipe_icon_source_map) do
-		local icon_data = _icons.create_icons_from_sources(sources)
-		_icons.assign_icons_to_prototype_and_related_prototypes(recipe_name, "recipe", icon_data)
-	end
-end
-
----@alias IconSymbol
----| "area-drill"
----| "filter"
----| "shield"
-
-local supported_symbols = {
-	["area-drill"] = true,
-	["filter"] = true,
-	["shield"] = true,
-}
-
----
----Gets an icon representing the given `letter` and colored with the given `tint`.
----
----### Returns
----@return data.IconData[] # An array of `IconData` objects representing the letter icon.
----
----### Examples
----```lua
------ Get the "area-drill" symbol icon in red.
----local icon_data = _icons.get_symbol("area-drill", { 1, 0, 0 })
----```
----
----### Parameters
----@param symbol IconSymbol # The symbol to get an icon for.
----@param tint data.Color # The color to tint the icon.
----
----### Exceptions
----*@throws* `string` — Thrown when `symbol` is not one of `"area-drill"`, `"filter"`, or `"shield"`.
----@nodiscard
-function _icons.get_symbol(symbol, tint)
-	assert(supported_symbols[symbol], "Недопустимый параметр: 'symbol' должен быть одним из значений 'area-drill', 'filter' или 'shield'.")
-
-	---@type data.IconData[]
-	local icon_data = {
-		{
-			icon = "__reskins-library__/graphics/icons/symbols/" .. symbol:lower() .. "-symbol.png",
-			icon_size = 64,
-			scale = 0.5,
-		},
-		{
-			icon = "__reskins-library__/graphics/icons/symbols/" .. symbol:lower() .. "-symbol.png",
-			icon_size = 64,
-			scale = 0.5,
-			tint = util.get_color_with_alpha(tint, 0.75),
-		},
+---@alias IconSymbol "area-drill"|"filter"|"shield"
+---@alias IconLetter "F"|"H"|"L"|"M"|"S"
+local symbols = { ["area-drill"] = true, filter = true, shield = true }
+local letters = { F = true, H = true, L = true, M = true, S = true }
+local function badge(path, tint)
+	local file = "__reskins-library__/graphics/icons/" .. path .. ".png"
+	return {
+		{ icon = file, icon_size = 64, scale = 0.5 },
+		{ icon = file, icon_size = 64, scale = 0.5, tint = util.get_color_with_alpha(tint, 0.75, true) },
 	}
-
-	return icon_data
 end
 
----
----Removes any symbol icon layers from a copy of the given `icon_data`, if found.
----
----`icon_data` is not modified.
----
----### Returns
----@return data.IconData[] icon_data # A copy of `icon_data`, without the symbol icon layer.
----@return data.IconData[]|nil removed_layers  # A copy of the symbol icon layer removed from `icon_data`, if found; otherwise, `nil`.
----
----### Examples
----```lua
------ Assuming that the inserter icon has a filter symbol applied to it, do the following
------ to remove the symbol from the inserter icon.
----local icon_data = data.raw["inserter"]["inserter"].icons
----local icon_without_symbol = _tiers.remove_symbols_from_icons(icon_data)
----
------ Remove any symbols from the inserter icon and keep a copy of the removed symbol icon layers.
----local icon_without_tier_labels, removed_tier_labels = __tiers.remove_symbols_from_icons(icon_data)
----```
----
----### Parameters
----@param icon_data data.IconData[] # An icon represented by an array of `IconData` objects.
----
----### Exceptions
----*@throws* `string` — Thrown when `icon_data` is `nil`.
----@nodiscard
-function _icons.remove_symbols_from_icons(icon_data)
+function icons.get_symbol(symbol, tint)
+	assert(symbols[symbol], "Недопустимый параметр: 'symbol' должен быть одним из значений 'area-drill', 'filter' или 'shield'.")
+	return badge("symbols/" .. symbol .. "-symbol", tint)
+end
+
+function icons.get_letter(letter, tint)
+	assert(letters[letter], "Недопустимый параметр: 'letter' должен быть одним из значений 'F', 'H', 'L', 'M' или 'S'.")
+	return badge("letters/letter-" .. letter:lower(), tint)
+end
+
+local function split_badges(icon_data, pattern)
 	assert(icon_data, "Недопустимый параметр: 'icon_data' не должен быть nil.")
-
-	---@type data.IconData[]
-	local icon_data_copy = util.copy(icon_data)
-
-	---@type data.IconData[]
-	local removed_layers = {}
-
-	if #icon_data >= 2 then
-		for i = #icon_data_copy, 1, -1 do
-			if is_icon_using_reskins_images(icon_data_copy[i]) and icon_data_copy[i].icon:find("%-symbol.png") then
-				table.insert(removed_layers, 1, table.remove(icon_data_copy, i))
-			end
-		end
+	local kept, removed = {}, {}
+	for _, layer in ipairs(icon_data) do
+		local target = reskins_layer(layer) and layer.icon:find(pattern) and removed or kept
+		target[#target + 1] = clone_layer(layer)
 	end
-
-	return icon_data_copy, #removed_layers > 0 and removed_layers or nil
+	return kept, removed[1] and removed or nil
 end
 
----@alias IconLetter
----| "F"
----| "H"
----| "L"
----| "M"
----| "S"
-
-local supported_letters = {
-	["F"] = true,
-	["H"] = true,
-	["L"] = true,
-	["M"] = true,
-	["S"] = true,
-}
-
----
----Gets an icon representing the given `letter` and colored with the given `tint`.
----
----### Returns
----@return data.IconData[] # An array of `IconData` objects representing the letter icon.
----
----### Examples
----```lua
------ Get the "F" letter icon in red.
----local icon_data = _icons.get_letter("F", { 1, 0, 0 })
----```
----
----### Parameters
----@param letter IconLetter # The letter to get an icon for.
----@param tint data.Color # The color to tint the icon.
----
----### Exceptions
----*@throws* `string` — Thrown when `letter` is not one of `"F"`, `"H"`, `"L"`, `"M"`, or `"S"`.
----@nodiscard
-function _icons.get_letter(letter, tint)
-	assert(supported_letters[letter], "Недопустимый параметр: 'letter' должен быть одним из значений 'F', 'H', 'L', 'M' или 'S'.")
-
-	---@type data.IconData[]
-	local icon_data = {
-		{
-			icon = "__reskins-library__/graphics/icons/letters/letter-" .. letter:lower() .. ".png",
-			icon_size = 64,
-			scale = 0.5,
-		},
-		{
-			icon = "__reskins-library__/graphics/icons/letters/letter-" .. letter:lower() .. ".png",
-			icon_size = 64,
-			scale = 0.5,
-			tint = util.get_color_with_alpha(tint, 0.75),
-		},
-	}
-
-	return icon_data
+function icons.remove_symbols_from_icons(icon_data)
+	return split_badges(icon_data, "%-symbol%.png$")
 end
 
----
----Removes any letter icon layers from a copy of the given `icon_data`, if found.
----
----`icon_data` is not modified.
----
----### Returns
----@return data.IconData[] icon_data # A copy of `icon_data`, without the letter icon layer.
----@return data.IconData[]|nil removed_layers  # A copy of the letter icon layer removed from `icon_data`, if found; otherwise, `nil`.
----
----### Examples
----```lua
------ Remove any letters from the solar-panel-small icon.
----local icon_data = data.raw["solar-panel"]["solar-panel-small"].icons
----local icon_without_letter = _tiers.remove_letters_from_icons(icon_data)
----
------ Remove any letters from the solar-panel-small icon and keep a copy of the removed letter icon layers.
----local icon_without_tier_labels, removed_tier_labels = __tiers.remove_letters_from_icons(icon_data)
----```
----
----### Parameters
----@param icon_data data.IconData[] # An icon represented by an array of `IconData` objects.
----
----### Exceptions
----*@throws* `string` — Thrown when `icon_data` is `nil`.
----@nodiscard
-function _icons.remove_letters_from_icons(icon_data)
-	assert(icon_data, "Недопустимый параметр: 'icon_data' не должен быть nil.")
-
-	---@type data.IconData[]
-	local icon_data_copy = util.copy(icon_data)
-
-	---@type data.IconData[]
-	local removed_layers = {}
-
-	if #icon_data > 2 then
-		for i = #icon_data_copy, 1, -1 do
-			if is_icon_using_reskins_images(icon_data_copy[i]) and icon_data_copy[i].icon:find("letter%-.%.png") then
-				table.insert(removed_layers, 1, table.remove(icon_data_copy, i))
-			end
-		end
-	end
-
-	return icon_data_copy, #removed_layers > 0 and removed_layers or nil
+function icons.remove_letters_from_icons(icon_data)
+	return split_badges(icon_data, "/letter%-%a%.png$")
 end
 
----@alias EquipmentCategory
----| "defense" # A blue background for defense equipment.
----| "energy" # A green background for energy equipment.
----| "offense" # A red background for offense equipment.
----| "utility" # A gray background for utility equipment.
-
-local equipment_background_tints = {
-	["offense"] = util.color("#e62c2c"),
-	["defense"] = util.color("#3282d1"),
-	["energy"] = util.color("#32d167"),
-	["utility"] = util.color("#cccccc"),
-}
-
----
----Gets an icon representing the given `category` for equipment.
----
----### Returns
----@return data.IconData # An `IconData` object representing the equipment background icon.
----
----### Examples
----```lua
------ Get the defense equipment background icon.
----local icon_data = _icons.get_equipment_background("defense")
----```
----
----### Parameters
----@param category EquipmentCategory # The equipment background to get an icon for.
----
----### Exceptions
----*@throws* `string` — Thrown when `category` is not one of `"defense"`, `"energy"`, `"offense"`, or `"utility"`.
----@nodiscard
-function _icons.get_equipment_icon_background(category)
-	local tint = equipment_background_tints[category]
-	assert(tint, "Недопустимый параметр: 'category' должен быть одним из значений 'defense', 'energy', 'offense' или 'utility'.")
-
-	---@type data.IconData
-	local icon_data = {
+---@alias EquipmentCategory "defense"|"energy"|"offense"|"utility"
+local equipment_colors = { offense = "#e62c2c", defense = "#3282d1", energy = "#32d167", utility = "#cccccc" }
+function icons.get_equipment_icon_background(category)
+	local color = equipment_colors[category]
+	assert(color, "Недопустимый параметр: 'category' должен быть одним из значений 'defense', 'energy', 'offense' или 'utility'.")
+	return {
 		icon = "__reskins-library__/graphics/icons/backgrounds/equipment-background.png",
-		icon_size = 64,
-		scale = 0.5,
-		tint = tint,
+		icon_size = 64, scale = 0.5, tint = util.color(color),
 	}
-
-	return icon_data
 end
 
-return _icons
+return icons

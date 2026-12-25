@@ -32,7 +32,8 @@ if angelsmods.trigger.smelting_products["silver"].ingot then
     angelsmods.functions.hide("angels-solid-silver-nitrate")
     OV.copy_item_properties("angels-solid-silver-nitrate", "bob-silver-nitrate")
     OV.disable_recipe({ "bob-silver-nitrate", "bob-silver-from-lead" })
-    OV.remove_prereq("bob-battery-3", "nitrogen-processing")
+    -- OV can see the original Bob ID or Petrochem's replacement. Silver II already requires nitrogen II.
+    OV.remove_prereq("bob-battery-3", { "bob-nitrogen-processing", "angels-nitrogen-processing-2" })
     OV.add_prereq("bob-battery-3", "angels-silver-smelting-2")
     OV.add_prereq("bob-battery-3", "angels-powder-metallurgy-4")
 

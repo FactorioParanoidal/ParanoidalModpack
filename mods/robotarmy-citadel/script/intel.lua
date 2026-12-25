@@ -9,7 +9,7 @@
 -- read: no periodic pass).
 --
 -- Intelligence levels (computing centres, 0..6):
---   0  nearest known chunk; launches half-gathered squads; no retreat
+--   0  nearest known chunk; launches at 60% rounded up; no retreat for casualties alone
 --   1  discipline: waits for a full squad, retreats after heavy losses
 --   2  target choice: buildings without towers first, keeps away from defended chunks
 --   3  memory of losses: avoids chunks where droids died (target and route)
@@ -38,6 +38,12 @@ local DANGER_HALF = 108000
 local MAX_RECORDS = 6000
 local SAMPLE = 40
 local LOCAL_RADIUS = 40
+local RAID_RADIUS = 128
+local CONFIRM_AFTER = 216000 -- one hour; powered radar can refresh disconnected records
+local MAINTAIN_PER_BEAT = 4
+local VERIFY_PER_TARGET = 4
+local ROUTE_COOLDOWN = 3600 -- retry preference only; a sole real target is never suppressed
+local MAX_FAILED_ROUTES = 16
 
 ---------------------------------------------------------------------------------------------------
 -- Danger.
@@ -69,7 +75,7 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Knowledge.
 ---------------------------------------------------------------------------------------------------
-local function remember(c, x, y, soft, def, power)
+local function remember(c, x, y, soft, def, power, partial)
   local intel = c.intel
   local k = U.key(x, y)
   local r = intel.map[k]
@@ -78,8 +84,14 @@ local function remember(c, x, y, soft, def, power)
     intel.list[#intel.list + 1] = k
     r = {x = x, y = y, i = #intel.list}
     intel.map[k] = r
+  elseif partial and not r.partial then
+    -- Keep a survey (or an old snapshot of unknown origin) and its original expiry.
+    -- The latest bounded sighting can add evidence, but cannot survey the unseen tiles.
+    r.sighting = {soft = soft, def = def, power = power, tick = game.tick}
+    return
   end
   r.soft, r.def, r.power, r.tick = soft, def, power, game.tick
+  r.partial, r.sighting = partial, nil
 end
 
 local function forget(c, k)
@@ -101,12 +113,74 @@ function I.count(c)
   return #c.intel.list
 end
 
+-- The area filter can include a building whose collision box overlaps a chunk border.
+-- Count or confirm it only in the chunk containing its position.
+local function check_chunk(surface, x, y, presence_only)
+  local soft, def, power = 0, 0, 0
+  local filter = {area = U.area(x, y), force = forces.player_names(), type = I.TARGETS}
+  if presence_only then
+    -- One actual centre confirms the target. A hit box over the border
+    -- proves neither presence nor absence, so only that case needs more.
+    filter.limit = 1
+    local first = surface.find_entities_filtered(filter)[1]
+    if not first then return false end
+    local ex, ey = U.chunk_of(first.position)
+    if ex == x and ey == y then return true end
+    filter.limit = nil
+  end
+  for _, e in ipairs(surface.find_entities_filtered(filter)) do
+    local ex, ey = U.chunk_of(e.position)
+    if ex == x and ey == y then
+      if presence_only then return true end
+      if IS_DEFENSE[e.type] then def = def + 1 else soft = soft + 1 end
+      if IS_POWER[e.type] then power = power + 1 end
+      if soft >= 60 and def >= 30 and power >= 30 then return 60, 30, 30 end
+    end
+  end
+  if presence_only then return false end
+  return math.min(60, soft), math.min(30, def), math.min(30, power)
+end
+
+function I.maintain(c, surface, powered)
+  local intel = c.intel
+  local i = intel.maintain_at or 1
+  for _ = 1, math.min(MAINTAIN_PER_BEAT, #intel.list) do
+    if i > #intel.list then i = 1 end
+    local k = intel.list[i]
+    if not k then break end
+    local r = intel.map[k]
+    if game.tick - (r.tick or 0) >= CONFIRM_AFTER then
+      local soft, def, power = 0, 0, 0
+      if powered then soft, def, power = check_chunk(surface, r.x, r.y) end
+      if soft + def > 0 then
+        remember(c, r.x, r.y, soft, def, power)
+        i = i + 1
+      elseif not powered and r.sighting and game.tick - r.sighting.tick < CONFIRM_AFTER then
+        -- The old survey expired, not the more recent sighting. Do not renew either clock.
+        local s = r.sighting
+        r.soft, r.def, r.power, r.tick = s.soft, s.def, s.power, s.tick
+        r.partial, r.sighting = true, nil
+        i = i + 1
+      else
+        forget(c, k) -- next iteration checks the entry swapped into i
+      end
+    else
+      i = i + 1
+    end
+  end
+  intel.maintain_at = i
+end
+
 --- One radar look: the next chunk of the flood fill from the base centre. Chunks with player
 --- buildings spread the fill to their neighbours; empty chunks spread it only within `radius`
 --- chunks of the centre (the spawn area may be empty, the base around it is not).
 function I.scan(c, surface, radius)
   local intel = c.intel
   if not c.base then return end
+  -- A radius change invalidates only the unfinished flood fill. Existing
+  -- observations and their expiry clocks remain independent of it.
+  if intel.radius ~= nil and intel.radius ~= radius then intel.head, intel.tail = 1, 0 end
+  intel.radius = radius
   if intel.head > (intel.tail or 0) then
     -- a new pass: start again from the centre (records are refreshed, not dropped)
     local bx, by = U.chunk_of(c.base)
@@ -116,12 +190,8 @@ function I.scan(c, surface, radius)
   intel.queue[intel.head] = nil
   intel.head = intel.head + 1
   local x, y = U.unkey(k)
-  local area = U.area(x, y)
-  local pf = forces.player_names()
-  local soft = surface.count_entities_filtered({area = area, force = pf, type = I.SOFT, limit = 60})
-  local def = surface.count_entities_filtered({area = area, force = pf, type = I.DEFENSE, limit = 30})
+  local soft, def, power = check_chunk(surface, x, y)
   if soft + def > 0 then
-    local power = surface.count_entities_filtered({area = area, force = pf, type = I.POWER, limit = 30})
     remember(c, x, y, soft, def, power)
   else
     forget(c, k)
@@ -142,8 +212,35 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Targets.
 ---------------------------------------------------------------------------------------------------
+local function chunk_key(p)
+  return U.key(U.chunk_of(p))
+end
+
+function I.failed_route(c, target)
+  local failed = c.failed_routes or {}
+  c.failed_routes = failed
+  local k = chunk_key(target)
+  failed[k] = game.tick + ROUTE_COOLDOWN
+  local n, oldest = 0, nil
+  for key, until_tick in pairs(failed) do
+    if until_tick <= game.tick then
+      failed[key] = nil
+    else
+      n = n + 1
+      if key ~= k and (not oldest or until_tick < failed[oldest]
+        or (until_tick == failed[oldest] and key < oldest)) then oldest = key end
+    end
+  end
+  if n > MAX_FAILED_ROUTES then failed[oldest] = nil end
+end
+
+local function delayed(c, key)
+  return c and c.failed_routes and (c.failed_routes[key] or 0) > game.tick or false
+end
+
 local function far_from(r, exclude)
-  for _, p in pairs(exclude or {}) do
+  if not exclude then return true end
+  for _, p in ipairs(exclude) do
     local dx, dy = r.x * 32 + 16 - p.x, r.y * 32 + 16 - p.y
     if dx * dx + dy * dy < 128 * 128 then return false end
   end
@@ -152,52 +249,97 @@ end
 
 --- Position to attack (a known chunk) for a squad starting at `from`; the base centre if nothing is
 --- known. `exclude`: positions the chosen target must keep away from (pincers).
-function I.choose_target(c, level, from, exclude)
+function I.choose_target(c, level, from, exclude, surface, nearby_fallback)
   local list = c.intel.list
-  local best, best_score
+  local candidates, picks = {}, {}
   local n = #list
-  local tries = math.min(n, SAMPLE)
-  for _ = 1, tries do
-    local k = list[U.random_int(c, n)]
+  for i = 1, math.min(n, SAMPLE) do
+    -- Sample without replacement, storing only the at most SAMPLE swapped positions.
+    local last = n - i + 1
+    local j = U.random_int(c, last)
+    local k = list[picks[j] or j]
+    picks[j] = picks[last] or last
     local r = c.intel.map[k]
     if r and far_from(r, exclude) then
       local p = {x = r.x * 32 + 16, y = r.y * 32 + 16}
       local score = -U.dist(from, p) / 64
-      if level >= 2 then score = score + 2 * math.min(r.soft, 30) / 10 - 6 * r.def end
-      if level >= 3 then score = score - 5 * I.danger(c, k) end
-      if level >= 6 then score = score + 4 * math.min(r.power, 10) / 5 end
-      if not best_score or score > best_score then best, best_score = p, score end
+      if level >= 2 then
+        local soft, defense, power = r.soft, r.def, r.power
+        local s = r.sighting
+        if s then -- lower bounds from two observations, not additive building counts
+          soft, defense, power = math.max(soft, s.soft), math.max(defense, s.def), math.max(power, s.power)
+        end
+        score = score + 2 * math.min(soft, 30) / 10 - 6 * defense
+        if level >= 3 then score = score - 5 * I.danger(c, k) end
+        if level >= 6 then score = score + 4 * math.min(power, 10) / 5 end
+      end
+      candidates[#candidates + 1] = {k = k, p = p, score = score, order = #candidates + 1, delayed = delayed(c, k)}
     end
   end
-  return best or (c.base and {x = c.base.x, y = c.base.y})
+  table.sort(candidates, function(a, b)
+    if a.score == b.score then return a.order < b.order end
+    return a.score > b.score
+  end)
+  -- Confirm the usual best choice first. A cooldown may replace a real target only with
+  -- another verified one, never with the spawn point because four alternative records went stale.
+  local fallback, left = nearby_fallback, VERIFY_PER_TARGET
+  for _, candidate in ipairs(candidates) do
+    if not (fallback and candidate.delayed) then
+      local r = c.intel.map[candidate.k]
+      if check_chunk(surface, r.x, r.y, true) then
+        if not candidate.delayed then return candidate.p end
+        fallback = candidate.p
+      else
+        forget(c, candidate.k)
+      end
+      left = left - 1
+      if left == 0 then break end
+    end
+  end
+  return fallback or (c.base and {x = c.base.x, y = c.base.y})
 end
 
---- Target near a squad: the entity position to attack, or nil. Records the chunk as known.
-function I.local_target(c, surface, position, level)
-  local found = surface.find_entities_filtered({position = position, radius = LOCAL_RADIUS,
+local function nearby_target(surface, position, level, radius, c, record)
+  local found = surface.find_entities_filtered({position = position, radius = radius,
     force = forces.player_names(), type = I.TARGETS, limit = 40})
   if #found == 0 then return nil end
-  local best, best_score
-  local soft, def, power = 0, 0, 0
-  for _, e in pairs(found) do
-    local t = e.type
-    local d = U.dist(position, e.position)
-    local score = -d
-    if IS_DEFENSE[t] then
-      def = def + 1
-      if level >= 2 then score = score - 40 end
-    else
-      soft = soft + 1
+  local best, best_score, best_delayed
+  local seen, records = record and {}, record and {}
+  for _, e in ipairs(found) do
+    local t, pos = e.type, e.position
+    local score = -U.dist(position, pos)
+    if level >= 2 and IS_DEFENSE[t] then score = score - 40 end
+    if level >= 6 and IS_POWER[t] then score = score + 30 end
+    local defer = c and c.failed_routes and delayed(c, chunk_key(pos)) or false
+    if not best or (best_delayed and not defer) or (defer == best_delayed and score > best_score) then
+      best, best_score, best_delayed = pos, score, defer
     end
-    if IS_POWER[t] then
-      power = power + 1
-      if level >= 6 then score = score + 30 end
+    if seen then
+      local x, y = U.chunk_of(pos)
+      local k = U.key(x, y)
+      if not seen[k] then
+        seen[k] = {x = x, y = y, soft = 0, def = 0, power = 0}
+        records[#records + 1] = seen[k]
+      end
+      local r = seen[k]
+      if IS_DEFENSE[t] then r.def = r.def + 1 else r.soft = r.soft + 1 end
+      if IS_POWER[t] then r.power = r.power + 1 end
     end
-    if not best_score or score > best_score then best, best_score = e.position, score end
   end
-  local x, y = U.chunk_of(position)
-  remember(c, x, y, soft, def, power)
-  return best
+  if records then
+    for _, r in ipairs(records) do remember(c, r.x, r.y, r.soft, r.def, r.power, true) end
+  end
+  return best, best_delayed
+end
+
+--- Targets near the city need not be connected to the radar's scan from the player spawn.
+function I.raid_target(surface, origin, level, c)
+  return nearby_target(surface, origin, level, RAID_RADIUS, c)
+end
+
+--- Target near a marching squad: the entity position to attack, or nil. Records the chunk as known.
+function I.local_target(c, surface, position, level)
+  return nearby_target(surface, position, level, LOCAL_RADIUS, c, true)
 end
 
 --- Waypoints from `from` to `to` (segments of about SEGMENT tiles). From level 3 the route bends

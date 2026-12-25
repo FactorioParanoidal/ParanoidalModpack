@@ -1,7 +1,7 @@
--- Logistic memory units: the technology takes every science pack of its prerequisites (modsets change the packs
--- of memory-unit and logistic-system), so it never costs less than what it builds on.
-local technology = data.raw.technology["logistic-memory-unit"]
-if technology and technology.unit and technology.unit.ingredients then
+-- Inherit science packs from the actual prerequisite prototypes, including modset changes.
+local function complete_packs(name)
+	local technology = data.raw.technology[name]
+	if not (technology and technology.unit and technology.unit.ingredients) then return end
 	local ingredients = technology.unit.ingredients
 	local present = {}
 	for _, ingredient in pairs(ingredients) do
@@ -19,3 +19,7 @@ if technology and technology.unit and technology.unit.ingredients then
 		end
 	end
 end
+complete_packs("logistic-memory-unit")
+complete_packs("pds-memory-archive")
+complete_packs("pds-memory-archive-auto")
+complete_packs("pds-memory-archive-speed-1")

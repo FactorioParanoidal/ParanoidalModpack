@@ -35,7 +35,7 @@ local function get_sniper_turret_extension_base(parameters)
 	parameters = parameters or {}
 
 	local rotated_animation = {
-		filename = "__reskins-bobs__/graphics/entity/warfare/sniper-turret/sniper-turret-raising.png",
+		filename = "__reskins-bobs__/graphics/entity/warfare/sniper-turret/sniper-turret-raising-baked.png",
 		priority = "medium",
 		width = 238,
 		height = 178,
@@ -56,7 +56,8 @@ local function get_sniper_turret_extension_runtime_mask(parameters)
 	parameters = parameters or {}
 
 	local rotated_animation = {
-		filename = "__reskins-bobs__/graphics/entity/warfare/sniper-turret/sniper-turret-raising-tint.png",
+		filename = "__reskins-bobs__/graphics/entity/warfare/sniper-turret/sniper-turret-raising-tint-baked.png",
+		blend_mode = "additive",
 		priority = "medium",
 		width = 238,
 		height = 178,
@@ -80,6 +81,7 @@ local function get_sniper_turret_extension_mask(parameters)
 
 	local rotated_animation = {
 		filename = "__reskins-bobs__/graphics/entity/warfare/sniper-turret/sniper-turret-raising-mask.png",
+		blend_mode = "additive",
 		priority = "medium",
 		width = 238,
 		height = 178,
@@ -89,28 +91,6 @@ local function get_sniper_turret_extension_mask(parameters)
 		run_mode = parameters.run_mode or "forward",
 		shift = util.by_pixel(0, -30.5),
 		tint = parameters.tint,
-		scale = 0.5,
-	}
-
-	return rotated_animation
-end
-
----@param parameters? TurretAnimationParameters
----@return data.RotatedAnimation
-local function get_sniper_turret_extension_highlights(parameters)
-	parameters = parameters or {}
-
-	local rotated_animation = {
-		filename = "__reskins-bobs__/graphics/entity/warfare/sniper-turret/sniper-turret-raising-highlights.png",
-		priority = "medium",
-		width = 238,
-		height = 178,
-		direction_count = 4,
-		frame_count = parameters.frame_count or 5,
-		line_length = parameters.line_length or 0,
-		run_mode = parameters.run_mode or "forward",
-		shift = util.by_pixel(0, -30.5),
-		blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 		scale = 0.5,
 	}
 
@@ -141,7 +121,7 @@ end
 ---@return data.RotatedAnimation
 local function get_sniper_turret_shooting_base()
 	local rotated_animation = {
-		filename = "__reskins-bobs__/graphics/entity/warfare/sniper-turret/sniper-turret-shooting.png",
+		filename = "__reskins-bobs__/graphics/entity/warfare/sniper-turret/sniper-turret-shooting-baked.png",
 		line_length = 8,
 		width = 238,
 		height = 178,
@@ -156,7 +136,8 @@ end
 ---@return data.RotatedAnimation
 local function get_sniper_turret_shooting_runtime_mask()
 	local rotated_animation = {
-		filename = "__reskins-bobs__/graphics/entity/warfare/sniper-turret/sniper-turret-shooting-tint.png",
+		filename = "__reskins-bobs__/graphics/entity/warfare/sniper-turret/sniper-turret-shooting-tint-baked.png",
+		blend_mode = "additive",
 		flags = { "mask" },
 		line_length = 8,
 		width = 238,
@@ -177,26 +158,11 @@ local function get_sniper_turret_shooting_mask(parameters)
 
 	local rotated_animation = {
 		filename = "__reskins-bobs__/graphics/entity/warfare/sniper-turret/sniper-turret-shooting-mask.png",
+		blend_mode = "additive",
 		line_length = 8,
 		width = 238,
 		height = 178,
 		tint = parameters.tint,
-		direction_count = 64,
-		shift = util.by_pixel(0, -30.5),
-		scale = 0.5,
-	}
-
-	return rotated_animation
-end
-
----@return data.RotatedAnimation
-local function get_sniper_turret_shooting_highlights()
-	local rotated_animation = {
-		filename = "__reskins-bobs__/graphics/entity/warfare/sniper-turret/sniper-turret-shooting-highlights.png",
-		line_length = 8,
-		width = 238,
-		height = 178,
-		blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 		direction_count = 64,
 		shift = util.by_pixel(0, -30.5),
 		scale = 0.5,
@@ -250,7 +216,6 @@ for name, map in pairs(tier_map) do
 			get_sniper_turret_extension_base({ frame_count = 1, line_length = 1 }),
 			get_sniper_turret_extension_runtime_mask({ frame_count = 1, line_length = 1 }),
 			get_sniper_turret_extension_mask({ tint = inputs.tint, frame_count = 1, line_length = 1 }),
-			get_sniper_turret_extension_highlights({ frame_count = 1, line_length = 1 }),
 			get_sniper_turret_extension_shadow({ frame_count = 1, line_length = 1 }),
 		},
 	}
@@ -259,7 +224,6 @@ for name, map in pairs(tier_map) do
 			get_sniper_turret_extension_base(),
 			get_sniper_turret_extension_runtime_mask(),
 			get_sniper_turret_extension_mask({ tint = inputs.tint }),
-			get_sniper_turret_extension_highlights(),
 			get_sniper_turret_extension_shadow(),
 		},
 	}
@@ -268,7 +232,6 @@ for name, map in pairs(tier_map) do
 			get_sniper_turret_shooting_base(),
 			get_sniper_turret_shooting_runtime_mask(),
 			get_sniper_turret_shooting_mask({ tint = inputs.tint }),
-			get_sniper_turret_shooting_highlights(),
 			get_sniper_turret_shooting_shadow(),
 		},
 	}
@@ -277,7 +240,6 @@ for name, map in pairs(tier_map) do
 			get_sniper_turret_shooting_base(),
 			get_sniper_turret_shooting_runtime_mask(),
 			get_sniper_turret_shooting_mask({ tint = inputs.tint }),
-			get_sniper_turret_shooting_highlights(),
 			get_sniper_turret_shooting_shadow(),
 		},
 	}
@@ -286,7 +248,6 @@ for name, map in pairs(tier_map) do
 			get_sniper_turret_extension_base({ run_mode = "backward" }),
 			get_sniper_turret_extension_runtime_mask({ run_mode = "backward" }),
 			get_sniper_turret_extension_mask({ tint = inputs.tint, run_mode = "backward" }),
-			get_sniper_turret_extension_highlights({ run_mode = "backward" }),
 			get_sniper_turret_extension_shadow({ run_mode = "backward" }),
 		},
 	}

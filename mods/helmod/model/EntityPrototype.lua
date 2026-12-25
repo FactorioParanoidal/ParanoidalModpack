@@ -330,19 +330,17 @@ function EntityPrototype:getDistributionEffectivityBonusPerQualityLevel()
   if self.lua_prototype ~= nil then
     return self.lua_prototype.distribution_effectivity_bonus_per_quality_level or 0
   end
+  return 0
 end
 
 -------------------------------------------------------------------------------
 ---Return profile effectivity
----@return number --default 0
+---@return number --default 1
 function EntityPrototype:getProfileEffectivity(profile_count)
-  if self.lua_prototype ~= nil or profile_count == 0 then
-    if profile_count > #self.lua_prototype.profile then
-      return self.lua_prototype.profile[#self.lua_prototype.profile] or 1
-    end
-    return self.lua_prototype.profile[profile_count] or 1
-  end
-  return 1
+  if not self.lua_prototype or not profile_count or profile_count <= 0 then return 1 end
+  local profile = self.lua_prototype.profile
+  if not profile or #profile == 0 then return 1 end
+  return profile[math.min(profile_count, #profile)] or 1
 end
 
 -------------------------------------------------------------------------------
@@ -541,6 +539,7 @@ function EntityPrototype:getFluidConsumption()
       ---This is capped at max fluid usage
       ---Power output may be less than max if input fluid fuel value is very low
       local effectivity = self:getEffectivity()
+      if not fuel_value or fuel_value <= 0 or effectivity <= 0 then return 0 end
       local consumption = max_energy_production / fuel_value / effectivity
       return math.min(max_fluid_usage, consumption)
 
@@ -558,6 +557,7 @@ function EntityPrototype:getFluidConsumption()
       local fuel_value = fluid_fuel:getFuelValue()
 
       if fluid_burns then
+        if not fuel_value or fuel_value <= 0 then return 0 end
         ---si l'energy a du fluid usage en burns ca devient une limit
         ---if the energy source burns fluid and has fluid usage it becomes a limit
         if energy_fluid_usage > 0 then
@@ -571,19 +571,8 @@ function EntityPrototype:getFluidConsumption()
         if energy_fluid_usage > 0 then
           return energy_fluid_usage
         else
-          local heat_capacity = fluid_fuel:getHeatCapacity()
-          local minimum_temperature = fluid_fuel:getMinimumTemperature()
-          
-          local maximum_temperature = energy_prototype:getMaximumTemperature()
-          if maximum_temperature > 0 then
-            maximum_temperature = math.min(maximum_temperature, fluid_fuel.temperature)
-          else
-            maximum_temperature = fluid_fuel.temperature
-          end
-
-          local power_extract = self:getPowerExtract(minimum_temperature, maximum_temperature, heat_capacity)
-
-          return energy_consumption / power_extract
+          local power_extract = self:getTemperatureEnergy(fluid_fuel, energy_prototype:getMaximumTemperature())
+          return power_extract > 0 and energy_consumption / power_extract or 0
         end
       end
       

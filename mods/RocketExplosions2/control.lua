@@ -30,6 +30,7 @@
 
 local REVISION = "rocket-failure-revision"
 local RSC = "RocketSiloCon"
+local replace_failed_silo = require("failure-site")
 local PROTECT_TICKS = 240
 local FIRE_CHECK_TICKS = 120
 local FIRE_RADIUS = 16
@@ -99,9 +100,18 @@ local function site_data(surface, position, create)
 	return data
 end
 
-local function in_sandbox(entity)
-	return string.find(entity.surface.name, "^bpsb%-lab%-") ~= nil
-		or string.find(entity.force.name, "^bpsb%-sb%-") ~= nil
+local function in_sandbox(entity, cache)
+	if string.find(entity.force.name, "^bpsb%-sb%-") then return true end
+	local surface = entity.surface
+	if string.find(surface.name, "^bpsb%-lab%-") then return true end
+	-- A renamed, non-isolated lab can have neither prefix. Resolve it through
+	-- the lab owner; cache only within a single synchronous label refresh.
+	local index = surface.index
+	if cache and cache[index] ~= nil then return cache[index] end
+	local api = remote.interfaces["blueprint-sandboxes"]
+	local lab = api and api.is_lab_surface and remote.call("blueprint-sandboxes", "is_lab_surface", index) or false
+	if cache then cache[index] = lab end
+	return lab
 end
 
 -- Steps above normal along the "next" chain of qualities; defects and unknown qualities count 0.
@@ -172,7 +182,9 @@ local function reliability(silo)
 	local multiplier = (1 + setting("re-silo-bonus") / 100) ^ launches
 	local step = quality_step(silo.quality)
 	local quality_bonus = step * setting("re-quality-bonus") / 100
-	local success = math.min(1, (1 - base_failure) * multiplier + quality_bonus)
+	-- A forced streak can overflow the site factor while base success is zero.
+	local scaled = base_failure < 1 and (1 - base_failure) * multiplier or 0
+	local success = math.min(1, scaled + quality_bonus)
 	return {
 		level = level,
 		successes = successes,
@@ -203,15 +215,41 @@ local function label_color(success)
 	return {r = 1, g = 0.3, b = 0.3}
 end
 
-local function update_label(record)
+-- Announce the first observed threshold crossing at this site. Preserve the old
+-- launch-order random draw at its original place, even if a refresh announced first.
+local function notify_perfect(silo, value, ordered)
+	if value < 1 then return end
+	local site = site_data(silo.surface, silo.position, true)
+	if site.perfect then return end
+	local phrase
+	if ordered then
+		site.perfect = true
+		phrase = quip("perfect")
+		if site.threshold_announced then return end
+	else
+		if site.threshold_announced then return end
+		phrase = {"re2-quip.perfect-" .. (1 + silo.unit_number % QUIPS.perfect)}
+	end
+	site.threshold_announced = true
+	silo.force.print({"", {"re2-message.perfect", gps(silo.surface, silo.position), site.launches}, " ", phrase},
+		{color = {r = 0.5, g = 1, b = 0.5}})
+end
+
+local function update_label(record, changed, labs)
 	local silo = record.entity
 	if not (silo and silo.valid) then
 		return false
 	end
-	if in_sandbox(silo) then
+	if in_sandbox(silo, labs) then
+		if record.label and record.label.valid then record.label.destroy() end
+		record.label, record.label_force, record.below_perfect = nil, nil, nil
 		return true
 	end
 	local value = reliability(silo).success
+	if value >= 1 and (record.below_perfect or (changed and record.below_perfect == nil)) then
+		notify_perfect(silo, value, false)
+	end
+	record.below_perfect = value < 1
 	local text = {"re2-label.reliability", percent(value)}
 	local color = label_color(value)
 	local alt = setting("re-label-alt-mode")
@@ -220,6 +258,7 @@ local function update_label(record)
 		label.text = text
 		label.color = color
 		label.only_in_alt_mode = alt
+		if record.label_force ~= silo.force.index then label.forces = {silo.force} end
 	else
 		record.label = rendering.draw_text({
 			text = text,
@@ -233,6 +272,7 @@ local function update_label(record)
 			only_in_alt_mode = alt,
 		})
 	end
+	record.label_force = silo.force.index
 	return true
 end
 
@@ -242,6 +282,12 @@ local function forget(unit_number)
 		record.label.destroy()
 	end
 	storage.silos[unit_number] = nil
+end
+
+local function watch_silo(record)
+	if not record.registration then
+		record.registration = script.register_on_object_destroyed(record.entity)
+	end
 end
 
 local function track(silo)
@@ -257,19 +303,21 @@ local function track(silo)
 		record = {entity = silo}
 		storage.silos[silo.unit_number] = record
 	end
+	watch_silo(record)
 	update_label(record)
 end
 
 -- force: only the silos of this force (all when nil).
 local function update_labels(force)
+	local labs = {}
 	for unit_number, record in pairs(storage.silos) do
 		local silo = record.entity
 		if not (silo and silo.valid) then
-			storage.silos[unit_number] = nil
+			forget(unit_number)
 		elseif exempt(silo) then
 			forget(unit_number)
 		elseif not force or silo.force == force then
-			update_label(record)
+			update_label(record, force ~= nil, labs)
 		end
 	end
 end
@@ -347,9 +395,11 @@ end
 -- Scheduler
 
 local on_tick
+local running_jobs
+local bind_saved_labels = false
 
 local function register_tick()
-	if storage.pending and #storage.pending > 0 then
+	if bind_saved_labels or (storage.pending and #storage.pending > 0) then
 		script.on_event(defines.events.on_tick, on_tick)
 	else
 		script.on_event(defines.events.on_tick, nil)
@@ -357,6 +407,10 @@ local function register_tick()
 end
 
 local function schedule(job)
+	-- A legacy nonempty queue with no minimum is scanned on its first tick.
+	if #storage.pending == 0 or (storage.next_job_tick and job.tick < storage.next_job_tick) then
+		storage.next_job_tick = job.tick
+	end
 	table.insert(storage.pending, job)
 	register_tick()
 end
@@ -381,16 +435,43 @@ end
 
 local function protect(entity, fraction, tick)
 	entity.health = entity.max_health * fraction
+	local unit = entity.unit_number
+	storage.silo_protections = storage.silo_protections or {}
+	local protections = storage.silo_protections
+	local record = protections[unit]
+	if not record then
+		record = {entity = entity, unit = unit, restore = entity.destructible, count = 0}
+		protections[unit] = record
+	end
+	record.count = record.count + 1
 	entity.destructible = false
-	schedule({tick = tick + PROTECT_TICKS, action = "unprotect", entity = entity, until_tick = tick + PROTECT_MAX_TICKS})
+	schedule({tick = tick + PROTECT_TICKS, action = "unprotect", protection = record, until_tick = tick + PROTECT_MAX_TICKS})
+end
+
+-- All deadlines, including ones already removed into the tick's due list,
+-- follow the same record. Only a producer that retired the exact stage calls this.
+local function transfer_stage_protection(previous_unit, successor)
+	local protections = storage.silo_protections
+	local record = protections and protections[previous_unit]
+	if not record or record.entity.valid or not (successor and successor.valid) then return false end
+	local unit = successor.unit_number
+	if not unit or protections[unit] then return false end
+	protections[previous_unit] = nil
+	record.restore = record.restore and successor.destructible
+	record.entity, record.unit = successor, unit
+	protections[unit] = record
+	successor.destructible = false
+	return true, not record.restore
 end
 
 local function alert(force, entity, kind, tick)
+	local recipients = {}
 	for _, player in pairs(force.players) do
+		recipients[#recipients + 1] = player
 		player.add_custom_alert(entity, {type = "item", name = "rocket-silo"}, {"re2-alert." .. kind}, true)
 	end
 	force.play_sound({path = "utility/alert_destroyed"})
-	schedule({tick = tick + ALERT_TICKS, action = "clear_alert", entity = entity, force = force})
+	schedule({tick = tick + ALERT_TICKS, action = "clear_alert", entity = entity, recipients = recipients, kind = kind})
 end
 
 -- The rocket and its cargo pod of a failed launch never leave: no on_rocket_launched, no ascending pod.
@@ -400,84 +481,59 @@ local function destroy_rocket(rocket)
 		if pod and pod.valid then
 			pod.destroy()
 		end
-		rocket.destroy()
+		if rocket.valid then rocket.destroy() end
 	end
 end
 
--- Spills the module stacks around the position, marked for deconstruction by the force; returns the count.
-local function spill_modules(surface, position, force, modules)
-	local count = 0
-	for _, stack in pairs(modules) do
-		surface.spill_item_stack({
-			position = position,
-			stack = {name = stack.name, count = stack.count, quality = stack.quality},
-			enable_looted = true,
-			force = force,
-			allow_belts = false,
-		})
-		count = count + stack.count
+local function has_legacy_protection(entity)
+	local function contains(jobs)
+		for _, job in pairs(jobs or {}) do
+			if job.action == "unprotect" and not job.protection and job.entity == entity then return true end
+		end
 	end
-	return count
+	return contains(storage.pending) or contains(running_jobs)
 end
 
 -- Replaces the silo by a stage 4 construction site (or, without Rocket-Silo-Construction, a new silo).
 -- The modules of the silo are thrown out on the ground around the site (put back into a new silo).
--- Returns the new entity, whether it is a construction site, and the number of modules thrown out.
-local function throw_back(silo)
-	local surface, position, force = silo.surface, silo.position, silo.force
-	local name, quality, last_user = silo.name, silo.quality.name, silo.last_user
-	if string.sub(quality, 1, 10) == "ic-defect-" then
-		quality = "normal"
-	end
-	local module_inventory = silo.get_module_inventory()
-	local modules = module_inventory and module_inventory.get_contents() or {}
-	silo.destroy({raise_destroy = true})
-	local site
-	if remote.interfaces[RSC] and remote.interfaces[RSC].create_site then
-		site = remote.call(RSC, "create_site", {
-			surface = surface, position = position, force = force, stage = 4,
-			quality = quality, final_building = name, last_user = last_user,
-		})
-	end
-	if site and site.valid then
-		return site, true, spill_modules(surface, position, force, modules)
-	end
-	site = surface.create_entity({name = name, position = position, force = force, quality = quality, raise_built = true})
-	if site and site.valid then
-		if last_user then
-			site.last_user = last_user
-		end
-		local inventory = site.get_module_inventory()
-		local left = {}
-		for _, stack in pairs(modules) do
-			local inserted = inventory and inventory.insert({name = stack.name, count = stack.count, quality = stack.quality}) or 0
-			if inserted < stack.count then
-				left[#left + 1] = {name = stack.name, count = stack.count - inserted, quality = stack.quality}
-			end
-		end
-		modules = left
-	end
-	return site, false, spill_modules(surface, position, force, modules)
+-- Returns the surviving entity, whether it is a construction site, and dropped/retained module counts.
+local function throw_back(silo, job)
+	local owned = storage.silo_protections and storage.silo_protections[silo.unit_number]
+	local keep = not silo.destructible and not owned and not has_legacy_protection(silo)
+	return replace_failed_silo(silo, RSC, keep, transfer_stage_protection, job)
+end
+
+-- A failure belongs to the launch site, not to the next owner or to a
+-- different surface reached by teleporting the silo during the one-tick delay.
+local function at_launch_site(entity, surface, position, force)
+	if not (entity and entity.valid) then return false end
+	if not position then return true end -- pending order from an older save
+	if not (surface.valid and force.valid) or entity.surface ~= surface or entity.force ~= force then return false end
+	local p = entity.position
+	return p.x == position.x and p.y == position.y
 end
 
 local function carry_out_failure(job, tick)
 	local silo = job.silo
-	if not (silo and silo.valid) then
-		return
-	end
+	destroy_rocket(job.rocket)
+	if not at_launch_site(silo, job.surface, job.position, job.force) or in_sandbox(silo) or exempt(silo) then return end
 	local surface, position, force = silo.surface, silo.position, silo.force
 	local fraction = HEALTH_MIN + math.random() * (HEALTH_MAX - HEALTH_MIN)
 	local kind = job.kind
-	local target, rolled_back, dropped
-	destroy_rocket(job.rocket)
+	local target, rolled_back, dropped, retained
 	if kind == "accident" then
 		target = silo
 		protect(silo, fraction, tick)
 		surface.create_entity({name = "big-explosion", position = position})
 		throw_debris(surface, position, 5 + math.random(4), 8, 24)
 	else
-		target, rolled_back, dropped = throw_back(silo)
-		if target and target.valid then
+		-- The replacement can raise events while this job is in the due list.
+		job.force = force
+		target, rolled_back, dropped, retained = throw_back(silo, job)
+		force = job.force
+		if not (surface.valid and force.valid) then return end
+		if not at_launch_site(target, surface, position, force) then target = nil end
+		if target then
 			protect(target, fraction, tick)
 		end
 		if kind == "nuclear" then
@@ -495,15 +551,23 @@ local function carry_out_failure(job, tick)
 	end
 	local where = gps(surface, position)
 	local message = {"", {"re2-message.failure-" .. kind, where, percent(job.chance), job.number}, " ", quip(kind)}
-	if rolled_back then
-		message = {"", message, "\n", {"re2-message.rollback", string.format("%.0f%%", fraction * 100)}, " ", quip("rollback")}
+	if target and target.valid then
+		local health = string.format("%.0f%%", target.health / target.max_health * 100)
+		if rolled_back then
+			message = {"", message, "\n", {"re2-message.rollback", health}, " ", quip("rollback")}
+		elseif kind ~= "accident" then
+			message = {"", message, "\n", {"re2-message.rebuilt", health}}
+		else
+			message = {"", message, "\n", {"re2-message.accident-health", health}}
+		end
 	elseif kind ~= "accident" then
-		message = {"", message, "\n", {"re2-message.rebuilt", string.format("%.0f%%", fraction * 100)}}
-	else
-		message = {"", message, "\n", {"re2-message.accident-health", string.format("%.0f%%", fraction * 100)}}
+		message = {"", message, "\n", {"re2-message.rebuild-failed"}}
 	end
 	if dropped and dropped > 0 then
 		message = {"", message, " ", {"re2-message.modules-dropped", dropped}}
+	end
+	if retained and retained > 0 then
+		message = {"", message, " ", {"re2-message.modules-retained", retained}}
 	end
 	force.print(message, {color = {r = 1, g = 0.45, b = 0.35}})
 	refresh(force)
@@ -513,41 +577,82 @@ local function run(job, tick)
 	if job.action == "fail" then
 		carry_out_failure(job, tick)
 	elseif job.action == "unprotect" then
-		local entity = job.entity
-		if entity and entity.valid then
-			local fires = entity.surface.count_entities_filtered({type = "fire", position = entity.position, radius = FIRE_RADIUS})
-			if fires > 0 and tick < (job.until_tick or 0) then
-				job.tick = tick + FIRE_CHECK_TICKS
-				schedule(job)
-			else
-				entity.destructible = true
+		local record = job.protection
+		local entity = record and record.entity or job.entity
+		local valid = entity and entity.valid
+		if valid and tick < (job.until_tick or 0) and entity.surface.count_entities_filtered({type = "fire", position = entity.position, radius = FIRE_RADIUS, limit = 1}) > 0 then
+			job.tick = math.min(tick + FIRE_CHECK_TICKS, job.until_tick)
+			schedule(job)
+			return
+		end
+		if record then
+			record.count = record.count - 1
+			if record.count == 0 then
+				storage.silo_protections[record.unit] = nil
+				if valid and (record.restore or record.legacy_release == entity) then entity.destructible = true end
+			end
+		elseif valid then
+			-- An older deadline can expire under a newer guard which captured
+			-- destructible=false. Defer that release, but only for this entity:
+			-- a successor stage has its own underlying damage flag.
+			local current = storage.silo_protections and storage.silo_protections[entity.unit_number]
+			if not current then entity.destructible = true
+			elseif current.entity == entity then current.legacy_release = entity end
+		end
+	elseif job.action == "refresh_surface" then
+		local surface = job.surface
+		if not (surface and surface.valid) then return end
+		local labs = {}
+		for _, record in pairs(storage.silos) do
+			local silo = record.entity
+			if silo and silo.valid and silo.surface == surface then update_label(record, false, labs) end
+		end
+		for _, player in pairs(game.connected_players) do
+			local opened = player.opened_gui_type == defines.gui_type.entity and player.opened
+			if opened and opened.valid and opened.type == "rocket-silo" and opened.surface == surface then
+				build_panel(player, opened)
 			end
 		end
+	elseif job.action == "refresh_launch_count" then
+		if job.force and job.force.valid then refresh(job.force) end
 	elseif job.action == "clear_alert" then
-		local entity, force = job.entity, job.force
-		if force and force.valid then
-			for _, player in pairs(force.players) do
-				if entity and entity.valid then
-					player.remove_alert({entity = entity, type = defines.alert_type.custom})
-				end
+		local entity = job.entity
+		-- A legacy timeout has no message identity. Do not remove unrelated alerts.
+		if entity and entity.valid and job.kind and job.recipients then
+			local filter = {entity = entity, type = defines.alert_type.custom, icon = {type = "item", name = "rocket-silo"},
+				message = {"re2-alert." .. job.kind}}
+			for _, player in ipairs(job.recipients) do
+				if player.valid then player.remove_alert(filter) end
 			end
 		end
 	end
 end
 
 on_tick = function(event)
-	local due, keep = {}, {}
+	if bind_saved_labels then
+		bind_saved_labels = false
+		for unit, record in pairs(storage.silos) do
+			local silo = record.entity
+			if silo and silo.valid and not exempt(silo) then watch_silo(record) else forget(unit) end
+		end
+		storage.silo_lifecycle_bound = true
+	end
+	if storage.next_job_tick and event.tick < storage.next_job_tick then return end
+	local due, keep, earliest = {}, {}, nil
 	for _, job in ipairs(storage.pending) do
 		if job.tick <= event.tick then
 			due[#due + 1] = job
 		else
 			keep[#keep + 1] = job
+			if not earliest or job.tick < earliest then earliest = job.tick end
 		end
 	end
-	storage.pending = keep
+	storage.pending, storage.next_job_tick = keep, earliest
+	running_jobs = due
 	for _, job in ipairs(due) do
 		run(job, event.tick)
 	end
+	running_jobs = nil
 	register_tick()
 end
 
@@ -577,15 +682,15 @@ local function on_success(silo, r)
 			{color = {r = 0.5, g = 1, b = 0.5}})
 	elseif r.success < 1 then
 		data.won = true
-		force.print({"", {"re2-message.success", where, percent(1 - r.success)}, " ", quip("success")},
-			{color = {r = 0.7, g = 0.9, b = 0.7}})
+		-- Keep the original random draw even when nobody requests routine reports.
+		local message = {"", {"re2-message.success", where, percent(1 - r.success)}, " ", quip("success")}
+		for _, player in pairs(force.connected_players) do
+			if settings.get_player_settings(player)["re-success-messages"].value then
+				player.print(message, {color = {r = 0.7, g = 0.9, b = 0.7}})
+			end
+		end
 	end
-	local after = reliability(silo)
-	if after.success >= 1 and not site.perfect then
-		site.perfect = true
-		force.print({"", {"re2-message.perfect", where, site.launches}, " ", quip("perfect")},
-			{color = {r = 0.5, g = 1, b = 0.5}})
-	end
+	notify_perfect(silo, reliability(silo).success, true)
 end
 
 script.on_event(defines.events.on_rocket_launch_ordered, function(event)
@@ -618,6 +723,9 @@ script.on_event(defines.events.on_rocket_launch_ordered, function(event)
 		action = "fail",
 		kind = kind,
 		silo = silo,
+		surface = silo.surface,
+		position = silo.position,
+		force = force,
 		rocket = event.rocket,
 		chance = 1 - r.success,
 		number = data.failures,
@@ -638,12 +746,36 @@ script.on_event(defines.events.on_robot_built_entity, on_built, silo_filter)
 script.on_event(defines.events.script_raised_built, on_built, silo_filter)
 script.on_event(defines.events.script_raised_revive, on_built, silo_filter)
 script.on_event(defines.events.on_entity_cloned, on_built, silo_filter)
+script.on_event(defines.events.on_space_platform_built_entity, on_built, silo_filter)
+script.on_event(defines.events.script_raised_teleported, function(event)
+	local silo = event.entity
+	if not (silo and silo.valid and silo.type == "rocket-silo") then return end
+	if event.old_surface_index ~= silo.surface.index then forget(silo.unit_number) end
+	track(silo)
+end)
+script.on_event(defines.events.on_surface_renamed, function(event)
+	-- The sandbox owner's rename handler may follow ours in mod order.
+	schedule({tick = event.tick + 1, action = "refresh_surface", surface = game.get_surface(event.surface_index)})
+end)
+script.on_event(defines.events.on_surface_deleted, function(event)
+	local prefix = tostring(event.surface_index) .. ":"
+	for key in pairs(storage.sites) do
+		if string.sub(key, 1, #prefix) == prefix then storage.sites[key] = nil end
+	end
+end)
+
+script.on_event(defines.events.on_object_destroyed, function(event)
+	if event.type ~= defines.target_type.entity then return end
+	local record = storage.silos[event.useful_id]
+	if record and record.registration == event.registration_number then forget(event.useful_id) end
+end)
 
 -- force.rockets_launched grows when the cargo pod has left the surface, after on_rocket_launched.
 script.on_event(defines.events.on_cargo_pod_finished_ascending, function(event)
 	local pod = event.cargo_pod
 	if event.launched_by_rocket and pod and pod.valid then
-		refresh(pod.force)
+		-- The counter is engine-owned; read it after the ascent callback finishes.
+		schedule({tick = event.tick + 1, action = "refresh_launch_count", force = pod.force})
 	end
 end)
 
@@ -657,8 +789,10 @@ script.on_event(defines.events.on_research_finished, on_research)
 script.on_event(defines.events.on_research_reversed, on_research)
 
 script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
+	if event.setting == "re-success-messages" then return end
 	if string.sub(event.setting, 1, 3) == "re-" then
 		update_labels()
+		if event.setting == "re-label-alt-mode" then return end
 		for _, force in pairs(game.forces) do
 			update_panels(force)
 		end
@@ -681,6 +815,21 @@ script.on_event(defines.events.on_gui_closed, function(event)
 	end
 end)
 
+script.on_event(defines.events.on_forces_merging, function(event)
+	-- A real merger transfers pending launches; a direct force change does not.
+	local function transfer(jobs)
+		for _, job in ipairs(jobs or {}) do
+			if job.action == "fail" and job.force == event.source then job.force = event.destination end
+		end
+	end
+	transfer(storage.pending)
+	transfer(running_jobs)
+	-- Inventory custody survives the loss of the source LuaForce. No automatic
+	-- spill, recollection or reassignment via a subsequently reused index.
+	for _, held in ipairs(storage.re2_modules or {}) do
+		if held.force == event.source then held.force = event.destination end
+	end
+end)
 script.on_event(defines.events.on_forces_merged, function(event)
 	storage.forces[event.source_index] = nil
 	refresh(event.destination)
@@ -700,6 +849,7 @@ local function scan()
 		end
 	end
 	update_labels()
+	storage.silo_lifecycle_bound = true
 end
 
 script.on_init(function()
@@ -715,15 +865,23 @@ script.on_configuration_changed(function()
 end)
 
 script.on_load(function()
-	if storage.pending and #storage.pending > 0 then
-		script.on_event(defines.events.on_tick, on_tick)
-	end
+	-- No game-state writes on load. Bind pre-existing label records once on tick.
+	bind_saved_labels = not storage.silo_lifecycle_bound
+	register_tick()
 end)
 
 ---------------------------------------------------------------------------------------------------
 -- Remote interface
 
 remote.add_interface("RocketExplosions2", {
+	transfer_stage_protection = transfer_stage_protection,
+	-- A native clone may have copied the temporary false flag. The mover
+	-- needs the underlying flag even if the last deadline expires in transit.
+	stage_protection_restore = function(entity)
+		if not (entity and entity.valid and storage.silo_protections) then return nil end
+		local record = storage.silo_protections[entity.unit_number]
+		if record and record.entity == entity then return record.restore end
+	end,
 	-- Table of the success chance parts for a rocket silo (see reliability()).
 	get_reliability = function(silo)
 		if silo and silo.valid and silo.type == "rocket-silo" and not exempt(silo) then

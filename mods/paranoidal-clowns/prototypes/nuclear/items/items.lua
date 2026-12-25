@@ -6,9 +6,8 @@ data:extend(
 		icons =
 		{
 			{
-				icon = "__paranoidal-clowns__/graphics/nuclear/icons/thermonuclear-bomb.png",
-				shift = {-10, -10},
-				icon_size=32
+				icon = "__paranoidal-clowns__/graphics/nuclear/technology/thermonuclear-bomb.png",
+				icon_size = 128
 			},
 		},
 		ammo_category="rocket",
@@ -99,10 +98,10 @@ data:extend(
 				icon_size=64,
 			},
 			{
-				icon = "__paranoidal-clowns__/graphics/nuclear/icons/thermonuclear-bomb.png",
-				scale = 0.4,
+				icon = "__paranoidal-clowns__/graphics/nuclear/technology/thermonuclear-bomb.png",
+				scale = 0.1,
 				shift = {-10, -10},
-				icon_size=32,
+				icon_size=128,
 			},
 		},
 		icon_size=32,

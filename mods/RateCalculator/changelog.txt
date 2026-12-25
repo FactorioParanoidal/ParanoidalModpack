@@ -1,16 +1,32 @@
 ---------------------------------------------------------------------------------------------------
 Version: 3.4.2
 Date: 2026-10-15
+  Optimizations:
+    - Match fluid temperatures once per changed selection and filter rows before scaling machine counts.
+    - Reuse entity properties during selection and the input/output list when folding saved contributions. Removing a machine still uses its original sample.
+    - Reuse machine and quality names and the recipe prototype across all input and output rates for one crafter.
   Changes:
+    - Account for outputs pinned to one quality independently of the recipe grade. Do not roll quality when the recipe forbids that effect.
+    - Remove the unreferenced debug boiler definition.
+    - Drop pre-port storage upgrade paths while retaining current initialization and configuration handling.
     - Updated minimum Factorio version to 2.1.22.
     - Paranoidal: pesticide.json, a debugger configuration left in the 1.1 sandbox copy, is not kept; it is not part of the upstream package.
   Bugfixes:
+    - Sample the quality of each loaded science pack per lab. Use its research capacity or durability, apply the lab's own quality drain modifier only when enabled, and flag mixed grades of the same pack.
+    - Count the inserter hand once, respect fixed bonuses, and use the selected quality for storage and wagon capacities.
+    - Match energy source storage by prototype, account for spent fluids and boiler heat capacity ratios, and include drill quality rolls and productivity exclusions.
+    - Refresh visible calculations on display or force changes, support non-Latin searches and retain selection history when a frame is lost.
+    - Binds each calculation to its player and removes exact recorded machine contributions, including their diagnostics. Newly selected labs sample current research.
+    - Uses each eligible mining tile's richness and the drill's current filters, and estimates a fixed-output pump even before it fills.
+    - Applies productivity exclusions to individual outcomes and reports ordinary quality roll-up separately by output grade.
+    - Balances only temperature-compatible fluid rates, including correctly qualified boiler output.
     - Fixed a crash when selecting boilers on Factorio 2.1.22 or newer. (#239)
     - Paranoidal: lab rates divide by the science_capacity of a science pack that is a plain item (the vanilla packs are plain items in 2.1) and by the durability only for tool packs, as in the Paranoidal 3.3.8 port; upstream divides plain items by 1.
   Locale:
-    - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
-    - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
+    - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
+    - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
     - ru: removed the extra multiplication sign from the net machine count and restored the information icon in the no-power warning.
     - en/ru: removed the outdated claim that power consumption display is disabled by default; Paranoidal enables it by default.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.

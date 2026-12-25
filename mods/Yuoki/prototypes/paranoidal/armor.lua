@@ -28,11 +28,11 @@ local tiers = {
 local function improved_resistances(base)
 	local out = {}
 	for _, r in pairs(base or {}) do
-		local percent = r.percent
-		if percent then
-			percent = percent >= 100 and percent or math.min(95, percent + 5)
-		end
-		out[#out + 1] = { type = r.type, decrease = (r.decrease or 0) + 2, percent = percent }
+		local improved = table.deepcopy(r)
+		local percent = r.percent or 0
+		improved.percent = percent >= 95 and percent or math.min(95, percent + 5)
+		improved.decrease = (r.decrease or 0) + 2
+		out[#out + 1] = improved
 	end
 	return out
 end

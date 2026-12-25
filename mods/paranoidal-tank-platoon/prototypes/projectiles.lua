@@ -4,8 +4,10 @@ local sounds = require("__base__.prototypes.entity.sounds")
 local cannon_force = shared.setting("tank-cannon-force-condition")
 local autocannon_force = shared.setting("tank-autocannon-force-condition")
 
-local shell_collision_box = {{-0.3, -1.1}, {0.3, 1.1}}
-local bullet_animation = table.deepcopy(data.raw.projectile["cannon-projectile"].animation)
+local function shell_collision_box()
+  return {{-0.3, -1.1}, {0.3, 1.1}}
+end
+local bullet_animation = data.raw.projectile["cannon-projectile"].animation
 local rocket_projectile = data.raw.projectile["rocket"]
 
 local function instant(effects)
@@ -35,14 +37,14 @@ local function ap_projectile(name, piercing, physical, explosion, hit_explosion)
     name = name,
     flags = {"not-on-map"},
     hidden = true,
-    collision_box = shell_collision_box,
+    collision_box = shell_collision_box(),
     force_condition = cannon_force,
     acceleration = 0,
     direction_only = true,
     piercing_damage = piercing,
     action = instant({damage(physical, "physical"), damage(explosion, "explosion"), entity(hit_explosion)}),
     final_action = instant({scorchmark()}),
-    animation = bullet_animation
+    animation = table.deepcopy(bullet_animation)
   }
 end
 
@@ -55,13 +57,13 @@ local function he_projectile(spec)
     name = spec.name,
     flags = {"not-on-map"},
     hidden = true,
-    collision_box = shell_collision_box,
+    collision_box = shell_collision_box(),
     force_condition = spec.force,
     acceleration = 0,
     piercing_damage = spec.piercing,
     action = instant({damage(spec.physical, "physical"), entity(spec.hit_explosion)}),
     final_action = instant(final_effects),
-    animation = bullet_animation
+    animation = table.deepcopy(bullet_animation)
   }
 end
 
@@ -73,8 +75,7 @@ autocannon_explosion.light = {intensity = 1, size = 12, color = {r = 1, g = 1, b
 autocannon_explosion.smoke = "smoke-fast"
 autocannon_explosion.smoke_count = 2
 autocannon_explosion.smoke_slow_down_factor = 1
-autocannon_explosion.sound = table.deepcopy(sounds.small_explosion)
-shared.scale_sound(autocannon_explosion.sound, 0.3)
+autocannon_explosion.sound = shared.scale_sound(table.deepcopy(sounds.small_explosion), 0.3)
 
 local uranium_tint = {r = 0.4, g = 1, b = 0.4}
 
@@ -155,7 +156,7 @@ local incendiary_autocannon_projectile = {
   acceleration = 0,
   action = instant({napalm_cluster(2, 0.5, 1)}),
   light = {intensity = 0.8, size = 5},
-  animation = bullet_animation
+  animation = table.deepcopy(bullet_animation)
 }
 
 local incendiary_rocket = table.deepcopy(rocket_projectile)

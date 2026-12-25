@@ -40,7 +40,9 @@ angelsmods.trigger.enable_auto_barreling = (aeab == "Enabled+Hidden" or aeab == 
 angelsmods.trigger.enable_hide_barreling = (aeab == "Enabled+Hidden") and true or false
 angelsmods.trigger.enable_hide_void = settings.startup["angels-enable-hide-void"].value
 angelsmods.trigger.starting_resource_base = settings.startup["angels-starting-resource-base"].value -- Unused so far
-angelsmods.trigger.pavement_stack_size = require("__paranoidal-stack-sizes__/config").initial_size("pavement", settings.startup)
+angelsmods.trigger.pavement_stack_size = mods["paranoidal-stack-sizes"]
+    and require("__paranoidal-stack-sizes__/config").initial_size("pavement", settings.startup)
+  or settings.startup["angels-pavement-stack-size"].value
 angelsmods.trigger.washing_tech = angelsmods.trigger.washing_tech or false
 angelsmods.trigger.slag = angelsmods.trigger.slag or false
 angelsmods.trigger.geode_red = angelsmods.trigger.geode_red or false

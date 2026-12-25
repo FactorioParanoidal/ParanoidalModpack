@@ -14,26 +14,33 @@ local function chunk_offsets(inside_size)
     offsets = {}
     for cx = first, last do
         for cy = first, last do
-            offsets[#offsets + 1] = {cx * 32 + 16, cy * 32 + 16}
+            offsets[#offsets + 1] = cx * 32 + 16
+            offsets[#offsets + 1] = cy * 32 + 16
         end
     end
     chunk_offsets_cache[inside_size] = offsets
     return offsets
 end
 
---- Moves pollution outside, including pollution stored while packed. Returns the actual release (nil when unknown).
-local function update_pollution(factory)
+-- Bind the two methods once per run of rooms on the same floor. The pollutant
+-- can be overridden and nested rooms can add pollution mid-batch: read both live.
+local function move_pollution(factory, batch)
     local inside_surface = factory.inside_surface
-    if not (inside_surface and inside_surface.valid) or not inside_surface.pollutant_type then return nil end
-
+    if not (inside_surface and inside_surface.valid and inside_surface.pollutant_type) then return end
+    if batch.surface ~= inside_surface then
+        batch.surface = inside_surface
+        batch.read, batch.pollute = inside_surface.get_pollution, inside_surface.pollute
+    end
+    local get_pollution, pollute, chunk = batch.read, batch.pollute, batch.chunk
     local pollution = 0
     local inside_x, inside_y = factory.inside_x, factory.inside_y
-    local chunk = {0, 0}
-    for _, offset in ipairs(chunk_offsets(factory.layout and factory.layout.inside_size or 30)) do
-        chunk[1], chunk[2] = inside_x + offset[1], inside_y + offset[2]
-        local cp = inside_surface.get_pollution(chunk)
+    -- Packed rooms can still run. Keep every chunk and the original export order.
+    local offsets = chunk_offsets(factory.layout and factory.layout.inside_size or 30)
+    for i = 1, #offsets, 2 do
+        chunk[1], chunk[2] = inside_x + offsets[i], inside_y + offsets[i + 1]
+        local cp = get_pollution(chunk)
         if cp ~= 0 then
-            inside_surface.pollute(chunk, -cp)
+            pollute(chunk, -cp)
             pollution = pollution + cp
         end
     end
@@ -51,12 +58,19 @@ local function update_pollution(factory)
 
         local multiplier = pollution_multipliers[pollutant_type.name] or 1
         local pollution_to_release = total * multiplier
-        outside_surface.pollute({factory.outside_x, factory.outside_y}, pollution_to_release)
+        chunk[1], chunk[2] = factory.outside_x, factory.outside_y
+        outside_surface.pollute(chunk, pollution_to_release)
         factory.stored_pollution = 0
         return pollution_to_release
     end
     factory.stored_pollution = total
     return 0
+end
+
+-- The single-factory export still returns only the amount released (nil when unknown).
+local function update_pollution(factory)
+    local released = move_pollution(factory, {chunk = {0, 0}})
+    return released
 end
 
 -- Every factory is handled once per 60 ticks: a quarter of them every 15 ticks, split by id.
@@ -66,7 +80,13 @@ factorissimo.on_nth_tick(15, function(event)
     local tick = event.tick
     local group = (tick / 15) % 4
     local sample_factory = factorissimo.sample_factory
+    -- Native calls consume the position by value. The scratch stays inside this batch.
+    local batch, launches
     for _, factory in pairs(factorissimo.factory_group(group)) do
-        sample_factory(factory, update_pollution(factory), tick)
+        batch = batch or {chunk = {0, 0}}
+        local released = move_pollution(factory, batch)
+        launches = sample_factory(factory, released, tick, launches, batch) or launches
     end
 end)
+
+return update_pollution

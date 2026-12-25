@@ -1,6 +1,5 @@
 local BioInd = require('common')('Bio_Industries_2')
 
-local ICONPATH = BioInd.modRoot .. "/graphics/icons/"
 local ICONPATH_W = BioInd.modRoot .. "/graphics/icons/weapons/"
 
 if BI.Settings.Bio_Cannon then

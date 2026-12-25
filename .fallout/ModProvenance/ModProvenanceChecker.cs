@@ -32,13 +32,16 @@ public sealed class ModProvenanceChecker(AbsolutePath rootDirectory, JsonSeriali
         var results = new List<ModProvenanceResult>();
         Log.Debug("Loaded {ModCount} folder mods from {ModsDirectory}", mods.Count, rootDirectory / "mods");
         if (mods.Count == 0)
-            return new ModProvenanceReport(results, failures);
+            throw new InvalidOperationException("No folder mods found; refusing to verify or clear provenance");
+        if (options.Maintenance && options.Prepare)
+            throw new ArgumentException("Prepare and maintenance are separate operations");
         var metadata = LoadModMetadata();
         var expected = LoadExpected();
         Log.Debug("Loaded {MetadataCount} metadata declarations and {ExpectedCount} expected entries from {LockPath}",
             metadata.Count, expected.Mods.Count, _lockPath);
         var modNames = mods.Select(x => x.Info.Name).ToHashSet(StringComparer.Ordinal);
-        var maintenanceChanges = false;
+        if (modNames.Count != mods.Count) throw new InvalidDataException("Duplicate folder mod names");
+        var obsoleteMetadata = new List<string>();
         foreach (var orphanedMetadata in metadata.Values
                      .Where(x => !modNames.Contains(x.Mod))
                      .OrderBy(x => x.Mod, StringComparer.Ordinal))
@@ -46,13 +49,7 @@ public sealed class ModProvenanceChecker(AbsolutePath rootDirectory, JsonSeriali
             const string error = "metadata file exists, but the corresponding mod is missing from the modpack";
             if (options.Maintenance)
             {
-                var metadataPath = rootDirectory / ModMetadataFolder / $"{orphanedMetadata.Mod}.json";
-                File.Delete(metadataPath);
-                metadata.Remove(orphanedMetadata.Mod);
-                maintenanceChanges = true;
-                Log.Information("Removed obsolete metadata file {MetadataPath}", metadataPath);
-                results.Add(
-                    new ModProvenanceResult(orphanedMetadata.Mod, null, ModProvenanceStatus.MetadataRemoved, []));
+                obsoleteMetadata.Add(orphanedMetadata.Mod);
             }
             else
             {
@@ -68,7 +65,7 @@ public sealed class ModProvenanceChecker(AbsolutePath rootDirectory, JsonSeriali
             .ToDictionary(x => x.Name, StringComparer.Ordinal);
         var lockMismatchCount = 0;
         var acceptedCount = 0;
-        await using var services = CreateFactorioApiServices();
+        await using var services = options.VerifyUpstream ? CreateFactorioApiServices() : null;
 
         foreach (var mod in mods)
         {
@@ -76,7 +73,7 @@ public sealed class ModProvenanceChecker(AbsolutePath rootDirectory, JsonSeriali
             var version = mod.Info.Version;
             metadata.TryGetValue(name, out var declaration);
             var isLocal = declaration?.Source == "local";
-            var expectedEntry = expected.Mods.SingleOrDefault(x => x.Name == name);
+            updatedEntries.TryGetValue(name, out var expectedEntry);
             var metadataHash = GetMetadataHash(declaration);
             if (isLocal)
             {
@@ -149,12 +146,8 @@ public sealed class ModProvenanceChecker(AbsolutePath rootDirectory, JsonSeriali
                 continue;
             }
 
-            var currentFiles = ModFileComparer.ReadDirectoryFiles(currentDirectory);
-            Log.Debug("Calculated per-file hashes for {FileCount} files in {Mod} after lock miss",
-                currentFiles.Count, name);
-
-            var upstreamResult = await CheckUpstreamAsync(mod, version, currentFiles, currentHash,
-                declaration, expectedEntry, metadataHash, options, services.GetRequiredService<IFactorioApi>());
+            var upstreamResult = await CheckUpstreamAsync(mod, version, currentDirectory, currentHash,
+                declaration, expectedEntry, metadataHash, options, services!.GetRequiredService<IFactorioApi>());
             results.Add(upstreamResult.Result with { ChangeReason = declaration?.ChangeReason });
             if (upstreamResult.IsAccepted)
             {
@@ -175,7 +168,6 @@ public sealed class ModProvenanceChecker(AbsolutePath rootDirectory, JsonSeriali
             {
                 Log.Information("Removing obsolete lock entry for {Mod}", removed.Name);
                 results.Add(new ModProvenanceResult(removed.Name, removed.Version, ModProvenanceStatus.Removed, []));
-                maintenanceChanges = true;
             }
             else
             {
@@ -190,10 +182,17 @@ public sealed class ModProvenanceChecker(AbsolutePath rootDirectory, JsonSeriali
         {
             if (lockMismatchCount == acceptedCount && failures.Count == 0)
             {
-                if (lockMismatchCount > 0 || maintenanceChanges)
+                if (lockMismatchCount > 0 || obsoleteMetadata.Count > 0 || updatedEntries.Count != expected.Mods.Count)
                 {
-                    SaveLock(new ModProvenanceExpected(1,
+                    await SaveLockAsync(new ModProvenanceExpected(1,
                         updatedEntries.Values.OrderBy(x => x.Name, StringComparer.Ordinal).ToArray()));
+                    foreach (var name in obsoleteMetadata)
+                    {
+                        var metadataPath = rootDirectory / ModMetadataFolder / $"{name}.json";
+                        File.Delete(metadataPath);
+                        Log.Information("Removed obsolete metadata file {MetadataPath}", metadataPath);
+                        results.Add(new ModProvenanceResult(name, null, ModProvenanceStatus.MetadataRemoved, []));
+                    }
                     Log.Information("Updated provenance expected file with {UpdateCount} accepted updates",
                         acceptedCount);
                 }
@@ -210,7 +209,7 @@ public sealed class ModProvenanceChecker(AbsolutePath rootDirectory, JsonSeriali
     }
 
     private async Task<UpstreamCheckResult> CheckUpstreamAsync(FolderFactorioMod mod, FactorioVersion version,
-        IReadOnlyDictionary<string, string> currentFiles, string currentHash,
+        AbsolutePath currentDirectory, string currentHash,
         ModMetadata? declaration, ModProvenanceExpectedEntry? previousExpected, string? metadataHash,
         ModProvenanceOptions options, IFactorioApi api)
     {
@@ -220,9 +219,10 @@ public sealed class ModProvenanceChecker(AbsolutePath rootDirectory, JsonSeriali
             Log.Debug("Requesting Mod Portal file for {Mod}", name);
             await using var archive = await api.DownloadAsync(name, version);
             var upstream = await ModFileComparer.ReadArchiveFilesAsync(archive);
-            var changes = ModFileComparer.Compare(currentFiles, upstream.Files);
-            Log.Debug("Compared {Mod}: upstream hash {UpstreamHash}, {FileCount} upstream files, {ChangeCount} changes",
-                name, upstream.ContentHash, upstream.Files.Count, changes.Count);
+            // Per-file comparison is only possible once the exact upstream archive is available.
+            var changes = upstream.Compare(ModFileComparer.ReadDirectoryFiles(currentDirectory));
+            Log.Debug("Compared {Mod}: {FileCount} upstream files, {ChangeCount} changes",
+                name, upstream.Files.Count, changes.Count);
             foreach (var change in changes.Take(10))
                 Log.Debug("{Mod} file difference: {ChangeKind} {Path}", name, change.Kind, change.Path);
             if (changes.Count > 10)
@@ -292,11 +292,13 @@ public sealed class ModProvenanceChecker(AbsolutePath rootDirectory, JsonSeriali
 
     private void CreateMetadataTemplate(string modName, string metadataTemplate)
     {
-        var path = rootDirectory / ModMetadataFolder / $"{modName}.json";
+        var path = rootDirectory / ModMetadataFolder / $"{OutputFiles.ModName(modName)}.json";
         if (File.Exists(path)) return;
 
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, metadataTemplate + Environment.NewLine);
+        using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
+        using (var writer = new StreamWriter(stream))
+            writer.WriteLine(metadataTemplate);
         Log.Information("Created metadata template {MetadataPath}", path);
     }
 
@@ -370,7 +372,9 @@ public sealed class ModProvenanceChecker(AbsolutePath rootDirectory, JsonSeriali
 
     private static void ValidateMetadata(ModMetadata metadata, string path)
     {
-        if (metadata.Source != "local") return;
+        if (metadata.Source == "portal") return;
+        if (metadata.Source != "local")
+            throw new InvalidDataException($"Unsupported metadata source '{metadata.Source}' in {path}; expected portal or local");
         if (string.IsNullOrWhiteSpace(metadata.ChangeReason))
             throw new InvalidOperationException($"Local mod metadata {path} must explain why the mod is local.");
         if (metadata.Original is null)
@@ -404,11 +408,14 @@ public sealed class ModProvenanceChecker(AbsolutePath rootDirectory, JsonSeriali
         return expected;
     }
 
-    private void SaveLock(ModProvenanceExpected provenanceExpected)
+    private async Task SaveLockAsync(ModProvenanceExpected provenanceExpected)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_lockPath)!);
-        File.WriteAllText(_lockPath,
-            JsonSerializer.Serialize(provenanceExpected, serializerOptions) + Environment.NewLine);
+        await OutputFiles.ReplaceFileAsync(_lockPath, async stream =>
+        {
+            await JsonSerializer.SerializeAsync(stream, provenanceExpected, serializerOptions);
+            stream.WriteByte((byte)'\n');
+        });
         Log.Debug("Saved provenance lock {LockPath}: {EntryCount} entries", _lockPath, provenanceExpected.Mods.Count);
     }
 

@@ -1,76 +1,191 @@
 name: Modpack launchability
 on:
   push:
-    branches:
-      - '**'
-      - '!master'
+    branches: ['**']
   pull_request:
-    branches:
-      - master
+  workflow_dispatch:
+    inputs:
+      check_provenance:
+        description: Also verify provenance against Mod Portal (read-only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+# Branch pushes, PRs and explicit reruns have independent lifecycles. Never interrupt a bot push.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
 jobs:
-  mod-provenance:
+  repository:
+    if: >-
+      github.event_name != 'pull_request' || github.base_ref == 'master' ||
+      github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.login == 'dependabot[bot]'
     permissions:
-      contents: write
+      contents: read
+      actions: read
+    uses: ./.github/workflows/lfs-check.yml
+
+  windows:
+    name: Windows build tools
+    needs: repository
+    if: needs.repository.outputs.tools == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .fallout
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Test build tools on Windows
+        run: dotnet run --project .fallout/tests
+      - name: Cache NuGet packages
+        if: needs.repository.outputs.smoke == 'true' || needs.repository.outputs.catalog == 'true'
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('global.json', '.fallout/*.csproj') }}
+      - name: Build via the Windows entry point
+        if: needs.repository.outputs.smoke == 'true' || needs.repository.outputs.catalog == 'true'
+        shell: cmd
+        run: call build.cmd PrintInfo
+
+  launchability:
+    name: Modpack launchability
+    needs: repository
+    # Keep the protected check name. Do not silently skip a failed or incomplete selector.
+    if: ${{ !cancelled() && needs.repository.result != 'skipped' && (needs.repository.result != 'success' || needs.repository.outputs.lfs != 'false') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - name: Require successful repository checks
+        if: needs.repository.result != 'success' || needs.repository.outputs.lfs != 'true'
+        run: exit 1
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check for LFS files
+        run: |
+          if ! files=$(git lfs ls-files HEAD); then
+            echo '::error::Cannot enumerate Git LFS files'
+            exit 1
+          fi
+          if [[ -n "$files" ]]; then
+            echo '::error::LFS files found in repo'
+            exit 1
+          fi
+      - uses: actions/setup-dotnet@v6
+        if: needs.repository.outputs.smoke == 'true' || needs.repository.outputs.tools == 'true' || needs.repository.outputs.catalog == 'true'
+        with:
+          dotnet-version: '10.0.x'
+      - name: Test build tools or check the catalogue without restoring production packages
+        if: needs.repository.outputs.tools == 'true' || needs.repository.outputs.catalog == 'true'
+        env:
+          RUN_TESTS: ${{ needs.repository.outputs.tools }}
+          CHECK_CATALOG: ${{ needs.repository.outputs.catalog }}
+        run: |
+          args=()
+          if [[ $RUN_TESTS == true ]]; then args+=(--tests); fi
+          if [[ $CHECK_CATALOG == true ]]; then args+=(--catalog); fi
+          dotnet run --project .fallout/tests -- "${args[@]}"
+      - name: Cache NuGet packages
+        if: needs.repository.outputs.smoke == 'true'
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('global.json', '.fallout/*.csproj') }}
+      - name: Cache the headless distribution, never a player profile
+        if: needs.repository.outputs.smoke == 'true'
+        id: engine
+        uses: actions/cache@v6
+        with:
+          path: factorio_headless
+          key: headless-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mods/zzzparanoidal/info.json') }}
+      - name: Restore startup history for this branch
+        if: needs.repository.outputs.smoke == 'true' && github.event_name == 'push'
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/factorio-timing.json
+          key: timing-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.ref }}--${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            timing-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.ref }}--
+      - name: Launch Factorio with current set of mods
+        if: needs.repository.outputs.smoke == 'true'
+        id: smoke
+        env:
+          FACTORIO_CI_VALIDATED_CACHE: ${{ steps.engine.outputs.cache-hit == 'true' && needs.repository.outputs.tools == 'false' }}
+          FACTORIO_CI_LOG_DIR: ${{ runner.temp }}/factorio-ci-logs
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            export FACTORIO_CI_HISTORY="$RUNNER_TEMP/factorio-timing.json"
+          fi
+          ./build.sh EnsureLaunchability
+      - name: Keep Factorio failure logs
+        if: failure() && steps.smoke.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: factorio-failure-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/factorio-ci-logs/*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  mod-provenance:
     name: Mod provenance
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
+    timeout-minutes: 20
+    if: >-
+      (github.event_name == 'pull_request' && github.base_ref == 'master') ||
+      (github.event_name == 'workflow_dispatch' && inputs.check_provenance)
+    defaults:
+      run:
+        shell: bash
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Check provenance without writes
+        if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.login == 'dependabot[bot]'
+        run: ./build.sh CheckModProvenance --check-mod-portal
+      - name: Maintain provenance for repository PR
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
+        id: maintain
+        run: |
+          ./build.sh CheckModProvenance --maintain-mod-provenance
+          git diff --cached --quiet
+          git add -- 'mods-metadata/!expected.json'
+          git diff --name-only --diff-filter=D -z -- ':(top,glob)mods-metadata/*.json' ':(top,exclude,glob)mods-metadata/!*.json' |
+            xargs -0 -r git --literal-pathspecs add -u --
+          changes=$(git diff --cached --name-only -- mods-metadata)
+          if [[ -n "$changes" ]]; then
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Create CI bot token
         id: ci-bot-token
-        if: github.event.pull_request.head.repo.full_name == github.repository
-        uses: actions/create-github-app-token@v2
+        if: steps.maintain.outputs.changed == 'true'
+        # v3.5.0 accepts either identifier for private-key authentication.
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          app-id: ${{ secrets.CI_BOT_APP_ID }}
+          client-id: ${{ secrets.CI_BOT_APP_CLIENT_ID || secrets.CI_BOT_APP_ID }}
+          permission-contents: write
           private-key: ${{ secrets.CI_BOT_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
-      - name: Get CI bot user ID
-        id: ci-bot-user
-        if: github.event.pull_request.head.repo.full_name == github.repository
+      - name: Commit updated provenance
+        if: steps.maintain.outputs.changed == 'true'
         env:
+          HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
           GH_TOKEN: ${{ steps.ci-bot-token.outputs.token }}
           APP_SLUG: ${{ steps.ci-bot-token.outputs.app-slug }}
         run: |
           user_id=$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)
           test -n "$user_id"
-          echo "user-id=$user_id" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          token: ${{ steps.ci-bot-token.outputs.token || github.token }}
-          persist-credentials: false
-      - name: Check local mods against Mod Portal
-        run: ./build.sh CheckModProvenance --maintain-mod-provenance
-      - name: Commit updated provenance
-        if: github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
-          APP_TOKEN: ${{ steps.ci-bot-token.outputs.token }}
-        run: |
-          if [[ -z "$(git status --porcelain -- mods-metadata)" ]]; then
-            exit 0
-          fi
-          git config user.name "${{ steps.ci-bot-token.outputs.app-slug }}[bot]"
-          git config user.email "${{ steps.ci-bot-user.outputs.user-id }}+${{ steps.ci-bot-token.outputs.app-slug }}[bot]@users.noreply.github.com"
-          git add -- mods-metadata
-          git commit -m "Update mod provenance expected state"
-          git push "https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:${HEAD_BRANCH}"
-  launchability:
-    name: Modpack launchability
-    runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.event.pull_request.base.repo.full_name
-    steps:
-      - uses: actions/checkout@v4
-      - name: Cache .fallout/temp, ~/.nuget/packages
-        uses: actions/cache@v4
-        with:
-          path: |
-            .fallout/temp
-            ~/.nuget/packages
-          key: ${{ runner.os }}-${{ hashFiles('**/global.json', '**/*.csproj') }}
-      - name: Launch Factorio with current set of mods
-        run: ./build.sh EnsureLaunchability
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${user_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          git commit -m "Обновляет подтверждённое состояние модов"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "HEAD:refs/heads/${HEAD_BRANCH}"

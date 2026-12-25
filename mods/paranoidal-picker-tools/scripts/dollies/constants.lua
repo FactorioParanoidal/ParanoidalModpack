@@ -52,19 +52,7 @@ local const = {
     -- Entities where "transporter mode" is supported.
 
     --- currently only 1x1 sized types. Underground belt is its own can of worms...
-    ---@type table<string, epd.TransporterControl>
-    whitelist_transporter_mode_types = {
-        ['loader-1x1'] = {
-            control_fields = { 'circuit_set_filters', 'circuit_read_transfers', 'circuit_enable_disable', 'connect_to_logistic_network', },
-            control_objects = { 'circuit_condition', 'logistic_condition', },
-            fields = { 'loader_type', 'loader_filter_mode', },
-            filters = true,
-        },
-        ['transport-belt'] = {
-            control_fields = { 'read_contents', 'read_contents_mode', 'circuit_enable_disable', 'connect_to_logistic_network', },
-            control_objects = { 'circuit_condition', 'logistic_condition', },
-        },
-    },
+    whitelist_transporter_mode_types = array_to_dict { 'loader-1x1', 'transport-belt' },
 
     --- Default entity names with none-square bounding boxes. Stored in global and can be modified by the user via interface.
     oblong_names = {

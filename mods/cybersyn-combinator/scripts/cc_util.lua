@@ -38,4 +38,11 @@ function cc_util.is_valid_output_signal(signal)
   return not INVALID_VIRTUAL_SIGNALS[signal.name]
 end
 
+-- Logistic filters, unlike SignalIDs, use nil quality for a wildcard.
+function cc_util.same_filter_signal(a, b)
+  if not a or not b then return a == b end
+  return a.name == b.name and (a.type or "item") == (b.type or "item") and
+    a.quality == b.quality and (a.comparator or "=") == (b.comparator or "=")
+end
+
 return cc_util

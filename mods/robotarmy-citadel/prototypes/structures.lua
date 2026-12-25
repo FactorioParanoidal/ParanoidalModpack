@@ -39,11 +39,12 @@ end
 --- Common fields of a citadel building.
 local function common(p, w, h, health, icon_from)
   local col, sel = G.boxes(w, h)
-  p.flags = FLAGS
+  p.flags = G.copy(FLAGS)
+  p.localised_name, p.localised_description = nil, nil
   p.max_health = health
   p.collision_box = col
   p.selection_box = sel
-  p.resistances = p.resistances or RESIST
+  p.resistances = p.resistances or G.copy(RESIST)
   p.minable = nil
   p.placeable_by = nil
   p.fast_replaceable_group = nil
@@ -109,7 +110,7 @@ do
   for _, l in pairs(base.layers or {base}) do layers[#layers + 1] = l end
   layers[#layers + 1] = G.copy(roboport.base_animation)
   local core = building(E.core, {layers = layers}, 1.75, STEEL, 25000, {military = true, icon = roboport})
-  core.resistances = WALL_RESIST
+  core.resistances = G.copy(WALL_RESIST)
   core.dying_explosion = "massive-explosion"
   add(core)
 end
@@ -238,12 +239,11 @@ do
   local wall = G.copy(raw.wall["stone-wall"])
   wall.name = E.wall
   wall.pictures = G.tint_all(wall.pictures, DARK)
-  wall.resistances = WALL_RESIST
   wall.circuit_connector = nil
   wall.circuit_wire_max_distance = nil
   common(wall, 1, 1, 1500, raw.wall["stone-wall"])
   wall.collision_box = {{-0.29, -0.29}, {0.29, 0.29}}
-  wall.resistances = WALL_RESIST
+  wall.resistances = G.copy(WALL_RESIST)
   wall.dying_explosion = "wall-explosion"
   wall.corpse = "wall-remnants"
   add(wall)
@@ -258,7 +258,7 @@ do
   common(gate, 1, 1, 1500, raw.gate.gate)
   gate.flags = {"placeable-enemy", "not-blueprintable", "not-deconstructable", "not-flammable"}
   gate.collision_box = {{-0.29, -0.29}, {0.29, 0.29}}
-  gate.resistances = WALL_RESIST
+  gate.resistances = G.copy(WALL_RESIST)
   gate.dying_explosion = "gate-explosion"
   gate.corpse = "gate-remnants"
   add(gate)
@@ -271,6 +271,7 @@ do
   local function tile(name, from, tint)
     local t = G.copy(raw.tile[from])
     t.name = name
+    t.localised_name, t.localised_description = nil, nil
     t.tint = tint
     t.minable = nil
     t.placeable_by = nil
@@ -322,4 +323,4 @@ add({
   auto_recycle = false,
 })
 
-data:extend(list)
+require("prototypes.catalog").extend(list)

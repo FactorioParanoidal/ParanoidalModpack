@@ -20,10 +20,13 @@ angelsmods.functions.OV.add_unlock("angels-steam-cracking-2", "acetylene-diomeri
 angelsmods.functions.OV.add_unlock("angels-steam-cracking-2", "catalyst-steam-cracking-acetylene")
 angelsmods.functions.allow_productivity("angels-roll-rubber-converting")
 if data.raw.item["angels-solid-saw"] then
-  table.insert(data.raw.recipe["rubber-slabbing"].ingredients,
-    { type = "item", name = "angels-solid-saw", amount = 1 })
-  table.insert(data.raw.recipe["rubber-slabbing"].results,
-    { type = "item", name = "angels-solid-saw", amount = 1, independent_probability = 0.95, amount_min = 0, amount_max = 1 })
+  local slabbing = data.raw.recipe["rubber-slabbing"]
+  -- Reuse the tool, not a second product of the slab manufacturing process.
+  table.insert(slabbing.ingredients,
+    { type = "item", name = "angels-solid-saw", amount = 1, ignored_by_stats = 1 })
+  table.insert(slabbing.results,
+    { type = "item", name = "angels-solid-saw", amount = 1, independent_probability = 0.95,
+      affected_by_quality = false, ignored_by_productivity = 1, ignored_by_stats = 1 })
 end
 angelsmods.functions.set_recipe_category(data.raw.recipe["rubber-powderisation"], "angels-powder-mixing")
 angelsmods.functions.set_recipe_category(data.raw.recipe["rubber-pelletisation"], "angels-pellet-pressing")

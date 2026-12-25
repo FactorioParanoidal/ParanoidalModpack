@@ -1,10 +1,25 @@
 ---------------------------------------------------------------------------------------------------
 Version: 19.15.2
+  Bugfixes:
+    - Merge independent edits and retain conflicting drafts. Confirm destructive changes against the shared list and the selected groups, not a later state.
+    - Preserve unfinished steps when the list refreshes. Move matching tasks in filtered order and search Russian text without case sensitivity.
+    - Refit lists when resolution or GUI scale changes. Keep Enter focus in this mod's own task table and route checkbox events only once.
+    - Reject malformed parent collections before import and update export availability once per import.
+  Changes:
+    - Import and export results appear in their existing windows without routine chat or sound. Failed imports retain the input; successful imports show the added count and clear it against accidental repeats. Empty and partial exports have distinct results.
+    - Invalid encoded/JSON input and malformed task records are rejected before task insertion; valid export format and parent task ordering are unchanged. Raw import failures remain in the engine log and opt-in debug output.
   Locale:
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Failed task imports ask the player to check the complete export string. Import diagnostics are Russian; no request to contact the author. Parsing is unchanged.
     - Russian hardcoded player-facing text: 1 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-05-20
+  Optimizations:
+    - Display unfiltered task lists without copying them and look up the shortcut button once per caption update.
+    - Skip formatting diagnostic task and assignee lists when no player wants debug messages.
   Bugfixes:
+    - Discard expansion flags for deleted tasks for all players, including bulk deletion. Completing or reopening a task preserves its details state.
+    - Reopen every completed subtask on import, appending them in their exported order after the already-open steps.
+    - Show Local player instead of a blank assignee or author, without changing saved assignments or export values.
     - Fixed non-recoverable crash when interacting with a task or subtask that was deleted by another player while a dialog was open (multiplayer race condition).
     - Ghost tasks/subtasks now disappear immediately from all players' UI when the stale interaction is detected.
     - Added player notifications when a subtask could not be saved or edited because the parent task or subtask no longer exists.

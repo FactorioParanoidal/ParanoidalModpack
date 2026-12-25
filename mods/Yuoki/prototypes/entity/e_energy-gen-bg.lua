@@ -57,7 +57,7 @@ data:extend({
 		burner = {
 			type = "burner",
 			fuel_categories = { "chemical" },
-			effectivity = 0.72,
+			effectivity = 0.5,
 			fuel_inventory_size = 2,
 			emissions_per_minute = { pollution = 5 },
 			smoke = {

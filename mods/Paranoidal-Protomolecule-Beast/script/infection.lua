@@ -220,17 +220,16 @@ local function draw_creep(entity)
 end
 
 local function remove_visuals(record)
-  if record.light.valid then record.light.destroy() end
+  if record.light and record.light.valid then record.light.destroy() end
   for _, creep in pairs(record.creep or {}) do
     if creep.valid then creep.destroy() end
   end
   if record.growth and record.growth.valid then record.growth.destroy() end
   local marker = record.marker
-  if marker and marker.valid then
-    data().markers[marker.unit_number] = nil
-    marker.destroy()
-  end
-  record.marker = nil
+  local number = record.marker_number or (marker and marker.valid and marker.unit_number)
+  if number then data().markers[number] = nil end
+  if marker and marker.valid then marker.destroy() end
+  record.marker, record.marker_number = nil, nil
 end
 
 -- The poles a pole is wired to, read before it changes hands, in case changing force cuts the wires.
@@ -245,7 +244,9 @@ local function copper_neighbours(entity, result)
 end
 
 function infection.is_infected(entity)
-  return data().by_unit_number[entity.unit_number] ~= nil
+  if not (entity and entity.valid and entity.unit_number) then return false end
+  local record = data().by_unit_number[entity.unit_number]
+  return record ~= nil and record.entity == entity and not record.cured
 end
 
 function infection.infected_tick(entity)
@@ -279,7 +280,7 @@ local function takeable_force(entity)
 end
 
 function infection.can_infect(entity, forced)
-  if not (entity.valid and infectable[entity.type] and entity.unit_number and takeable_force(entity)) then return false end
+  if not (entity and entity.valid and infectable[entity.type] and entity.unit_number and takeable_force(entity)) then return false end
   local setting = category_setting[entity.type]
   if setting and not config.get(setting) then return false end
   if infection.type_filter and not infection.type_filter(entity.type) then return false end
@@ -313,9 +314,12 @@ function infection.infect(entity, forced)
   state.list[#state.list + 1] = record
   state.by_unit_number[entity.unit_number] = record
   add_marker(record)
+  record.marker_number = record.marker and record.marker.unit_number
   script.register_on_object_destroyed(entity)
   -- It's the Beast's now, so nothing of the Beast's will attack it, until the infection's shot off and it goes back.
   record.previous_force = entity.force
+  record.previous_status = entity.custom_status
+  if seized[entity.type] then record.was_disabled = entity.disabled_by_script end
   entity.force = "the-beast"
   entity.custom_status = {diode = defines.entity_status_diode.red, label = {"the-beast.infected"}}
   if seized[entity.type] then set_active(entity, false) end
@@ -332,6 +336,14 @@ local function owner_of(record)
   return force and force.valid and force or game.forces[target_force]
 end
 
+local function give_back(record)
+  local entity = record.entity
+  if not entity.valid then return end
+  entity.custom_status = record.previous_status
+  if seized[entity.type] then set_active(entity, not record.was_disabled) end
+  entity.force = owner_of(record)
+end
+
 function infection.cure(entity)
   local state = data()
   local record = state.by_unit_number[entity.unit_number]
@@ -339,9 +351,7 @@ function infection.cure(entity)
   state.by_unit_number[entity.unit_number] = nil
   record.cured = true
   remove_visuals(record)
-  entity.custom_status = nil
-  if seized[entity.type] then set_active(entity, true) end
-  entity.force = owner_of(record)
+  give_back(record)
 end
 
 -- The force it belonged to before it was infected, or nil if it isn't.
@@ -390,24 +400,29 @@ function infection.release_all()
   state.cursor = 1
   state.dormant = {}
   state.dormant_cursor = 1
-  state.recovering = {}
+  state.recovering, state.growing = {}, {}
   for _, record in pairs(records) do
     record.cured = true
     remove_visuals(record)
+    give_back(record)
     local entity = record.entity
     if entity.valid then
-      entity.custom_status = nil
-      if seized[entity.type] then set_active(entity, true) end
-      entity.force = owner_of(record)
-      infection.degrade(entity)
+      local replaced = infection.degrade(entity)
+      if replaced and replaced.valid and replaced ~= entity then
+        if record.previous_status then replaced.custom_status = record.previous_status end
+        if record.was_disabled then set_active(replaced, false) end
+      end
     end
+  end
+  for number, record in pairs(state.markers) do
+    if record.cured or not record.entity.valid then state.markers[number] = nil end
   end
 end
 
 -- Whether anything at all is infected now (the outbreak ends at once when nothing is left before a core formed).
-function infection.any()
+function infection.any(surface_index)
   for _, record in pairs(data().by_unit_number) do
-    if record.entity.valid then return true end
+    if record.entity.valid and (not surface_index or record.entity.surface.index == surface_index) then return true end
   end
   return false
 end
@@ -588,7 +603,9 @@ local function remove_at(list, index)
 end
 
 local function forget(state, record)
-  if state.by_unit_number[record.unit_number] == record then state.by_unit_number[record.unit_number] = nil end
+  if state.by_unit_number[record.unit_number] ~= record then return end
+  state.by_unit_number[record.unit_number] = nil
+  remove_visuals(record)
 end
 
 -- The front of the infection: spreads quickly, and drops out once there's nothing left around it to infect, so a huge
@@ -613,9 +630,14 @@ local function check_active(state)
         -- A train that's found nothing yet is only between stops.
         dormant = record.fruitless >= fruitless_spreads and not record.convert_tick and not rolling_stock[entity.type] and not piping[entity.type]
       end
-      if record.convert_tick and game.tick >= record.convert_tick then
+      if record.convert_tick and game.tick >= record.convert_tick and entity.valid then
+        local conversion = infection.conversions[entity.type]
         record.convert_tick = nil
-        infection.conversions[entity.type].convert(entity)
+        if conversion and (not conversion.enabled or conversion.enabled()) and entity.force.name == "the-beast" then
+          if not conversion.convert(entity) and entity.valid and not record.cured then
+            record.convert_tick = game.tick + config.spread_ticks(conversion.delay.max)
+          end
+        end
       end
       if dormant and entity.valid then
         state.dormant[#state.dormant + 1] = record
@@ -660,7 +682,7 @@ local function check_recovering(state)
   local list = state.recovering
   for i = #list, 1, -1 do
     local entry = list[i]
-    if not entry.entity.valid then
+    if not entry.entity.valid or infection.is_infected(entry.entity) then
       table.remove(list, i)
     elseif game.tick >= entry.tick then
       table.remove(list, i)
@@ -723,6 +745,7 @@ local function setup()
     end
   end
   for _, record in pairs(state.by_unit_number) do
+    if record.marker and record.marker.valid then record.marker_number = record.marker.unit_number end
     if record.entity.valid and not record.previous_force then
       record.previous_force = record.entity.force
       record.entity.force = "the-beast"

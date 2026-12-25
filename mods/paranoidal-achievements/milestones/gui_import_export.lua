@@ -1,17 +1,14 @@
 require("milestones.gui_settings_page")
 
 function toggle_import_export_page(player_index, button_element, import)
-    if button_element.style.name == "flib_selected_tool_button" then
-        close_import_export_page(player_index)
-    else
-        close_import_export_page(player_index)
-        build_import_export_page(player_index, button_element, import)
-    end
+    local active = button_element.style.name == "flib_selected_tool_button"
+    close_import_export_page(player_index)
+    if not active then build_import_export_page(player_index, button_element, import) end
 end
 
 local function milestones_table_to_json(milestones)
     -- Never rewrite serialised strings: group names may themselves contain JSON punctuation.
-    return helpers.table_to_json(milestones)
+    return #milestones == 0 and "[]" or helpers.table_to_json(milestones)
 end
 
 function build_import_export_page(player_index, button_element, import)
@@ -40,7 +37,7 @@ function build_import_export_page(player_index, button_element, import)
     local scroll = inside_frame.add{type="scroll-pane", name="milestones_import_export_scroll"}
     local textbox = scroll.add{type="text-box", name="milestones_settings_import_export_textbox", style="milestones_import_export_textbox", horizontal_scroll_policy="dont-show-but-allow-scrolling"}
     local player = game.get_player(player_index)
-    textbox.style.width = math.max(200, math.min(600, math.floor(player.display_resolution.width / player.display_scale * 0.45)))
+    textbox.word_wrap = false
     if not import then
         textbox.text = milestones_table_to_json(exported)
         textbox.read_only = true
@@ -54,23 +51,25 @@ function build_import_export_page(player_index, button_element, import)
         button_frame.add{type="button", style="dialog_button", caption={"gui.close"}, tags={action="milestones_close_import_export"}}
     end
 
+    import_export_frame.visible = true
+    resize_milestones_editor(player)
+    outer_frame.force_auto_center()
     textbox.select_all()
     textbox.focus()
-    import_export_frame.visible = true
-    outer_frame.force_auto_center()
 
     button_element.style = "flib_selected_tool_button"
 end
 
 function toggle_export_encoded(checkbox_element)
     local export_textbox = checkbox_element.parent.parent.milestones_import_export_scroll.milestones_settings_import_export_textbox
-    if checkbox_element.state then
-        export_textbox.text = helpers.encode_string(export_textbox.text)
-        export_textbox.word_wrap = true
-    else
-        export_textbox.text = helpers.decode_string(export_textbox.text)
-        export_textbox.word_wrap = false
+    local convert = checkbox_element.state and helpers.encode_string or helpers.decode_string
+    local ok, text = pcall(convert, export_textbox.text)
+    if not ok or not text then
+        checkbox_element.state = not checkbox_element.state
+        return
     end
+    export_textbox.text = text
+    export_textbox.word_wrap = checkbox_element.state
     export_textbox.select_all()
     export_textbox.focus()
 end
@@ -88,6 +87,7 @@ function close_import_export_page(player_index)
         local button_flow = settings_flow.milestones_preset_flow
         button_flow.milestones_import_button.style = "tool_button"
         button_flow.milestones_export_button.style = "tool_button"
+        resize_milestones_editor(game.get_player(player_index))
     end
 end
 
@@ -106,9 +106,6 @@ function import_settings(player_index)
         game.players[player_index].print(err)
     else
         switch_to_milestones_set(imported_milestones, player_index)
-        local preset_dropdown = get_inner_frame(player_index).milestones_settings_outer_flow.milestones_preset_flow.milestones_preset_dropdown
-        preset_dropdown.caption = {"milestones.settings_imported"}
-        preset_dropdown.tags = {action="milestones_change_preset", imported=true} -- For some reason, can't just change a single tag
         close_import_export_page(player_index)
     end
 end

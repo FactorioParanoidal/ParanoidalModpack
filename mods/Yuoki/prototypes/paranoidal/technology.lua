@@ -2,8 +2,6 @@
 -- in Yuoki/_notes/TECH-TREE.md). Every Yuoki recipe is disabled and unlocked here. Prerequisites listed below are
 -- the design anchors; derive_prerequisites() then adds, until a fixpoint, the build or Yuoki technology that unlocks
 -- each missing ingredient or crafting machine, and every unit gets the science packs of its prerequisites.
-local P = require("prototypes.paranoidal.lib")
-
 local R, G, B, PR, U, M, BIO = "automation-science-pack", "logistic-science-pack", "chemical-science-pack",
 	"production-science-pack", "utility-science-pack", "military-science-pack", "angels-token-bio"
 
@@ -76,13 +74,15 @@ local tree = {
 		"y_alien_solar", "y_alien_solar2" } },
 	{ "yuoki-heavy-mf", "y-heg", { R, G, B, PR, U }, 400, 45,
 		{ "yuoki-mechanical-force-2", "yuoki-research-center", "yuoki-archaeology" }, {
-		"y-beg", "y-heg", "ye_overheater", "ye_makesteam", "ye_sturbine", "ye_steam2mf", "ye_steam3mf",
+		"y-beg", "y-heg", "y-mf-additive", "ye_overheater", "ye_makesteam", "ye_sturbine", "ye_steam2mf", "ye_steam3mf",
 		"ye_tfmw_generator-s", "ye_emotor_m", "ye_motorm_mf", "ye_mfheatmotor_m", "ye_mf_mfheatmotor_m" } },
+	{ "yuoki-industrial-power", "y-industrial-gas", { R, G, B, PR, U }, 800, 60,
+		{ "yuoki-heavy-mf" }, { "y-industrial-gas", "y-industrial-mf", "y-industrial-cycle" } },
 	{ "yuoki-obninsk", "y-obninsk-reactor", { R, G, B, PR, U }, 600, 45,
 		{ "yuoki-heavy-mf", "yuoki-alien-technology", "yuoki-smelting", "nuclear-power" }, {
 		"y-obninsk-reactor", "y-obninsk-turbine", "y_moxmixer", "yi_graphite", "y_mox1mixed", "y_mox2mixed",
 		"y_reactor_mf1", "y_reactor_mox1", "y_reactor_mox2", "y_mox1fuel", "y_mox2fuel", "y_mox2fuelsplited",
-		"y_obninsk_mc" } },
+		"y_obninsk_mc", "y-reactor-boost", "y-reactor-mc-boost" } },
 	{ "yuoki-genetics", "ye_dnasplicer", { R, G, B, PR, U, BIO }, 400, 45, { "yuoki-agronomy", "yuoki-research-center" }, {
 		"ye_dnasplicer", "ye_dna_animal0", "ye_dna_animal1", "ye_dna_animal2", "ye_dna_animal3", "ye_dna_animal4",
 		"ye_dna_plant0", "ye_dna_plant1", "ye_dna_plant3", "ye_meatfarm", "ye_grow_animal_a", "ye_grow_animal2",
@@ -135,11 +135,16 @@ local tree = {
 
 local owned = YUOKI_PARANOIDAL.owned_recipes
 local assigned = {}
--- fluid hand-in recipes exist only with the startup setting yuoki-uc-from-fluids
-local optional = { ["y-lightoil2uc"] = true, ["y-heavyoil2uc"] = true, ["y-lubricant2uc"] = true, ["y-petroleum"] = true }
+-- Missing recipes are acceptable only if their specific supplier is disabled.
+local no_fluids = not settings.startup["yuoki-uc-from-fluids"].value
+local optional = {
+	["y-lightoil2uc"] = no_fluids, ["y-heavyoil2uc"] = no_fluids,
+	["y-lubricant2uc"] = no_fluids, ["y-petroleum"] = no_fluids,
+	["ye-export-blood"] = not (data.raw.item["ye_blood-barrel"] and data.raw.item.barrel),
+}
 local techs = {}
 
--- 256 px technology icons, neural upscale of the item icon (graphics/technology/<same file name>).
+-- Dedicated 256 px technology images keyed by the source item's filename.
 local tech_icon_files = {
 	"aqe-icon.png", "substation-h-icon.png", "farm-icon.png", "quantrinum_icon.png",
 	"dw.png", "mcb_icon.png", "neron_u3_32.png", "crystal_3.png", "icon_ftcat32.png", "crys_icon.png",
@@ -155,8 +160,9 @@ for _, file in ipairs(tech_icon_files) do
 	tech_icons[file] = "__Yuoki__/graphics/technology/" .. file
 end
 
+local icon_types = { "item", "repair-tool", "armor", "ammo", "capsule", "module", "tool" }
 local function icon_of(item_name)
-	for _, t in pairs({ "item", "repair-tool", "armor", "ammo", "capsule", "module", "tool" }) do
+	for _, t in ipairs(icon_types) do
 		local p = data.raw[t] and data.raw[t][item_name]
 		if p then
 			local file = type(p.icon) == "string" and p.icon:match("^__Yuoki__/.*/([^/]+)$")
@@ -202,7 +208,8 @@ for index, t in ipairs(tree) do
 	end
 	for _, a in ipairs(anchors) do
 		if not data.raw.technology[a] and not a:find("^yuoki%-") then
-			error("Yuoki (Paranoidal): технология " .. name .. " ссылается на отсутствующую технологию " .. a)
+			local hint = a == "CW-air-filtering-3" and " (в Paranoidal её добавляет carbon-capture2)" or ""
+			error("Yuoki (Paranoidal): технология " .. name .. " ссылается на отсутствующую технологию " .. a .. hint)
 		end
 	end
 	local ingredients = {}

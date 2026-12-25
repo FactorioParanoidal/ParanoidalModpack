@@ -1,7 +1,7 @@
--- The Frozen Moment: time here is a loop. Step on the hourglass and a minute starts; five gates
--- block the way to the great clock, each opened by a lever in a side room. When the minute ends,
--- time rolls back: gates close, levers return and everyone inside is thrown back to the hourglass.
--- Learn the way, then run it in one minute. Thick time (slowing fields) and the clock's sentinels
+-- The Frozen Moment: step on the hourglass to start a timed loop. Five gates
+-- block the way to the great clock, each opened by a lever in a side room. When time ends,
+-- gates close, levers return and everyone inside is thrown back to the hourglass.
+-- Thick time (slowing fields) and the clock's sentinels
 -- (bolts) do not make it easier.
 local C = require("legendary.config")
 
@@ -72,6 +72,7 @@ end
 local function reset(site, K)
   local d = site.data
   d.loop = nil
+  for _, sentinel in ipairs(d.sentinels) do sentinel.aim = nil end
   for g in ipairs(d.gates) do close_gate(site, K, g) end
   for g, l in ipairs(d.levers) do
     if not K.get(site, "lever-" .. g) then
@@ -85,8 +86,9 @@ local function rewind(site, ctx, K)
   reset(site, K)
   K.fact(site, "rewind", nil)
   for _, p in ipairs(ctx.players) do
-    if p.inside then
-      p.player.teleport({ x = site.x + START[1] + 0.5, y = site.y + START[2] + 4.5 })
+    local mover = p.vehicle or p.char
+    if p.inside and mover.valid and mover.surface_index == site.surface
+        and mover.teleport(K.abs(site, START[1] + 0.5, START[2] + 4.5)) then
       p.player.print({ "pd-legendary-frozen.rewind" }, { color = { 0.7, 0.7, 1 } })
     end
   end
@@ -102,7 +104,9 @@ function KIND.step(site, p, K)
     K.say(site, { "pd-legendary-frozen.start", math.floor(K.ticks(90) / 60) })
   end
   if d.loop and rx >= CLOCK[1] and rx < CLOCK[3] + 1 and ry >= CLOCK[2] and ry < CLOCK[4] + 1 then
-    K.say(site, { "pd-legendary-frozen.stopped", p.player.name })
+    local name = p.player.name
+    K.say(site, name ~= "" and { "pd-legendary-frozen.stopped", name }
+      or { "pd-legendary-frozen.stopped-anonymous" })
     K.solve(site, p.player)
     return
   end
@@ -138,7 +142,10 @@ function KIND.tick(site, ctx, K)
         end
       end
     end
-    if left <= 0 then rewind(site, ctx, K) end
+    if left <= 0 then
+      rewind(site, ctx, K)
+      return -- the pre-rewind positions are no longer valid targets
+    end
   end
   for _, s in ipairs(d.sentinels) do
     if ctx.tick >= s.next then

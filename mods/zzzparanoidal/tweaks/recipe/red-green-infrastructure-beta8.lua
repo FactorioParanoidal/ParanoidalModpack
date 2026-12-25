@@ -144,6 +144,7 @@ local definitions = {
 			{ type = "item", name = "steel-plate", amount = 250 },
 			{ type = "item", name = "big-electric-pole", amount = 50 },
 			{ type = "item", name = "basic-structure-components", amount = 50 },
+			{ type = "item", name = "factory-1", amount = 2 },
 		},
 	},
 	["bob-electronics-machine-2"] = {
@@ -165,11 +166,6 @@ local definitions = {
 		},
 	},
 }
-for name, fields in pairs(definitions) do
-	local prototype = data.raw.recipe[name]
-	if prototype then
-		for field, value in pairs(fields) do prototype[field] = value end
-	end
-end
-if data.raw.recipe["refined-hazard-concrete"] then data.raw.recipe["refined-hazard-concrete"].order = nil end
-if data.raw.recipe["refined-hazard-concrete"] then data.raw.recipe["refined-hazard-concrete"].subgroup = nil end
+require("tweaks.recipe.fixed-bill").batch(definitions)
+local hazard = data.raw.recipe["refined-hazard-concrete"]
+if hazard then hazard.order, hazard.subgroup = nil, nil end

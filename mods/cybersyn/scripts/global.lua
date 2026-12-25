@@ -8,11 +8,13 @@
 ---@field public to_stop {[uint]: LuaEntity}
 ---@field public stations {[uint]: Station}
 ---@field public active_station_ids uint[]
+---@field public poll_moves table? ordered tail moves awaiting the next poll; last[id] is the last position
 ---@field public warmup_station_cycles {[uint]: int}
 ---@field public queue_station_update {[uint]: true?}?
 ---@field public depots {[uint]: Depot}
 ---@field public refuelers {[uint]: Refueler}
 ---@field public trains {[uint]: Train}
+---@field public pending_depot_arrivals {[uint]: {entity: LuaTrain, tick: uint}}? topology changes awaiting a settled train
 ---@field public available_trains {[string]: {[uint]: true?}} --{[network_name]: {[train_id]: true}}
 ---@field public to_refuelers {[string]: {[uint]: true?}} --{[network_name]: {[refeuler_id]: true}}
 ---@field public layouts {[uint]: TrainWagonKind[]}
@@ -21,7 +23,7 @@
 ---@field public tick_data {}
 ---@field public economy Cybersyn.Economy An indexed cache of all the items on the Cybersyn network. It is updated in `tick_poll_station` and then used in `tick_dispatch` to match providers to requesters. (could contain invalid stations or stations with modified settings from when they were first appended)
 ---@field public each_refuelers {[uint]: true}
----@field public active_alerts {[uint]: {[1]: LuaTrain, [2]: int}}?
+---@field public active_alerts {[uint]: {[1]: LuaTrain, [2]: int, [3]: uint, [4]: {[1]: string, [2]: string}?, group: string?, entity: LuaEntity?, force: LuaForce?, message: LocalisedString?, last_seen: uint?}}?
 ---@field public manager Manager
 ---@field public se_elevators {[uint]: Cybersyn.ElevatorData} maps relevant entities on both surfaces to one shared data structure for the whole space elevator; the key can be the unit_number of the elevator's main assembler or its train stop
 ---@field public connected_surfaces {[string]: {[string]: Cybersyn.SurfaceConnection}} maps pairs of surfaces to the pairs of entities connecting them
@@ -42,6 +44,7 @@
 ---@field public wait number seconds the requester had waited
 ---@field public shown uint? station id the alert currently on screen is attached to
 ---@field public shown_text LocalisedString? that alert's message, needed to remove it
+---@field public shown_force LuaForce? owner when the marker was created
 ---@field public sent int? alerts sent for this key
 
 ---@class PerfCache
@@ -84,6 +87,7 @@
 ---@field public allows_all_trains true?
 ---@field public deliveries_total int
 ---@field public last_delivery_tick int
+---@field public provided_since_poll {[string]: int}? newly dispatched stock not in the last poll's effective counts
 ---@field public created_tick uint? total_ticks when built (nil on stations from before 2.2.0)
 ---@field public request_start_ticks {[string]: uint}? item hash -> tick its request started, for the wait times
 ---@field public trains_limit int --transient
@@ -136,7 +140,12 @@
 ---@field public r_station_id uint?
 ---@field public manifest Manifest?
 ---@field public last_manifest_tick int
----@field public has_filtered_wagon true?
+---@field public has_filtered_wagon true? legacy save: wagon filters were set without keeping the original slots
+---@field public wagon_restore {entity: LuaEntity, filters: table, n: int, bar: uint?}[]? only wagons touched at the provider
+---@field public cargo_wagon_capacities table? per-wagon slots, [0] = largest, min = smallest
+---@field public provider_locked_slots uint? actual per-wagon item reserve, including per-type scaling, at dispatch
+---@field public fluid_wagon_capacities uint[]? individual quality-adjusted capacities, [0] = largest (eligibility without scanning wagons)
+---@field public provider_fluid_reserve uint? per-wagon reserve at dispatch; nil on older deliveries
 ---@field public is_available true?
 ---@field public depot_surface_id uint -- use_any_depot trains don't need to depend on an existing depot stop
 ---@field public depot_id uint
@@ -148,7 +157,10 @@
 ---@field public refueler_id uint?
 ---@field public se_is_being_teleported true? --se only
 ---@field public se_awaiting_removal boolean? --se only
----@field public se_awaiting_rename any? --se only
+---@field public se_awaiting_rename any? -- legacy single pending rename
+---@field public se_awaiting_renames {[uint]: {[1]: LuaEntity, [2]: string}}? -- SE, oldest name per stop
+---@field public removing true? a removal callback is running
+---@field public dispatching true? scheduling is in progress, not yet booked
 ---@field public skip_path_checks_until int?
 ---@field public stuck_departure true?
 ---@field public in_interrupt boolean? a schedule record was inserted by an interrupt; kept by on_train_schedule_changed, read by tick_dispatch

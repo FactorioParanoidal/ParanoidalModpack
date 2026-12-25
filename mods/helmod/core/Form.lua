@@ -1,6 +1,7 @@
 -------------------------------------------------------------------------------
 ---Class to help to build form
 ---@class Form : Object
+local course_locator = require("tutorial.Locator")
 Form = newclass(Object,function(base,classname)
   Object.init(base,classname)
   base:style()
@@ -169,7 +170,7 @@ end
 ---@param panel_name string
 ---@return LuaGuiElement
 function Form:getScrollPanel(panel_name)
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local _, content_panel = self:getPanel()
   if content_panel[panel_name] ~= nil and content_panel[panel_name].valid then
     return content_panel[panel_name]
   end
@@ -198,7 +199,7 @@ end
 ---@param panel_name string
 ---@return LuaGuiElement
 function Form:getFlowPanel(panel_name, direction)
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local _, content_panel = self:getPanel()
   if content_panel[panel_name] ~= nil and content_panel[panel_name].valid then
     return content_panel[panel_name]
   end
@@ -219,7 +220,7 @@ end
 ---@param direction string --horizontal, vertical
 ---@return LuaGuiElement
 function Form:getFramePanel(panel_name, style, direction)
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local _, content_panel = self:getPanel()
   if content_panel[panel_name] ~= nil and content_panel[panel_name].valid then
     return content_panel[panel_name]
   end
@@ -347,7 +348,7 @@ function Form:open(event)
   end
 
   if self.panel_close_before_main then
-    table.insert(Controller.panel_close_before_main, self.classname)
+    table.insert(User.get("panel_close_before_main"), self.classname)
   end
   return true
 end
@@ -364,6 +365,7 @@ end
 ---@param event LuaEvent
 function Form:event(event)
   if not(self:isOpened()) then return end
+  if event.action == "course-nav" then course_locator.move(event.item1); return end
   self:onFormEvent(event)
   self:onEvent(event)
 end
@@ -372,7 +374,7 @@ end
 ---On form event
 ---@param event LuaEvent
 function Form:onFormEvent(event)
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local flow_panel, content_panel = self:getPanel()
   if event.action == "minimize-window" then
     content_panel.visible = false
     flow_panel.style.height = 50
@@ -440,7 +442,7 @@ function Form:updateTopMenu(event)
 
       ---Tool button
       local tool_group = GuiElement.add(menu_panel, GuiFlowH("tool_group"))
-      for _, form in pairs(Controller.getViews()) do
+      for _, form in pairs(Controller:getViews()) do
         if self.add_special_button == true and form:isVisible() and form:isTool() then
           local icon_hovered, icon = form:getButtonSprites()
           GuiElement.add(tool_group, GuiButton(form.classname, "OPEN"):sprite("menu", icon_hovered, icon):style("helmod_frame_button"):tooltip(form.panelCaption))
@@ -449,7 +451,7 @@ function Form:updateTopMenu(event)
       
       ---special tab
       local special_group = GuiElement.add(menu_panel, GuiFlowH("special_group"))
-      for _, form in pairs(Controller.getViews()) do
+      for _, form in pairs(Controller:getViews()) do
         if self.add_special_button == true and form:isVisible() and form:isSpecial() then
           local icon_hovered, icon = form:getButtonSprites()
           GuiElement.add(special_group, GuiButton(form.classname, "OPEN"):sprite("menu", icon_hovered, icon):style("helmod_frame_button"):tooltip(form.panelCaption))
@@ -474,7 +476,7 @@ end
 ---@param event LuaEvent
 function Form:update(event)
   if not(self:isOpened()) then return end
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local flow_panel, content_panel = self:getPanel()
   if self.auto_clear then content_panel.clear() end
   ---a step of a step-by-step build (event.continue): the menu is already built,
   ---by the first step or by Form:open when the form is reopened
@@ -482,6 +484,7 @@ function Form:update(event)
     self:updateTopMenu(event)
   end
   self:onUpdate(event)
+  course_locator.refresh(flow_panel)
   self:updateLocation(event)
   if self.has_tips and User.getPreferenceSetting("display_tips") then
     self:updateTips("un tips")
@@ -492,9 +495,9 @@ end
 ---Update location
 ---@param event LuaEvent
 function Form:updateLocation(event)
-  local display_width, display_height, scale = Player.getDisplaySizes()
-  local width_main, height_main, scale = User.getMainSizes()
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local display_width, display_height = Player.getDisplaySizes()
+  local width_main, _, scale = User.getMainSizes()
+  local flow_panel = self:getPanel()
   if User.getPreferenceSetting("ui_glue") == true and User.getPreferenceSetting("ui_glue", self.classname) == true then
     local offset = User.getPreferenceSetting("ui_glue_offset")
     local navigate = User.getNavigate()
@@ -597,7 +600,8 @@ end
 ---@param force? boolean
 function Form:close(force)
   if not(self:isOpened()) and force ~= true then return end
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local flow_panel = self:getPanel()
+  if self.classname == "HMProductionPanel" and course_locator.running(Player.native()) then course_locator.move("stop") end
   User.setCloseForm(self.classname, flow_panel.location)
   self:onClose()
   flow_panel.destroy()
@@ -607,10 +611,9 @@ function Form:close(force)
   end
 
   if self.panel_close_before_main then
-    for index, value in ipairs(Controller.panel_close_before_main) do
-      if self.classname == value then
-        table.remove(Controller.panel_close_before_main, index)
-      end
+    local stack = User.get("panel_close_before_main")
+    for index = #stack, 1, -1 do
+      if self.classname == stack[index] then table.remove(stack, index) end
     end
   end
 end

@@ -1,3 +1,5 @@
-This is a Factorio 2.0 port of the mod "Miles' Bob'sMods Expansion" (original by TehFocus).
+This is a Factorio 2.1 port of the mod "Miles' Bob'sMods Expansion" (original by TehFocus).
 
 It expands Bob's Mods by adding higher-tier assembling machines (7–9), electronics assembling machines (4–5), and an early electric steel furnace tier between steel and electric furnaces.
+
+The general assembler chain requires Bob’s brass and cobalt steel gears. The electronics family follows Bob’s startup setting and needs nitinol gears and gilded copper cable. When a required component is absent, that family is omitted rather than adding machines with incomplete recipes. The furnace remains available independently. `prototypes/machine.lua` builds both machine families; their recipes, research packs and upgrade targets are listed in `prototypes/assembly.lua` and `prototypes/assembly-electronics.lua`. Paranoidal applies its own later recipes, slot limits and artwork.

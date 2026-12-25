@@ -1,7 +1,7 @@
 -- The Broken Gates: stone platforms in a deep lake, connected only by portal pads. Every platform
 -- has two pads; each pad sends you to some platform. Two platforms are worm pits. Map the jumps and
 -- find the one pad that leads to the treasury. Every three minutes two pads trade destinations.
-local C = require("legendary.config")
+require("legendary.config")
 
 local KIND = { name = "gates", tier = "trial", size = 96, weight = 1, relic = "pd-relic-forerunner-gate" }
 
@@ -34,7 +34,8 @@ end
 function KIND.layout(plan, site)
   local rng, d = plan.rng, site.data
   plan:fill("deepwater", -48, -48, 47, 47)
-  plan:fill(function() return rng.pick({ "sand-1", "sand-2" }) end, -48, 38, 47, 47)
+  local sand = { "sand-1", "sand-2" }
+  plan:fill(function() return rng.pick(sand) end, -48, 38, 47, 47)
   -- platforms: 0 = shore (start), 1..9 grid, -1 = treasury
   d.platforms = { [0] = { x = 0, y = 42, kind = "start" } }
   local k = 0
@@ -125,8 +126,12 @@ function KIND.step(site, p, K)
     if p.rx >= pad.x and p.rx < pad.x + 3 and p.ry >= pad.y and p.ry < pad.y + 3 then
       local dest = arrival(site, pad.dest)
       d.cool[p.player.index] = game.tick + 45
+      -- Install the cooldown before teleporting: movement can re-enter step.
+      if not p.char.teleport(dest) then
+        d.cool[p.player.index] = nil
+        return
+      end
       K.effect(site, "spark-explosion", p.pos)
-      p.player.teleport(dest)
       K.effect(site, "spark-explosion", dest)
       if pad.dest > 0 and d.platforms[pad.dest].kind == "pit" then
         p.player.print({ "pd-legendary-gates.pit" }, { color = { 1, 0.4, 0.3 } })

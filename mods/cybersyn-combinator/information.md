@@ -34,7 +34,7 @@ There are options to display masks as decimal, hexadecimal, binary, or octal num
 For inputting mask values, you first select a signal (has to be virtual) and then put the value of the network mask in the text field.
 By default you can either write decimal numbers as normal, or use hexadecimal/binary/octal by prefixing with `0x`, `0b`, or `0o`, respectively.
 
-Example: Writing the mask as "0x80" is 128 in decimal, or "1000 0000" in binary (the eigth bit is set).
+Example: `0x80`, `128`, `0b1000 0000` and `0o200` all set the eighth bit. Spaces can separate digit groups. Values must fit in 32 bits; the decimal display uses a signed circuit signal, so `0xFFFFFFFF` is `-1`. Zero is not added as a network mask.
 
 There's also an option to always assume hexadecimal input, but then no other formats will be accepted and any input will be assumed to be hexadecimal.
 
@@ -53,7 +53,7 @@ In the encoder, you can use numbered buttons to toggle each bit in the network m
 
 ### Copy-pasting settings
 
-Because the Cybersyn constant combinator is based on a regular constant combinator, you can copy and paste signals between them like regular constant combinators.
+You can copy and paste signals between regular constant combinators and Cybersyn combinators. Pasting from a built assembling machine prepares 30 seconds of its current recipe inputs at the machine's crafting speed. Item signals use the recipe quality, fluids use normal quality. The new request is staged before the old item sections are removed. A machine without a recipe does not clear them.
 
 ### Expression inputs
 
@@ -65,7 +65,7 @@ If you enable the per-player option of using expressions in inputs, you can use 
 
 This lets you, for example, input something like `50 * 288 * 4`, which will then evaluate to `57600` when you confirm it (press **Enter** or use the green confirm button).
 
-Note that for the Cybersyn signals, the values are updated as you type, but you can press enter to evaluate it and see the resulting value from your expression.
+For item and fluid outputs the selected icon and amount are a draft until you confirm them. Escape cancels the draft. Confirming uses the field you last edited, not the rounded stack preview. Cybersyn settings still update as you type a valid expression; Enter shows its result.
 
 ## Bugs/support/feature requests/questions
 

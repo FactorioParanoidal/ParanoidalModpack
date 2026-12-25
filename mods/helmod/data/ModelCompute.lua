@@ -91,13 +91,32 @@ function ModelCompute.try_update(model)
 end
 
 -------------------------------------------------------------------------------
+---Recalculate each saved plan independently when crossing a registered version boundary.
+function ModelCompute.migrateModels(version)
+    for id, model in pairs(storage.models or {}) do
+        local ok, err = pcall(function()
+            if Player.try_load_by_name(model.owner) then ModelCompute.update(model) end
+        end)
+        if not ok then log("[helmod " .. version .. "] model " .. tostring(id) .. ": " .. tostring(err)) end
+    end
+end
+
+-------------------------------------------------------------------------------
 ---Update model
 ---@param model ModelData
-function ModelCompute.update(model)
+function ModelCompute.update(model, strict)
     if model ~= nil and model.blocks ~= nil then
+        if not model.block_root then
+            -- The original new-model action saved this exact empty shape, before any recipe.
+            -- A nonempty orphaned block map is not equivalent to an empty plan.
+            if next(model.blocks) then error("missing root for nonempty model " .. tostring(model.id)) end
+            local root = Model.newBlock(model, {name=model.id})
+            root.parent_id, root.owner = model.id, model.owner
+            model.block_root = root
+        end
         -- Add parameters
         Model.appendParameters(model)
-        ModelCompute.updateBlock(model, model.block_root)
+        ModelCompute.updateBlock(model, model.block_root, strict)
         ModelCompute.finalizeBlock(model.block_root, 1)
         model.version = Model.version
     end
@@ -107,7 +126,7 @@ end
 ---Update model
 ---@param model ModelData
 ---@param block BlockData
-function ModelCompute.updateBlock(model, block)
+function ModelCompute.updateBlock(model, block, strict)
     block.time = model.time
     local children = block.children
 
@@ -117,23 +136,26 @@ function ModelCompute.updateBlock(model, block)
         _, child = next(children)
     end
     if child == nil then
-        -- empty block
+        -- No leftover virtual rows or objectives when removing the final recipe.
         block.ingredients = {}
         block.products = {}
+        block.objectives, block.blocks_linked, block.runtimes = {}, nil, nil
+        block.has_input = false
     else
         -- compute block children
         for _, child in spairs(children, defines.sorters.block.sort) do
             local is_block = Model.isBlock(child)
             if is_block then
-                ModelCompute.updateBlock(model, child)
+                ModelCompute.updateBlock(model, child, strict)
             end
         end
         ---prepare block
-        ModelCompute.prepareBlockElements(block)
-
-        ModelCompute.prepareBlockObjectives(block)
-
-        ModelCompute.computeBlock(block, model.parameters)
+        -- Use one set of rolls per recipe for this solve only. Effects must be
+        -- current before we identify the quality columns and restore user inputs.
+        local prepared = ModelCompute.prepareBlockElements(block, model.parameters, true)
+        prepared.strict = strict == true
+        ModelCompute.prepareBlockObjectives(block, prepared)
+        ModelCompute.computeBlock(block, model.parameters, prepared)
         
         -- TODO
         --ModelCompute.computeResources(model)
@@ -141,84 +163,50 @@ function ModelCompute.updateBlock(model, block)
 end
 
 -------------------------------------------------------------------------------
----Create factories summary
----@param block BlockData
----@param factory table
----@param from_child boolean
-function ModelCompute.createSummaryFactory(block, factory, from_child)
-    ModelCompute.createSummaryMachine(block, "summary_global", "factories", factory)
-    if from_child == false then
-        ModelCompute.createSummaryMachine(block, "summary", "factories", factory)
+local sections = { "factories", "beacons", "modules" }
+
+local function new_summary()
+    return { building = 0, building_limit = 0, building_deep = 0, factories = {}, beacons = {}, modules = {} }
+end
+
+local function add_quantity(summary, section, key, source, quantity)
+    if quantity <= 0 then return end
+    local entry = summary[section][key]
+    if not entry then
+        entry = { name = source.name, quality = source.quality,
+            type = section == "modules" and "item" or (source.type or "entity"), count = 0 }
+        summary[section][key] = entry
+    end
+    entry.count = entry.count + quantity
+    if section ~= "modules" then summary.building = summary.building + quantity end
+end
+
+local function add_machine(summary, section, machine)
+    -- Round installed machines per recipe, not again at every enclosing block.
+    local installed = math.ceil(machine.count)
+    if installed <= 0 then return end
+    add_quantity(summary, section, Model.getQualityElementKey(machine), machine, installed)
+    for _, module in pairs(machine.modules or {}) do
+        add_quantity(summary, "modules", Model.getQualityElementKey(module), module, module.amount * installed)
     end
 end
 
--------------------------------------------------------------------------------
----Create beacons summary
----@param block BlockData
----@param beacon table
----@param from_child boolean
-function ModelCompute.createSummaryBeacon(block, beacon, from_child)
-    -- same section of factories
-    ModelCompute.createSummaryMachine(block, "summary_global", "factories", beacon)
-    if from_child == false then
-        ModelCompute.createSummaryMachine(block, "summary", "factories", beacon)
+local function merge_summary(target, source, copies)
+    if copies <= 0 then return end
+    for _, section in ipairs(sections) do
+        for key, entry in pairs(source[section]) do
+            add_quantity(target, section, key, entry, entry.count * copies)
+        end
     end
 end
 
--------------------------------------------------------------------------------
----Finalize input block
----@param block BlockData
----@param summary_name string
----@param section string
----@param factory table
-function ModelCompute.createSummaryMachine(block, summary_name, section, factory)
-    ---summary factory
-    local factory_key = Model.getQualityElementKey(factory)
-    if block[summary_name] == nil then
-        block[summary_name] = {}
-    end
-    local summary = block[summary_name]
-    local summary_factory = summary[section][factory_key]
-    if summary_factory == nil then
-        summary_factory = {
-            name = factory.name,
-            quality = factory.quality,
-            type = factory.type or "entity",
-            count = 0,
-            count_limit = 0,
-            count_deep = 0
-        }
-        summary[section][factory_key] = summary_factory
-    end
-    
-    local factory_ceil = math.ceil(factory.count)
-
-    summary_factory.count = summary_factory.count + factory_ceil
-    summary_factory.count_limit = summary_factory.count
-    summary_factory.count_deep = summary_factory.count * block.count_deep
-
-    summary.building = summary.building + factory_ceil
-    summary.building_limit = summary.building
-    summary.building_deep = summary.building * block.count_deep
-    ---summary factory module
-    if factory.modules ~= nil then
-        for _, module in pairs(factory.modules) do
-            local module_key = Model.getQualityElementKey(module)
-            local summary_module = summary.modules[module_key]
-            if summary_module == nil then
-                summary_module = {
-                    name = module.name,
-                    quality = module.quality,
-                    type = "item",
-                    count = 0,
-                    count_limit = 0,
-                    count_deep = 0
-                }
-                summary.modules[module_key] = summary_module
-            end
-            summary_module.count = summary_module.count + module.amount * factory_ceil
-            summary_module.count_limit = summary_module.count
-            summary_module.count_limit = summary_module.count * block.count_deep
+local function scale_summary(summary, deep, limit)
+    summary.building_limit = summary.building * limit
+    summary.building_deep = summary.building * deep
+    for _, section in ipairs(sections) do
+        for _, entry in pairs(summary[section]) do
+            entry.count_limit = entry.count * limit
+            entry.count_deep = entry.count * deep
         end
     end
 end
@@ -247,8 +235,9 @@ function ModelCompute.finalizeBlock(block, factor)
     block.pollution = 0
     block.pollution_limit = 0
     block.pollution_deep = 0
-    block.summary = { building = 0, building_limit = 0, building_deep = 0, factories = {}, beacons = {}, modules = {} }
-    block.summary_global = { building = 0, building_limit = 0, building_deep = 0, factories = {}, beacons = {}, modules = {} }
+    block.summary = new_summary()
+    block.summary_global = new_summary()
+    block.count_ratio_limit = nil
     
     block.count_deep = block.count * factor
     local children = block.children
@@ -275,29 +264,7 @@ function ModelCompute.finalizeBlock(block, factor)
                 block.pollution_limit = block.pollution
                 block.pollution_deep = block.pollution_deep + child.pollution_deep
 
-                for _, factory in pairs(child.summary_global.factories) do
-                    ModelCompute.createSummaryFactory(block, factory, true)
-                end
-                for _, beacon in pairs(child.summary_global.beacons) do
-                    ModelCompute.createSummaryBeacon(block, beacon, true)
-                end
-                for module_key, module in pairs(child.summary_global.modules) do
-                    local summary_module = block.summary_global.modules[module_key]
-                    if summary_module == nil then
-                        summary_module = {
-                            name = module.name,
-                            quality = module.quality,
-                            type = "item",
-                            count = 0,
-                            count_limit = 0,
-                            count_deep = 0
-                        }
-                        block.summary_global.modules[module_key] = summary_module
-                    end
-                    summary_module.count = summary_module.count + module.count
-                    summary_module.count_limit = summary_module.count
-                    summary_module.count_deep = summary_module.count * block.count_deep
-                end
+                merge_summary(block.summary_global, child.summary_global, child.count)
                 if child.products ~= nil then
                     for key, lua_product in pairs(child.products) do
                         if lua_product.spoil ~= nil and lua_product.amount > 0 then
@@ -323,28 +290,24 @@ function ModelCompute.finalizeBlock(block, factor)
                     recipe.factory.count_limit = recipe.factory.count
                     recipe.factory.count_deep = recipe.factory.count * block.count_deep
 
-                    ModelCompute.createSummaryFactory(block, recipe.factory, false)
+                    recipe.factory.energy_limit = recipe.factory.energy_total
+                    add_machine(block.summary, "factories", recipe.factory)
                 end
 
-                if recipe.beacons ~= nil then
-                    for _, beacon in pairs(recipe.beacons) do
-                        local constant = 0
-                        if beacon.amount == nil then
-                            beacon.amount = 0
-                        end
-                        -- add constant only if has a beacon
-                        if beacon.amount > 0 then
-                            constant = beacon.per_factory_constant or 0
-                        end
-                        beacon.count = beacon.amount * recipe.count + constant
-                        beacon.count_limit = beacon.count
-                        beacon.count_deep = beacon.count * block.count_deep
-
-                        ModelCompute.createSummaryBeacon(block, beacon, false)
+                local fixed_power = 0
+                for _, beacon in pairs(recipe.beacons or {}) do
+                    local constant = 0
+                    if recipe.count > 0 and beacon.active then
+                        constant = beacon.per_factory_constant or 0
                     end
+                    beacon.count = (beacon.amount or 0) * recipe.count + constant
+                    beacon.count_limit = beacon.count
+                    beacon.count_deep = beacon.count * block.count_deep
+                    beacon.energy_limit = beacon.energy_total
+                    fixed_power = fixed_power + constant * (beacon.energy or 0)
+                    add_machine(block.summary, "beacons", beacon)
                 end
-                if recipe.energy_total == nil then recipe.energy_total = 0 end
-                recipe.power = recipe.energy_total * recipe.count
+                recipe.power = (recipe.energy_total or 0) * recipe.count + fixed_power
                 recipe.power_limit = recipe.power
                 recipe.power_deep = recipe.power * block.count_deep
                 
@@ -360,7 +323,7 @@ function ModelCompute.finalizeBlock(block, factor)
                 block.pollution_limit = block.pollution
                 block.pollution_deep = block.pollution_deep + recipe.pollution_deep
 
-                if recipe.factory ~= nil and type(recipe.factory.limit) == "number" and recipe.factory.limit > 0 then
+                if recipe.factory and recipe.factory.count > 0 and type(recipe.factory.limit) == "number" and recipe.factory.limit > 0 then
                     local current_ratio = recipe.factory.limit / recipe.factory.count
                     if ratio_limit > current_ratio or ratio_limit == -1 then
                         ratio_limit = current_ratio
@@ -368,14 +331,15 @@ function ModelCompute.finalizeBlock(block, factor)
                 end
                 -- spoilage
                 if recipe.spoilage ~= nil then
-                    table.insert(spoilage_recipes.recipes, 1, recipe)
+                    table.insert(spoilage_recipes.recipes, recipe)
                     spoilage_recipes.has_spoil = true
                 end
             end
         end
 
         if spoilage_recipes.has_spoil then
-            for _, recipe in pairs(spoilage_recipes.recipes) do
+            for index = #spoilage_recipes.recipes, 1, -1 do
+                local recipe = spoilage_recipes.recipes[index]
                 local spoil_product = {spoil=1, spoil_amount=0, count=0}
                 for key, spoilage in pairs(recipe.spoilage.ingredients) do
                     recipe.spoilage.has_spoil = true
@@ -404,21 +368,17 @@ function ModelCompute.finalizeBlock(block, factor)
                 end
             end
         end
+        -- Each child is expressed per instance of this block. Only the deep
+        -- display applies the parent multiplier; local excludes descendants.
+        merge_summary(block.summary_global, block.summary, 1)
+        local limit = ratio_limit > 0 and ratio_limit or 1
+        scale_summary(block.summary, block.count_deep, limit)
+        scale_summary(block.summary_global, block.count_deep, limit)
         if ratio_limit > 0 then
             block.count_ratio_limit = ratio_limit
             block.count_limit = ratio_limit
             block.power_limit = block.power * ratio_limit
             block.pollution_limit = block.pollution * ratio_limit
-            block.summary_global.building_limit =  block.summary_global.building * ratio_limit
-            for _, factory in pairs(block.summary_global.factories) do
-                factory.count_limit = factory.count * ratio_limit
-            end
-            for _, beacon in pairs(block.summary_global.beacons) do
-                beacon.count_limit = beacon.count * ratio_limit
-            end
-            for _, module in pairs(block.summary_global.modules) do
-                module.count_limit = module.count * ratio_limit
-            end
 
             for _, child in spairs(children, defines.sorters.block.sort) do
                 local is_block = Model.isBlock(child)
@@ -472,7 +432,7 @@ end
 -------------------------------------------------------------------------------
 ---Prepare objectives of block
 ---@param block BlockData
-function ModelCompute.prepareBlockObjectives(block)
+function ModelCompute.prepareBlockObjectives(block, prepared)
     -- state = 0 => product
     -- state = 1 => main product
     -- state = 2 => remaining product
@@ -482,114 +442,71 @@ function ModelCompute.prepareBlockObjectives(block)
     end
     local objectives_block = {}
 
-    local factor = 1
-    local block_elements = block.products
-    if block.by_product == false then
-        block_elements = block.ingredients
-        factor = 1
-    end
-    if block_elements ~= nil then
-        for _, element in pairs(block_elements) do
-            local element_key = Product(element):getTableKey()
-            local objective = {}
-            if element.input ~= nil then
-                objective.key = element_key
-                objective.value = element.input * factor
-                objectives_block[element_key] = objective
-            end
+    local input = block.by_product == false
+    local block_elements = input and block.ingredients or block.products
+    for key, element in pairs(block_elements or {}) do
+        if element.input ~= nil then
+            objectives_block[key] = { key = key, value = element.input }
         end
     end
-    local objectives_size = table.size(objectives_block)
-    block.has_input = objectives_size > 0
-
-    local first_candidat_objective = nil
-    local has_objective = false
-    -- if empty objectives create from the children
-    if objectives_size == 0 then
-        local children = block.children
-        for _, child in spairs(children, defines.sorters.block.sort) do
-            if child.need_candidat_objective == false then
-                -- skip candidat objective because the child linked
-                goto continue
-            end
-            local is_block = Model.isBlock(child)
-            if is_block then
-                local child_elements = nil
-                local factor = 1
-                if block.by_product == false then
-                    child_elements = child.ingredients
-                    factor = 1
+    block.has_input = next(objectives_block) ~= nil
+    if not block.has_input then
+        local fallback
+        local sorter = input and defines.sorters.block.reverse or defines.sorters.block.sort
+        for _, child in spairs(block.children, sorter) do
+            if child.need_candidat_objective ~= false then
+                local flows = Model.isBlock(child) and child or (prepared and prepared[child.id])
+                local elements
+                if flows then
+                    elements = input and flows.ingredients or flows.products
                 else
-                    child_elements = child.products
-                end
-                for _, lua_product in pairs(child_elements) do
-                    local product = Product(lua_product)
-                    local element_key = product:getTableKey()
-                    local state = 0
-                    if block_elements[element_key] ~= nil then
-                        state = block_elements[element_key].state
+                    local prototype = RecipePrototype(child)
+                    if input then
+                        elements = prototype:getQualityIngredients(child.factory, child.quality)
+                    else
+                        elements = prototype:getQualityProducts(child.factory, child.quality)
                     end
-
-                    local count = lua_product.amount
-                    local objective = {}
-                    objective.key = element_key
-                    objective.value = count * factor
-                    if state == 1 then
-                        objectives_block[element_key] = objective
-                        has_objective = true
-                    elseif child.need_first_candidat_objective == true and first_candidat_objective == nil then
-                        first_candidat_objective = objective
-                    end
-                    break
                 end
-            else
-                local recipe_prototype = RecipePrototype(child)
-                local child_elements = nil
-                local factor = 1
-                if block.by_product == false then
-                    child_elements = recipe_prototype:getQualityIngredients(child.factory, child.quality)
-                    factor = 1
-                else
-                    child_elements = recipe_prototype:getQualityProducts(child.factory, child.quality)
-                end
-                for _, lua_product in pairs(child_elements) do
-                    local product = Product(lua_product)
-                    local element_key = product:getTableKey()
-                    local state = 0
-                    if block_elements[element_key] ~= nil then
-                        state = block_elements[element_key].state
-                    end
-
+                -- Select the first usable external flow, not a zero-probability
+                -- quality or an intermediate preceding the main result.
+                for _, element in pairs(elements) do
+                    local product = Product(element)
+                    local key = product:getTableKey()
                     local count = product:getAmount()
-                    local objective = {}
-                    objective.key = element_key
-                    objective.value = count * factor
-                    if state == 1 then
-                        objectives_block[element_key] = objective
-                        has_objective = true
-                    elseif child.need_first_candidat_objective == true and first_candidat_objective == nil then
-                        first_candidat_objective = objective
+                    if count > 0 and block_elements[key] then
+                        if block_elements[key].state == 1 then
+                            objectives_block[key] = { key = key, value = count }
+                            break
+                        elseif child.need_first_candidat_objective and not fallback then
+                            fallback = { key = key, value = count }
+                        end
                     end
-                    break
                 end
             end
-            ::continue::
         end
-    end
-
-    if has_objective == false and first_candidat_objective ~= nil then
-        objectives_block[first_candidat_objective.key] = first_candidat_objective
+        if not next(objectives_block) and fallback then objectives_block[fallback.key] = fallback end
     end
 
     block.objectives = objectives_block
 end
 
 -------------------------------------------------------------------------------
+-- Re-key saved inputs by their actual descriptors. In old plans a one-sided
+-- requirement had a bare key, but its stored descriptor still has the bound.
+local function saved_inputs(elements)
+    local inputs = {}
+    for _, element in pairs(elements or {}) do
+        if element.input ~= nil then inputs[Product(element):getTableKey()] = element.input end
+    end
+    return inputs
+end
+
 ---Prepare products and ingredients of block
 ---@param block BlockData
-function ModelCompute.prepareBlockElements(block)
+function ModelCompute.prepareBlockElements(block, parameters, for_solve)
     local children = block.children
     if children ~= nil then
+        local prepared = {}
         local block_products = {}
         local block_ingredients = {}
         -- prepare
@@ -608,8 +525,30 @@ function ModelCompute.prepareBlockElements(block)
                 child_ingredients = child.ingredients
             else
                 local recipe_prototype = RecipePrototype(child)
+                -- Older plans could select the missile silo for cargo. Repair only
+                -- this impossible pairing, and only with an unambiguous substitute.
+                if for_solve and child.type == "rocket" and child.factory
+                    and child.factory.name == "ballistic-missile-silo" and recipe_prototype:native() then
+                    local silos = recipe_prototype:getAllowedMachines()
+                    if #silos == 1 then
+                        child.factory.name = silos[1].name
+                        recipe_prototype = RecipePrototype(child)
+                    end
+                end
+                if for_solve and recipe_prototype:native() then
+                    child.base_time = block.time
+                    ModelCompute.computeModuleEffects(child, parameters)
+                    if child.type == "energy" then
+                        ModelCompute.computeEnergyFactory(child)
+                    else
+                        ModelCompute.computeFactory(child)
+                    end
+                end
                 child_products = recipe_prototype:getQualityProducts(child.factory, child.quality)
                 child_ingredients = recipe_prototype:getQualityIngredients(child.factory, child.quality)
+                if for_solve then
+                    prepared[child.id] = { products = child_products, ingredients = child_ingredients }
+                end
                 child.spoilage = {products={}, ingredients={}}
             end
             -- prepare products
@@ -630,7 +569,7 @@ function ModelCompute.prepareBlockElements(block)
                         type = lua_product.type,
                         quality = lua_product.quality,
                         amount = 0,
-                        spoil = product.spoil,
+                        spoil = lua_product.spoil,
                         temperature = lua_product.temperature,
                         minimum_temperature = lua_product.minimum_temperature,
                         maximum_temperature = lua_product.maximum_temperature
@@ -684,123 +623,45 @@ function ModelCompute.prepareBlockElements(block)
             end
         end
 
-        -- prepare state
-        -- state = 0 => product
-        -- state = 1 => main product
-        -- state = 2 => remaining product
-        for i, block_product in pairs(block_products) do
-            local product_key = Product(block_product):getTableKey()
-            -- copy input value
-            if block.by_factory ~= true and block.products ~= nil and block.products[product_key] ~= nil then
-                block_product.input = block.products[product_key].input
-            end
-            -- set state
-            if block_product.type == "fluid" then
-                local main_fluid = true;
-                for key, block_ingredient in pairs(block_ingredients) do
-                    if block_ingredient.type == "fluid" and block_ingredient.name == block_product.name then
-                        if ModelCompute.checkLinkedTemperatureFluid(block_product, block_ingredient, true) then
-                            main_fluid = false
-                        end
-                    end
-                end
-                if main_fluid then
-                    block_product.state = 1
-                else
-                    block_product.state = 0
-                end
-            else
-                if block_ingredients[product_key] == nil then
-                    block_product.state = 1
-                else
-                    block_product.state = 0
-                end
+        local product_inputs = block.by_factory ~= true and saved_inputs(block.products) or {}
+        local ingredient_inputs = block.by_factory ~= true and saved_inputs(block.ingredients) or {}
+        -- Each matching temperature connects both ends. Only compare ranges
+        -- for the same fluid; the solver direction does not reverse physics.
+        local fluid_inputs = {}
+        for key, ingredient in pairs(block_ingredients) do
+            ingredient.input = ingredient_inputs[key]
+            ingredient.state = 1
+            if ingredient.type == "fluid" then
+                local group = fluid_inputs[ingredient.name] or {}
+                fluid_inputs[ingredient.name] = group
+                group[#group + 1] = ingredient
             end
         end
-
-        for i, block_ingredient in pairs(block_ingredients) do
-            local ingredient_key = Product(block_ingredient):getTableKey()
-            -- copy input value
-            if block.by_factory ~= true and block.ingredients ~= nil and block.ingredients[ingredient_key] ~= nil then
-                block_ingredient.input = block.ingredients[ingredient_key].input
-            end
-            -- set state
-            if block_ingredient.type == "fluid" then
-                local main_fluid = true;
-                for key, block_product in pairs(block_products) do
-                    if block_product.type == "fluid" and block_product.name == block_ingredient.name then
-                        if ModelCompute.checkLinkedTemperatureFluid(block_ingredient, block_product, true) then
-                            main_fluid = false
+        for key, product in pairs(block_products) do
+            product.input = product_inputs[key]
+            product.state = 1
+            if product.type == "fluid" then
+                local group = fluid_inputs[product.name]
+                if group then
+                    for _, ingredient in ipairs(group) do
+                        if Product.acceptsFluid(product, ingredient) then
+                            product.state, ingredient.state = 0, 0
                         end
                     end
                 end
-                if main_fluid then
-                    block_ingredient.state = 1
-                else
-                    block_ingredient.state = 0
-                end
-            else
-                if block_products[ingredient_key] == nil then
-                    block_ingredient.state = 1
-                else
-                    block_ingredient.state = 0
-                end
+            elseif block_ingredients[key] and block_ingredients[key].type == product.type then
+                product.state, block_ingredients[key].state = 0, 0
             end
         end
         block.products = block_products
         block.ingredients = block_ingredients
+        return prepared
     end
-end
--------------------------------------------------------------------------------
----Check Linked Temperature Fluid
----@param item1 table
----@param item2 table
----@param by_product boolean
----@return boolean
-function ModelCompute.checkLinkedTemperatureFluid(item1, item2, by_product)
-    local result = false
-
-    local product, ingredient
-    if by_product ~= false then
-        product = item1
-        ingredient = item2
-    else
-        product = item2
-        ingredient = item1
-    end
-    if product.key == ingredient.key then
-        return true
-    end
-
-    local T = product.temperature
-    local T2 = ingredient.temperature
-    local T2min = ingredient.minimum_temperature
-    local T2max = ingredient.maximum_temperature
-    if T ~= nil or T2 ~= nil or T2min ~= nil or T2max ~= nil then
-        ---traitement seulement si une temperature
-        if T2min == nil and T2max == nil then
-            ---Temperature sans intervale
-            if T == nil or T2 == nil or T2 == T then
-                result = true
-            end
-        else
-            ---Temperature avec intervale
-            ---securise les valeurs
-            T = T or 25
-            T2min = T2min or -defines.constant.max_float
-            T2max = T2max or defines.constant.max_float
-            if T >= T2min and T <= T2max then
-                result = true
-            end
-        end
-    end
-
-    return result
 end
 -------------------------------------------------------------------------------
 ---Compute production block
 ---@param block table
-function ModelCompute.computeBlock(block, parameters)
+function ModelCompute.computeBlock(block, parameters, prepared)
     local children = block.children
     block.power = 0
     block.count = 1
@@ -824,7 +685,7 @@ function ModelCompute.computeBlock(block, parameters)
         end
 
         local debug = User.getModGlobalSetting("debug_solver")
-        my_solver:solve(block, parameters, debug)
+        my_solver:solve(block, parameters, debug, prepared)
         
     end
 end
@@ -849,7 +710,9 @@ function ModelCompute.computeModuleEffects(recipe, parameters)
         quality = effect_receiver.base_effect["quality"] or 0
     }
 
-    local recipe_productivity = Player.getRecipeProductivityBonus(recipe.name)
+    -- Launch rows are named after the payload; only the silo's part recipe is crafted.
+    local part = recipe.type == "rocket" and recipe_prototype:native()
+    local recipe_productivity = Player.getRecipeProductivityBonus(part and part.part_name or recipe.name)
     factory.effects.productivity = factory.effects.productivity + recipe_productivity
 
     if parameters ~= nil then
@@ -877,27 +740,23 @@ function ModelCompute.computeModuleEffects(recipe, parameters)
     if recipe.beacons ~= nil and effect_receiver.uses_beacon_effects then
         local profile_total_count = 0
         local profile_type_count = {}
+        local active = {}
         for _, beacon in pairs(recipe.beacons) do
-            if beacon.modules ~= nil then
+            if (beacon.combo or 0) > 0 and Model.countModulesModel(beacon) > 0 then
+                active[#active + 1] = beacon
                 profile_total_count = profile_total_count + beacon.combo
                 profile_type_count[beacon.name] = (profile_type_count[beacon.name] or 0) + beacon.combo
             end
         end
-        for _, beacon in pairs(recipe.beacons) do
-            if beacon.modules ~= nil then
+        for _, beacon in ipairs(active) do
+            local prototype_beacon = EntityPrototype(beacon)
+            local count = prototype_beacon:getProfileCount() == "same_type" and profile_type_count[beacon.name] or profile_total_count
+            local final_effectivity = prototype_beacon:getDistributionEffectivity()
+                * prototype_beacon:getProfileEffectivity(count) * beacon.combo
+            if final_effectivity ~= 0 then
                 for _, module in pairs(beacon.modules) do
                     local module_effects = Player.getModuleEffects(module)
                     local amount = module.amount
-                    local prototype_beacon = EntityPrototype(beacon);
-                    local distribution_effectivity = prototype_beacon:getDistributionEffectivity()
-                    local profile_effectivity = 1
-                    if prototype_beacon:getProfileCount() == "same_type" then
-                        local beacon_count = profile_type_count[beacon.name] or profile_total_count
-                        profile_effectivity = prototype_beacon:getProfileEffectivity(beacon_count)
-                    else
-                       profile_effectivity = prototype_beacon:getProfileEffectivity(profile_total_count)
-                    end 
-                    local final_effectivity = distribution_effectivity * profile_effectivity * beacon.combo
                     factory.effects.speed = factory.effects.speed + amount * module_effects.speed * final_effectivity
                     factory.effects.productivity = factory.effects.productivity + amount * module_effects.productivity * final_effectivity
                     factory.effects.consumption = factory.effects.consumption + amount * module_effects.consumption * final_effectivity
@@ -937,7 +796,7 @@ function ModelCompute.computeModuleEffects(recipe, parameters)
         factory.effects.productivity = 0
         factory.cap.productivity = bit32.bor(factory.cap.productivity, ModelCompute.cap_reason.productivity.module_low)
     end
-    if recipe.type == "recipe" then
+    if recipe.type == "recipe" or recipe.type == "rocket" then
         local maximum_productivity = recipe_prototype:getMaximumProductivity()
         if factory.effects.productivity > maximum_productivity then
             factory.effects.productivity = maximum_productivity
@@ -999,8 +858,8 @@ function ModelCompute.computeFactory(recipe)
 
     ---compte le nombre de machines necessaires
     ---[ratio recipe] * [effort necessaire du recipe] / ([la vitesse de la factory] * [le temps en second])
-    local count = recipe.time / (recipe.factory.speed * recipe.base_time)
-    if recipe.factory.speed == 0 then count = 0 end
+    local capacity = recipe.factory.speed * recipe.base_time
+    local count = capacity > 0 and recipe.time / capacity or 0
     recipe.factory.amount = count
 
     if energy_type ~= "electric" then
@@ -1015,17 +874,12 @@ function ModelCompute.computeFactory(recipe)
     local beacons_energy_total = 0
     if recipe.beacons ~= nil then
         for _, beacon in pairs(recipe.beacons) do
-            if Model.countModulesModel(beacon) > 0 then
-                local variant = beacon.per_factory or 0
-                -- @see ModelCompute.finalizeBlock where beacon.per_factory_constant used
-                -- per_factory_constant for 1 block
-                beacon.amount = count * variant
-            else
-                beacon.amount = 0
-            end
+            beacon.active = count > 0 and Model.countModulesModel(beacon) > 0
+            beacon.amount = beacon.active and count * (beacon.per_factory or 0) or 0
             local beacon_prototype = EntityPrototype(beacon)
             beacon.energy = beacon_prototype:getEnergyUsage()
-            beacon.energy_total = math.ceil(beacon.amount * beacon.energy)
+            -- Do not round a fractional cycle before multiplying by recipe.count.
+            beacon.energy_total = beacon.amount * beacon.energy
             beacon.energy = math.ceil(beacon.energy)
             beacons_energy_total = beacons_energy_total + beacon.energy_total
         end
@@ -1052,7 +906,6 @@ function ModelCompute.computeEnergyFactory(recipe)
         recipe.factory.speed = 60 * recipe_energy
     end
 
-    local energy_type = factory_prototype:getEnergyType()
     if factory_prototype:getType() == "solar-panel" then
         recipe.factory.energy = factory_prototype:getEnergyProduction() 
     else
@@ -1064,15 +917,9 @@ function ModelCompute.computeEnergyFactory(recipe)
 
     ---compte le nombre de machines necessaires
     ---[ratio recipe] * [effort necessaire du recipe] / ([la vitesse de la factory]
-    local count = recipe_energy / (recipe.factory.speed * recipe.base_time)
-    if recipe.factory.speed == 0 then count = 0 end
-    recipe.factory.amount = count
-    ---calcul des totaux
-    if energy_type == "electric" then
-        recipe.factory.energy_total = 0
-    else
-        recipe.factory.energy_total = 0
-    end
+    local capacity = recipe.factory.speed * recipe.base_time
+    recipe.factory.amount = capacity > 0 and recipe_energy / capacity or 0
+    recipe.factory.energy_total = 0
     recipe.factory.pollution_total = recipe.factory.pollution_amount * recipe.factory.amount * recipe.base_time
 
     recipe.energy_total = recipe.factory.energy_total
@@ -1083,6 +930,8 @@ function ModelCompute.computeEnergyFactory(recipe)
 
     if recipe.beacons then
         for _, beacon in pairs(recipe.beacons) do
+            beacon.active = false
+            beacon.amount = 0
             beacon.energy_total = 0
             beacon.energy = 0
         end
@@ -1171,8 +1020,7 @@ function ModelCompute.computeQualityProbability(lua_quality, quality_effect)
     if current_probability < 0 then
         current_probability = 0
     end
-    local result = {name = lua_quality.name, probability = current_probability}
-    table.insert(results, 0, result)
+    results[0] = {name = lua_quality.name, probability = current_probability}
     return results
 end
 
@@ -1186,24 +1034,16 @@ function ModelCompute.computeNextQualityProbability(lua_quality, quality_effect)
         return nil
     end
     local results = {}
-    local previous_probability = 0
-    -- Paranoidal, Factorio 2.1: after an upgrade reached this quality, the next step has its chain_probability
-    -- (2.0: next_probability of the tier reached).
-    local next_probability = lua_quality.chain_probability or 0
-    if next_probability > 0 and quality_effect > 0  then
-        local next_result = ModelCompute.computeNextQualityProbability(lua_quality.next, quality_effect * next_probability)
-        if next_result ~= nil then
-            results = next_result
-            for _, result in pairs(results) do
-                previous_probability = previous_probability + result.probability
-            end
-        end
+    local remaining = math.max(0, math.min(1, quality_effect))
+    -- Factorio 2.1: split only the probability that reached this tier. Summing
+    -- the entire tail at every step loses tiny residues on long quality chains.
+    while lua_quality and remaining > 0 do
+        local higher = lua_quality.next
+        local share = higher and math.max(0, math.min(1, lua_quality.chain_probability or 0)) or 0
+        local promoted = remaining * share
+        results[#results + 1] = {name = lua_quality.name, probability = remaining - promoted}
+        lua_quality, remaining = higher, promoted
     end
-    if quality_effect > 1 then
-        quality_effect = 1
-    end
-    local result = {name = lua_quality.name, probability = quality_effect - previous_probability}
-    table.insert(results, 0, result)
     return results
 end
 

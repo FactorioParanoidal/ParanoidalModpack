@@ -1,6 +1,29 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026-10-30
+  Features:
+    - Send a positive Pickup tower: exact quality virtual signal to request each quality separately. Existing circuits still share one target across all qualities by default.
+    - Show pickup status on the chest, including missing power, full storage and missing item requests. Hide the no-logistic-network icon: robots are optional for ground pickup.
+  Bugfixes:
+    - Count local stock once even with content reading disabled or both output wires attached. An empty circuit or local stock alone cannot generate a request.
+    - Restart the whole square on wire removal. Preserve dense search progress across idle requests and recheck live quality limits, inventory space and ground items each pass.
+    - Recover silently displaced towers without waiting for power at the old location. Start a fresh scan after relocation and keep the charge of unchanged radar pairs during configuration changes.
+    - Advance the retry cursor past successful repairs, register unnoticed towers on inspection and limit hover ranges to the player's force.
+  Optimizations:
+    - Skip empty and subdivide saturated areas using native counts, sharing one inspection budget between boxes. Restrict coincident-item snapshots to at most one tile per side.
+    - Skip unnecessary slot searches, inventory checks and pickup notifications. Check a bounded slice of the tower registry and refresh only inspected statuses; no periodic handler without towers.
+  Changes:
+    - Reindex a moved tower and reassign its range view when its surface or owner changes. Follow the chest across surfaces and do not spend a scan from another network at the destination.
+    - Separate powered pickup from the radar registry. Distinguish an empty wired request from a disconnected tower, retaining the shared all-quality circuit limit.
+    - Move capped amounts from the actual ground stack and use matching empty slots for data-bearing items. Do not blacklist a kind after rejecting a single instance.
+    - Continue dense sweeps after an early full chest, including unwired towers, and move or replace a displaced radar before collecting. Refresh force views without recreating all radars on a merge.
+  Bugfixes:
+    - Discard a sector scan that had to relocate the radar, even on the same surface. Do not spend power from the old position to collect at the new one.
+    - A wired tower rotates through smaller areas when unwanted ground stacks fill the first 1000 results; even coincident stacks in a dense cell are checked in pages without discarding quality or instance data.
+    - The native placement preview now matches the pickup square at each quality. Existing-tower overlays follow the current player, setting, force and surface, and removed towers no longer leave stale render references in new views.
+    - Failed hidden-radar creation keeps the tower and inventory intact and retries one pending tower per second; optional radar references, removal, movement and reloads are handled safely. Normal radar quality and pickup behavior are unchanged.
+  Optimizations:
+    - Release spent ground-item references between dense pickup pages. Reuse the tower surface within each scan and avoid a second circuit read when a sweep disconnects.
   Info:
     - Paranoidal rewrite of Schall Pickup Tower 2.0.1 (mod SchallPickupTower) under a new name; graphics by Schallfalke. No migration from SchallPickupTower: towers of the old mod are not converted.
   Changes:
@@ -28,7 +51,7 @@ Date: 2026-10-30
     - The upper part did a nearby scan of up to 9×9 chunks up to 16 times per second; now one chunk once per interval.
     - A full chest skips the pickup; a kind that did not fit is not retried in the same pickup; at most 1000 ground items are looked at per pickup.
     - Build, mine, death, clone and teleport events are filtered by name.
-    - Range rendering keeps per-player objects: nothing is scanned unless a tower enters or leaves the cursor; destroyed towers lose their rectangle through the engine.
+    - Placement ranges scan only towers on the player's current surface and read their live force. Players with the same tower in their view share one rectangle with an explicit player list; hover stays private.
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
     - Paranoidal port to Factorio 2.1: logistic chest door animation, sound, opened duration and landing offset moved into robot_door (2.1 LogisticContainerPrototype).

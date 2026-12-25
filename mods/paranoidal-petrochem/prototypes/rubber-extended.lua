@@ -56,7 +56,8 @@ data:extend({
     {
       { type = "fluid", name = "angels-gas-butadiene",          amount = 70 },
       { type = "fluid", name = "angels-gas-residual",           amount = 10 },
-      { type = "item",  name = "angels-catalyst-metal-carrier", amount = 1 },
+      { type = "item",  name = "angels-catalyst-metal-carrier", amount = 1,
+        ignored_by_stats = 1, ignored_by_productivity = 1, affected_by_quality = false },
     },
     icons = angelsmods.functions.create_gas_recipe_icon(
       { { "__angelspetrochemgraphics__/graphics/icons/molecules/butadiene.png", 72 } }, "CHSg"),
@@ -150,7 +151,8 @@ data:extend({
     {
       { type = "fluid", name = "gas-acetylene",                 amount = 70 },
       { type = "fluid", name = "angels-gas-residual",           amount = 10 },
-      { type = "item",  name = "angels-catalyst-metal-carrier", amount = 1 },
+      { type = "item",  name = "angels-catalyst-metal-carrier", amount = 1,
+        ignored_by_stats = 1, ignored_by_productivity = 1, affected_by_quality = false },
     },
     icons = angelsmods.functions.create_gas_recipe_icon(
       { { icon = "__paranoidal-petrochem__/graphics/icons/raw/acetylene.png", icon_size = 72 } }, "CHSg"),
@@ -194,7 +196,7 @@ data:extend({
     icons = angelsmods.functions.create_liquid_recipe_icon(
       { { icon = "__paranoidal-petrochem__/graphics/icons/raw/chloroprene.png", icon_size = 72 } }, "CClH"),
     crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint("liquid-chlorobutadiene"),
-    order = "d[acetylene-diomerisation]",
+    order = "d[vinyl-acetlyene-chlorination]",
   },
 }) --[[
 ==Rubber Solidification==
@@ -422,9 +424,9 @@ data:extend({
     {
       { type = "fluid", name = "liquid-rubber-masterbatch", amount = 35 },
     },
+    crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint("liquid-rubber-masterbatch"),
     order = "ya",
   },
-  crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint("liquid-rubber-masterbatch"),
   --70masterbatch rubber+4sulfur -> 90pre-rubber (liquid) -1chemplant 1
   {
     type = "recipe",

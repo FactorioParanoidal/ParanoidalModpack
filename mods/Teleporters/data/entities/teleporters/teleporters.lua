@@ -1,3 +1,4 @@
+local util = require("data/tf_util/tf_util")
 local path = util.path("data/entities/teleporters/")
 local teleporter = util.copy(data.raw["land-mine"]["land-mine"])
 local names = require("shared")
@@ -126,7 +127,7 @@ local technology =
   type = "technology",
   name = name,
   localised_name = localised_name,
-  localised_description = "",
+  localised_description = { "paranoidal-research-description.teleporter" },
   icon_size = 256,
   icon = path.."teleporter-technology.png",
   effects =

@@ -1,710 +1,131 @@
 local AF = angelsmods.functions
-data:extend({
-  {
-    type = "recipe",
-    name = "angels-liquid-fish-atmosphere",
-    categories = {"chemistry"},
-    subgroup = "angels-bio-fish",
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 15,
-    ingredients = {
-      { type = "fluid", name = "water", amount = 50 },
-      { type = "fluid", name = "angels-water-saline", amount = 50 },
-    },
-    results = {
-      { type = "fluid", name = "angels-liquid-fish-atmosphere", amount = 100 },
-    },
-    main_product = "angels-liquid-fish-atmosphere",
-    icons = AF.create_liquid_recipe_icon(nil, { { 194, 227, 091 }, { 184, 239, 000 }, { 156, 207, 000 } }),
-    crafting_machine_tint = AF.get_recipe_tints({
-      "angels-liquid-fish-atmosphere",
-      "water",
-      "angels-water-saline",
-      "angels-liquid-fish-atmosphere",
-    }),
-    order = "b",
-  },
-  {
-    type = "recipe",
-    name = "angels-liquid-polluted-fish-atmosphere-raw-meat",
-    localised_name = { "fluid-name.angels-liquid-polluted-fish-atmosphere" },
-    categories = {"angels-liquifying"},
-    subgroup = "angels-bio-fish-breeding",
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 15,
-    ingredients = {
-      { type = "fluid", name = "angels-liquid-fish-atmosphere", amount = 100 },
-      { type = "item", name = "angels-bio-raw-meat", amount = 25 },
-    },
-    results = {
-      { type = "fluid", name = "angels-liquid-polluted-fish-atmosphere", amount = 100 },
-    },
-    main_product = "angels-liquid-polluted-fish-atmosphere",
-    icons = AF.create_liquid_recipe_icon(nil, { { 194, 227, 091 }, { 241, 050, 238 }, { 241, 050, 238 } }),
-    crafting_machine_tint = AF.get_fluid_recipe_tint("angels-liquid-polluted-fish-atmosphere"),
-    order = "b",
-  },
-  ---------------------------------------------------------------------------
-  -- KEEPING ----------------------------------------------------------------
-  ---------------------------------------------------------------------------
-  {
-    type = "recipe",
-    name = "angels-fish-keeping-0",
-    categories = {"angels-bio-refugium-fish"},
-    subgroup = "angels-bio-fish",
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 30,
-    ingredients = {
-      { type = "item", name = "raw-fish", amount = 4, ignored_by_stats = 4 },
-      { type = "fluid", name = "angels-liquid-nutrient-pulp", amount = 20 },
-      { type = "fluid", name = "angels-liquid-fish-atmosphere", amount = 100 },
-    },
-    results = {
-      { type = "item", name = "raw-fish", amount = 2, ignored_by_productivity = 2, ignored_by_stats = 2 },
-      {
-        type = "item",
-        name = "raw-fish",
-        amount = 1,
-        independent_probability = 0.75,
-        ignored_by_productivity = 1,
-        ignored_by_stats = 1,
-        show_details_in_recipe_tooltip = false,
-      },
-      {
-        type = "item",
-        name = "raw-fish",
-        amount = 1,
-        independent_probability = 0.50,
-        ignored_by_productivity = 1,
-        ignored_by_stats = 1,
-        show_details_in_recipe_tooltip = false,
-      },
-      { type = "fluid", name = "angels-liquid-polluted-fish-atmosphere", amount = 100 },
-    },
-    icon = "__base__/graphics/icons/fish.png",
-    icon_size = 64,
-    order = "aa",
-  },
-  {
-    type = "recipe",
-    name = "angels-fish-keeping-1",
-    categories = {"angels-bio-refugium-fish"},
-    subgroup = "angels-bio-fish",
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 30,
-    ingredients = {
-      { type = "item", name = "angels-alien-fish-1-raw", amount = 4, ignored_by_stats = 4 },
-      { type = "fluid", name = "angels-liquid-nutrient-pulp", amount = 20 },
-      { type = "fluid", name = "angels-liquid-fish-atmosphere", amount = 100 },
-    },
-    results = {
-      {
-        type = "item",
-        name = "angels-alien-fish-1-raw",
-        amount = 3,
-        ignored_by_productivity = 3,
-        ignored_by_stats = 3,
-      },
-      {
-        type = "item",
-        name = "angels-alien-fish-1-raw",
-        amount = 1,
-        independent_probability = 0.85,
-        ignored_by_productivity = 1,
-        ignored_by_stats = 1,
-        show_details_in_recipe_tooltip = false,
-      },
-      { type = "fluid", name = "angels-liquid-polluted-fish-atmosphere", amount = 100 },
-    },
-    icon = "__angelsbioprocessinggraphics__/graphics/icons/alien-fish-1.png",
-    icon_size = 32,
-    order = "ab",
-  },
-  {
-    type = "recipe",
-    name = "angels-fish-keeping-2",
-    categories = {"angels-bio-refugium-fish"},
-    subgroup = "angels-bio-fish",
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 30,
-    ingredients = {
-      { type = "item", name = "angels-alien-fish-2-raw", amount = 4, ignored_by_stats = 4 },
-      { type = "fluid", name = "angels-liquid-nutrient-pulp", amount = 20 },
-      { type = "fluid", name = "angels-liquid-fish-atmosphere", amount = 100 },
-    },
-    results = {
-      {
-        type = "item",
-        name = "angels-alien-fish-2-raw",
-        amount = 3,
-        ignored_by_productivity = 3,
-        ignored_by_stats = 3,
-      },
-      {
-        type = "item",
-        name = "angels-alien-fish-2-raw",
-        amount = 1,
-        independent_probability = 0.85,
-        ignored_by_productivity = 1,
-        ignored_by_stats = 1,
-        show_details_in_recipe_tooltip = false,
-      },
-      { type = "fluid", name = "angels-liquid-polluted-fish-atmosphere", amount = 100 },
-    },
-    icon = "__angelsbioprocessinggraphics__/graphics/icons/alien-fish-2.png",
-    icon_size = 32,
-    order = "ac",
-  },
-  {
-    type = "recipe",
-    name = "angels-fish-keeping-3",
-    categories = {"angels-bio-refugium-fish"},
-    subgroup = "angels-bio-fish",
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 30,
-    ingredients = {
-      { type = "item", name = "angels-alien-fish-3-raw", amount = 4, ignored_by_stats = 4 },
-      { type = "fluid", name = "angels-liquid-nutrient-pulp", amount = 20 },
-      { type = "fluid", name = "angels-liquid-fish-atmosphere", amount = 100 },
-    },
-    results = {
-      {
-        type = "item",
-        name = "angels-alien-fish-3-raw",
-        amount = 3,
-        ignored_by_productivity = 3,
-        ignored_by_stats = 3,
-      },
-      {
-        type = "item",
-        name = "angels-alien-fish-3-raw",
-        amount = 1,
-        ignored_by_productivity = 1,
-        ignored_by_stats = 1,
-        show_details_in_recipe_tooltip = false,
-      },
-      { type = "fluid", name = "angels-liquid-polluted-fish-atmosphere", amount = 100 },
-    },
-    icon = "__angelsbioprocessinggraphics__/graphics/icons/alien-fish-3.png",
-    icon_size = 32,
-    order = "ad",
-  },
-  ---------------------------------------------------------------------------
-  -- BREEDING ---------------------------------------------------------------
-  ---------------------------------------------------------------------------
-  {
-    type = "recipe",
-    name = "angels-alien-fish-0-raw",
-    localised_name = { "recipe-name.angels-alien-fish-0-raw" },
-    categories = {"angels-bio-refugium-fish"},
-    subgroup = "angels-bio-fish-breeding",
-    enabled = false,
-    auto_recycle = false,
-    hide_from_signal_gui = true,
-    energy_required = 60,
-    ingredients = {
-      { type = "item", name = "raw-fish", amount = 2, ignored_by_stats = 2 },
-      { type = "fluid", name = "angels-liquid-nutrient-pulp", amount = 20 },
-      { type = "fluid", name = "angels-liquid-fish-atmosphere", amount = 100 },
-    },
-    results = {
-      {
-        type = "item",
-        name = "raw-fish",
-        amount_min = 2,
-        amount_max = 4,
-        ignored_by_productivity = 2,
-        ignored_by_stats = 2,
-      },
-      { type = "fluid", name = "angels-liquid-polluted-fish-atmosphere", amount = 100 },
-    },
-    main_product = "raw-fish",
-    allow_productivity = true,
-    icons = {
-      {
-        icon = "__angelsbioprocessinggraphics__/graphics/icons/breeding.png",
-        icon_size = 32,
-      },
-      {
-        icon = "__base__/graphics/icons/fish.png",
-        icon_size = 64,
-      },
-    },
-    order = "aa",
-  },
-  {
-    type = "recipe",
-    name = "angels-alien-fish-1-raw",
-    localised_name = { "recipe-name.angels-alien-fish-1-raw" },
-    categories = {"angels-bio-refugium-fish"},
-    subgroup = "angels-bio-fish-breeding",
-    enabled = false,
-    auto_recycle = false,
-    hide_from_signal_gui = true,
-    energy_required = 60,
-    ingredients = {
-      { type = "item", name = "angels-algae-brown", amount = 2 },
-      { type = "item", name = "angels-alien-fish-1-raw", amount = 2, ignored_by_stats = 2 },
-      { type = "fluid", name = "angels-liquid-nutrient-pulp", amount = 20 },
-      { type = "fluid", name = "angels-liquid-fish-atmosphere", amount = 100 },
-    },
-    results = {
-      {
-        type = "item",
-        name = "angels-alien-fish-1-raw",
-        amount_min = 5,
-        amount_max = 10,
-        ignored_by_productivity = 2,
-        ignored_by_stats = 2,
-      },
-      { type = "fluid", name = "angels-liquid-polluted-fish-atmosphere", amount = 100 },
-    },
-    main_product = "angels-alien-fish-1-raw",
-    allow_productivity = true,
-    icons = {
-      {
-        icon = "__angelsbioprocessinggraphics__/graphics/icons/breeding.png",
-        icon_size = 32,
-      },
-      {
-        icon = "__angelsbioprocessinggraphics__/graphics/icons/alien-fish-1.png",
-        icon_size = 32,
-      },
-    },
-    order = "ab",
-  },
-  {
-    type = "recipe",
-    name = "angels-alien-fish-2-raw",
-    localised_name = { "recipe-name.angels-alien-fish-2-raw" },
-    categories = {"angels-bio-refugium-fish"},
-    subgroup = "angels-bio-fish-breeding",
-    enabled = false,
-    auto_recycle = false,
-    hide_from_signal_gui = true,
-    energy_required = 60,
-    ingredients = {
-      { type = "item", name = "angels-algae-green", amount = 2 },
-      { type = "item", name = "angels-alien-fish-2-raw", amount = 2, ignored_by_stats = 2 },
-      { type = "fluid", name = "angels-liquid-nutrient-pulp", amount = 20 },
-      { type = "fluid", name = "angels-liquid-fish-atmosphere", amount = 100 },
-    },
-    results = {
-      {
-        type = "item",
-        name = "angels-alien-fish-2-raw",
-        amount_min = 5,
-        amount_max = 10,
-        ignored_by_productivity = 2,
-        ignored_by_stats = 2,
-      },
-      { type = "fluid", name = "angels-liquid-polluted-fish-atmosphere", amount = 100 },
-    },
-    main_product = "angels-alien-fish-2-raw",
-    allow_productivity = true,
-    icons = {
-      {
-        icon = "__angelsbioprocessinggraphics__/graphics/icons/breeding.png",
-        icon_size = 32,
-      },
-      {
-        icon = "__angelsbioprocessinggraphics__/graphics/icons/alien-fish-2.png",
-        icon_size = 32,
-      },
-    },
-    order = "ac",
-  },
-  {
-    type = "recipe",
-    name = "angels-alien-fish-3-raw",
-    localised_name = { "recipe-name.angels-alien-fish-3-raw" },
-    categories = {"angels-bio-refugium-fish"},
-    subgroup = "angels-bio-fish-breeding",
-    enabled = false,
-    auto_recycle = false,
-    hide_from_signal_gui = true,
-    energy_required = 60,
-    ingredients = {
-      { type = "item", name = "angels-bio-raw-meat", amount = 2 },
-      { type = "item", name = "angels-alien-fish-3-raw", amount = 2, ignored_by_stats = 2 },
-      { type = "fluid", name = "angels-liquid-nutrient-pulp", amount = 20 },
-      { type = "fluid", name = "angels-liquid-fish-atmosphere", amount = 100 },
-    },
-    results = {
-      {
-        type = "item",
-        name = "angels-alien-fish-3-raw",
-        amount_min = 5,
-        amount_max = 10,
-        ignored_by_productivity = 2,
-        ignored_by_stats = 2,
-      },
-      { type = "fluid", name = "angels-liquid-polluted-fish-atmosphere", amount = 100 },
-    },
-    main_product = "angels-alien-fish-3-raw",
-    allow_productivity = true,
-    icons = {
-      {
-        icon = "__angelsbioprocessinggraphics__/graphics/icons/breeding.png",
-        icon_size = 32,
-      },
-      {
-        icon = "__angelsbioprocessinggraphics__/graphics/icons/alien-fish-3.png",
-        icon_size = 32,
-      },
-    },
-    order = "ad",
-  },
-  ---------------------------------------------------------------------------
-  -- BUTCHERY ---------------------------------------------------------------
-  ---------------------------------------------------------------------------
-  {
-    type = "recipe",
-    name = "angels-fish-butchery-0",
-    localised_name = { "recipe-name.angels-butchering", { "item-name.raw-fish" } },
-    categories = {"angels-bio-butchery"},
-    subgroup = "angels-bio-fish-butchery",
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 7.5,
-    ingredients = {
-      { type = "item", name = "raw-fish", amount = 1 },
-    },
-    results = {
-      { type = "item", name = "angels-bio-raw-meat", amount = 1, independent_probability = 0.5 },
-    },
-    icons = angelsmods.functions.create_solid_recipe_icon({ "raw-fish" }, "angels-bio-raw-meat"),
-    order = "aa",
-  },
-  {
-    type = "recipe",
-    name = "angels-fish-butchery-1",
-    localised_name = { "recipe-name.angels-butchering", { "item-name.angels-alien-fish-1-raw" } },
-    categories = {"angels-bio-butchery"},
-    subgroup = "angels-bio-fish-butchery",
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 7.5,
-    ingredients = {
-      { type = "item", name = "angels-alien-fish-1-raw", amount = 1 },
-    },
-    results = {
-      { type = "item", name = "angels-bio-raw-meat", amount = 1 },
-    },
-    icons = angelsmods.functions.create_solid_recipe_icon({ "angels-alien-fish-1-raw" }, "angels-bio-raw-meat"),
-    order = "ab",
-  },
-  {
-    type = "recipe",
-    name = "angels-fish-butchery-2",
-    localised_name = { "recipe-name.angels-butchering", { "item-name.angels-alien-fish-2-raw" } },
-    categories = {"angels-bio-butchery"},
-    subgroup = "angels-bio-fish-butchery",
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 7.5,
-    ingredients = {
-      { type = "item", name = "angels-alien-fish-2-raw", amount = 1 },
-    },
-    results = {
-      { type = "item", name = "angels-bio-raw-meat", amount = 1 },
-    },
-    icons = angelsmods.functions.create_solid_recipe_icon({ "angels-alien-fish-2-raw" }, "angels-bio-raw-meat"),
-    order = "ac",
-  },
-  {
-    type = "recipe",
-    name = "angels-fish-butchery-3",
-    localised_name = { "recipe-name.angels-butchering", { "item-name.angels-alien-fish-3-raw" } },
-    categories = {"angels-bio-butchery"},
-    subgroup = "angels-bio-fish-butchery",
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 7.5,
-    ingredients = {
-      { type = "item", name = "angels-alien-fish-3-raw", amount = 1 },
-    },
-    results = {
-      { type = "item", name = "angels-bio-raw-meat", amount = 2 },
-    },
-    icons = angelsmods.functions.create_solid_recipe_icon({ "angels-alien-fish-3-raw" }, "angels-bio-raw-meat"),
-    order = "ad",
-  },
-  ---------------------------------------------------------------------------
-  -- FISH OIL ---------------------------------------------------------------
-  ---------------------------------------------------------------------------
-  {
-    type = "recipe",
-    name = "angels-fish-pressing-0",
-    localised_name = { "fluid-name.angels-liquid-raw-fish-oil" },
-    categories = {"angels-bio-pressing"},
-    subgroup = "angels-bio-processor-press-fish",
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 12,
-    ingredients = {
-      { type = "item", name = "raw-fish", amount = 1 },
-    },
-    results = {
-      { type = "fluid", name = "angels-liquid-raw-fish-oil", amount = 200 },
-      { type = "item", name = "angels-fish-pulp", amount = 5 },
-    },
-    main_product = "angels-liquid-raw-fish-oil",
-    icons = AF.create_viscous_liquid_recipe_icon(
-      nil,
-      { { 200, 113, 048 }, { 200, 113, 048 }, { 241, 155, 057, 0.8 }, { 241, 155, 057, 0.8 } },
-      {
-        "raw-fish",
-      }
-    ),
-    icon_size = 32,
-    order = "a[oil-extraction]-a[fish-0]",
-  },
-  {
-    type = "recipe",
-    name = "angels-fish-pressing-1",
-    localised_name = { "fluid-name.angels-liquid-raw-fish-oil" },
-    categories = {"angels-bio-pressing"},
-    subgroup = "angels-bio-processor-press-fish",
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 10,
-    ingredients = {
-      { type = "item", name = "angels-alien-fish-1-raw", amount = 1 },
-    },
-    results = {
-      { type = "fluid", name = "angels-liquid-raw-fish-oil", amount = 200 },
-      { type = "item", name = "angels-fish-pulp", amount = 1 },
-    },
-    main_product = "angels-liquid-raw-fish-oil",
-    icons = AF.create_viscous_liquid_recipe_icon(
-      nil,
-      { { 200, 113, 048 }, { 200, 113, 048 }, { 241, 155, 057, 0.8 }, { 241, 155, 057, 0.8 } },
-      {
-        "angels-alien-fish-1-raw",
-      }
-    ),
-    icon_size = 32,
-    order = "a[oil-extraction]-b[fish-1]",
-  },
-  {
-    type = "recipe",
-    name = "angels-fish-pressing-2",
-    localised_name = { "fluid-name.angels-liquid-raw-fish-oil" },
-    categories = {"angels-bio-pressing"},
-    subgroup = "angels-bio-processor-press-fish",
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 8,
-    ingredients = {
-      { type = "item", name = "angels-alien-fish-2-raw", amount = 1 },
-    },
-    results = {
-      { type = "fluid", name = "angels-liquid-raw-fish-oil", amount = 100 },
-      { type = "item", name = "angels-fish-pulp", amount = 2 },
-    },
-    main_product = "angels-liquid-raw-fish-oil",
-    icons = AF.create_viscous_liquid_recipe_icon(
-      nil,
-      { { 200, 113, 048 }, { 200, 113, 048 }, { 241, 155, 057, 0.8 }, { 241, 155, 057, 0.8 } },
-      {
-        "angels-alien-fish-2-raw",
-      }
-    ),
-    icon_size = 32,
-    order = "a[oil-extraction]-c[fish-2]",
-  },
-  {
-    type = "recipe",
-    name = "angels-fish-pressing-3",
-    localised_name = { "fluid-name.angels-liquid-raw-fish-oil" },
-    categories = {"angels-bio-pressing"},
-    subgroup = "angels-bio-processor-press-fish",
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 6,
-    ingredients = {
-      { type = "item", name = "angels-alien-fish-3-raw", amount = 1 },
-    },
-    results = {
-      { type = "fluid", name = "angels-liquid-raw-fish-oil", amount = 50 },
-      { type = "item", name = "angels-fish-pulp", amount = 1 },
-    },
-    main_product = "angels-liquid-raw-fish-oil",
-    icons = AF.create_viscous_liquid_recipe_icon(
-      nil,
-      { { 200, 113, 048 }, { 200, 113, 048 }, { 241, 155, 057, 0.8 }, { 241, 155, 057, 0.8 } },
-      {
-        "angels-alien-fish-3-raw",
-      }
-    ),
-    icon_size = 32,
-    order = "a[oil-extraction]-d[fish-3]",
-  },
-  {
-    type = "recipe",
-    name = "angels-fish-pulp-nutrients",
-    localised_name = { "fluid-name.angels-liquid-nutrient-pulp" },
-    categories = {"angels-nutrient-extractor"},
-    subgroup = "angels-bio-processor-press-fish",
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 2,
-    ingredients = {
-      { type = "item", name = "angels-fish-pulp", amount = 5 },
-    },
-    results = {
-      { type = "fluid", name = "angels-liquid-nutrient-pulp", amount = 20 },
-    },
-    icons = AF.create_viscous_liquid_recipe_icon(nil, { { 214, 135, 010 }, nil, { 239, 168, 044 } }, {
-      "angels-fish-pulp",
-    }),
-    order = "c[nutrient-extraction]",
-  },
-  {
-    type = "recipe",
-    name = "angels-liquid-raw-fish-oil-filtering-1",
-    categories = {"angels-filtering"},
-    subgroup = "angels-bio-processor-press-fish",
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 8,
-    ingredients = {
-      { type = "fluid", name = "angels-liquid-raw-fish-oil", amount = 150 },
-      { type = "fluid", name = "angels-thermal-water", amount = 50 },
-      { type = "item", name = "angels-filter-coal", amount = 1 },
-    },
-    results = {
-      { type = "fluid", name = "angels-liquid-fish-oil", amount = 100 },
-      { type = "fluid", name = "angels-liquid-mineral-oil", amount = 100 },
-      { type = "item", name = "angels-filter-frame", amount = 1, ignored_by_productivity = 1, ignored_by_stats = 1 },
-    },
-    icons = AF.create_viscous_liquid_filtering_recipe_icon(
-      "coal",
-      { { 200, 113, 048 }, { 191, 155, 037 }, { 241, 155, 057, 0.8 }, { 244, 191, 015, 0.8 } }
-    ),
-    icon_size = 32,
-    order = "b[oil-processing]-b",
-  },
-  {
-    type = "recipe",
-    name = "angels-liquid-raw-fish-oil-filtering-2",
-    categories = {"angels-filtering-2"},
-    subgroup = "angels-bio-processor-press-fish",
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 8,
-    ingredients = {
-      { type = "fluid", name = "angels-liquid-raw-fish-oil", amount = 150 },
-      { type = "fluid", name = "angels-thermal-water", amount = 50 },
-      { type = "item", name = "angels-filter-ceramic", amount = 1, ignored_by_stats = 1 },
-    },
-    results = {
-      { type = "fluid", name = "angels-liquid-fish-oil", amount = 125 },
-      { type = "fluid", name = "angels-liquid-mineral-oil", amount = 75 },
-      { type = "item", name = "angels-filter-ceramic-used", amount = 1, ignored_by_productivity = 1 },
-    },
-    icons = AF.create_viscous_liquid_filtering_recipe_icon(
-      "ceramic",
-      { { 200, 113, 048 }, { 191, 155, 037 }, { 241, 155, 057, 0.8 }, { 244, 191, 015, 0.8 } }
-    ),
-    icon_size = 32,
-    order = "b[oil-processing]-c",
-  },
-  {
-    type = "recipe",
-    name = "angels-liquid-fish-oil-refining",
-    categories = {"oil-processing"},
-    subgroup = "angels-bio-processor-press-fish",
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 4,
-    ingredients = {
-      { type = "fluid", name = "angels-liquid-fish-oil", amount = 100 },
-    },
-    results = {
-      { type = "fluid", name = "angels-liquid-fermentation-raw", amount = 40 },
-      { type = "fluid", name = "lubricant", amount = 60 },
-    },
-    icons = AF.create_liquid_recipe_icon({
-      "angels-liquid-fermentation-raw",
-      "lubricant",
-    }, { { 244, 191, 015 }, { 214, 168, 029 }, { 191, 155, 037 } }),
-    order = "b[oil-processing]-d",
-  },
-  {
-    type = "recipe",
-    name = "angels-advanced-liquid-fish-oil-refining",
-    categories = {"oil-processing"},
-    subgroup = "angels-bio-processor-press-fish",
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 4,
-    ingredients = {
-      { type = "fluid", name = "angels-liquid-fish-oil", amount = 100 },
-    },
-    results = {
-      { type = "fluid", name = "angels-liquid-fermentation-raw", amount = 75 },
-      { type = "fluid", name = "angels-liquid-mineral-oil", amount = 25 },
-    },
-    icons = AF.create_liquid_recipe_icon({
-      "angels-liquid-fermentation-raw",
-      "angels-liquid-mineral-oil",
-    }, { { 244, 191, 015 }, { 214, 168, 029 }, { 191, 155, 037 } }),
-    order = "b[oil-processing]-e",
-  },
-  ---------------------------------------------------------------------------
-  -- CRYSTALIZATION ---------------------------------------------------------
-  ---------------------------------------------------------------------------
-  {
-    type = "recipe",
-    name = "angels-crystal-splinter-crystalization-1",
-    localised_name = { "item-name.angels-crystal-splinter-raw" },
-    categories = {"angels-crystallizing"},
-    subgroup = "angels-bio-biter-processing-crystal-splinter",
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 8,
-    ingredients = {
-      { type = "fluid", name = "angels-liquid-polluted-fish-atmosphere", amount = 50 },
-    },
-    results = {
-      { type = "item", name = "angels-crystal-splinter-raw", amount = 1, independent_probability = 0.4 },
-    },
-    icons = AF.add_number_icon_layer(
-      AF.get_object_icons("angels-crystal-splinter-raw"),
-      1,
-      angelsmods.bioprocessing.number_tint
-    ),
-    order = "a[crystalization]-a",
-  },
-  {
-    type = "recipe",
-    name = "angels-crystal-splinter-crystalization-2",
-    localised_name = { "item-name.angels-crystal-splinter-raw" },
-    categories = {"angels-crystallizing"},
-    subgroup = "angels-bio-biter-processing-crystal-splinter",
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 8,
-    ingredients = {
-      { type = "fluid", name = "angels-liquid-polluted-fish-atmosphere", amount = 50 },
-      { type = "item", name = "angels-crystal-seed", amount = 1 },
-    },
-    results = {
-      { type = "item", name = "angels-crystal-splinter-raw", amount = 1 },
-    },
-    icons = AF.add_number_icon_layer(
-      AF.get_object_icons("angels-crystal-splinter-raw"),
-      2,
-      angelsmods.bioprocessing.number_tint
-    ),
-    order = "a[crystalization]-b",
-  },
-})
+local species = require("prototypes.fish-families")
+local recipes = {}
+local fish, breeding, press = "angels-bio-fish", "angels-bio-fish-breeding", "angels-bio-processor-press-fish"
+local tank = "angels-bio-refugium-fish"
+local fresh, dirty = "angels-liquid-fish-atmosphere", "angels-liquid-polluted-fish-atmosphere"
+local nutrients, meat = "angels-liquid-nutrient-pulp", "angels-bio-raw-meat"
+local raw_oil, oil, pulp = "angels-liquid-raw-fish-oil", "angels-liquid-fish-oil", "angels-fish-pulp"
+local mineral, fermentation = "angels-liquid-mineral-oil", "angels-liquid-fermentation-raw"
+
+local function item(name, amount) return {type = "item", name = name, amount = amount} end
+local function fluid(name, amount) return {type = "fluid", name = name, amount = amount} end
+local function recipe(name, category, group, order, time, inputs, outputs)
+  local result = {
+    type = "recipe", name = name, categories = {category}, subgroup = group, order = order,
+    enabled = false, auto_recycle = false, energy_required = time, ingredients = inputs, results = outputs,
+  }
+  recipes[#recipes + 1] = result
+  return result
+end
+
+local clean = recipe(fresh, "chemistry", fish, "b", 15,
+  {fluid("water", 50), fluid("angels-water-saline", 50)}, {fluid(fresh, 100)})
+clean.main_product = fresh
+clean.icons = AF.create_liquid_recipe_icon(nil, {{194, 227, 91}, {184, 239, 0}, {156, 207, 0}})
+clean.crafting_machine_tint = AF.get_recipe_tints({fresh, "water", "angels-water-saline", fresh})
+local polluted = recipe(dirty .. "-raw-meat", "angels-liquifying", breeding, "b", 15,
+  {fluid(fresh, 100), item(meat, 25)}, {fluid(dirty, 100)})
+polluted.main_product, polluted.localised_name = dirty, {"fluid-name." .. dirty}
+polluted.icons = AF.create_liquid_recipe_icon(nil, {{194, 227, 91}, {241, 50, 238}, {241, 50, 238}})
+polluted.crafting_machine_tint = AF.get_fluid_recipe_tint(dirty)
+
+local function stock(row, count)
+  local inputs = {}
+  if count == 2 and row.feed then inputs[1] = item(row.feed, 2) end
+  inputs[#inputs + 1] = {type = "item", name = row.item, amount = count, ignored_by_stats = count}
+  inputs[#inputs + 1] = fluid(nutrients, 20)
+  inputs[#inputs + 1] = fluid(fresh, 100)
+  return inputs
+end
+
+-- A second fish of the same kind is not necessarily the same output:
+-- separate rolls, tooltip visibility and catalyst accounting are significant.
+local function returned(row, count, extra, probability)
+  local product = item(row.item, count)
+  product.ignored_by_productivity, product.ignored_by_stats = count, count
+  if extra then product.show_details_in_recipe_tooltip = false end
+  product.independent_probability = probability
+  return product
+end
+for _, row in ipairs(species) do
+  local outputs
+  if row.id == 0 then
+    outputs = {returned(row, 2), returned(row, 1, true, 0.75), returned(row, 1, true, 0.5)}
+  else
+    -- Preserve the upstream Santa ray here; Beta 8 applies its own 85% roll after OV.
+    outputs = {returned(row, 3), returned(row, 1, true, row.id ~= 3 and 0.85 or nil)}
+  end
+  outputs[#outputs + 1] = fluid(dirty, 100)
+  local keep = recipe("angels-fish-keeping-" .. row.id, tank, fish, "a" .. row.order, 30, stock(row, 4), outputs)
+  keep.icon, keep.icon_size = row.icon, row.size
+end
+
+for _, row in ipairs(species) do
+  local offspring = {
+    type = "item", name = row.item, amount_min = row.id == 0 and 2 or 5, amount_max = row.id == 0 and 4 or 10,
+    ignored_by_productivity = 2, ignored_by_stats = 2,
+  }
+  local breed = recipe(row.breeding, tank, breeding, "a" .. row.order, 60,
+    stock(row, 2), {offspring, fluid(dirty, 100)})
+  breed.localised_name = {"recipe-name." .. row.breeding}
+  breed.hide_from_signal_gui, breed.main_product, breed.allow_productivity = true, row.item, true
+  breed.icons = {
+    {icon = "__angelsbioprocessinggraphics__/graphics/icons/breeding.png", icon_size = 32},
+    {icon = row.icon, icon_size = row.size},
+  }
+end
+for _, row in ipairs(species) do
+  local product = item(meat, row.meat)
+  if row.id == 0 then product.independent_probability = 0.5 end
+  local butcher = recipe("angels-fish-butchery-" .. row.id, "angels-bio-butchery", "angels-bio-fish-butchery",
+    "a" .. row.order, 7.5, {item(row.item, 1)}, {product})
+  butcher.localised_name = {"recipe-name.angels-butchering", {"item-name." .. row.item}}
+  butcher.icons = AF.create_solid_recipe_icon({row.item}, meat)
+end
+for _, row in ipairs(species) do
+  local order = "a[oil-extraction]-" .. row.order .. "[fish-" .. row.id .. "]"
+  local extraction = recipe("angels-fish-pressing-" .. row.id, "angels-bio-pressing", press, order, row.time,
+    {item(row.item, 1)}, {fluid(raw_oil, row.oil), item(pulp, row.pulp)})
+  extraction.localised_name, extraction.main_product = {"fluid-name." .. raw_oil}, raw_oil
+  extraction.icons = AF.create_viscous_liquid_recipe_icon(nil,
+    {{200, 113, 48}, {200, 113, 48}, {241, 155, 57, 0.8}, {241, 155, 57, 0.8}}, {row.item})
+  extraction.icon_size = 32
+end
+local extract = recipe("angels-fish-pulp-nutrients", "angels-nutrient-extractor", press, "c[nutrient-extraction]", 2,
+  {item(pulp, 5)}, {fluid(nutrients, 20)})
+extract.localised_name = {"fluid-name." .. nutrients}
+extract.icons = AF.create_viscous_liquid_recipe_icon(nil, {{214, 135, 10}, nil, {239, 168, 44}}, {pulp})
+
+local function filter(tier, kind, category, order, amount, byproduct)
+  local input = item("angels-filter-" .. kind, 1)
+  local output = item(byproduct, 1)
+  output.ignored_by_productivity = 1
+  if kind == "ceramic" then input.ignored_by_stats = 1 else output.ignored_by_stats = 1 end
+  local result = recipe(raw_oil .. "-filtering-" .. tier, category, press, "b[oil-processing]-" .. order, 8,
+    {fluid(raw_oil, 150), fluid("angels-thermal-water", 50), input},
+    {fluid(oil, amount), fluid(mineral, 200 - amount), output})
+  result.icons = AF.create_viscous_liquid_filtering_recipe_icon(kind,
+    {{200, 113, 48}, {191, 155, 37}, {241, 155, 57, 0.8}, {244, 191, 15, 0.8}})
+  result.icon_size = 32
+end
+filter(1, "coal", "angels-filtering", "b", 100, "angels-filter-frame")
+filter(2, "ceramic", "angels-filtering-2", "c", 125, "angels-filter-ceramic-used")
+local function refine(name, order, amount, byproduct)
+  local result = recipe(name, "oil-processing", press, "b[oil-processing]-" .. order, 4,
+    {fluid(oil, 100)}, {fluid(fermentation, amount), fluid(byproduct, 100 - amount)})
+  result.icons = AF.create_liquid_recipe_icon({fermentation, byproduct}, {{244, 191, 15}, {214, 168, 29}, {191, 155, 37}})
+end
+refine("angels-liquid-fish-oil-refining", "d", 40, "lubricant")
+refine("angels-advanced-liquid-fish-oil-refining", "e", 75, mineral)
+
+local splinter = "angels-crystal-splinter-raw"
+for tier, suffix in ipairs({"a", "b"}) do
+  local inputs, output = {fluid(dirty, 50)}, item(splinter, 1)
+  if tier == 1 then output.independent_probability = 0.4 else inputs[2] = item("angels-crystal-seed", 1) end
+  local grow = recipe("angels-crystal-splinter-crystalization-" .. tier, "angels-crystallizing",
+    "angels-bio-biter-processing-crystal-splinter", "a[crystalization]-" .. suffix, 8, inputs, {output})
+  grow.localised_name = {"item-name." .. splinter}
+  grow.icons = AF.add_number_icon_layer(AF.get_object_icons(splinter), tier, angelsmods.bioprocessing.number_tint)
+end
+data:extend(recipes)

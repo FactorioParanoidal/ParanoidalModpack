@@ -1,5 +1,4 @@
 local OV = angelsmods.functions.OV
-local move_item = angelsmods.functions.move_item
 local get_ore_name = angelsmods.functions.get_ore_name
 
 -------------------------------------------------------------------------------

@@ -17,18 +17,7 @@ data:extend({
     order = "n",
     stack_size = 4
   },
-  {
-    type = "item",
-    name = "fabricator-shuttle",
-    icon = "__expanded-rocket-payloads-continued__/graphic/fabricator-shuttle-32.png",
-    icon_size = 32,
-    subgroup = "Space-Shuttles",
-    stack_size = 1,
-    rocket_launch_products = { { type = "item", name = "landed-fabricator-shuttle", amount = 1 } },
-    weight = 1000,
-    send_to_orbit_mode = "automated"
-
-  },
+  require('prototypes.shuttles').payload(4),
   {
     type = "item",
     name = "landed-fabricator-shuttle",

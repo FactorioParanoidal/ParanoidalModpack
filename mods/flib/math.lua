@@ -18,7 +18,7 @@ flib_math.deg_to_rad = math.pi / 180 --- @type number
 --- ```
 flib_math.rad_to_deg = 180 / math.pi --- @type number
 
---- One radian.
+--- Radians per full turn.
 flib_math.radian = 2 * math.pi
 
 flib_math.max_double = 0X1.FFFFFFFFFFFFFP+1023
@@ -43,7 +43,7 @@ flib_math.min_int53 = -0x20000000000000 --- -9,007,199,254,740,992
 --- @param divisor? number `num` will be rounded to the nearest multiple of `divisor` (default: 1).
 --- @return number
 function flib_math.round(num, divisor)
-  divisor = divisor or 1
+  divisor = divisor and math.abs(divisor) or 1
   if num >= 0 then
     return math.floor((num / divisor) + 0.5) * divisor
   else
@@ -56,6 +56,7 @@ end
 --- @param divisor? number `num` will be ceiled to the nearest multiple of `divisor` (default: 1).
 function flib_math.ceiled(num, divisor)
   if divisor then
+    divisor = math.abs(divisor)
     return math.ceil(num / divisor) * divisor
   end
   return math.ceil(num)
@@ -66,23 +67,38 @@ end
 --- @param divisor? number `num` will be floored to the nearest multiple of `divisor` (default: 1).
 function flib_math.floored(num, divisor)
   if divisor then
+    divisor = math.abs(divisor)
     return math.floor(num / divisor) * divisor
   end
   return math.floor(num)
+end
+
+-- Avoid pushing every member onto the Lua stack. The combined queries
+-- need both bounds but only one traversal, including for large datasets.
+local function extrema(set)
+  local lo = assert(set[1], "Для вычисления границ требуется непустой массив.")
+  local hi = lo
+  for i = 2, #set do
+    local value = set[i]
+    if value < lo then lo = value elseif value > hi then hi = value end
+  end
+  return lo, hi
 end
 
 --- Returns the argument with the maximum value from a set.
 --- @param set number[]
 --- @return number
 function flib_math.maximum(set)
-  return math.max(table.unpack(set))
+  local _, hi = extrema(set)
+  return hi
 end
 
 --- Returns the argument with the minimum value from a set.
 --- @param set number[]
 --- @return number
 function flib_math.minimum(set)
-  return math.min(table.unpack(set))
+  local lo = extrema(set)
+  return lo
 end
 
 --- Calculate the sum of a set of numbers.
@@ -107,14 +123,16 @@ end
 --- @param set number[]
 --- @return number
 function flib_math.midrange(set)
-  return 0.5 * (flib_math.minimum(set) + flib_math.maximum(set))
+  local lo, hi = extrema(set)
+  return 0.5 * lo + 0.5 * hi
 end
 
 --- Calculate the range in a set of numbers.
 --- @param set number[]
 --- @return number
 function flib_math.range(set)
-  return flib_math.maximum(set) - flib_math.minimum(set)
+  local lo, hi = extrema(set)
+  return hi - lo
 end
 
 --- Clamp a number between minimum and maximum values.
@@ -149,7 +167,10 @@ end
 --- @param amount number
 --- @return number
 function flib_math.lerp(num1, num2, amount)
-  return num1 + (num2 - num1) * flib_math.clamp(amount, 0, 1)
+  if amount <= 0 then return num1 end
+  if amount >= 1 then return num2 end
+  if (num1 < 0) ~= (num2 < 0) then return num1 * (1 - amount) + num2 * amount end
+  return num1 + (num2 - num1) * amount
 end
 
 return flib_math

@@ -79,8 +79,9 @@ data:extend({
           apply_recipe_tint = "primary",
           animation = {
             filename = "__angelsbioprocessinggraphics__/graphics/entity/bio-processor/bio-processor-bg.png",
-            line_length = 5,
-            frame_count = 25,
+            line_length = 1,
+            frame_count = 1,
+            repeat_count = 25,
             width = 224,
             height = 224,
             shift = { 0, 0 },

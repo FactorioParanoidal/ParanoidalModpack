@@ -56,13 +56,15 @@ local function killed(player, data)
 	storage.kills[player.index] = (storage.kills[player.index] or 0) + 1
 	data.x = 0
 	Alerts.reset(player, data)
-	player.force.print({ "tpr-message.killed", player.name })
+	local name = player.name
+	player.force.print(name ~= "" and { "tpr-message.killed", name } or { "tpr-message.killed-anonymous" })
 end
 
 -- Full evaluation; `apply` = false only reads (status command, remote).
 function U.evaluate(player, data, apply)
 	local character = player.character
-	local pollution = character.surface.get_pollution(character.position)
+	local surface = character.surface
+	local pollution = surface.pollutant_type and surface.get_pollution(character.position) or 0
 	local level = Research.level(player.force)
 	local tolerance = M.tolerance(base_tolerance, level)
 	local state = Protection.evaluate(player, character, data, pollution, tolerance, level, SECONDS, apply)
@@ -78,18 +80,25 @@ end
 function U.update(player)
 	local data = U.data(player.index)
 	local character = player.character
+	-- The dose is player state (including the public setter); alerts, sounds
+	-- and inventory backoff belong to the body which actually wore protection.
+	if data.body ~= character then
+		if data.body or data.alert then Alerts.reset(player, data) end
+		data.body, data.refill_retry, data.exhausted_notice = character, nil, nil
+	end
 	if not (character and character.valid) then return end
-	local state
-	state, character = U.evaluate(player, data, true)
-	if not character.valid then return end
+	local state = U.evaluate(player, data, true)
+	if not (character.valid and player.valid and player.character == character) then return end
 	data.x = M.step(data.x, state.rate, SECONDS)
 	state.damage = M.damage(data.x, character.max_health, state.inhaled, state.tolerance)
 	if state.damage > 0 then
 		character.damage(state.damage * SECONDS, "neutral", C.DAMAGE_TYPE)
+		if not player.valid then return end
 		if not character.valid then
-			killed(player, data)
+			if not player.character then killed(player, data) end
 			return
 		end
+		if player.character ~= character then return end
 	end
 	Alerts.update(player, character, data, state, data.x)
 end
@@ -107,6 +116,7 @@ function U.on_died(player)
 	local data = U.data(player.index)
 	data.x = 0
 	Alerts.reset(player, data)
+	data.body, data.refill_retry, data.exhausted_notice = nil, nil, nil
 end
 
 function U.on_respawned(player)

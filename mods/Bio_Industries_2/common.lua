@@ -80,7 +80,8 @@ return function(mod_name)
         -- Tree prototypes created by "Robot Tree Farm" or "Tral's Robot Tree Farm"
         "rtf%-.+%-%d+",
         -- Tree prototypes created by "Industrial Revolution 2"
-        ".*%-*ir2%-.+",
+        -- The search is unanchored; matching an arbitrary prefix only adds backtracking.
+        "ir2%-.+",
     }
 
 
@@ -92,7 +93,7 @@ return function(mod_name)
             data.raw.tree
         for tree_name, tree in pairs(trees) do
             for p, pattern in ipairs(common.ignore_name_patterns) do
-                if tree_name:match(pattern) then
+                if tree_name:find(pattern) then
                     ignore[tree_name] = true
                     break
                 end

@@ -20,7 +20,6 @@ local lava_decal_base = {
     not_colliding_with_itself = true,
   },
   render_layer = "decals",
-  tile_layer = default_decal_layer,
   autoplace = {
     order = "a[doodad]-b[decal]",
     probability_expression = "(max_probability * sharpness_filter)",

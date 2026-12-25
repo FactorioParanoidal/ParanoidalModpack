@@ -1,12 +1,21 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.1
 Date: 2026-11-08
+  Optimizations:
+    - Store salvaged assembler motion as a separate C1 region.
+    - For the rich vein, compare ore counts only up to the best count so far and stop at the first absent ore. Equal counts still favour the earlier ore; placement and random draws are unchanged.
   Locale:
-    - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
+    - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
   Graphics:
+    - Тень капсулы берётся из штатных обломков; размер и смещение учитывают иной холст. Особая окраска маяка и приёмника BnL сохранена при замене графики штатного радара.
+    - Paranoidal: Keep the distress beacon and receiver hull tints while reusing the baked Reskins radar rendering. Vanilla fallback is unchanged.
     - Axiom-6 uses mferrari_lib's infected spaceship hull instead of a green-tinted vanilla wreck. Its container, note, salvage, nearby car and safe-code quest are unchanged; without the optional library the previous appearance stays.
   Changes:
+    - Correct the decoding research comment: only the salvaged lab accepts the flight recorder. Research and rewards are unchanged.
+    - Removed the unused chart-tag text builder, its private label table and an unused wreck lookup. Map icons, saved tags and fire handling are unchanged.
+    - Mark the nearest eligible ore in the first nonempty prospecting circle, not an arbitrary matching tile.
+    - Journal notifications show the opening instructions once per player, then use a short EN/RU title. Silent entries, automatic opening, story texts, radio sound and the first-rocket letter are unchanged; the hint flag survives reload.
     - Reworked EN/RU start messages with BnL humour instead of debris timers/radii, reactor schedules, salvage rewards and safe-solving hints. Localized Fusion Lite as "Ядер-Лайт" in Russian. Late-arrival equipment limits and immediate danger warnings remain clear.
     - Removed end-of-season announcements for long nights, magnetic storms and dust storms without changing their effects, restoration or scheduling.
     - Removed AUTO's debris all-clear chat message in EN/RU: the end of the debris shower is no longer announced. Previously queued all-clear jobs finish silently; debris behaviour is unchanged.
@@ -15,6 +24,21 @@ Date: 2026-11-08
     - Professions: a player who first joins more than 30 minutes after the landing is no longer made a passenger without a choice. The choice opens for him too (once, it cannot be changed), but gives only the bonuses: RPG levels, technologies, recipes and the hand mining bonus; no kit, water, wreck ammo, repair packs, survey or bio farm. The probation counts from his own arrival. Older maps reopen the choice once for every passenger.
     - Mechanic: +4 Crafting speed and +3 Reach distance RPG levels (no skill points spent); on older maps every mechanic gets them once.
   Bugfixes:
+    - Stop ignition after a cancelled order invalidates the wreck, and stop applying a blast if damage handlers quench it or move it across surfaces. Leave overflow in the locked wreck when the script inventory reaches its size limit.
+    - Retire old flights, landing targets, wet spots and anomalies on a cleared/deleted surface. Keep unpaid severance separate from the original roll; try the surviving starliner, not replacement terrain.
+    - Pause future insurance drops while disabled. Resume late profession probation at reconnect rather than polling every offline account. Ignore unrelated forces' research and rocket launches for the player storyline.
+    - Support platform builds, split damaged cargo with inventory transfers and retire displaced mining targets. Consume the surveyed hazard across stacks and stop a blast if damage events remove its source.
+    - Use the generator buffer multiplier and lab icon offset from 2.1, preserve barrel quality during filling and use, and stop waiting for chart events when the last pending tag is removed or replaced.
+    - Keep pending trail objects when another surface generates the same chunk coordinates.
+    - Preserve actual stack data in wreck overflow and place recorder and biologist rewards at the physical body. The biologist's pod uses the recipient's force.
+    - Retire old capsule and profession jobs when a player is permanently removed, not on disconnect. Return the reserved graded ammo to the landing site if no guard remains.
+    - Keep the beacon and its existing circuit wiring when replacement is refused; transfer the wires before announcing a receiver switch.
+    - Use the localised Engineer fallback for unnamed players in announcements and in new and existing journal entries.
+    - The salvaged assembling machine can combine up to six item ingredients.
+    - Dust storms target a generated chunk near the landing site, instead of following a random player. They are not drawn at random with pollution disabled; an explicit choice is explained once in the landing journal. Queued storms stop without a new warning or successor when pollution is off.
+    - Magnetic storms and Paranoidal Rain's lightning no longer switch radars back on early or leave them stuck off when their outages overlap.
+    - Do not place the armory's nest or worms in No Enemies mode or when enemy-base size is zero. The armory and its loot still appear; Peaceful mode alone keeps the guards.
+    - Create the journal button before the shared toolbar is ordered on entry, including when the profession window pauses the game.
     - Recyclers refused scrap ("Scrap cannot be recycled"): the scrap recipe had 15 results, a recycler has 12 output slots. Stone, slag and insulated cable are no longer in scrap; their share is spread over the other parts (still 0.83 items per scrap on average). Scrap is recycled by hand and in Recycler 1-3 and the Recycler again.
     - Parts from scrap no longer count in the production statistics, so they no longer complete milestones (the first electronic circuit) or production achievements.
 ---------------------------------------------------------------------------------------------------

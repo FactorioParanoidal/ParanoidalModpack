@@ -1,5 +1,5 @@
 function angelsmods.functions.make_seed(plant)
-  if data.raw.item[plant] and data.raw.item[plant .. "-seed"] then
+  if data.raw.item[plant] and data.raw.item[plant .. "-seed"] and not data.raw.recipe[plant .. "-seed"] then
     data:extend({
       {
         type = "recipe",
@@ -8,7 +8,7 @@ function angelsmods.functions.make_seed(plant)
         enabled = true,
         energy_required = 0.5,
         ingredients = {
-          { type = item, name = plant, amount = 1 },
+          { type = "item", name = plant, amount = 1 },
         },
         results = {
           { type = "item", name = plant .. "-seed", amount = 1 },
@@ -19,35 +19,27 @@ function angelsmods.functions.make_seed(plant)
 end
 
 function angelsmods.functions.make_process(plant)
-  --angelsmods.functions.make_seed(plant)
-  angelsmods.functions.make_void(plant)
-  angelsmods.functions.make_void(plant .. "-seed")
+  -- Same quantities as the bulk crop generator. The route is mandatory.
+  angelsmods.functions.make_void_batch("bio", {{plant, 2}, {plant .. "-seed", 20}})
 end
 
 function angelsmods.functions.modify_trees()
   for _, tree in pairs(data.raw["tree"]) do
-    --CHECK FOR SINGLE RESULTS
-    if tree.minable.result then
-      --CHECK FOR VANILLA TREES RAW WOOD x 4
-      if tree.minable.result == "wood" and tree.minable.count == 4 then
-        tree.minable = {
-          mining_particle = "wooden-particle",
-          mining_time = 1.5,
-          results = { { type = "item", name = "wood", amount_min = 1, amount_max = 6 } },
-        }
-      end
-    else
-      --CHECK FOR RESULTS TABLE
-      if tree.minable.results then
-        for k, results in pairs(tree.minable.results) do
-          --CHECK FOR RESULT RAW-WOOD x 4
-          if results.name == "wood" and results.amount == 4 then
-            results.amount = nil
-            results.amount_min = 1
-            results.amount_max = 6
-          end
+    local original, changed = tree.minable, nil
+    if original and original.result == "wood" and original.count == 4 then
+      changed = table.deepcopy(original)
+      changed.result, changed.count = nil, nil
+      changed.mining_particle, changed.mining_time = "wooden-particle", 1.5
+      changed.results = {{type = "item", name = "wood", amount_min = 1, amount_max = 6}}
+    elseif original and original.results then
+      for i, result in ipairs(original.results) do
+        if result.type ~= "fluid" and result.name == "wood" and result.amount == 4 then
+          changed = changed or table.deepcopy(original)
+          local row = changed.results[i]
+          row.amount, row.amount_min, row.amount_max = nil, 1, 6
         end
       end
     end
+    if changed then tree.minable = changed end
   end
 end

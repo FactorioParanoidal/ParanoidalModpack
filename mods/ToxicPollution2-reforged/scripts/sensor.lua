@@ -23,9 +23,7 @@ local function is_ours(filter)
 end
 
 -- Positions {section, slot} of our signal in manual sections.
-local function find_slots(entity)
-	local behavior = entity.get_control_behavior()
-	if not behavior then return {} end
+local function find_slots(behavior)
 	local slots = {}
 	for section_index = 1, behavior.sections_count do
 		local section = behavior.get_section(section_index)
@@ -48,17 +46,25 @@ local function forget(unit)
 	end
 end
 
-local function write(entity, slots)
-	local value = math.floor(entity.surface.get_pollution(entity.position))
-	local behavior = entity.get_control_behavior()
-	if not behavior then return false end
-	for _, place in ipairs(slots) do
-		local section = behavior.get_section(place[1])
-		if not (section and section.is_manual) then return false end
+local function write(entity, behavior, slots)
+	local surface = entity.surface
+	local value = surface.pollutant_type and math.floor(surface.get_pollution(entity.position)) or 0
+	local index, section
+	for i, place in ipairs(slots) do
+		if index ~= place[1] then
+			index = place[1]
+			if index > behavior.sections_count then return false end
+			section = behavior.get_section(index)
+			if not (section and section.is_manual) then return false end
+		end
+		if place[2] > section.filters_count then return false end
 		local filter = section.get_slot(place[2])
 		if not is_ours(filter) then return false end
 		if filter.min ~= value then
 			section.set_slot(place[2], { value = filter.value, min = value })
+			-- An immediate slot event can remove the owner or replace the section.
+			if i < #slots and not behavior.valid then return false end
+			index = nil
 		end
 	end
 	return true
@@ -69,14 +75,15 @@ function S.check(entity)
 	if not (entity and entity.valid and entity.type == "constant-combinator") then return end
 	local unit = entity.unit_number
 	if not unit then return end
-	local slots = find_slots(entity)
-	if #slots == 0 then
+	local behavior = entity.get_control_behavior()
+	local slots = behavior and find_slots(behavior)
+	if not slots or #slots == 0 then
 		forget(unit)
 		return
 	end
 	local sensor = storage.sensors[unit]
 	if sensor then
-		sensor.slots = slots
+		sensor.entity, sensor.slots = entity, slots
 	else
 		local bucket = storage.sensor_next % S.BUCKETS
 		storage.sensor_next = storage.sensor_next + 1
@@ -84,7 +91,7 @@ function S.check(entity)
 		storage.sensor_buckets[bucket][unit] = true
 		script.register_on_object_destroyed(entity)
 	end
-	write(entity, slots)
+	write(entity, behavior, slots)
 end
 
 function S.on_destroyed(unit)
@@ -103,7 +110,7 @@ function S.tick(tick)
 		else
 			local behavior = entity.get_control_behavior()
 			if behavior and behavior.enabled then
-				if not write(entity, sensor.slots) then
+				if not write(entity, behavior, sensor.slots) then
 					-- The signal was moved or removed outside of our events: look again.
 					S.check(entity)
 				end

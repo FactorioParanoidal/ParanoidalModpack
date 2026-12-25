@@ -1,59 +1,41 @@
--------------------------------------------------------------------------------
---[Player Options]--
--------------------------------------------------------------------------------
 local events = require('utils/events')
 local color = require('utils/color')
+local fields = {['picker-chat-color'] = 'chat_color', ['picker-character-color'] = 'color'}
 
--- Enable alt mode on first load or when joining multiplayer game
-local function set_alt_mode_option(event)
-    local player = game.players[event.player_index]
+local function alt_mode(player)
     if player.mod_settings['picker-alt-mode-default'].value then
         player.game_view_settings.show_entity_info = true
     end
 end
-events.on(defines.events.on_player_joined_game, set_alt_mode_option)
-events.on(defines.events.on_cutscene_cancelled, set_alt_mode_option)
 
--- Set player colors upon initial creation (first load, includes multiplayer)
-local function set_player_color(event)
-    local player = game.players[event.player_index]
-    local chat = player.mod_settings["picker-chat-color"].value
-    local char = player.mod_settings["picker-character-color"].value
-    if chat ~= "default" then
-        player.chat_color = color.get(chat)
-    end
-    if char ~= "default" then
-        player.color = color.get(char)
+local function apply_colors(player)
+    local options = player.mod_settings
+    for key, field in pairs(fields) do
+        local value = options[key].value
+        if value ~= 'default' then player[field] = color.get(value) end
     end
 end
-events.on(defines.events.on_player_created, set_player_color)
 
--- Changes player color when modlist is modified (includes fresh install)
-local function change_color_on_first_load(data)
-	if game.players then if game.players[1] then
-		local player = game.players[1]	-- player who loads a multiplayer game is always index 1
-		local set = player.mod_settings
-		local chat = set["picker-chat-color"].value
-		local char = set["picker-character-color"].value
-		if chat ~= "default" then
-			player.chat_color = color.get(chat)
-		end
-		if char ~= "default" then
-			player.color = color.get(char)
-		end
-	end end
-end
-events.on('on_configuration_changed', change_color_on_first_load)
-
--- Change existing player colors when relevant mod settings are changed (during runtime)
-local function change_player_color(event)
-	-- Only attempt to change colors if the relevant settings were modified
-	if event.setting == "picker-chat-color" or event.setting == "picker-character-color" then
-		local player = game.players[event.player_index]
-		local chat = player.mod_settings["picker-chat-color"].value
-		local char = player.mod_settings["picker-character-color"].value
-		player.chat_color = color.get(chat)
-		player.color = color.get(char)
-	end
-end
-events.on(defines.events.on_runtime_mod_setting_changed, change_player_color)
+events.on(defines.events.on_player_created, function(event)
+    apply_colors(game.get_player(event.player_index))
+end)
+events.on(defines.events.on_player_joined_game, function(event)
+    local player = game.get_player(event.player_index)
+    alt_mode(player)
+    apply_colors(player)
+end)
+events.on(defines.events.on_cutscene_cancelled, function(event)
+    alt_mode(game.get_player(event.player_index))
+end)
+events.on('on_configuration_changed', function(event)
+    local change = event.mod_changes and event.mod_changes[script.mod_name]
+    if change and not change.old_version then
+        for _, player in pairs(game.players) do apply_colors(player) end
+    end
+end)
+events.on(defines.events.on_runtime_mod_setting_changed, function(event)
+    local field = fields[event.setting]
+    if not field or not event.player_index then return end
+    local player = game.get_player(event.player_index)
+    if player then player[field] = color.get(player.mod_settings[event.setting].value) end
+end)

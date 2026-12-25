@@ -25,8 +25,12 @@ function demolisherUtils.feedDemolisher(demolisher, cause_entity, surface_index)
 	
 	local surface = game.surfaces[surface_index]
 	local map = universe.maps[surface_index]
+    if not (map and surface and surface.valid and map.surface == surface and demolisher.surface == surface
+            and demolisher.type == "segmented-unit" and demolisher.unit_number) then return end
+    local unit = demolisher.segmented_unit
+    if not (unit and unit.valid) then return end
 	local hunger = 0
-	if map and map.wildDemolishers then
+	if map.wildDemolishers then
 		for unit_number, wildDemolisherData in pairs(map.wildDemolishers) do			
 			if wildDemolisherData.entity and wildDemolisherData.entity.valid
 				and (unit_number == demolisher.unit_number) 
@@ -45,7 +49,7 @@ function demolisherUtils.feedDemolisher(demolisher, cause_entity, surface_index)
 	end
 	if demolisherFeeded then
 		universe.demolisherTriggers[demolisher.unit_number] = nil
-		demolisher.segmented_unit.set_ai_state({type = defines.segmented_unit_ai_state.enraged_at_nothing, last_damage_time = 0, destination = demolisher.position})
+		unit.set_ai_state({type = defines.segmented_unit_ai_state.enraged_at_nothing, last_damage_time = 0, destination = demolisher.position})
 	end
 		
 	local messageSource
@@ -79,16 +83,11 @@ end
 
 function demolisherUtils.fearDemolishers(surface_index)
 	local universe = storage.universe
-	
-	local demolisherFeeded = false
-
-	
 	local surface = game.surfaces[surface_index]
 	local map = universe.maps[surface_index]
 	if not map then
 		return
 	end
-	local hunger = 0
 	if map.wildDemolishers then
 		for unit_number, wildDemolisherData in pairs(map.wildDemolishers) do
 			if wildDemolisherData.entity and wildDemolisherData.entity.valid then
@@ -221,8 +220,13 @@ function demolisherUtils.processDemolishers()
 										position= demolisherSource.position,
 										name = newEntityName,
 										direction=demolisherSource.direction,
-										force = demolisherSource.force
-								})
+                                        force = demolisherSource.force,
+                                        quality = demolisherSource.quality
+                                })
+                            if not (demolisher and demolisher.valid and demolisher.unit_number) then
+                                map.nextDemolisherAttackTick = game.tick + 5000
+                                return
+                            end
 							if not map.wildDemolishers then
 								map.wildDemolishers = {}
 							end 
@@ -234,6 +238,7 @@ function demolisherUtils.processDemolishers()
 						end
 						map.wildDemolishers[demolisher.unit_number].hunger = ((SA_demolishers[demolisher.name] and SA_demolishers[demolisher.name].hunger) or 1)
 						universe.demolisherTriggers[demolisher.unit_number] = {
+                            generation = map.baseGeneration,
 							surface = surface, 
 							demolisher = demolisher, 
 							target = targetEntity,
@@ -272,12 +277,14 @@ end
 
 function demolisherUtils.processDemolisherTriggers()
 	for i, demolisherTrigger in pairs(storage.universe.demolisherTriggers) do
-		if demolisherTrigger.surface and demolisherTrigger.surface.valid
+        local surface = demolisherTrigger.surface
+        local map = surface and surface.valid and storage.universe.maps[surface.index]
+        if map and map.surface == surface and (not demolisherTrigger.generation or demolisherTrigger.generation == map.baseGeneration)
 		and demolisherTrigger.demolisher and demolisherTrigger.demolisher.valid
 		and demolisherTrigger.target and demolisherTrigger.target.valid
 		then
 			demolisherTrigger.demolisher.damage(1, demolisherTrigger.target.force, "physical", demolisherTrigger.target,  demolisherTrigger.target)
-			if not demolisherTrigger.detected then
+			if not demolisherTrigger.detected and demolisherTrigger.demolisher.valid then
 				demolisherTrigger.detected = showAlert(demolisherTrigger.surface, demolisherTrigger.demolisher, "demolisherAttack-warning-rampant", {"", {"description.rampantFixed--demolisherAttackDetectedWarning"}})	
 			end
 		else
@@ -297,17 +304,14 @@ function demolisherUtils.onSegmentedEntityDamaged(event)
 		then
 		return
 	end
-	local demolisherTrigger = storage.universe.demolisherTriggers[event.segmented_unit.unit_number]
-	if not demolisherTrigger then
-		demolisherTrigger = storage.universe.demolisherTriggers[event.segmented_unit.unit_number - 1]	-- (don't know why, but unit_number greater by 1)
-	end
-	if not demolisherTrigger then
-		local i = 0
-		for unit_number, demolisherTrigger in pairs(storage.universe.demolisherTriggers) do
-			i = i + 1
-		end
-		return
-	end
+    -- Triggers are keyed by the head entity, not by the segmented unit ID.
+    local head = event.segmented_unit.segments[1]
+    local entity = head and head.valid and head.entity
+    if not (entity and entity.valid and entity.unit_number) then return end
+    local map = storage.universe.maps[entity.surface.index]
+    local demolisherTrigger = storage.universe.demolisherTriggers[entity.unit_number]
+    if not map or not demolisherTrigger or demolisherTrigger.demolisher ~= entity
+            or (demolisherTrigger.generation and demolisherTrigger.generation ~= map.baseGeneration) then return end
 	if demolisherTrigger.nextRevengeTick and (demolisherTrigger.nextRevengeTick > game.tick) then
 		return
 	end	
@@ -316,7 +320,7 @@ function demolisherUtils.onSegmentedEntityDamaged(event)
 	if evo < 0.4 then
 		return
 	end
-	local incomingRange = mathUtils.euclideanDistancePoints(event.segmented_unit.segments[1].position.x, event.segmented_unit.segments[1].position.y, event.cause.position.x, event.cause.position.y)
+	local incomingRange = mathUtils.euclideanDistancePoints(head.position.x, head.position.y, event.cause.position.x, event.cause.position.y)
 	if incomingRange > demolisherRevengeRange then
 		return
 	end	
@@ -338,7 +342,7 @@ end
 
 --------- prototypes
 function demolisherUtils.makeDemolisherFood()
-	local item_sounds = require("__base__.prototypes.item_sounds")
+	require("__base__.prototypes.item_sounds")
 	local newAmmo = util.table.deepcopy(data.raw["ammo"]["rocket"])
 	newAmmo.name = "demolisher-food-rocket-rampant"
 	newAmmo.icons = {
@@ -572,8 +576,7 @@ local function makeAtomicRocketCopy()
 				  {
 					type = "projectile",
 					projectile = "atomic-bomb-ground-zero-projectile",
-					starting_speed = 0.6 * 0.8,
-					starting_speed_deviation = nuke_shockwave_starting_speed_deviation
+					starting_speed = 0.6 * 0.8
 				  }
 				}
 			  },
@@ -590,8 +593,7 @@ local function makeAtomicRocketCopy()
 				  {
 					type = "projectile",
 					projectile = "atomic-bomb-wave",
-					starting_speed = 0.5 * 0.7,
-					starting_speed_deviation = nuke_shockwave_starting_speed_deviation
+					starting_speed = 0.5 * 0.7
 				  }
 				}
 			  },
@@ -609,8 +611,7 @@ local function makeAtomicRocketCopy()
 				  {
 					type = "projectile",
 					projectile = "atomic-bomb-wave-spawns-cluster-nuke-explosion",
-					starting_speed = 0.5 * 0.7,
-					starting_speed_deviation = nuke_shockwave_starting_speed_deviation
+					starting_speed = 0.5 * 0.7
 				  }
 				}
 			  },
@@ -628,8 +629,7 @@ local function makeAtomicRocketCopy()
 				  {
 					type = "projectile",
 					projectile = "atomic-bomb-wave-spawns-fire-smoke-explosion",
-					starting_speed = 0.5 * 0.65,
-					starting_speed_deviation = nuke_shockwave_starting_speed_deviation
+					starting_speed = 0.5 * 0.65
 				  }
 				}
 			  },
@@ -647,8 +647,7 @@ local function makeAtomicRocketCopy()
 				  {
 					type = "projectile",
 					projectile = "atomic-bomb-wave-spawns-nuke-shockwave-explosion",
-					starting_speed = 0.5 * 0.65,
-					starting_speed_deviation = nuke_shockwave_starting_speed_deviation
+					starting_speed = 0.5 * 0.65
 				  }
 				}
 			  },
@@ -666,8 +665,7 @@ local function makeAtomicRocketCopy()
 				  {
 					type = "projectile",
 					projectile = "atomic-bomb-wave-spawns-nuclear-smoke",
-					starting_speed = 0.5 * 0.65,
-					starting_speed_deviation = nuke_shockwave_starting_speed_deviation
+					starting_speed = 0.5 * 0.65
 				  }
 				}
 			  },

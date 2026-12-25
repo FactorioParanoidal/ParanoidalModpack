@@ -1,405 +1,76 @@
-if
-  settings.startup["bobmods-plates-purewater"]
-  and settings.startup["bobmods-plates-purewater"].value == true
-  and settings.startup["bobmods-assembly-distilleries"].value
-then
-  local source_entity = {}
-  if data.raw.furnace["bob-distillery"] then
-    source_entity = data.raw.furnace["bob-distillery"]
-  else
-    source_entity = data.raw["assembling-machine"]["bob-distillery"]
+local water = settings.startup["bobmods-plates-purewater"]
+if not (water and water.value and settings.startup["bobmods-assembly-distilleries"].value) then return end
+local raw, base = data.raw, "bob-distillery"
+local donor = raw.furnace[base] or raw["assembling-machine"][base]
+local plates = bobmods.plates
+if not (donor and raw.item[base] and raw.technology["bob-electrolysis-1"] and plates
+    and plates.distillery_animation and plates.distillery_animation_flipped
+    and plates.distillery_working_visualisations and plates.distillery_working_visualisations_flipped) then return end
+
+-- The technology, recipe, item and machine advance as a single chain. The
+-- first upgrade uses the unsuffixed item and the electrolysis research.
+local grades = {
+  {color = "red",    tint = {0.7, 0.2, 0.1}, ice = {0.45, 0.1, 0.05}, speed = 1.5, power = "163kW", count = 50},
+  {color = "blue",   tint = {0.1, 0.5, 0.7}, ice = {0.05, 0.3, 0.45}, speed = 2.1, power = "205kW", count = 75},
+  {color = "purple", tint = {0.7, 0.1, 0.7}, ice = {0.45, 0.05, 0.45}, speed = 2.8, power = "242kW", count = 100},
+  {color = "green",  tint = {0.1, 0.7, 0.1}, ice = {0.05, 0.45, 0.05}, speed = 3.5, power = "270kW", count = 150},
+}
+local science = {"automation-science-pack", "logistic-science-pack", "chemical-science-pack",
+  "production-science-pack", "utility-science-pack"}
+local function color(rgb) return {r = rgb[1], g = rgb[2], b = rgb[3]} end
+local function input(name, amount) return {type = "item", name = name, amount = amount} end
+local function graphics(entity, grade, flipped)
+  local field = flipped and "graphics_set_flipped" or "graphics_set"
+  local view = entity[field] or {}
+  local animate = flipped and plates.distillery_animation_flipped or plates.distillery_animation
+  local work = flipped and plates.distillery_working_visualisations_flipped or plates.distillery_working_visualisations
+  view.animation = animate(color(grade.tint))
+  view.working_visualisations = work(grade.speed)
+  if feature_flags.freezing and mods["space-age"] then
+    local ice = flipped and plates.frozenpatch2 or plates.frozenpatch1
+    if ice then view.frozen_patch = ice(color(grade.ice)) end
   end
-
-  data:extend({
-    {
-      type = "item",
-      name = "bob-distillery-2",
-      icon = "__bobassembly__/graphics/icons/distillery-red.png",
-      subgroup = "production-machine",
-      order = "e[distillery]",
-      place_result = "bob-distillery-2",
-      stack_size = 50,
-      drop_sound = {
-        filename = "__base__/sound/item/fluid-inventory-move.ogg",
-        volume = 0.6,
-      },
-      inventory_move_sound = {
-        filename = "__base__/sound/item/fluid-inventory-move.ogg",
-        volume = 0.6,
-      },
-      pick_sound = {
-        filename = "__base__/sound/item/fluid-inventory-pickup.ogg",
-        volume = 0.5,
-      },
-      weight = 10000,
-    },
-    {
-      type = "item",
-      name = "bob-distillery-3",
-      icon = "__bobassembly__/graphics/icons/distillery-blue.png",
-      subgroup = "production-machine",
-      order = "e[distillery]",
-      place_result = "bob-distillery-3",
-      stack_size = 50,
-      drop_sound = {
-        filename = "__base__/sound/item/fluid-inventory-move.ogg",
-        volume = 0.6,
-      },
-      inventory_move_sound = {
-        filename = "__base__/sound/item/fluid-inventory-move.ogg",
-        volume = 0.6,
-      },
-      pick_sound = {
-        filename = "__base__/sound/item/fluid-inventory-pickup.ogg",
-        volume = 0.5,
-      },
-      weight = 10000,
-    },
-
-    {
-      type = "item",
-      name = "bob-distillery-4",
-      icon = "__bobassembly__/graphics/icons/distillery-purple.png",
-      subgroup = "production-machine",
-      order = "e[distillery]",
-      place_result = "bob-distillery-4",
-      stack_size = 50,
-      drop_sound = {
-        filename = "__base__/sound/item/fluid-inventory-move.ogg",
-        volume = 0.6,
-      },
-      inventory_move_sound = {
-        filename = "__base__/sound/item/fluid-inventory-move.ogg",
-        volume = 0.6,
-      },
-      pick_sound = {
-        filename = "__base__/sound/item/fluid-inventory-pickup.ogg",
-        volume = 0.5,
-      },
-      weight = 10000,
-    },
-
-    {
-      type = "item",
-      name = "bob-distillery-5",
-      icon = "__bobassembly__/graphics/icons/distillery-green.png",
-      subgroup = "production-machine",
-      order = "e[distillery]",
-      place_result = "bob-distillery-5",
-      stack_size = 50,
-      drop_sound = {
-        filename = "__base__/sound/item/fluid-inventory-move.ogg",
-        volume = 0.6,
-      },
-      inventory_move_sound = {
-        filename = "__base__/sound/item/fluid-inventory-move.ogg",
-        volume = 0.6,
-      },
-      pick_sound = {
-        filename = "__base__/sound/item/fluid-inventory-pickup.ogg",
-        volume = 0.5,
-      },
-      weight = 10000,
-    },
-
-    {
-      type = "recipe",
-      name = "bob-distillery-2",
-      energy_required = 3,
-      enabled = false,
-      ingredients = {
-        { type = "item", name = "bob-distillery", amount = 1 },
-        { type = "item", name = "steel-plate", amount = 3 },
-        { type = "item", name = "copper-plate", amount = 3 },
-        { type = "item", name = "pipe", amount = 2 },
-      },
-      results = { { type = "item", name = "bob-distillery-2", amount = 1 } },
-    },
-    {
-      type = "recipe",
-      name = "bob-distillery-3",
-      energy_required = 3,
-      enabled = false,
-      ingredients = {
-        { type = "item", name = "bob-distillery-2", amount = 1 },
-        { type = "item", name = "steel-plate", amount = 3 },
-        { type = "item", name = "copper-plate", amount = 3 },
-        { type = "item", name = "pipe", amount = 2 },
-      },
-      results = { { type = "item", name = "bob-distillery-3", amount = 1 } },
-    },
-
-    {
-      type = "recipe",
-      name = "bob-distillery-4",
-      energy_required = 3,
-      enabled = false,
-      ingredients = {
-        { type = "item", name = "bob-distillery-3", amount = 1 },
-        { type = "item", name = "steel-plate", amount = 3 },
-        { type = "item", name = "copper-plate", amount = 3 },
-        { type = "item", name = "pipe", amount = 2 },
-      },
-      results = { { type = "item", name = "bob-distillery-4", amount = 1 } },
-    },
-
-    {
-      type = "recipe",
-      name = "bob-distillery-5",
-      energy_required = 3,
-      enabled = false,
-      ingredients = {
-        { type = "item", name = "bob-distillery-4", amount = 1 },
-        { type = "item", name = "steel-plate", amount = 3 },
-        { type = "item", name = "copper-plate", amount = 3 },
-        { type = "item", name = "pipe", amount = 2 },
-      },
-      results = { { type = "item", name = "bob-distillery-5", amount = 1 } },
-    },
-
-    util.merge({
-      source_entity,
-      {
-        name = "bob-distillery-2",
-        icon = "__bobassembly__/graphics/icons/distillery-red.png",
-        minable = { mining_time = 0.2, result = "bob-distillery-2" },
-        max_health = 250,
-        graphics_set = {
-          animation = bobmods.plates.distillery_animation({ r = 0.7, g = 0.2, b = 0.1 }),
-          working_visualisations = bobmods.plates.distillery_working_visualisations(1.5),
-        },
-        graphics_set_flipped = {
-          animation = bobmods.plates.distillery_animation_flipped({ r = 0.7, g = 0.2, b = 0.1 }),
-          working_visualisations = bobmods.plates.distillery_working_visualisations_flipped(1.5),
-        },
-        crafting_speed = 1.5,
-        energy_usage = "163kW",
-        module_slots = 2,
-        next_upgrade = "bob-distillery-3",
-      },
-    }),
-    util.merge({
-      source_entity,
-      {
-        name = "bob-distillery-3",
-        icon = "__bobassembly__/graphics/icons/distillery-blue.png",
-        minable = { mining_time = 0.2, result = "bob-distillery-3" },
-        max_health = 300,
-        graphics_set = {
-          animation = bobmods.plates.distillery_animation({ r = 0.1, g = 0.5, b = 0.7 }),
-          working_visualisations = bobmods.plates.distillery_working_visualisations(2.1),
-        },
-        graphics_set_flipped = {
-          animation = bobmods.plates.distillery_animation_flipped({ r = 0.1, g = 0.5, b = 0.7 }),
-          working_visualisations = bobmods.plates.distillery_working_visualisations_flipped(2.1),
-        },
-        crafting_speed = 2.1,
-        energy_usage = "205kW",
-        module_slots = 3,
-        icons_positioning = {
-          {
-            inventory_index = defines.inventory.crafter_modules,
-            shift = { 0, 0.7 },
-            scale = 0.4,
-            multi_row_initial_height_modifier = -0.3,
-            max_icons_per_row = 2,
-          },
-        },
-        next_upgrade = "bob-distillery-4",
-      },
-    }),
-    util.merge({
-      source_entity,
-      {
-        name = "bob-distillery-4",
-        icon = "__bobassembly__/graphics/icons/distillery-purple.png",
-        minable = { mining_time = 0.2, result = "bob-distillery-4" },
-        max_health = 350,
-        graphics_set = {
-          animation = bobmods.plates.distillery_animation({ r = 0.7, g = 0.1, b = 0.7 }),
-          working_visualisations = bobmods.plates.distillery_working_visualisations(2.8),
-        },
-        graphics_set_flipped = {
-          animation = bobmods.plates.distillery_animation_flipped({ r = 0.7, g = 0.1, b = 0.7 }),
-          working_visualisations = bobmods.plates.distillery_working_visualisations_flipped(2.8),
-        },
-        crafting_speed = 2.8,
-        energy_usage = "242kW",
-        module_slots = 4,
-        icons_positioning = {
-          {
-            inventory_index = defines.inventory.crafter_modules,
-            shift = { 0, 0.7 },
-            scale = 0.4,
-            multi_row_initial_height_modifier = -0.3,
-            max_icons_per_row = 2,
-          },
-        },
-        next_upgrade = "bob-distillery-5",
-      },
-    }),
-    util.merge({
-      source_entity,
-      {
-        name = "bob-distillery-5",
-        icon = "__bobassembly__/graphics/icons/distillery-green.png",
-        minable = { mining_time = 0.2, result = "bob-distillery-5" },
-        max_health = 400,
-        graphics_set = {
-          animation = bobmods.plates.distillery_animation({ r = 0.1, g = 0.7, b = 0.1 }),
-          working_visualisations = bobmods.plates.distillery_working_visualisations(3.5),
-        },
-        graphics_set_flipped = {
-          animation = bobmods.plates.distillery_animation_flipped({ r = 0.1, g = 0.7, b = 0.1 }),
-          working_visualisations = bobmods.plates.distillery_working_visualisations_flipped(3.5),
-        },
-        crafting_speed = 3.5,
-        energy_usage = "270kW",
-        module_slots = 5,
-        icons_positioning = {
-          {
-            inventory_index = defines.inventory.crafter_modules,
-            shift = { 0, 0.7 },
-            scale = 0.4,
-            multi_row_initial_height_modifier = -0.3,
-            max_icons_per_row = 3,
-          },
-        },
-      },
-    }),
-
-    {
-      type = "technology",
-      name = "bob-distillery-2",
-      icon = "__bobassembly__/graphics/icons/technology/distillery-red.png",
-      icon_size = 128,
-      prerequisites = {
-        "bob-electrolysis-1",
-        "steel-processing",
-        "logistic-science-pack",
-      },
-      effects = {
-        {
-          type = "unlock-recipe",
-          recipe = "bob-distillery-2",
-        },
-      },
-      unit = {
-        count = 50,
-        ingredients = {
-          { "automation-science-pack", 1 },
-          { "logistic-science-pack", 1 },
-        },
-        time = 30,
-      },
-      order = "d-f-2",
-    },
-    {
-      type = "technology",
-      name = "bob-distillery-3",
-      icon = "__bobassembly__/graphics/icons/technology/distillery-blue.png",
-      icon_size = 128,
-      prerequisites = {
-        "bob-distillery-2",
-        "chemical-science-pack",
-      },
-      effects = {
-        {
-          type = "unlock-recipe",
-          recipe = "bob-distillery-3",
-        },
-      },
-      unit = {
-        count = 75,
-        ingredients = {
-          { "automation-science-pack", 1 },
-          { "logistic-science-pack", 1 },
-          { "chemical-science-pack", 1 },
-        },
-        time = 30,
-      },
-      order = "d-f-3",
-    },
-    {
-      type = "technology",
-      name = "bob-distillery-4",
-      icon = "__bobassembly__/graphics/icons/technology/distillery-purple.png",
-      icon_size = 128,
-      prerequisites = {
-        "bob-distillery-3",
-        "production-science-pack",
-      },
-      effects = {
-        {
-          type = "unlock-recipe",
-          recipe = "bob-distillery-4",
-        },
-      },
-      unit = {
-        count = 100,
-        ingredients = {
-          { "automation-science-pack", 1 },
-          { "logistic-science-pack", 1 },
-          { "chemical-science-pack", 1 },
-          { "production-science-pack", 1 },
-        },
-        time = 30,
-      },
-      order = "d-f-4",
-    },
-    {
-      type = "technology",
-      name = "bob-distillery-5",
-      icon = "__bobassembly__/graphics/icons/technology/distillery-green.png",
-      icon_size = 128,
-      prerequisites = {
-        "bob-distillery-4",
-        "utility-science-pack",
-      },
-      effects = {
-        {
-          type = "unlock-recipe",
-          recipe = "bob-distillery-5",
-        },
-      },
-      unit = {
-        count = 150,
-        ingredients = {
-          { "automation-science-pack", 1 },
-          { "logistic-science-pack", 1 },
-          { "chemical-science-pack", 1 },
-          { "production-science-pack", 1 },
-          { "utility-science-pack", 1 },
-        },
-        time = 30,
-      },
-      order = "d-f-5",
-    },
-  })
-
-  if feature_flags["freezing"] then
-    data.raw.furnace["bob-distillery-2"].heating_energy = "50kW"
-    data.raw.furnace["bob-distillery-3"].heating_energy = "50kW"
-    data.raw.furnace["bob-distillery-4"].heating_energy = "50kW"
-    data.raw.furnace["bob-distillery-5"].heating_energy = "50kW"
-
-    if mods["space-age"] then
-      data.raw.furnace["bob-distillery-2"].graphics_set.frozen_patch =
-        bobmods.plates.frozenpatch1({ r = 0.45, g = 0.1, b = 0.05 })
-      data.raw.furnace["bob-distillery-2"].graphics_set_flipped.frozen_patch =
-        bobmods.plates.frozenpatch2({ r = 0.45, g = 0.1, b = 0.05 })
-      data.raw.furnace["bob-distillery-3"].graphics_set.frozen_patch =
-        bobmods.plates.frozenpatch1({ r = 0.05, g = 0.3, b = 0.45 })
-      data.raw.furnace["bob-distillery-3"].graphics_set_flipped.frozen_patch =
-        bobmods.plates.frozenpatch2({ r = 0.05, g = 0.3, b = 0.45 })
-      data.raw.furnace["bob-distillery-4"].graphics_set.frozen_patch =
-        bobmods.plates.frozenpatch1({ r = 0.45, g = 0.05, b = 0.45 })
-      data.raw.furnace["bob-distillery-4"].graphics_set_flipped.frozen_patch =
-        bobmods.plates.frozenpatch2({ r = 0.45, g = 0.05, b = 0.45 })
-      data.raw.furnace["bob-distillery-5"].graphics_set.frozen_patch =
-        bobmods.plates.frozenpatch1({ r = 0.05, g = 0.45, b = 0.05 })
-      data.raw.furnace["bob-distillery-5"].graphics_set_flipped.frozen_patch =
-        bobmods.plates.frozenpatch2({ r = 0.05, g = 0.45, b = 0.05 })
-    end
-  end
+  entity[field] = view
 end
+local prototypes, previous = {}, base
+local function add(prototype) prototypes[#prototypes + 1] = prototype end
+for index, grade in ipairs(grades) do
+  local tier = index + 1
+  local name = base .. "-" .. tier
+  local icon = "distillery-" .. grade.color .. ".png"
+  local item = table.deepcopy(raw.item[base])
+  item.name, item.place_result = name, name
+  item.icon, item.icons, item.icon_size = "__bobassembly__/graphics/icons/" .. icon, nil, 64
+  item.localised_name, item.localised_description = nil, nil
+  add(item)
+  add({
+    type = "recipe", name = name, energy_required = 3, enabled = false,
+    ingredients = {input(previous, 1), input("steel-plate", 3), input("copper-plate", 3), input("pipe", 2)},
+    results = {input(name, 1)},
+  })
+  local entity = table.deepcopy(donor)
+  entity.name, entity.icon, entity.icons, entity.icon_size = name, item.icon, nil, 64
+  entity.localised_name, entity.localised_description = nil, nil
+  entity.minable = {mining_time = 0.2, result = name}
+  entity.max_health = 150 + 50 * tier
+  entity.crafting_speed, entity.energy_usage, entity.module_slots = grade.speed, grade.power, tier
+  entity.next_upgrade = grades[index + 1] and base .. "-" .. (tier + 1) or nil
+  if tier > 2 then
+    entity.icons_positioning = {{inventory_index = defines.inventory.crafter_modules, shift = {0, 0.7},
+      scale = 0.4, multi_row_initial_height_modifier = -0.3, max_icons_per_row = math.ceil(tier / 2)}}
+  end
+  if feature_flags.freezing then entity.heating_energy = "50kW" end
+  graphics(entity, grade, false)
+  graphics(entity, grade, true)
+  add(entity)
+  local packs = {}
+  for i = 1, tier do packs[i] = {science[i], 1} end
+  add({
+    type = "technology", name = name, icon = "__bobassembly__/graphics/icons/technology/" .. icon, icon_size = 128,
+    prerequisites = tier == 2 and {"bob-electrolysis-1", "steel-processing", science[2]} or {previous, science[tier]},
+    effects = {{type = "unlock-recipe", recipe = name}}, order = "d-f-" .. tier,
+    unit = {count = grade.count, ingredients = packs, time = 30},
+  })
+  previous = name
+end
+data:extend(prototypes)

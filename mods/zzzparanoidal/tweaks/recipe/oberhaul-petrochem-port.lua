@@ -1,13 +1,6 @@
 -- Порт Oberhaul prototypes/petrochemchange.lua (1.1, в 2.0 не портирован). Значения — дамп 1.1; имена → 2.0 (angels-*).
 require("__zzzparanoidal__.paralib")
 
--- категория ручного крафта
-data:extend({ { type = "recipe-category", name = "crafting-handonly" } })
-local character = data.raw.character and data.raw.character.character
-if character and character.crafting_categories then
-  table.insert(character.crafting_categories, "crafting-handonly")
-end
-
 -- новые рецепты: карбон через CO2 + альтернативный NO
 data:extend({
   {
@@ -46,14 +39,6 @@ data:extend({
 -- NO-2 остаётся неоткрываемым: строка enabled="false" в Beta 8 дала настоящий false
 -- и у прототипа, и у force в проверке 1.1.107. Старую странность не улучшаем.
 paralib.bobmods.lib.tech.add_recipe_unlock("angels-coal-processing-3", "angels-coke-purification-3")
-
--- resin: только ручной крафт, 1 дерево
-local resin_wood = data.raw.recipe["bob-resin-wood"]
-if resin_wood then
-  bobmods.lib.recipe.set_main_category(resin_wood, "crafting-handonly") -- Factorio 2.1: categories[1]
-  resin_wood.ingredients = { { type = "item", name = "wood", amount = 1 } }
-  resin_wood.energy_required = 4
-end
 
 -- rubber: 40 resin
 local rubber = data.raw.recipe["bob-rubber"]

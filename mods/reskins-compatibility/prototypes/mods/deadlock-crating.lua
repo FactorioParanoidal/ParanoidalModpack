@@ -7,9 +7,9 @@
 if not mods["DeadlockCrating"] and not mods["IntermodalContainers"] then
 	return
 end
-if reskins.bobs and (reskins.bobs.triggers.logistics.entities == false) then
-	return
-end
+local logistics = reskins.bobs and reskins.bobs.triggers.logistics
+local skin_entities = not logistics or logistics.entities ~= false
+local skin_technologies = not logistics or logistics.technologies ~= false
 
 -- Set input parameters
 local inputs = {
@@ -55,14 +55,18 @@ local function tweak_tint(tint)
 	return reskins.lib.HSLtoRGB(hsl_tint)
 end
 
--- Reskin entities
 for name, map in pairs(tier_map) do
+	inputs.tint = tweak_tint(reskins.lib.tiers.get_belt_tint(map.tier))
+	if skin_technologies then
+		local tech = data.raw.technology[name:gsub("machine%-", "")]
+		if tech and tech.icons and tech.icons[2] then tech.icons[2].tint = inputs.tint end
+	end
+
 	---@type data.AssemblingMachinePrototype
 	local entity = data.raw[inputs.type][name]
-	if not entity then
+	if not skin_entities or not entity then
 		goto continue
 	end
-	inputs.tint = tweak_tint(reskins.lib.tiers.get_belt_tint(map.tier))
 
 	reskins.lib.setup_standard_entity(name, map.tier, inputs)
 
@@ -92,21 +96,16 @@ for name, map in pairs(tier_map) do
 		name = entity.name,
 		type_name = entity.type,
 		icon_data = reskins.lib.tiers.add_tier_labels_to_icons(map.tier, icons),
-		picture = reskins.lib.sprites.create_sprite_from_icons(icons, 1.0),
+		pictures = reskins.lib.sprites.create_sprite_from_icons(icons, 1.0),
 	}
 
 	reskins.lib.icons.assign_deferrable_icon(deferrable_icon)
 
-	-- Tech handling
-	local technology = data.raw.technology[string.gsub(name, "machine%-", "")]
-	if not technology then
-		goto continue
-	end
-
-	technology.icons[2].tint = inputs.tint
-
 	::continue::
 end
+
+-- Intermodal machines do not provide Deadlock's crate artwork.
+if not skin_entities or not mods["DeadlockCrating"] then return end
 
 -- Regenerate the crate icons with correct scaling.
 
@@ -161,11 +160,8 @@ local function update_crate_icons(name, icons, picture)
 end
 
 for name, _ in pairs(data.raw.item) do
-	if not name:find("deadlock%-crate%-") then
-		goto continue
-	end
-
-	local item_name = name:gsub("deadlock%-crate%-", "")
+	local item_name = name:match("^deadlock%-crate%-(.+)$")
+	if not item_name then goto continue end
 	local item = data.raw.item[item_name]
 	if item then
 		local icon_data = reskins.lib.icons.get_icon_from_prototype_by_reference(item)

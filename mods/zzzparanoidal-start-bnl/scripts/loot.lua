@@ -4,6 +4,7 @@
 -- and kept in storage, so reloading a save cannot reroll them. Items of missing mods are skipped.
 local config = require("bnl-config")
 local quality = require("scripts.quality")
+local util = require("scripts.util")
 local M = {}
 
 local function weighted(rng, list)
@@ -19,7 +20,7 @@ end
 
 local function between(rng, range)
     if type(range) == "number" then return range end
-    if range[2] <= range[1] then return range[1] end
+    if not range[2] or range[2] <= range[1] then return range[1] end
     return rng(range[1], range[2])
 end
 
@@ -67,12 +68,7 @@ end
 -- Inserts a reward into an inventory; what does not fit spills next to `entity`.
 function M.give(kind, inventory, entity)
     for _, stack in ipairs(M.get(kind).items) do
-        local n = inventory.insert(stack)
-        if n < stack.count and entity and entity.valid then
-            entity.surface.spill_item_stack({position = entity.position,
-                stack = {name = stack.name, count = stack.count - n, quality = stack.quality},
-                enable_looted = true, allow_belts = false})
-        end
+        util.supply(entity, stack.name, stack.count, stack.quality, inventory)
     end
 end
 

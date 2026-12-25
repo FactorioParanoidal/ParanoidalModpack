@@ -1,542 +1,79 @@
-if
-  data.raw.ammo["piercing-rounds-magazine"].ammo_type
-  and data.raw.ammo["piercing-rounds-magazine"].ammo_type.action
-  and data.raw.ammo["piercing-rounds-magazine"].ammo_type.action.action_delivery
-  and data.raw.ammo["piercing-rounds-magazine"].ammo_type.action.action_delivery.target_effects
-then
-  local delivery = data.raw.ammo["piercing-rounds-magazine"].ammo_type.action.action_delivery
-  -- If we have a single target, convert to array
-  if delivery.target_effects.damage then
-    delivery.target_effects = { delivery.target_effects }
-  end
-  table.insert(delivery.target_effects, { type = "damage", damage = { amount = 2, type = "bob-pierce" } })
+local raw = data.raw
+local impact = require("prototypes.impact")
+impact.forms(raw.ammo["piercing-rounds-magazine"], impact.pierce)
+local pellet = raw.projectile["piercing-shotgun-pellet"]
+if pellet and pellet.action then
+  pellet.action = table.deepcopy(pellet.action)
+  impact.pierce(pellet)
+end
+local uranium = raw.ammo["uranium-rounds-magazine"]
+if uranium then uranium.magazine_size = 25 end
+impact.forms(raw.ammo["artillery-shell"], function(form) form.clamp_position = true end)
+local artillery = raw["artillery-turret"] and raw["artillery-turret"]["artillery-turret"]
+if artillery then artillery.ammo_stack_limit = 50 end
+
+-- Protect tankotron legs and AAI convoys from direct hits, not splash.
+for _, name in ipairs({"cannon-projectile", "explosive-cannon-projectile", "uranium-cannon-projectile", "explosive-uranium-cannon-projectile"}) do
+  if raw.projectile[name] then raw.projectile[name].force_condition = "not-same" end
 end
 
-if
-  data.raw.projectile["piercing-shotgun-pellet"].action
-  and data.raw.projectile["piercing-shotgun-pellet"].action.action_delivery
-  and data.raw.projectile["piercing-shotgun-pellet"].action.action_delivery.target_effects
-then
-  local delivery = data.raw.projectile["piercing-shotgun-pellet"].action.action_delivery
-  -- If we have a single target, convert to array
-  if delivery.target_effects.damage then
-    delivery.target_effects = { delivery.target_effects }
-  end
-  table.insert(delivery.target_effects, { type = "damage", damage = { amount = 2, type = "bob-pierce" } })
+-- Warfare's AAI resistance profiles. Each car gets private rows, and an
+-- optional tier never implies that the rest of the miner family exists.
+local function resist(kind, flat, percent)
+  return {type = kind, decrease = flat, percent = percent}
 end
+local function armour(name, ...)
+  local car = raw.car[name]
+  if not car then return end
+  local profile = {...}
+  profile[#profile + 1] = resist("bob-plasma", 15, 50)
+  car.resistances = profile
+end
+armour("vehicle-hauler", resist("fire", 5, 40), resist("physical", nil, 25), resist("impact", 50, 60), resist("acid", nil, 25))
+armour("vehicle-chaingunner", resist("fire", nil, 50), resist("physical", 5, 25), resist("impact", 40, 40), resist("acid", nil, 25))
+armour("vehicle-warden", resist("fire", 5, 40), resist("poison", 5, 50), resist("physical", 5, 30), resist("impact", 50, 50),
+  resist("explosion", 10, 30), resist("acid", 5, 60), resist("electric", nil, 20), resist("laser", nil, 40))
+local function tank(name, fire, electric)
+  armour(name, fire, resist("poison", 5, 50), resist("physical", 15, 45), resist("impact", 50, 70),
+    resist("explosion", 20, 60), resist("acid", 5, 60), electric, resist("laser", nil, 20))
+end
+tank("vehicle-laser-tank", resist("fire", 5, 40), resist("electric", 7, 25))
+tank("vehicle-flame-tank", resist("fire", nil, 100), resist("electric", 10, 30))
+armour("vehicle-flame-tumbler", resist("fire", 30, 99), resist("poison", 3, 40), resist("physical", 5, 25), resist("impact", 50, 90),
+  resist("explosion", 10, 30), resist("acid", 5, 35), resist("electric", nil, 20))
+armour("ironclad", resist("fire", 12, 60), resist("physical", 15, 60), resist("impact", 50, 80),
+  resist("explosion", 20, 70), resist("acid", 15, 50), resist("electric", 15, 50))
 
-data.raw.ammo["uranium-rounds-magazine"].magazine_size = 25
+local function miner(tier, thermal, chemical, physical, blast)
+  local name = tier == 1 and "vehicle-miner" or "vehicle-miner-mk" .. tier
+  if not raw.car[name] then return end
+  local percent = 30 + 10 * tier
+  local profile = {
+    resist("fire", thermal, percent), resist("poison", chemical, percent),
+    resist("physical", physical, percent - 20), resist("impact", 50, 60),
+  }
+  if blast then profile[#profile + 1] = resist("explosion", nil, blast) end
+  profile[#profile + 1] = resist("acid", chemical, percent)
+  profile[#profile + 1] = resist("electric", thermal, percent)
+  if blast then profile[#profile + 1] = resist("laser", nil, blast) end
+  armour(name, table.unpack(profile))
+end
+miner(1, 5, 4, 3)
+miner(2, 7, 6, 7, 20)
+miner(3, 10, 8, 12, 30)
+miner(4, 15, 10, 18, 40)
+miner(5, 20, 12, 25, 60)
 
-data.raw.ammo["artillery-shell"].ammo_type.clamp_position = true
-
-data.raw["artillery-turret"]["artillery-turret"].ammo_stack_limit = 50
-
---Make cannon shells only hit enemies, so tankotrons don't shoot their own legs and AAI Programmable Vehicles tanks don't hit each other
-data.raw.projectile["cannon-projectile"].force_condition = "not-same"
-data.raw.projectile["explosive-cannon-projectile"].force_condition = "not-same"
-data.raw.projectile["uranium-cannon-projectile"].force_condition = "not-same"
-data.raw.projectile["explosive-uranium-cannon-projectile"].force_condition = "not-same"
-
---Update AAI vehicle resistances to be comparable to Warfare's vehicles, restore machine gun to tank
-if data.raw.car["vehicle-hauler"] then
-  data.raw.car["vehicle-hauler"].resistances = {
-    {
-      type = "fire",
-      decrease = 5,
-      percent = 40,
-    },
-    {
-      type = "physical",
-      percent = 25,
-    },
-    {
-      type = "impact",
-      decrease = 50,
-      percent = 60,
-    },
-    {
-      type = "acid",
-      percent = 25,
-    },
-    {
-      type = "bob-plasma",
-      decrease = 15,
-      percent = 50,
-    },
-  }
-end
-if data.raw.car["vehicle-chaingunner"] then
-  data.raw.car["vehicle-chaingunner"].resistances = {
-    {
-      type = "fire",
-      percent = 50,
-    },
-    {
-      type = "physical",
-      decrease = 5,
-      percent = 25,
-    },
-    {
-      type = "impact",
-      decrease = 40,
-      percent = 40,
-    },
-    {
-      type = "acid",
-      percent = 25,
-    },
-    {
-      type = "bob-plasma",
-      decrease = 15,
-      percent = 50,
-    },
-  }
-end
-if data.raw.car["vehicle-warden"] then
-  data.raw.car["vehicle-warden"].resistances = {
-    {
-      type = "fire",
-      decrease = 5,
-      percent = 40,
-    },
-    {
-      type = "poison",
-      decrease = 5,
-      percent = 50,
-    },
-    {
-      type = "physical",
-      decrease = 5,
-      percent = 30,
-    },
-    {
-      type = "impact",
-      decrease = 50,
-      percent = 50,
-    },
-    {
-      type = "explosion",
-      decrease = 10,
-      percent = 30,
-    },
-    {
-      type = "acid",
-      decrease = 5,
-      percent = 60,
-    },
-    {
-      type = "electric",
-      percent = 20,
-    },
-    {
-      type = "laser",
-      percent = 40,
-    },
-    {
-      type = "bob-plasma",
-      decrease = 15,
-      percent = 50,
-    },
-  }
-end
-if data.raw.car["vehicle-laser-tank"] then
-  data.raw.car["vehicle-laser-tank"].resistances = {
-    {
-      type = "fire",
-      decrease = 5,
-      percent = 40,
-    },
-    {
-      type = "poison",
-      decrease = 5,
-      percent = 50,
-    },
-    {
-      type = "physical",
-      decrease = 15,
-      percent = 45,
-    },
-    {
-      type = "impact",
-      decrease = 50,
-      percent = 70,
-    },
-    {
-      type = "explosion",
-      decrease = 20,
-      percent = 60,
-    },
-    {
-      type = "acid",
-      decrease = 5,
-      percent = 60,
-    },
-    {
-      type = "electric",
-      decrease = 7,
-      percent = 25,
-    },
-    {
-      type = "laser",
-      percent = 20,
-    },
-    {
-      type = "bob-plasma",
-      decrease = 15,
-      percent = 50,
-    },
-  }
-end
-if data.raw.car["vehicle-flame-tank"] then
-  data.raw.car["vehicle-flame-tank"].resistances = {
-    {
-      type = "fire",
-      percent = 100,
-    },
-    {
-      type = "poison",
-      decrease = 5,
-      percent = 50,
-    },
-    {
-      type = "physical",
-      decrease = 15,
-      percent = 45,
-    },
-    {
-      type = "impact",
-      decrease = 50,
-      percent = 70,
-    },
-    {
-      type = "explosion",
-      decrease = 20,
-      percent = 60,
-    },
-    {
-      type = "acid",
-      decrease = 5,
-      percent = 60,
-    },
-    {
-      type = "electric",
-      decrease = 10,
-      percent = 30,
-    },
-    {
-      type = "laser",
-      percent = 20,
-    },
-    {
-      type = "bob-plasma",
-      decrease = 15,
-      percent = 50,
-    },
-  }
-end
-if data.raw.car["vehicle-flame-tumbler"] then
-  data.raw.car["vehicle-flame-tumbler"].resistances = {
-    {
-      type = "fire",
-      decrease = 30,
-      percent = 99,
-    },
-    {
-      type = "poison",
-      decrease = 3,
-      percent = 40,
-    },
-    {
-      type = "physical",
-      decrease = 5,
-      percent = 25,
-    },
-    {
-      type = "impact",
-      decrease = 50,
-      percent = 90,
-    },
-    {
-      type = "explosion",
-      decrease = 10,
-      percent = 30,
-    },
-    {
-      type = "acid",
-      decrease = 5,
-      percent = 35,
-    },
-    {
-      type = "electric",
-      percent = 20,
-    },
-    {
-      type = "bob-plasma",
-      decrease = 15,
-      percent = 50,
-    },
-  }
-end
-if data.raw.car.ironclad then
-  data.raw.car.ironclad.resistances = {
-    {
-      type = "fire",
-      decrease = 12,
-      percent = 60,
-    },
-    {
-      type = "physical",
-      decrease = 15,
-      percent = 60,
-    },
-    {
-      type = "impact",
-      decrease = 50,
-      percent = 80,
-    },
-    {
-      type = "explosion",
-      decrease = 20,
-      percent = 70,
-    },
-    {
-      type = "acid",
-      decrease = 15,
-      percent = 50,
-    },
-    {
-      type = "electric",
-      decrease = 15,
-      percent = 50,
-    },
-    {
-      type = "bob-plasma",
-      decrease = 15,
-      percent = 50,
-    },
-  }
-end
-if data.raw.car["vehicle-miner-mk5"] then
-  data.raw.car["vehicle-miner"].resistances = {
-    {
-      type = "fire",
-      decrease = 5,
-      percent = 40,
-    },
-    {
-      type = "poison",
-      decrease = 4,
-      percent = 40,
-    },
-    {
-      type = "physical",
-      decrease = 3,
-      percent = 20,
-    },
-    {
-      type = "impact",
-      decrease = 50,
-      percent = 60,
-    },
-    {
-      type = "acid",
-      decrease = 4,
-      percent = 40,
-    },
-    {
-      type = "electric",
-      decrease = 5,
-      percent = 40,
-    },
-    {
-      type = "bob-plasma",
-      decrease = 15,
-      percent = 50,
-    },
-  }
-  data.raw.car["vehicle-miner-mk2"].resistances = {
-    {
-      type = "fire",
-      decrease = 7,
-      percent = 50,
-    },
-    {
-      type = "poison",
-      decrease = 6,
-      percent = 50,
-    },
-    {
-      type = "physical",
-      decrease = 7,
-      percent = 30,
-    },
-    {
-      type = "impact",
-      decrease = 50,
-      percent = 60,
-    },
-    {
-      type = "explosion",
-      percent = 20,
-    },
-    {
-      type = "acid",
-      decrease = 6,
-      percent = 50,
-    },
-    {
-      type = "electric",
-      decrease = 7,
-      percent = 50,
-    },
-    {
-      type = "laser",
-      percent = 20,
-    },
-    {
-      type = "bob-plasma",
-      decrease = 15,
-      percent = 50,
-    },
-  }
-  data.raw.car["vehicle-miner-mk3"].resistances = {
-    {
-      type = "fire",
-      decrease = 10,
-      percent = 60,
-    },
-    {
-      type = "poison",
-      decrease = 8,
-      percent = 60,
-    },
-    {
-      type = "physical",
-      decrease = 12,
-      percent = 40,
-    },
-    {
-      type = "impact",
-      decrease = 50,
-      percent = 60,
-    },
-    {
-      type = "explosion",
-      percent = 30,
-    },
-    {
-      type = "acid",
-      decrease = 8,
-      percent = 60,
-    },
-    {
-      type = "electric",
-      decrease = 10,
-      percent = 60,
-    },
-    {
-      type = "laser",
-      percent = 30,
-    },
-    {
-      type = "bob-plasma",
-      decrease = 15,
-      percent = 50,
-    },
-  }
-  data.raw.car["vehicle-miner-mk4"].resistances = {
-    {
-      type = "fire",
-      decrease = 15,
-      percent = 70,
-    },
-    {
-      type = "poison",
-      decrease = 10,
-      percent = 70,
-    },
-    {
-      type = "physical",
-      decrease = 18,
-      percent = 50,
-    },
-    {
-      type = "impact",
-      decrease = 50,
-      percent = 60,
-    },
-    {
-      type = "explosion",
-      percent = 40,
-    },
-    {
-      type = "acid",
-      decrease = 10,
-      percent = 70,
-    },
-    {
-      type = "electric",
-      decrease = 15,
-      percent = 70,
-    },
-    {
-      type = "laser",
-      percent = 40,
-    },
-    {
-      type = "bob-plasma",
-      decrease = 15,
-      percent = 50,
-    },
-  }
-  data.raw.car["vehicle-miner-mk5"].resistances = {
-    {
-      type = "fire",
-      decrease = 20,
-      percent = 80,
-    },
-    {
-      type = "poison",
-      decrease = 12,
-      percent = 80,
-    },
-    {
-      type = "physical",
-      decrease = 25,
-      percent = 60,
-    },
-    {
-      type = "impact",
-      decrease = 50,
-      percent = 60,
-    },
-    {
-      type = "explosion",
-      percent = 60,
-    },
-    {
-      type = "acid",
-      decrease = 12,
-      percent = 80,
-    },
-    {
-      type = "electric",
-      decrease = 20,
-      percent = 80,
-    },
-    {
-      type = "laser",
-      percent = 60,
-    },
-    {
-      type = "bob-plasma",
-      decrease = 15,
-      percent = 50,
-    },
-  }
-end
+-- AAI generates AI variants for each gun. Save the actual loadouts rather
+-- than rebuilding them from a second hard-coded list in the final phase.
 if mods["aai-programmable-vehicles"] then
-  --Temporarily change new spidertrons to only have one gun so that they don't generate an excessive number of essentially identical AI versions. Proper armaments will be restored in data-final-fixes.
-  data.raw["spider-vehicle"]["bob-tankotron"].guns = { "bob-spidertron-cannon-1" }
-  data.raw["spider-vehicle"]["bob-heavy-spidertron"].guns = { "spidertron-rocket-launcher-1" }
+  local saved = {}
+  for _, name in ipairs({"bob-tankotron", "bob-heavy-spidertron"}) do
+    local spider = raw["spider-vehicle"][name]
+    if spider and spider.guns and spider.guns[2] then
+      saved[name] = spider.guns
+      spider.guns = {spider.guns[1]}
+    end
+  end
+  bobmods.warfare.aai_loadouts = saved
 end

@@ -80,6 +80,12 @@ function M.forget(unit)
     forget_smoke(s, unit)
 end
 
+-- Chunk boundaries and raised build events can report the same unit twice.
+function M.discover(entity)
+    local s, unit = storage.ic_look, entity.unit_number
+    if unit and not (s and s.objects[unit]) then M.draw(entity) end
+end
+
 -- Draws (or redraws) the look of a building; a building that is not defective loses its look.
 function M.draw(entity)
     if not (entity and entity.valid) then return end
@@ -117,7 +123,7 @@ function M.draw(entity)
     s.smoke_index[unit] = #list
 end
 
-function M.on_tick()
+function M.on_tick(tick)
     local s = storage.ic_look
     if not s then return end
     -- An older save (soot stains): everything is drawn again once, without them.
@@ -127,10 +133,18 @@ function M.on_tick()
     end
     local list = s.smoke
     local total = #list
-    if total == 0 then return end
+    if total == 0 then
+        s.smoke_credit = nil
+        return
+    end
+    -- Keep the fractional quota, not one rounded-up look on every tick.
+    local credit = (s.smoke_credit or 0) + total
+    local budget = math.floor(credit / SMOKE_PERIOD)
+    s.smoke_credit = credit % SMOKE_PERIOD
+    if budget == 0 then return end
     local working = defines.entity_status.working
     local cursor = s.cursor
-    for _ = 1, math.ceil(total / SMOKE_PERIOD) do
+    for _ = 1, budget do
         if cursor > #list then cursor = 1 end
         local record = list[cursor]
         if not record then break end
@@ -140,7 +154,9 @@ function M.on_tick()
             forget_smoke(s, record.u)
             s.objects[record.u] = nil
         else
-            if entity.status == working and (record.own or math.random() * 5 < record.g) then
+            local due = not record.smoke_tick or tick - record.smoke_tick >= SMOKE_PERIOD
+            if due then record.smoke_tick = tick end
+            if due and entity.status == working and (record.own or math.random() * 5 < record.g) then
                 local position = entity.position
                 local surface = entity.surface
                 local name = rules.smoke_prefix .. record.g
@@ -175,10 +191,18 @@ function M.redraw_all()
     M.clear_all()
     if not rendering then return end -- test mocks
     for _, surface in pairs(game.surfaces) do
-        for grade = 1, 5 do
-            for _, entity in pairs(surface.find_entities_filtered({type = rules.types, quality = "ic-defect-" .. grade})) do
-                M.draw(entity)
+        -- Defect grades share a quality level. Group by exact name, retaining the
+        -- grade order (and the search order within each grade) of the smoke list.
+        local by_grade = {{}, {}, {}, {}, {}}
+        for _, entity in ipairs(surface.find_entities_filtered({type = rules.types})) do
+            local grade = GRADE[entity.quality.name]
+            if grade then
+                local group = by_grade[grade]
+                group[#group + 1] = entity
             end
+        end
+        for grade = 1, 5 do
+            for _, entity in ipairs(by_grade[grade]) do M.draw(entity) end
         end
     end
 end

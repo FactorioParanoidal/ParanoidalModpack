@@ -5,8 +5,9 @@
 
 Make sure your don't overwrite data.raw.character["character"] immediately -- instead, store it under another name in data.lua, for example like this:
 
-      data.raw.character["my-new-character"] = table.deepcopy(data.raw.character["my-new-character"])
-      data.raw.character["my-new-character"].name = "my-new-character-name"
+      local skin = table.deepcopy(data.raw.character["character"])
+      skin.name = "my-new-character"
+      data:extend({skin})
 
 and rename it in data-final-fixes.lua:
 
@@ -42,7 +43,11 @@ There are several mods out there that allow to change the player's character. If
       -- player: player.index or player entity
     end
 
-    -- Use this *after* you've exchanged the character, so that I can update the player's GUI
+    -- Call once, in the same tick, *after* the exchange. If you have already
+    -- supplied items or slot filters, you own the entire inventory transfer.
+    -- Otherwise minime can restore the prepared snapshot into an empty body.
+    -- The caller remains responsible for retiring its old character.
+    -- An unpaired notification updates the player's GUI without restoring items.
     if remote.interfaces.minime and remote.interfaces.minime['player_changed_character'] then
       remote.call('minime', 'player_changed_character', player)
       -- player: player.index or player entity
@@ -62,6 +67,7 @@ You'll probably need to act when a character has been exchanged with "minime". I
 You can also get the list of characters "minime" knows about to complete your own:
 
     if remote.interfaces.minime and remote.interfaces.minime['get_character_list'] then
-      remote.call('minime', 'get_character_list')
-      -- Returns: { ["character_name"] = character.localised_name or character.name, … }
+      local characters = remote.call('minime', 'get_character_list') or {}
+      -- The keys are prototype names. Each record includes character and loc_name.
+      local default = characters.character and characters.character.loc_name
     end

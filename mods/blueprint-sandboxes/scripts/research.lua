@@ -53,17 +53,22 @@ end
 ---@param originalForce LuaForce
 ---@param sandboxForce LuaForce
 function Research.SyncQueue(originalForce, sandboxForce)
+    local current = sandboxForce.research_queue
     if settings.global[Settings.allowAllTech].value then
-        sandboxForce.research_queue = nil
-        log("Emptying Research Queue for: " .. sandboxForce.name)
-    else
-        local newQueue = {}
-        for _, tech in pairs(originalForce.research_queue) do
-            table.insert(newQueue, tech.name)
-        end
-        sandboxForce.research_queue = newQueue
-        log("Copied Research Queue from: " .. originalForce.name .. " -> " .. sandboxForce.name)
+        if current[1] then sandboxForce.research_queue = nil end
+        return
     end
+    local desired = originalForce.research_queue
+    local same = #desired == #current
+    if same then
+        for i, tech in ipairs(desired) do
+            if current[i].name ~= tech.name then same = false; break end
+        end
+    end
+    if same then return end
+    local names = {}
+    for i, tech in ipairs(desired) do names[i] = tech.name end
+    sandboxForce.research_queue = names
 end
 
 -- Check if any Players on a Force are inside of a Sandbox
@@ -80,52 +85,24 @@ local function IsAnyPlayerInSandbox(force)
     return anyPlayersInSandbox
 end
 
--- Enable the Infinity Input/Output Recipes
----@param force LuaForce
-function Research.EnableSandboxSpecificResearchIfNecessary(force)
-    local anyPlayersInSandbox = IsAnyPlayerInSandbox(force)
-    if not anyPlayersInSandbox then return end
-
-    log("Unlocking hidden Recipes for: " .. force.name)
-    function enable(name)
-        if force.recipes[name] then force.recipes[name].enabled = true end
+local sandboxRecipes = {"loader", "fast-loader", "express-loader", "turbo-loader", "heat-interface",
+    "electric-energy-interface", "infinity-chest", "infinity-pipe", "infinity-cargo-wagon"}
+local function setRecipes(force, enabled)
+    local recipes = force.recipes
+    for _, id in ipairs(sandboxRecipes) do
+        local recipe = recipes[BPSB.pfx .. id]
+        if recipe and recipe.enabled ~= enabled then recipe.enabled = enabled end
     end
-
-    enable(BPSB.pfx .. "loader")
-    enable(BPSB.pfx .. "fast-loader")
-    enable(BPSB.pfx .. "express-loader")
-    enable(BPSB.pfx .. "turbo-loader")
-    enable(BPSB.pfx .. "heat-interface")
-    enable(BPSB.pfx .. "electric-energy-interface")
-    enable(BPSB.pfx .. "infinity-chest")
-    enable(BPSB.pfx .. "infinity-pipe")
-    enable(BPSB.pfx .. "infinity-cargo-wagon")
-
-    EditorExtensionsCheats.EnableTestingRecipes(force)
+    if enabled then EditorExtensionsCheats.EnableTestingRecipes(force)
+    else EditorExtensionsCheats.DisableTestingRecipes(force) end
 end
 
--- Enable the Infinity Input/Output Recipes
----@param force LuaForce
+function Research.EnableSandboxSpecificResearchIfNecessary(force)
+    if IsAnyPlayerInSandbox(force) then setRecipes(force, true) end
+end
+
 function Research.DisableSandboxSpecificResearchIfNecessary(force)
-    local anyPlayersInSandbox = IsAnyPlayerInSandbox(force)
-    if anyPlayersInSandbox then return end
-
-    log("Locking hidden Recipes for: " .. force.name)
-    function disable(name)
-        if force.recipes[name] then force.recipes[name].enabled = false end
-    end
-
-    disable(BPSB.pfx .. "loader")
-    disable(BPSB.pfx .. "fast-loader")
-    disable(BPSB.pfx .. "express-loader")
-    disable(BPSB.pfx .. "turbo-loader")
-    disable(BPSB.pfx .. "heat-interface")
-    disable(BPSB.pfx .. "electric-energy-interface")
-    disable(BPSB.pfx .. "infinity-chest")
-    disable(BPSB.pfx .. "infinity-pipe")
-    disable(BPSB.pfx .. "infinity-cargo-wagon")
-
-    EditorExtensionsCheats.DisableTestingRecipes(force)
+    if not IsAnyPlayerInSandbox(force) then setRecipes(force, false) end
 end
 
 -- For all Forces with Sandboxes, Sync their Research
@@ -166,13 +143,12 @@ function Research.OnResearched(event)
     log("New Research: " .. event.research.name .. " from " .. force.name .. " -> " .. sandboxForce.name)
     local sandboxTech = sandboxForce.technologies[event.research.name]
     local normalTech = force.technologies[event.research.name]
-    if sandboxTech.researched ~= normalTech.researched then
-        sandboxTech.researched = normalTech.researched
+    -- Writing level can itself un-research the last level of a finite series.
+    if sandboxTech.level ~= normalTech.level then sandboxTech.level = normalTech.level end
+    if sandboxTech.researched ~= normalTech.researched then sandboxTech.researched = normalTech.researched end
+    if event.name == defines.events.on_research_finished then
+        sandboxForce.play_sound {path = "utility/research_completed"}
     end
-    if sandboxTech.level ~= normalTech.level then
-        sandboxTech.level = normalTech.level
-    end
-    sandboxForce.play_sound { path = "utility/research_completed" }
     Research.SyncQueue(force, sandboxForce)
 end
 

@@ -185,8 +185,6 @@ data:extend({
 				{
 					{
 						filename = "__base__/graphics/entity/laser-turret/laser-body.png",
-						flags = beam_non_light_flags,
-
 						line_length = 8,
 
 						width = 64,
@@ -219,9 +217,6 @@ data:extend({
 				{
 					{
 						filename = "__base__/graphics/entity/laser-turret/laser-end.png",
-
-						flags = beam_non_light_flags,
-
 						width = 110,
 						height = 62,
 						frame_count = 8,
@@ -253,8 +248,6 @@ data:extend({
 				{
 					{
 						filename = "__base__/graphics/entity/laser-turret/laser-body.png",
-
-						flags = beam_non_light_flags,
 						line_length = 8,
 
 						width = 64,

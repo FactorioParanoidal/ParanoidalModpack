@@ -9,6 +9,7 @@ local M = {}
 local DIRECTIONS = {"north", "east", "south", "west"}
 local EXCLUDED_FILES = {"mask", "shadow", "integration", "reflection", "empty.png"}
 local EXCEPTIONS = require("prototypes.defect-look-layers")
+local reskins_sheets = mods["reskins-angels"] and require("__reskins-angels__/prototypes/functions/split-entity-animation")
 local CONTAINERS = {container = true, ["logistic-container"] = true, ["linked-container"] = true,
     ["proxy-container"] = true}
 
@@ -63,7 +64,12 @@ end
 local function collect(value, out, index)
     if type(value) ~= "table" then return end
     if value.layers then
-        for _, layer in ipairs(value.layers) do collect(layer, out, index) end
+        local frame = reskins_sheets and reskins_sheets.first_frame(value)
+        if frame then
+            add_frame(frame, out, index)
+        else
+            for _, layer in ipairs(value.layers) do collect(layer, out, index) end
+        end
     elseif value.filename or value.filenames or value.stripes then
         add_frame(value, out, index)
     elseif value[1] then
@@ -225,18 +231,17 @@ local function boxes(entity)
     return result
 end
 
-local entity_cache = {}
-local function find_entity(raw, name)
-    local cached = entity_cache[name]
-    if cached ~= nil then return cached or nil end
-    for type_name in pairs(defines.prototypes.entity) do
-        local group = raw[type_name]
-        if group and group[name] then
-            entity_cache[name] = group[name]
-            return group[name]
+-- Build once for this catalogue only. Preserve the original first type on
+-- name collisions, including unsupported types used by the skip report.
+local function entities_by_name(raw)
+    local entities = {}
+    for kind in pairs(defines.prototypes.entity) do
+        local group = raw[kind]
+        if group then
+            for name, prototype in pairs(group) do entities[name] = entities[name] or prototype end
         end
     end
-    entity_cache[name] = false
+    return entities
 end
 
 local SUPPORTED = {}
@@ -245,13 +250,16 @@ for _, kind in ipairs(rules.types) do SUPPORTED[kind] = true end
 -- Every body layer once (the idle and working animation often repeat a frame). Buildings whose layers overlap
 -- keep only the files listed in prototypes/defect-look-layers.lua (generated from the pixels of the layers by
 -- review/defect-look/_tools/exceptions.py): an overlapping pixel would be darkened twice.
-local function select_layers(layers, keep)
+local function select_layers(layers, keep, keys)
     local result, seen = {}, {}
     for _, layer in ipairs(layers) do
-        local key = serpent.line(layer)
-        if not seen[key] and (not keep or keep[layer.filename:match("[^/]*$")]) then
-            seen[key] = true
-            result[#result + 1] = layer
+        if not keep or keep[layer.filename:match("[^/]*$")] then
+            local key = keys[layer] or serpent.line(layer)
+            keys[layer] = key
+            if not seen[key] then
+                seen[key] = true
+                result[#result + 1] = layer
+            end
         end
     end
     return result
@@ -259,21 +267,26 @@ end
 
 -- Sprite names for 4 direction layer lists: one name when every direction is the same.
 local function add_sprites(prototypes, base, layers_by_direction, keep)
-    local selected = {}
-    for index = 1, 4 do
-        selected[index] = select_layers(layers_by_direction[index], keep)
-        if #selected[index] == 0 then return nil end
-    end
-    layers_by_direction = selected
-    local names, seen = {}, {}
-    local first = serpent.line(layers_by_direction[1])
+    -- four_way shares direction lists; merge can also share individual frames.
+    -- Cache only within this immutable comparison, never across buildings.
+    local selected, keys, lists = {}, {}, {}
     local all_same = true
-    for index = 2, 4 do
-        if serpent.line(layers_by_direction[index]) ~= first then all_same = false end
+    for index = 1, 4 do
+        local input = layers_by_direction[index]
+        local layers = lists[input]
+        if not layers then
+            layers = select_layers(input, keep, keys)
+            if #layers == 0 then return nil end
+            lists[input] = layers
+            keys[layers] = serpent.line(layers)
+        end
+        selected[index] = layers
+        if keys[layers] ~= keys[selected[1]] then all_same = false end
     end
+    local names, seen = {}, {}
     for index = 1, all_same and 1 or 4 do
-        local layers = layers_by_direction[index]
-        local key = serpent.line(layers)
+        local layers = selected[index]
+        local key = keys[layers]
         local name = seen[key]
         if not name then
             name = all_same and base or (base .. "-" .. index)
@@ -287,12 +300,13 @@ end
 
 function M.apply(raw, finished, no_defect)
     local prototypes, entries, skipped = {}, {}, {}
+    local entities = entities_by_name(raw)
     local count = 0
     for kind in pairs(defines.prototypes.item) do
         for name, item in pairs(raw[kind] or {}) do
             local result = item.place_result
             if type(result) == "string" and finished[name] and not no_defect[name] and entries[result] == nil then
-                local entity = find_entity(raw, result)
+                local entity = entities[result]
                 if entity and SUPPORTED[entity.type] then
                     local main, flipped = graphics_of(entity)
                     local keep

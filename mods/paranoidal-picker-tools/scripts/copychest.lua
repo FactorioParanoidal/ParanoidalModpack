@@ -1,147 +1,97 @@
--------------------------------------------------------------------------------
---[Copy Chest]--
--------------------------------------------------------------------------------
+-- Copy Chest. The clipboard identifies a source, not a frozen inventory or a
+-- permission grant: a wagon can move and a force can change between keypresses.
 local events = require('utils/events')
 local lib = require('utils/lib')
 local interface = require('utils/interface')
-
-local chest_types = {
-    ['container'] = true,
-    ['logistic-container'] = true,
-    ['infinity-container'] = true,
-    ['cargo-wagon'] = true
+local inventory_id = {
+    container = defines.inventory.chest,
+    ['logistic-container'] = defines.inventory.chest,
+    ['infinity-container'] = defines.inventory.chest,
+    ['cargo-wagon'] = defines.inventory.cargo_wagon,
 }
-
 local api_check = 'picker_chest_contents_mover_check'
 
-local function flying_text(player, text, position)
-    return player.create_local_flying_text{text = text, position = position}
+local function message(player, entity, key, argument)
+    player.create_local_flying_text {text = {key, argument}, position = entity.position}
 end
 
--- Copy on empty spot, nil copy_src
--- on paste, check for copy_src
--- Should allow stacking keybinds
-
-local function copy_chest(event)
-    local player, pdata = lib.get_player(event.player_index)
-    local chest = player.selected
-
-    if not chest then
-        pdata.copy_src = nil
-        return
-    end
-
-    if not chest_types[chest.type] then
-        return flying_text(player, {'chest.containers'}, chest.position)
-    end
-
+local function inventory(player, chest, source, at)
+    local id = inventory_id[chest.type]
+    if not id then return message(player, at, 'chest.containers') end
     if storage.blacklisted_chests[chest.name] then
-        return flying_text(player, {'chest.blacklisted', chest.localised_name}, chest.position)
+        return message(player, at, 'chest.blacklisted', chest.localised_name)
     end
-
-    local p_force, c_force = player.force, chest.force
-    if not (p_force == c_force or c_force.name == 'neutral' or c_force.get_friend(p_force)) then
-        return flying_text(player, {'cant-transfer-from-enemy-structures'}, chest.position)
+    local force = chest.force
+    if force ~= player.force and force.name ~= 'neutral' and not force.get_friend(player.force) then
+        return message(player, at, source and 'cant-transfer-from-enemy-structures' or 'cant-transfer-to-enemy-structures')
     end
-
-    local inventory = chest.get_inventory(defines.inventory.chest)
-    if not inventory.is_empty() then
-        pdata.copy_src = {
-            inv = inventory,
-            surface = chest.surface,
-            ent = chest,
-            tick = event.tick
-        }
-        return flying_text(player, {'chest.copy-src'}, chest.position)
-    else
-        return flying_text(player, {'chest.empty-src'}, chest.position)
-    end
+    return chest.get_inventory(id)
 end
-events.on('picker-copy-chest', copy_chest)
 
-local function paste_chest(event)
-    local player, pdata = lib.get_player(event.player_index)
+events.on('picker-copy-chest', function(event)
+    local player, data = lib.get_player(event.player_index)
     local chest = player.selected
+    data.copy_src = nil
+    if not chest then return end
+    local source = inventory(player, chest, true, chest)
+    if not source then return end
+    if source.is_empty() then return message(player, chest, 'chest.empty-src') end
+    data.copy_src = {ent = chest, tick = event.tick}
+    message(player, chest, 'chest.copy-src')
+end)
 
-    if not chest then
-        return
+local function endpoints(player, data, chest)
+    local from = data.copy_src and data.copy_src.ent
+    if not (from and from.valid) then
+        data.copy_src = nil
+        return message(player, chest, 'chest.no-copy-from')
     end
-
-    if not (pdata.copy_src and pdata.copy_src.tick ~= event.tick) then
-        return
+    if from == chest then return message(player, chest, 'chest.same-inventory') end
+    local target = inventory(player, chest, false, chest)
+    if not target then return end
+    local source = inventory(player, from, true, chest)
+    if not source then return end
+    if source == target then return message(player, chest, 'chest.same-inventory') end
+    if source.is_empty() then
+        data.copy_src = nil
+        return message(player, chest, 'chest.no-copy-from')
     end
-
-    if not chest_types[chest.type] then
-        return flying_text(player, {'chest.containers'}, chest.position)
-    end
-
-    local p_force, c_force = player.force, chest.force
-    if not (p_force == c_force or c_force.name == 'neutral' or c_force.get_friend(p_force)) then
-        return flying_text(player, {'cant-transfer-to-enemy-structures'}, chest.position)
-    end
-
-    if storage.blacklisted_chests[chest.name] then
-        return flying_text(player, {'chest.blacklisted', chest.localised_name}, chest.position)
-    end
-
-    if not (pdata.copy_src.inv and pdata.copy_src.inv.valid and not pdata.copy_src.inv.is_empty()) then
-        pdata.copy_src = nil
-        return flying_text(player, {'chest.no-copy-from'}, chest.position)
-    end
-
-    -- Paranoidal: both chests must be within the character's reach (remote view must not move items
-    -- across the map). Cheat mode keeps the old behaviour.
+    -- Keep Paranoidal's physical reach restriction even in remote view.
     if not player.cheat_mode then
-        local character = player.character
-        local source = pdata.copy_src.ent
-        if not (character and character.valid and source and source.valid
-            and character.can_reach_entity(source) and character.can_reach_entity(chest)) then
-            return flying_text(player, {'cant-reach'}, chest.position)
+        local body = player.character
+        if not (body and body.valid and body.can_reach_entity(from) and body.can_reach_entity(chest)) then
+            return message(player, chest, 'cant-reach')
         end
     end
-
-    if chest == pdata.copy_src.ent then
-        return flying_text(player, {'chest.same-inventory'}, chest.position)
+    if not settings.global['picker-copy-between-surfaces'].value then
+        if from.surface_index ~= chest.surface_index then return message(player, chest, 'chest.not-same-surface') end
+        if chest.surface_index ~= player.physical_surface_index then return message(player, chest, 'chest.player-not-same-surface') end
     end
-
-	-- source chest not on same surface as destination chest
-    if pdata.copy_src.surface ~= chest.surface and not settings.global['picker-copy-between-surfaces'].value then
-        return flying_text(player, {'chest.not-same-surface'}, chest.position)
-    end
-
-	-- source or destination chest not on same surface as player
-    if (pdata.copy_src.surface ~= player.physical_surface or chest.surface ~= player.physical_surface) and not settings.global['picker-copy-between-surfaces'].value then
-        return flying_text(player, {'chest.player-not-same-surface'}, chest.position)
-    end
-
-    local interfaces = remote.interfaces
-    for name in pairs(interfaces) do
-        if interfaces[name][api_check] then
-            if not remote.call(name, api_check, pdata.copy_src.ent, chest) then
-                return
-            end
-        end
-    end
-
-    local count = chest.get_item_count()
-    local src = pdata.copy_src.inv
-    for i = 1, #src do
-        local stack = src[i]
-        if stack.valid_for_read then
-            stack.count = stack.count - chest.insert(stack)
-        end
-    end
-
-    if src.is_empty() then
-        pdata.copy_src = nil
-        return flying_text(player, {'chest.all-moved'}, chest.position)
-    elseif count == chest.get_item_count() then
-        return flying_text(player, {'chest.none-moved'}, chest.position)
-    else
-        return flying_text(player, {'chest.some-moved'}, chest.position)
-    end
+    return source, target
 end
-events.on('picker-paste-chest', paste_chest)
+
+events.on('picker-paste-chest', function(event)
+    local player, data = lib.get_player(event.player_index)
+    local chest, clip = player.selected, data.copy_src
+    if not (chest and clip) or clip.tick == event.tick then return end
+    local source, target = endpoints(player, data, chest)
+    if not source then return end
+    for name, methods in pairs(remote.interfaces) do
+        if methods[api_check] then
+            if not remote.call(name, api_check, clip.ent, chest) then return end
+            if not (player.valid and chest.valid and data.copy_src == clip) then return end
+            source, target = endpoints(player, data, chest)
+            if not source then return end
+        end
+    end
+    local moved = target.transfer_from_inventory(source)
+    if source.is_empty() then
+        data.copy_src = nil
+        message(player, chest, 'chest.all-moved')
+    else
+        message(player, chest, moved == 0 and 'chest.none-moved' or 'chest.some-moved')
+    end
+end)
 
 local function update_storage()
     storage.blacklisted_chests = storage.blacklisted_chests or {}
@@ -149,19 +99,15 @@ end
 events.on({'on_init', 'on_configuration_changed'}, update_storage)
 
 function interface.set_blacklisted_chests(names, remove)
-    storage.blacklisted_chests = storage.blacklisted_chests or {}
-    if type(names) == 'string' then
-        storage.blacklisted_chests[names] = (not remove and true) or nil
-        return true
-    elseif type(names) == 'table' then
-        for _, name in pairs(names) do
-            storage.blacklisted_chests[name] = (not remove and true) or nil
-        end
-        return true
-    end
+    if type(names) == 'string' then names = {names} end
+    if type(names) ~= 'table' then return end
+    for _, name in pairs(names) do if type(name) ~= 'string' then return false end end
+    update_storage()
+    for _, name in pairs(names) do storage.blacklisted_chests[name] = not remove or nil end
+    return true
 end
 
 function interface.get_blacklisted_chests()
-    storage.blacklisted_chests = storage.blacklisted_chests or {}
+    update_storage()
     return storage.blacklisted_chests
 end

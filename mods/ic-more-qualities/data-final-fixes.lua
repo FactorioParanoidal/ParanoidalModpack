@@ -44,6 +44,7 @@ end
 
 if switches.defects() then
     data:extend(require("prototypes.defects-preview").prepare(data.raw))
+    require("prototypes.construction-unlocks")(data.raw, true)
     -- research_evolution_factor labels technologies in its data-final-fixes, which runs before this
     -- mod creates the quality-control researches: add the same "evolution +X%" effect here.
     -- zzzparanoidal also runs earlier, so its evolution icon must be assigned here.
@@ -81,10 +82,11 @@ if switches.defects() then
         return {"?", {"", {key}, "\n", speed_line}, speed_line}
     end
     local drill_items = {}
-    for _, kind in ipairs({"item", "item-with-entity-data"}) do
+    for _, kind in ipairs(require("scripts.defects.classify").item_types) do
         for _, item in pairs(data.raw[kind] or {}) do
-            -- Drills that never get defects (made only after green science) need no defect line or field.
-            if item.place_result and data.raw["mining-drill"][item.place_result] and not no_defect[item.name] then
+            -- Match the actual classification, including alternate placement items.
+            if finished[item.name] and not no_defect[item.name] and item.place_result
+                and data.raw["mining-drill"][item.place_result] then
                 drill_items[#drill_items + 1] = item
             end
         end
@@ -117,8 +119,10 @@ if switches.defects() then
         }
     end
     local function add_field(prototype, field)
-        prototype.custom_tooltip_fields = prototype.custom_tooltip_fields or {}
-        table.insert(prototype.custom_tooltip_fields, field)
+        local fields = {}
+        for i, existing in ipairs(prototype.custom_tooltip_fields or {}) do fields[i] = existing end
+        fields[#fields + 1] = field
+        prototype.custom_tooltip_fields = fields
     end
     local described = 0
     for _, item in ipairs(drill_items) do
@@ -177,18 +181,21 @@ end
 -- Paranoidal: all qualities are unlocked at the start by control.lua, so researches no longer list
 -- quality unlocks. A research left with only note effects (e.g. the evolution note) is hidden.
 for _, technology in pairs(data.raw.technology) do
-    local effects, removed = technology.effects, false
-    for index = #(effects or {}), 1, -1 do
-        if effects[index].type == "unlock-quality" then
-            table.remove(effects, index)
-            removed = true
+    local effects, kept, useful = technology.effects, nil, false
+    for index, effect in ipairs(effects or {}) do
+        if effect.type == "unlock-quality" then
+            if not kept then
+                kept = {}
+                for i = 1, index - 1 do kept[i] = effects[i] end
+            end
+        else
+            if effect.type ~= "nothing" then useful = true end
+            if kept then kept[#kept + 1] = effect end
         end
     end
-    if removed then
-        local useful = false
-        for _, effect in pairs(effects) do
-            if effect.type ~= "nothing" then useful = true end
-        end
+    if kept then
+        -- Two technologies may start with the same effects array.
+        technology.effects = kept
         if not useful then
             technology.hidden = true
             technology.enabled = false
@@ -218,4 +225,6 @@ end
 -- After silhouettes, previews and mode twins: replace the final graphics, not their earlier sources.
 if mods["zzzparanoidal"] then
     require("__zzzparanoidal__/tweaks/custom/graphics-static-animation").apply(data.raw, log)
+elseif switches.defects() then
+    require("prototypes.workshop-sheet")(data.raw)
 end

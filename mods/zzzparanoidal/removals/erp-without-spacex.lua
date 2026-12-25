@@ -1,10 +1,10 @@
--- Сборка без SpaceX (ветка Space Age, решение пользователя 2026-11-07): из «Расширенных ракетных грузов»
+-- Сборка без SpaceX (решения пользователя 2026-11-07 и 2026-11-10, победа за первую ракету): из «Расширенных ракетных грузов»
 -- остаются шаттлы, капсулы и фабрикатор; космическая лаборатория, спутник наблюдения и центр обработки
 -- данных остаются как источник науки для их исследований; орбитальный солнечный коллектор остаётся и
 -- открывается «Проблемой потребляемой мощности орбитальных сборщиков» вместо своего исследования.
 -- Обсерватории, зонды, картографический шаттл, сборка станции, AI-ядро и бесконечные бонусы скрыты;
--- прототипы остаются для ссылок стороннего кода. При SpaceX файл ничего не делает.
-if mods["SpaceModFeorasFork"] or not mods["expanded-rocket-payloads-continued"] then return end
+-- прототипы остаются для ссылок стороннего кода.
+if not mods["expanded-rocket-payloads-continued"] then return end
 
 local technologies = {
 	"ground-telescope", "space-telescope", "spy-shuttle", "advanced-probe", "orbital-solar-collector",
@@ -35,12 +35,11 @@ for _, name in ipairs(technologies) do
 	local technology = data.raw.technology[name]
 	if technology then hide_technology(technology) end
 end
+local hidden_series = {}
+for _, prefix in ipairs(series) do hidden_series[prefix] = true end
 for name, technology in pairs(data.raw.technology) do
-	for _, prefix in ipairs(series) do
-		if name:sub(1, #prefix + 1) == prefix .. "-" and name:sub(#prefix + 2):match("^%d+$") then
-			hide_technology(technology)
-		end
-	end
+	local prefix = name:match("^(.+)%-%d+$")
+	if prefix and hidden_series[prefix] then hide_technology(technology) end
 end
 
 for _, name in ipairs(recipes) do
@@ -60,11 +59,12 @@ end
 -- на астероидах вместо скрытого картографического шаттла и без его разборки.
 local repurposing = data.raw.technology["shuttle-repurposing"]
 if repurposing then
-	local prerequisites = {}
+	local prerequisites, has_mining = {}, false
 	for _, prerequisite in ipairs(repurposing.prerequisites or {}) do
-		if prerequisite ~= "spy-shuttle" then table.insert(prerequisites, prerequisite) end
+		if prerequisite ~= "spy-shuttle" then prerequisites[#prerequisites + 1] = prerequisite end
+		if prerequisite == "asteroid-mining" then has_mining = true end
 	end
-	table.insert(prerequisites, "asteroid-mining")
+	if not has_mining and data.raw.technology["asteroid-mining"] then prerequisites[#prerequisites + 1] = "asteroid-mining" end
 	repurposing.prerequisites = prerequisites
 	local effects = {}
 	for _, effect in ipairs(repurposing.effects or {}) do
@@ -79,6 +79,10 @@ end
 -- рецепт открывает «Проблема потребляемой мощности орбитальных сборщиков» (цепочка фабрикатора).
 local power_problem = data.raw.technology["orbital-assembler-power-problem"]
 if power_problem and data.raw.recipe["orbital-solar-collector"] then
-	power_problem.effects = power_problem.effects or {}
-	table.insert(power_problem.effects, { type = "unlock-recipe", recipe = "orbital-solar-collector" })
+	local effects = require("__boblibrary__/private-list")(power_problem.effects)
+	for _, effect in ipairs(effects) do
+		if effect.type == 'unlock-recipe' and effect.recipe == 'orbital-solar-collector' then return end
+	end
+	effects[#effects + 1] = { type = "unlock-recipe", recipe = "orbital-solar-collector" }
+	power_problem.effects = effects
 end

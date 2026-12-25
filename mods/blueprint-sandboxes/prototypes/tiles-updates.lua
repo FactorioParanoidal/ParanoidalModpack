@@ -1,8 +1,11 @@
 if settings.startup[Settings.labsAbsorbPollution].value
 then
-    local absorbPerSecond = { pollution = 0.01 }
-    data.raw.tile["lab-dark-1"].absorptions_per_second = absorbPerSecond
-    data.raw.tile["lab-dark-2"].absorptions_per_second = absorbPerSecond
+    for _, name in ipairs({"lab-dark-1", "lab-dark-2"}) do
+        local tile = data.raw.tile[name]
+        local absorption = table.deepcopy(tile.absorptions_per_second or {})
+        absorption.pollution = 0.01
+        tile.absorptions_per_second = absorption
+    end
 end
 
 if settings.startup[Settings.customLabTiles].value

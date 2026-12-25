@@ -2,9 +2,10 @@
 Version: 1.0.1
 Date: 2026-10-19
   Locale:
-    - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
+    - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
   Changes:
+    - Убраны старая картинка резистора и запасной значок no-icon, не используемые скрытым потребителем.
     - Входной лимит и буфер невидимого потребителя рассчитаны на наибольшее значение (настройка или 3 кВт); резисторы старых сохранений один раз пересоздаются.
   Features:
     - Сезоны NightBrightness: на Наувисе каждый столб тянет летом 3 кВт, весной и осенью 2 кВт, зимой 1,5 кВт (seasons.lua). Переключение ступенькой, когда NightBrightness объявляет сезон; на других поверхностях и без сезонов — значение настройки.
@@ -12,7 +13,12 @@ Date: 2026-10-19
   Optimizations:
     - Скрытые столбы-спутники других модов (прототипы hidden или с флагом not-on-map: опоры эстакад, Bio Industries, Factorissimo, ветряки) больше не получают резистор — меньше потребителей в сети, видимое поведение не меняется. Существующие резисторы на них убираются при обновлении.
   Bugfixes:
+    - Для потребителя хранится обратная связь с опорой. Предусмотрены отдельное удаление потребителя, спасение гибнущей опоры, платформы и переименование поверхности. При прежней настройке обновление не требует заменять каждый исправный потребитель.
+    - Перемещает невидимый потребитель вместе со столбом при Shift + стрелке и других перемещениях с уведомлением игры. Однократно очищает потребители, оставшиеся на старых местах.
+    - При клонировании связывает один потребитель с новым столбом; удаление столба не затрагивает потребитель его замены.
     - Удаляет невидимый потребитель при уничтожении столба скриптом, в том числе скрытого столба ветряка.
     - При обновлении очищает потребителей, оставшихся без столбов в старых сохранениях.
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
+  Graphics:
+    - Paranoidal: Remove the unused transparent image; the hidden consumer already uses the Core empty sprite.

@@ -1,10 +1,31 @@
--- W93 Modular Turrets: исправления поверх scattergun_turret без форка мода.
+-- W93 Modular Turrets: поздние исправления сборки, в том числе для исходной версии мода.
 -- Подключается после ammo-stats-1_1: копия дробинки берёт её урон 1.1.
 if not mods["scattergun_turret"] then
 	return
 end
 
--- Улучшение MK1 -> MK2 без петли: у плазменного лазера MK1 вёл сам в себя, у остальных пар
+-- Предметы W93 содержат числа из автономного мода. В сборке и сектор, и скорость
+-- иные. Пишем параметры основания, а не значения после улучшений HeroTurretRedux.
+local special = {
+	["w93-scattergun-turret"] = "scattergun",
+	["w93-beam-turret"] = "line",
+	["w93-beam-turret2"] = "electric",
+}
+local function describe(turret)
+	if not turret then return end
+	local item = data.raw.item[turret.name]
+	local attack = turret.attack_parameters
+	if not (item and item.place_result == turret.name and attack and attack.turn_range and turret.rotation_speed) then return end
+	if item.localised_description then return end
+	local arc = math.floor(attack.turn_range * 3600 + 0.5) / 10
+	local speed = math.floor(turret.rotation_speed * 360 * 60 * 10 + 0.5) / 10
+	local details = { "paranoidal-w93.targeting", tostring(arc), tostring(speed) }
+	local role = special[turret.name]
+	item.localised_description = role and { "", { "paranoidal-w93." .. role }, "\n", details } or details
+end
+describe(data.raw["ammo-turret"]["w93-scattergun-turret"])
+
+-- Улучшение MK1 -> MK2 без петли: у импульсного лазера MK1 вёл сам в себя, у остальных пар
 -- MK2 возвращал к MK1, радары тоже были закольцованы.
 for _, pair in ipairs({
 	{ "ammo-turret", "w93-hmg-turret" },
@@ -20,8 +41,14 @@ for _, pair in ipairs({
 }) do
 	local prototypes = data.raw[pair[1]]
 	local mk1, mk2 = prototypes[pair[2]], prototypes[pair[2] .. "2"]
+	describe(mk1)
+	describe(mk2)
 	if mk1 and mk2 then
 		mk1.next_upgrade = mk2.name
+		if mk2.next_upgrade == mk1.name or mk2.next_upgrade == mk2.name then mk2.next_upgrade = nil end
+	elseif mk1 and (mk1.next_upgrade == mk1.name or mk1.next_upgrade == pair[2] .. "2") then
+		mk1.next_upgrade = nil
+	elseif mk2 and mk2.next_upgrade == pair[2] then
 		mk2.next_upgrade = nil
 	end
 end
@@ -33,7 +60,10 @@ end
 for _, prototype_type in ipairs({ "ammo-turret", "electric-turret" }) do
 	for name, turret in pairs(data.raw[prototype_type]) do
 		local box = turret.collision_box
-		if name:find("^w93%-") and box and box[2][1] == 1.2 and box[2][2] == 1.2 then
+		local low = box and (box.left_top or box[1])
+		local high = box and (box.right_bottom or box[2])
+		if name:find("^w93%-") and low and high and (low.x or low[1]) == -1.2 and (low.y or low[2]) == -1.2
+			and (high.x or high[1]) == 1.2 and (high.y or high[2]) == 1.2 then
 			turret.collision_box = { { -1.05, -1.05 }, { 1.05, 1.05 } }
 		end
 	end
@@ -56,6 +86,7 @@ if beam then
 			visit(value)
 		end
 	end
+	beam.action = table.deepcopy(beam.action)
 	visit(beam.action)
 end
 
@@ -82,6 +113,8 @@ if fragmentation and pellet then
 			visit(value)
 		end
 	end
+	if fragmentation.action then fragmentation.action = table.deepcopy(fragmentation.action) end
+	if fragmentation.final_action then fragmentation.final_action = table.deepcopy(fragmentation.final_action) end
 	visit(fragmentation.action)
 	visit(fragmentation.final_action)
 end

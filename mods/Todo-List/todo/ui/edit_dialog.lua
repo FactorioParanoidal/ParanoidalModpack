@@ -9,6 +9,8 @@ function todo.create_edit_task_dialog(player, id)
         old_dialog.destroy()
     end
     local dialog = todo.create_frame(player, "todo_edit_dialog", { todo.translate(player, "edit_title") })
+    dialog.tags = {task_id = task.id, title = task.title or "", description = task.task or "",
+        assignee = task.assignee or false, revision = storage.todo.revision or 0}
 
     local table = dialog.add({
         type = "table",
@@ -57,11 +59,16 @@ function todo.create_edit_task_dialog(player, id)
         caption = { todo.translate(player, "add_assignee") }
     })
 
-    local players, lookup, c = todo.get_player_list(player)
+    local players, lookup, c, names = todo.get_player_list(player)
 
     local assign_index = 1
-    if task and task.assignee then
-        assign_index = lookup[task.assignee]
+    if task.assignee then
+        -- An imported or removed assignee may not be in game.players.
+        assign_index = lookup[task.assignee] or (#players + 1)
+        if not players[assign_index] then
+            players[assign_index] = todo.display_player_name(task.assignee)
+            names[assign_index] = task.assignee
+        end
     elseif todo.is_auto_assign(player) and c == 1 then
         assign_index = lookup[player.name]
     end
@@ -70,6 +77,7 @@ function todo.create_edit_task_dialog(player, id)
         style = "todo_dropdown_default",
         name = "todo_edit_assignee_drop_down",
         items = players,
+        tags = {assignee_names = names},
         selected_index = assign_index
     })
 
@@ -83,7 +91,7 @@ function todo.create_edit_task_dialog(player, id)
         type = "label",
         style = "todo_label_default",
         name = "todo_edit_created_by_playername",
-        caption = task.created_by or { "todo.noone" }
+        caption = todo.display_player_name(task.created_by)
     })
 
     table.add({
@@ -97,7 +105,7 @@ function todo.create_edit_task_dialog(player, id)
         type = "label",
         style = "todo_label_default",
         name = "todo_edit_updated_by_playername",
-        caption = task.updated_by or { "todo.noone" }
+        caption = todo.display_player_name(task.updated_by)
     })
 
     table.add({
@@ -140,7 +148,7 @@ end
 
 function todo.get_edit_dialog(player)
     local gui = player.gui.screen
-    if gui.todo_edit_dialog then
+    if gui.todo_edit_dialog and gui.todo_edit_dialog.get_mod() == script.mod_name then
         return gui.todo_edit_dialog
     else
         return nil

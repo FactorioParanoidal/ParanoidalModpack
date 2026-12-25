@@ -29,8 +29,6 @@ animation_default.shadow =
 }
 
 function projectileUtils.makeClusterProjectile(attributes, attack)
-   local n = attributes.name .. "-clusterProjectile-rampant"
-	local speedModifier = 0.75
 	local scaleModifier = 1.5
     local n = attributes.name .. "-projectile-rampant"
 
@@ -67,21 +65,22 @@ end
 
 function projectileUtils.makeProjectile(attributes, attack, animation, shadow)
     local n = attributes.name .. "-projectile-rampant"
-	
+    local directionOnly = attributes.attackDirectionOnly
+    if directionOnly == nil then directionOnly = attributes.directionOnly end
 	local projectile = {
                 type = "projectile",
                 name = n,
                 flags = {"not-on-map"},
                 collision_box = attributes.attackCollisionBox or {{-0.025, -0.025}, {0.025, 0.025}},
                 collision_mask = attributes.attackCollisionMask,
-                direction_only = attributes.attackDirectionOnly,
+                direction_only = directionOnly,
                 piercing_damage = attributes.attackPiercingDamage or 0,
                 acceleration = attributes.attackAcceleration or 0.000001,
                 max_speed = math.min(math.max(attributes.scale*0.60, 0.4), 0.7),
                 force_condition = (settings.startup["rampantFixed--disableCollidingProjectiles"].value and "not-same") or nil,
                 action = attack,
-                animation = animation or util.table.deepcopy(animation_default.animation),
-                shadow = shadow or util.table.deepcopy(animation_default.shadow),
+                animation = util.table.deepcopy(animation or animation_default.animation),
+                shadow = util.table.deepcopy(shadow or animation_default.shadow),
                 -- rotatable = false,
                 oriented_particle = true,
                 shadow_scale_enabled = true,

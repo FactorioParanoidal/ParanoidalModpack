@@ -23,13 +23,16 @@ local fire_effect = {
   },
 }
 
-local function has_fire_hook(effect)
+local function has_fire_hook(effect, seen)
   if type(effect) ~= "table" then return false end
-  if effect.type == "script" and effect.effect_id == "prain-fire-created" then return true end
-  -- Retain a hook explicitly supplied by another mod; do not register the same flame twice.
-  if effect.type == "create-entity" and effect.entity_name == "prain-fire-marker" then return true end
+  if effect.type == "script" and effect.custom_event == "on_prain_fire_created" then return true end
+  -- A legacy marker is useful only when its creation raises the subscribed event.
+  if effect.type == "create-entity" and effect.entity_name == "prain-fire-marker" and effect.trigger_created_entity then return true end
+  seen = seen or {}
+  if seen[effect] then return false end
+  seen[effect] = true
   for _, value in pairs(effect) do
-    if type(value) == "table" and has_fire_hook(value) then return true end
+    if type(value) == "table" and has_fire_hook(value, seen) then return true end
   end
   return false
 end
@@ -52,7 +55,7 @@ for name, fire in pairs(data.raw.fire or {}) do
     local damage = fire.damage_per_tick
     if (damage and damage.type == "acid") or string.find(name, "acid", 1, true) then acid[#acid + 1] = name end
     if not has_fire_hook(fire.created_effect) then
-      fire.created_effect = append_effect(fire.created_effect, fire_effect)
+      fire.created_effect = append_effect(fire.created_effect, table.deepcopy(fire_effect))
     end
   end
 end
@@ -82,10 +85,11 @@ local function entity_exists(name)
   return false
 end
 local function number(value, default, min, max)
-  if type(value) ~= "number" then return default end
+  if type(value) ~= "number" or value ~= value then return default end
   return math.max(min, math.min(max, value))
 end
-for name, spec in pairs(registered and registered.data.attractors or {}) do
+local entries = registered and type(registered.data) == "table" and registered.data.attractors
+for name, spec in pairs(type(entries) == "table" and entries or {}) do
   if type(name) == "string" and type(spec) == "table" and entity_exists(name) then
     attractors[name] = {
       range = number(spec.range, 10, 1, 64),

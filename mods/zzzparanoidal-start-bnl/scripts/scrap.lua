@@ -42,8 +42,8 @@ function M.place(surface)
     -- The whole deposit holds a random total (cfg.amount), split over the tiles by weight; map
     -- settings do not apply. Remainders go one by one to random tiles, empty tiles are skipped.
     if not tiles[1] then return 0 end
-    local middle = tiles[math.ceil(#tiles / 2)].position
-    if storage.bnl then storage.bnl.scrap = {surface = surface.index, center = middle} end
+    local middle = math.ceil(#tiles / 2)
+    local marker, nearest
     local total = util.int(cfg.amount)
     local given = 0
     for _, tile in ipairs(tiles) do
@@ -54,12 +54,15 @@ function M.place(surface)
         local tile = tiles[math.random(#tiles)]
         tile.amount = tile.amount + 1
     end
-    for _, tile in ipairs(tiles) do
+    for i, tile in ipairs(tiles) do
         if tile.amount > 0 and surface.create_entity({name = "scrap", position = tile.position, amount = tile.amount,
             snap_to_tile_center = true}) then
             placed = placed + 1
+            local distance = math.abs(i - middle)
+            if not nearest or distance < nearest then marker, nearest = tile.position, distance end
         end
     end
+    if marker and storage.bnl then storage.bnl.scrap = {surface = surface.index, center = marker} end
     return placed
 end
 

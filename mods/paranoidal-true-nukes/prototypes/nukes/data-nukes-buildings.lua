@@ -243,7 +243,6 @@ data:extend{
             priority = "high",
             width = 287,
             height = 159,
-            repeat_count = repeat_count,
             shift = util.by_pixel(20, 6),
             draw_as_shadow = true,
             scale = 0.5
@@ -257,7 +256,6 @@ data:extend{
     energy_usage = "1kW",
     open_sound = sounds.machine_open,
     close_sound = sounds.machine_close,
-    vehicle_impact_sound = sounds.generic_impact,
     working_sound =
     {
       sound =
@@ -374,7 +372,6 @@ data:extend{
             priority = "high",
             width = 287,
             height = 159,
-            repeat_count = repeat_count,
             shift = util.by_pixel(20, 6),
             draw_as_shadow = true,
             scale = 0.5
@@ -388,7 +385,6 @@ data:extend{
     energy_usage = "1kW",
     open_sound = sounds.machine_open,
     close_sound = sounds.machine_close,
-    vehicle_impact_sound = sounds.generic_impact,
     working_sound =
     {
       sound =

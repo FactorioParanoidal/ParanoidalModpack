@@ -108,13 +108,16 @@ local function weights(key)
   return WEIGHTS
 end
 
+local function baseline(surface)
+  -- Beta 8's non-seasonal baseline; the LUT stays a startup setting.
+  surface.daytime_parameters = {dusk = 0.2, evening = 0.3, morning = 0.7, dawn = 0.8}
+  surface.min_brightness = 0.15
+  surface.brightness_visual_weights = WEIGHTS
+end
+
 local function apply_day(surface, announce)
   if storage.mod_disabled then
-    -- Beta 8's non-seasonal baseline; the LUT stays a startup setting.
-    surface.daytime_parameters = {dusk = 0.2, evening = 0.3, morning = 0.7, dawn = 0.8}
-    surface.min_brightness = 0.15
-    -- Brightness must still darken the picture: the night LUT only covers the short summer night.
-    surface.brightness_visual_weights = WEIGHTS
+    baseline(surface)
     storage.active_solar = 1
     apply_solar(surface)
     return
@@ -132,7 +135,7 @@ local function apply_day(surface, announce)
   end
   if storage.debug then
     game.print({"night-brightness.debug", tostring(storage.calendar_day + 1), tostring(cycle_day()),
-      ({winter = "зима", spring = "весна", summer = "лето", autumn = "осень"})[p.season] or p.season,
+      {"night-brightness.name-plain-" .. p.season},
       string.format("%.3f", p.min_brightness), string.format("%.3f", p.solar)})
   end
 end
@@ -161,9 +164,22 @@ local function migrate(surface)
   storage.day, storage.applied_day, storage.pending_solar = nil, nil, nil
 end
 
+-- A setting can change between the midnight crossing and the next scheduled sample.
+local function sample_calendar(surface)
+  local now, tick = surface.daytime, game.tick
+  local last, previous_tick = storage.last_daytime, storage.last_tick
+  storage.last_daytime, storage.last_tick = now, tick
+  if not last or not previous_tick then return false end
+  local days = season.midnights_between(last, now, tick - previous_tick, surface.ticks_per_day, surface.freeze_daytime)
+  if days == 0 then return false end
+  storage.calendar_day = storage.calendar_day + days
+  return true
+end
+
 local function configure(reset, announce)
-  read_settings()
   local surface = nauvis()
+  if storage.calendar_day and surface and sample_calendar(surface) then advance_years(announce) end
+  read_settings()
   migrate(surface)
   if reset then
     -- Restart the seasons from summer; the calendar and the years go on.
@@ -181,14 +197,7 @@ local function update()
   if not surface then return end
   -- A save made with NightBrightness 2.0.0 gets its calendar here, even without a version change.
   if not storage.calendar_day then return configure(false, false) end
-  local now = surface.daytime
-  local last = storage.last_daytime or now
-  local ticks = game.tick - (storage.last_tick or game.tick)
-  storage.last_daytime, storage.last_tick = now, game.tick
-  if not season.passed_midnight(last, now) then return end
-  -- A script that moves the time over midnight (freeplay intro, console) does not add a day.
-  if not season.moved_by_itself(last, now, ticks, surface.ticks_per_day, surface.freeze_daytime) then return end
-  storage.calendar_day = storage.calendar_day + 1
+  if not sample_calendar(surface) then return end
   advance_years(true)
   apply_day(surface, true)
 end
@@ -201,7 +210,12 @@ script.on_configuration_changed(function(event)
   local removed = event.mod_changes and event.mod_changes["Clockwork-2"]
   local surface = nauvis()
   if surface and removed and removed.old_version and not removed.new_version then
-    -- Remove persistent Clockwork timing/freeze settings from an existing 2.0 map.
+    -- Estimate an old calendar with its old clock, not the restored day length.
+    if not storage.calendar_day then
+      read_settings()
+      migrate(surface)
+    end
+    storage.last_daytime, storage.last_tick = surface.daytime, game.tick
     surface.ticks_per_day = 25000
     surface.freeze_daytime = false
   end
@@ -217,9 +231,28 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
   end
 end)
 
-script.on_event(defines.events.on_surface_created, function(event)
+-- A different surface can inherit the name. Keep the map calendar, but never
+-- infer elapsed midnights by comparing clocks from two different surfaces.
+local function adopt_clock(event)
   local surface = game.surfaces[event.surface_index]
-  if surface and surface.name == "nauvis" then configure(false, false) end
+  if surface and surface.name == "nauvis" then
+    storage.last_daytime, storage.last_tick = nil, nil
+    configure(false, false)
+  end
+end
+
+script.on_event(defines.events.on_surface_created, adopt_clock)
+script.on_event(defines.events.on_surface_renamed, function(event)
+  if event.old_name == "nauvis" then
+    local surface = game.surfaces[event.surface_index]
+    storage.last_daytime, storage.last_tick = nil, nil
+    if surface then
+      baseline(surface)
+      apply_solar(surface) -- a non-Nauvis season factor is 1, pollution still belongs to VP
+    end
+  elseif event.new_name == "nauvis" then
+    adopt_clock(event)
+  end
 end)
 
 script.on_nth_tick(INTERVAL, update)

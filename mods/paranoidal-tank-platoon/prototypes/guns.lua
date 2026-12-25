@@ -6,6 +6,8 @@ local guns = data.raw.gun
 local function derive(base_name, name, parameters)
   local gun = table.deepcopy(guns[base_name])
   gun.name = name
+  -- A donor may use the plural form. A calibre override replaces it.
+  if parameters.ammo_category then gun.attack_parameters.ammo_categories = nil end
   for key, value in pairs(parameters) do
     gun.attack_parameters[key] = value
   end
@@ -19,8 +21,7 @@ local autocannon = derive("tank-cannon", "tank-autocannon", {
   min_range = 5,
   damage_modifier = 1.5
 })
-autocannon.attack_parameters.sound = table.deepcopy(autocannon.attack_parameters.sound)
-shared.scale_sound(autocannon.attack_parameters.sound, 0.3)
+autocannon.attack_parameters.sound = shared.scale_sound(autocannon.attack_parameters.sound, 0.3)
 
 local cannon_h1 = derive("tank-cannon", "tank-cannon-H1", {
   ammo_category = "cannon-H1-shell",
@@ -31,7 +32,7 @@ local cannon_h1 = derive("tank-cannon", "tank-cannon-H1", {
   health_penalty = -1
 })
 cannon_h1.icon = nil
-cannon_h1.icons = {{icon = "__base__/graphics/icons/tank-cannon.png"}, shared.caliber_icon.H1}
+cannon_h1.icons = {{icon = "__base__/graphics/icons/tank-cannon.png"}, table.deepcopy(shared.caliber_icon.H1)}
 
 local cannon_h2 = derive("tank-cannon", "tank-cannon-H2", {
   ammo_category = "cannon-H2-shell",
@@ -42,7 +43,7 @@ local cannon_h2 = derive("tank-cannon", "tank-cannon-H2", {
   health_penalty = -1
 })
 cannon_h2.icon = nil
-cannon_h2.icons = {{icon = "__base__/graphics/icons/tank-cannon.png"}, shared.caliber_icon.H2}
+cannon_h2.icons = {{icon = "__base__/graphics/icons/tank-cannon.png"}, table.deepcopy(shared.caliber_icon.H2)}
 
 local machine_gun_single = derive("tank-machine-gun", "tank-machine-gun-single", {
   cooldown = 8,

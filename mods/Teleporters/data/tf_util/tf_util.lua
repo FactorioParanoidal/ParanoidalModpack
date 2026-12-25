@@ -1,4 +1,6 @@
-local util = require("util")
+-- Keep Teleporters helpers private: core util is shared during data loading.
+local core = require("util")
+local util = {by_pixel = core.by_pixel, copy = core.table.deepcopy}
 
 local is_sprite_def = function(array)
   return array.width and array.height and (array.filename or array.stripes or array.filenames)
@@ -111,16 +113,6 @@ util.add_flag = function(prototype, flag)
   table.insert(prototype.flags, flag)
 end
 
-util.base_player = function()
-
-  local player = util.table.deepcopy(data.raw.player.player or error("Что происходит?"))
-  player.ticks_to_keep_gun = SU(600)
-  player.ticks_to_keep_aiming_direction = SU(100)
-  player.ticks_to_stay_in_combat = SU(600)
-  util.remove_flag(player, "not-flammable")
-  return player
-end
-
 util.path = function(str)
   return "__Teleporters__/" .. str
 end
@@ -136,7 +128,7 @@ end
 util.empty_sprite = function()
   return
   {
-    filename = util.path("data/tf_util/empty-sprite.png"),
+    filename = "__core__/graphics/empty.png",
     height = 1,
     width = 1,
     frame_count = 1
@@ -180,19 +172,8 @@ util.base_ammo = function(name)
   }
 end
 
-local base_speed = 0.25
-util.speed = function(multiplier)
-  return multiplier * SD(base_speed)
-end
-
-util.remove_from_list = function(list, name)
-  local remove = table.remove
-  for i = #list, 1, -1 do
-    if list[i] == name then
-      remove(list, i)
-    end
-  end
-end
+util.prototype = require("data/tf_util/prototype_util")
+util.remove_from_list = util.prototype.remove_from_list
 
 local recursive_hack_something
 recursive_hack_something = function(prototype, key, value)
@@ -216,10 +197,6 @@ recursive_hack_blend_mode = function(prototype, value)
     end
   end
 end
-
-util.copy = util.table.deepcopy
-
-util.prototype = require("data/tf_util/prototype_util")
 
 util.flying_unit_collision_mask = function()
   return {"not-colliding-with-itself", "layer-15"}

@@ -2,6 +2,7 @@
 ---Class to build production panel
 ---@class ProductionPanel : FormModel
 local ModelImport = require("data.ModelImport")
+local controls = require("gui.ProductionControls")
 ProductionPanel = newclass(FormModel, function(base, classname)
 	FormModel.init(base, classname)
 	base.add_special_button = true
@@ -26,7 +27,7 @@ end
 ---Return button caption
 ---@return string
 function ProductionPanel:getButtonCaption()
-	local model, block, recipe = self:getParameterObjects()
+	local _, block = self:getParameterObjects()
 	if block == nil then return { "helmod_result-panel.tab-button-production-line" } end
 	return { "helmod_result-panel.tab-button-production-block" }
 end
@@ -66,9 +67,8 @@ function ProductionPanel:getResultPanel()
 	if panel[panel_name1] ~= nil and panel[panel_name1].valid then
 		return panel[panel_name1], panel[panel_name2]
 	end
-	local display_width, display_height, scale = User.getMainSizes()
+	local display_width, _, scale = User.getMainSizes()
 	local width_main = display_width / scale
-	local height_main = display_height / scale
 	panel.style.natural_width = width_main - 25
 	
 	local panel1 = GuiElement.add(panel, GuiFlowH(panel_name1))
@@ -88,7 +88,7 @@ end
 ---Get or create result scroll panel
 ---@return LuaGuiElement
 function ProductionPanel:getNavigatorPanel()
-	local panel1, panel2 = self:getResultPanel()
+	local panel1 = self:getResultPanel()
 	local panel_name = "panel-navigator"
 	local scroll_name = "scroll-navigator"
 	if panel1[panel_name] ~= nil and panel1[panel_name].valid then
@@ -137,7 +137,7 @@ end
 ---Get or create info panel
 ---@return LuaGuiElement, LuaGuiElement, LuaGuiElement
 function ProductionPanel:getInfoPanel2()
-	local menu_panel, header_panel, scroll_panel = self:getDataPanel()
+	local _, header_panel = self:getDataPanel()
 	local info_name = "info"
 	local info_scroll_name = "info-scroll"
 	local left_name = "left-info"
@@ -231,7 +231,7 @@ function ProductionPanel:getSubMenuPanel()
 		one_line = false
 	end
 	
-	local menu_panel, header_panel, scroll_panel = self:getDataPanel()
+	local menu_panel = self:getDataPanel()
 	local panel_name = "menu"
 	local left_name = "left_menu"
 	local right_name = "right_menu"
@@ -296,9 +296,7 @@ function ProductionPanel:updateIndexPanel(model)
 		scroll_table.style.maximal_height = top_lines * 40
 	end
 	local table_index = GuiElement.add(scroll_table, GuiTable("table_index"):column(GuiElement.getIndexColumnNumber()):style("helmod_table_list"))
-	local button = GuiElement.add(table_index, GuiButton(self.classname, "new-model"):sprite("menu", defines.sprites.add_table.black, defines.sprites.add_table.black):style(defines.styles.button.menu_actived_green):tooltip({"helmod_button.add-production-line" }))
-	button.style.width = 36
-	button.style.height = 36
+	controls.new_line(table_index, self.classname)
 
 	if table.size(models_by_owner) > 0 then
 		local i = 0
@@ -348,25 +346,19 @@ end
 function ProductionPanel:updateSubMenuLeftPanel(model, block)
 	if model == nil or block == nil then return end
 	---action panel
-	local left_panel, right_panel = self:getSubMenuPanel()
+	local left_panel = self:getSubMenuPanel()
 	left_panel.clear()
 
 	local button_spacing = 2
 
 	---add recipe
-	local group_selector = GuiElement.add(left_panel, GuiFlowH("group_selector"))
-	group_selector.style.horizontal_spacing = button_spacing
 	local block_id = block.id
-	GuiElement.add(group_selector, GuiButton("HMRecipeSelector", "OPEN", model.id, block_id):sprite("menu", defines.sprites.script.black, defines.sprites.script.black):style("helmod_button_menu_actived_green"):tooltip({"helmod_result-panel.add-button-recipe" }))
-	GuiElement.add(group_selector, GuiButton("HMTechnologySelector", "OPEN", model.id, block_id):sprite("menu", defines.sprites.education.black, defines.sprites.education.black):style("helmod_button_menu_actived_green"):tooltip({"helmod_result-panel.add-button-technology" }))
-	GuiElement.add(group_selector, GuiButton("HMRecipeCustomization", "OPEN", model.id, block_id):sprite("menu", defines.sprites.create.black, defines.sprites.create.black):style("helmod_button_menu_actived_green"):tooltip({"helmod_result-panel.add-button-customized-recipe" }))
-
-	--GuiElement.add(group_selector, GuiButton("HMArrangeModels", "OPEN", model.id, block_id):sprite("menu", defines.sprites.education.black, defines.sprites.education.black):style("helmod_button_menu_actived_green"):tooltip({"helmod_result-panel.add-button-technology" }))
+	controls.recipe_group(left_panel, model.id, block_id)
 
 	---delete button
 	local group_delete = GuiElement.add(left_panel, GuiFlowH("group_delete"))
 	local block_remove_confirm = User.getParameter("block_remove_confirm")
-	if block.id == block_remove_confirm then
+	if model.id .. "/" .. block.id == block_remove_confirm then
 		GuiElement.add(group_delete, GuiButton(self.classname, "block-remove-confirmed", model.id, block_id):sprite("menu", defines.sprites.checkmark.black, defines.sprites.checkmark.black):style("helmod_button_menu_sm_actived_green"):tooltip({ "tooltip.remove-block-confirm" }))
         GuiElement.add(group_delete, GuiButton(self.classname, "block-remove-canceled", model.id, block_id):sprite("menu", defines.sprites.close.black, defines.sprites.close.black):style("helmod_button_menu_sm_actived_red"):tooltip({ "tooltip.remove-block-cancel" }))
 	else
@@ -439,24 +431,7 @@ function ProductionPanel:updateSubMenuLeftPanel(model, block)
 		GuiElement.add(group_tool, GuiButton(self.classname, "reset-production", model.id, block_id):sprite("menu", defines.sprites.reset.black, defines.sprites.reset.black):style("helmod_button_menu"):tooltip({ "helmod_button.reset-block-production" }))
 
 		---computing
-		local block_compunting = GuiElement.add(group_tool, GuiFlowH("block-computing"))
-		block_compunting.style.horizontal_spacing = 10
-		local default_compunting = ""
-		local items = {}
-		table.insert(items, { "helmod_label.compute-by-element" })
-		table.insert(items, { "helmod_label.compute-by-factory" })
-		table.insert(items, { "helmod_label.matrix-solver" })
-		if block.solver == true then
-			default_compunting = items[3]
-		elseif block.by_factory == true then
-			default_compunting = items[2]
-		else
-			default_compunting = items[1]
-		end
-
-		local selector = GuiElement.add(block_compunting, GuiDropDown(self.classname, "change-computing", model.id, block.id):items(items, default_compunting))
-		selector.style.font = "helmod_font_default"
-		selector.style.height = 32
+		controls.mode(group_tool, self.classname, model.id, block.id, block.solver == true and 3 or block.by_factory == true and 2 or 1)
 	end
 end
 
@@ -490,6 +465,7 @@ function ProductionPanel:updateSubMenuRightPanel(model, block)
 			table.insert(locations, item_location)
 		end
 		local selector_logistic_fluid = GuiElement.add(group_locations, GuiDropDown(self.classname, "change-location"):items(locations, default_surface):tooltip(default_surface))
+		selector_logistic_fluid.enabled = User.isWriter(model)
 		selector_logistic_fluid.style.font = "helmod_font_default"
 		selector_logistic_fluid.style.height = 32
 		selector_logistic_fluid.style.width = 64
@@ -572,19 +548,7 @@ function ProductionPanel:updateSubMenuRightPanel(model, block)
 	---refresh control
 	GuiElement.add(group_action, GuiButton(self.classname, "refresh-model", model.id):sprite("menu", defines.sprites.refresh.black, defines.sprites.refresh.black):style("helmod_button_menu"):tooltip({ "helmod_result-panel.refresh-button" }))
 
-	local items = {}
-	local default_time = 1
-	for index, base_time in pairs(defines.constant.base_times) do
-		table.insert(items, base_time.tooltip)
-		if model.time == base_time.value then
-			default_time = base_time.tooltip
-		end
-	end
-
-	local group_time = GuiElement.add(right_panel, GuiFlowH("group_time"))
-	GuiElement.add(group_time, GuiLabel("label_time"):caption({ "helmod_data-panel.base-time", "" }):style("helmod_label_title_frame"))
-
-	GuiElement.add(group_time, GuiDropDown(self.classname, "change-time", model.id):items(items, default_time))
+	controls.time(right_panel, self.classname, model.id, model.time)
 end
 
 -------------------------------------------------------------------------------
@@ -592,7 +556,7 @@ end
 ---@param model table
 ---@param block table
 function ProductionPanel:updateInfoBlock(model, block)
-	local info_scroll, output_scroll, input_scroll = self:getInfoPanel2()
+	local info_scroll = self:getInfoPanel2()
 	info_scroll.clear()
 	---info panel
 
@@ -611,7 +575,7 @@ function ProductionPanel:updateInfoBlock(model, block)
 			GuiElement.add(block_table, GuiCellPollution("block-pollution"):element(block):tooltip("tooltip.info-block"):color(GuiElement.color_button_default):color(default_color):index(3):byLimit(block.by_limit))
 		end
 		if User.getPreferenceSetting("display_building") then
-			GuiElement.add(block_table, GuiCellBuilding(self.classname, "building-constant", model.id, block_id):element(block):tooltip("tooltip.smart-pipette"):color(GuiElement.color_button_default):color(default_color):index(4):byLimit(block.by_limit))
+			GuiElement.add(block_table, GuiCellBuilding(self.classname, "building-constant", model.id, block.id):element(block):tooltip("tooltip.smart-pipette"):color(GuiElement.color_button_default):color(default_color):index(4):byLimit(block.by_limit))
 		end
 	end
 end
@@ -628,18 +592,8 @@ function ProductionPanel:toggleCombinatorSelection(block, type, item)
 	if selection[key] ~= nil then
 		selection[key] = nil
 	else
-		local elements = nil
-		if type == "products" then
-			elements = block.products
-		else
-			elements = block.ingredients
-		end
-		for index, lua_product in spairs(elements, User.getProductSorter()) do
-			if key == Product(lua_product):getTableKey() then
-				local product = ProductionPanel.get_element(block, lua_product)
-				selection[key] = product
-			end
-		end
+		local elements = type == "products" and block.products or block.ingredients
+		if elements[key] then selection[key] = true end
 	end
 	User.setParameter("combinator_selection", selection)
 end
@@ -728,15 +682,15 @@ function ProductionPanel:updateInputBlock(model, block)
 						ingredient.button_tooltip = "tooltip.add-recipe"
 						ingredient.control_info = nil
 					else
-						if not (block.unlinked or true) or block.by_factory == true then
+						if block.by_factory or (block ~= model.block_root and not Model.isUnlinkedBlock(block)) then
 							ingredient.button_action = "product-info"
 							ingredient.button_tooltip = "tooltip.info-product"
-							if block.products_linked ~= nil and block.products_linked[ingredient.key] then
-								ingredient.contraint_type = "linked"
-							end
 						else
 							ingredient.button_action = "product-edition"
 							ingredient.button_tooltip = "tooltip.edit-product"
+						end
+						if block.products_linked and block.products_linked[ingredient.key] then
+							ingredient.contraint_type = "linked"
 						end
 					end
 					if combinator_select_mode then
@@ -745,7 +699,7 @@ function ProductionPanel:updateInputBlock(model, block)
 					---color
 					ingredient.ingredient_color = User.getThumbnailColor(defines.thumbnail_color.names.ingredient_default)
 					if lua_ingredient.state == 1 then
-						if not (block.unlinked) or block.by_factory == true then
+						if ingredient.button_action ~= "product-edition" then
 							ingredient.ingredient_color = User.getThumbnailColor(defines.thumbnail_color.names.ingredient_default)
 						else
 							ingredient.ingredient_color = User.getThumbnailColor(defines.thumbnail_color.names.ingredient_driving)
@@ -847,7 +801,6 @@ function ProductionPanel:updateOutputBlock(model, block)
 
 	local display_hidden_products_mode = User.getPreferenceSetting("display_hidden_products_mode")
 	local display_hidden_products = User.getPreferenceSetting("display_hidden_products")
-	local scroll_width = output_scroll.width
 	---production block result
 	if block ~= nil and table.size(block.children) > 0 then
 		---ouput panel, 50 is the real width of icons
@@ -879,8 +832,7 @@ function ProductionPanel:updateOutputBlock(model, block)
 						product.button_action = "production-recipe-product-add"
 						product.button_tooltip = "tooltip.add-recipe"
 						product.control_info = nil
-					elseif not (block.unlinked or true) or block.by_factory == true then
-						-- TODO disable solver can't do that
+					elseif block.by_factory or (block ~= model.block_root and not Model.isUnlinkedBlock(block)) then
 						product.button_action = "product-info"
 						product.button_tooltip = "tooltip.info-product"
 						if block.products_linked ~= nil and block.products_linked[product.key] then
@@ -898,7 +850,7 @@ function ProductionPanel:updateOutputBlock(model, block)
 					end
 					---color
 					if lua_product.state == 1 then
-						if not (block.unlinked or true) or block.by_factory == true then
+						if product.button_action ~= "product-edition" then
 							product.product_color = User.getThumbnailColor(defines.thumbnail_color.names.product_default)
 						else
 							product.product_color = User.getThumbnailColor(defines.thumbnail_color.names.product_driving)
@@ -949,7 +901,7 @@ end
 ---Update data
 ---@param event LuaEvent
 function ProductionPanel:updateData(event)
-	local model, block, recipe = self:getParameterObjects()
+	local model, block = self:getParameterObjects()
 
 	if model.block_root == nil then
         -- TODO this is must be in update file --
@@ -970,7 +922,6 @@ function ProductionPanel:updateData(event)
 	
 	self:bluidNavigator(model, block)
 
-	local last_element = nil
 	---col recipe
 	if block == nil then
 		self:updateDataBlock(model, model.block_root)
@@ -1054,7 +1005,7 @@ function ProductionPanel:bluidNavigator(model, current_block)
 		self:bluidRootLeaf(scroll_panel, model, current_block, 0)
 		Model.setExpandBlock(model.block_root, true)
 		local root_node = self:bluidTreeNodes(model.block_root)
-		local tree_view = GuiElement.add(scroll_panel, GuiTreeView():source(root_node):class_decorator(self)
+		GuiElement.add(scroll_panel, GuiTreeView():source(root_node):class_decorator(self)
 			:item_decorator(ProductionPanel.item_decorator):item_changed(ProductionPanel.on_item_changed))
 		if root_node.scroll_to_element ~= nil then
 			scroll_panel.scroll_to_element(root_node.scroll_to_element)
@@ -1066,7 +1017,7 @@ end
 ---On item changed
 ---@param tree_node table
 function ProductionPanel.on_item_changed(self, tree_node)
-	local model, current_block, recipe = self:getParameterObjects()
+	local model = self:getParameterObjects()
 	local block_node = model.blocks[tree_node.id]
 	if block_node ~= nil then
 		Model.setExpandBlock(block_node, tree_node.expanded)
@@ -1079,7 +1030,7 @@ end
 ---@param root_node table
 ---@param tree_node table
 function ProductionPanel.item_decorator(self, parent, root_node, tree_node)
-	local model, current_block, recipe = self:getParameterObjects()
+	local model, current_block = self:getParameterObjects()
 	local block_node = model.blocks[tree_node.id]
 	if block_node ~= nil then
 		local block_color = User.getThumbnailColor(defines.thumbnail_color.names.block_default)
@@ -1093,9 +1044,9 @@ function ProductionPanel.item_decorator(self, parent, root_node, tree_node)
 			block_color = User.getThumbnailColor(defines.thumbnail_color.names.block_selected)
 		end
 		if block_node.name == nil then
-			local cell_block = GuiElement.add(cell_tree, GuiButton("HMProductionPanel", "HMProductionPanel", model.id, block_node.id):sprite("menu", defines.sprites.hangar.black, defines.sprites.hangar.black):style("helmod_button_menu"):tooltip("tooltip.edit-block"))
+			GuiElement.add(cell_tree, GuiButton("HMProductionPanel", "HMProductionPanel", model.id, block_node.id):sprite("menu", defines.sprites.hangar.black, defines.sprites.hangar.black):style("helmod_button_menu"):tooltip("tooltip.edit-block"))
 		else
-			local cell_block = GuiElement.add(cell_tree, GuiCellBlockM("HMProductionPanel", "change-block", model.id, block_node.id):element(block_node):withTitle():tooltip("tooltip.edit-block"):color(block_color))
+			GuiElement.add(cell_tree, GuiCellBlockM("HMProductionPanel", "change-block", model.id, block_node.id):element(block_node):withTitle():tooltip("tooltip.edit-block"):color(block_color))
 		end
 	end
 end
@@ -1246,11 +1197,11 @@ function ProductionPanel:addTableRowRecipe(gui_table, model, block, recipe)
 		uri_button_bottom = "block-child-up"
 	end
 	local uri_button_copy = "recipe-copy"
-	local tree_down = GuiElement.add(cell_action, GuiButton(self.classname, "tree-recipe-down", model.id, block.id, recipe.id):sprite("menu", defines.sprites.arrow_left.black, defines.sprites.arrow_left.black):style("helmod_button_menu_sm"):tooltip({ "tooltip.down-element-in-tree", row_move_step }))
+	GuiElement.add(cell_action, GuiButton(self.classname, "tree-recipe-down", model.id, block.id, recipe.id):sprite("menu", defines.sprites.arrow_left.black, defines.sprites.arrow_left.black):style("helmod_button_menu_sm"):tooltip({ "tooltip.down-element-in-tree", row_move_step }))
 	GuiElement.add(cell_action, GuiButton(self.classname, uri_button_top, model.id, block.id, recipe.id):sprite("menu", defines.sprites.arrow_top.black, defines.sprites.arrow_top.black):style("helmod_button_menu_sm"):tooltip({"tooltip.up-element", row_move_step }))
 	GuiElement.add(cell_action, GuiButton(self.classname, uri_button_remove, model.id, block.id, recipe.id):sprite("menu", defines.sprites.close.black, defines.sprites.close.black):style("helmod_button_menu_sm_red"):tooltip({"tooltip.remove-element" }))
 
-	local tree_up = GuiElement.add(cell_action, GuiButton(self.classname, "tree-recipe-up", model.id, block.id, recipe.id):sprite("menu", defines.sprites.arrow_right.black, defines.sprites.arrow_right.black):style("helmod_button_menu_sm"):tooltip({ "tooltip.up-element-in-tree", row_move_step }))
+	GuiElement.add(cell_action, GuiButton(self.classname, "tree-recipe-up", model.id, block.id, recipe.id):sprite("menu", defines.sprites.arrow_right.black, defines.sprites.arrow_right.black):style("helmod_button_menu_sm"):tooltip({ "tooltip.up-element-in-tree", row_move_step }))
 	GuiElement.add(cell_action, GuiButton(self.classname, uri_button_bottom, model.id, block.id, recipe.id):sprite("menu", defines.sprites.arrow_bottom.black, defines.sprites.arrow_bottom.black):style("helmod_button_menu_sm"):tooltip({ "tooltip.down-element", row_move_step }))
 	local tooltip_copy = {"", {"tooltip.copy-element"}}
 	if Player.hasFeatureQuality() and recipe_prototype.is_support_quality then
@@ -1342,7 +1293,7 @@ function ProductionPanel:addTableRowRecipe(gui_table, model, block, recipe)
 				local product_prototype = Product(lua_product)
 				local product_key = product_prototype:getTableKey()
 				
-				if recipe.spoilage ~= nil and table.size(recipe.spoilage.products) then
+				if recipe.spoilage and recipe.spoilage.products then
 					local spoilage = recipe.spoilage.products[product_key]
 					if spoilage ~= nil then
 						lua_product.spoil = spoilage.spoil
@@ -1417,7 +1368,7 @@ function ProductionPanel:addTableRowRecipe(gui_table, model, block, recipe)
 				local ingredient_prototype = Product(lua_ingredient)
 				local ingredient_key = ingredient_prototype:getTableKey()
 
-				if recipe.spoilage ~= nil and table.size(recipe.spoilage.ingredients) then
+				if recipe.spoilage and recipe.spoilage.ingredients then
 					local spoilage = recipe.spoilage.ingredients[ingredient_key]
 					if spoilage ~= nil then
 						lua_ingredient.spoil = spoilage.spoil
@@ -1429,13 +1380,8 @@ function ProductionPanel:addTableRowRecipe(gui_table, model, block, recipe)
 				ingredient.count = ingredient_prototype:countIngredient(recipe)
 				ingredient.count_limit = ingredient_prototype:countLimitIngredient(recipe)
 				ingredient.count_deep = ingredient_prototype:countDeepIngredient(recipe)
-				---si constant compte comme un produit (recipe rocket)
-				if ingredient.constant == true then
-					ingredient.count = ingredient_prototype:countProduct(recipe)
-				end
-				
 				ingredient.contraint_type = nil
-				if block.by_product ~= false and recipe.contraints ~= nil and recipe.contraints[ingredient_key] ~= nil then
+				if block.by_product == false and recipe.contraints ~= nil and recipe.contraints[ingredient_key] ~= nil then
 					ingredient.contraint_type = recipe.contraints[ingredient_key].type
 				end
 
@@ -1496,7 +1442,7 @@ function ProductionPanel:addTableRowBlock(gui_table, model, parent, block)
 	local cell_action = GuiElement.add(gui_table, GuiTable("action", block.id):column(3))
     local block_child_remove_confirm = User.getParameter("block_child_remove_confirm")
     
-    if block.id == block_child_remove_confirm then
+    if model.id .. "/" .. parent.id .. "/" .. block.id == block_child_remove_confirm then
         GuiElement.add(cell_action, GuiButton(self.classname, "block-child-remove-confirmed", model.id, parent.id, block.id):sprite("menu", defines.sprites.checkmark.black, defines.sprites.checkmark.black):style("helmod_button_menu_sm_actived_green"):tooltip({ "tooltip.remove-element-confirm" }))
         GuiElement.add(cell_action, GuiButton(self.classname, "block-child-remove-canceled", model.id, parent.id, block.id):sprite("menu", defines.sprites.close.black, defines.sprites.close.black):style("helmod_button_menu_sm_actived_red"):tooltip({ "tooltip.remove-element-cancel" }))
     else
@@ -1514,7 +1460,7 @@ function ProductionPanel:addTableRowBlock(gui_table, model, parent, block)
         GuiElement.add(cell_action, GuiButton(self.classname, uri_button_top, model.id, parent.id, block.id):sprite("menu", defines.sprites.arrow_top.black, defines.sprites.arrow_top.black):style("helmod_button_menu_sm"):tooltip({"tooltip.up-element", row_move_step }))
         GuiElement.add(cell_action, GuiButton(self.classname, uri_button_remove, model.id, parent.id, block.id):sprite("menu", defines.sprites.close.black, defines.sprites.close.black):style("helmod_button_menu_sm_red"):tooltip({ "tooltip.remove-element" }))
 
-        local tree_up = GuiElement.add(cell_action, GuiButton(self.classname, "tree-block-up", model.id, parent.id, block.id):sprite("menu", defines.sprites.arrow_right.black, defines.sprites.arrow_right.black):style("helmod_button_menu_sm"):tooltip({ "tooltip.down-element-in-tree", row_move_step }))
+        GuiElement.add(cell_action, GuiButton(self.classname, "tree-block-up", model.id, parent.id, block.id):sprite("menu", defines.sprites.arrow_right.black, defines.sprites.arrow_right.black):style("helmod_button_menu_sm"):tooltip({ "tooltip.down-element-in-tree", row_move_step }))
         GuiElement.add(cell_action, GuiButton(self.classname, uri_button_bottom, model.id, parent.id, block.id):sprite("menu", defines.sprites.arrow_bottom.black, defines.sprites.arrow_bottom.black):style("helmod_button_menu_sm"):tooltip({ "tooltip.down-element", row_move_step }))
         if unlinked then
             GuiElement.add(cell_action, GuiButton(self.classname, "block-unlink", model.id, block.id):sprite("menu", defines.sprites.unplugged.black, defines.sprites.unplugged.black):style("helmod_button_menu_sm"):tooltip({"tooltip.unlink-element" }))
@@ -1600,8 +1546,9 @@ function ProductionPanel:addTableRowBlock(gui_table, model, parent, block)
 						end
 
 						product.contraint_type = nil
-						if parent.by_product ~= false and block.contraints ~= nil and block.contraints[product.name] ~= nil then
-							product.contraint_type = block.contraints[product.name].type
+						local product_key = product_prototype:getTableKey()
+						if parent.by_product ~= false and block.contraints and block.contraints[product_key] then
+							product.contraint_type = block.contraints[product_key].type
 						end
 						---color
 						product.product_color = User.getThumbnailColor(defines.thumbnail_color.names.product_default)
@@ -1609,7 +1556,6 @@ function ProductionPanel:addTableRowBlock(gui_table, model, parent, block)
 							if not (Model.isUnlinkedBlock(block)) or block.by_factory == true then
 								product.product_color = User.getThumbnailColor(defines.thumbnail_color.names.product_default)
 							else
-								block_id = block.id
 								product.product_color = User.getThumbnailColor(defines.thumbnail_color.names.product_driving)
 							end
 						elseif product.state == 3 then
@@ -1717,6 +1663,10 @@ function ProductionPanel:addTableRowBlock(gui_table, model, parent, block)
 							end
 						end
 
+						local key = ingredient_prototype:getTableKey()
+						if parent.by_product == false and block.contraints and block.contraints[key] then
+							ingredient.contraint_type = block.contraints[key].type
+						end
 						ingredient.control_info = "contraint"
 						if not (parent.solver ~= true and parent.by_product == false) then
 							ingredient.control_info = nil
@@ -1757,9 +1707,19 @@ end
 function ProductionPanel:onEvent(event)
 	local model, block, _ = self:getParameterObjects()
 
-	if block == nil then
-		block = model.blocks[event.item2]
+	if not model then return end
+	-- A row of an expanded block can belong to a different parent from the
+	-- current tab. Never redirect a stale row action to the root or next plan.
+	if type(event.item1) == "string" and event.item1:match("^model_%d+$") and event.action ~= "change-model" then
+		if event.item1 ~= model.id then return end
+		if type(event.item2) == "string" and event.item2:match("^block_%d+$") then
+			block = model.blocks[event.item2] or (model.block_root.id == event.item2 and model.block_root)
+			if not block then return end
+			if type(event.item3) == "string" and (event.item3:match("^R%d+$") or event.item3:match("^block_%d+$"))
+				and not block.children[event.item3] and event.action ~= "product-edition" then return end
+		end
 	end
+	if not block then block = model.block_root end
 	---***************************
 	---access for all
 	---***************************
@@ -1805,7 +1765,7 @@ end
 ---@param block table
 function ProductionPanel:onEventAccessAll(event, model, block)
 	if event.action == "refresh-model" then
-		ModelCompute.update(model)
+		if User.isWriter(model) then ModelCompute.update(model) end
 		Controller:send("on_gui_update", event)
 	end
 
@@ -1834,10 +1794,11 @@ function ProductionPanel:onEventAccessAll(event, model, block)
 		Controller:send("on_gui_open", event, self.classname)
 	end
 
-	if event.action == "change-location" then
+	if event.action == "change-location" and User.isWriter(model) then
 		local index = event.element.selected_index
-		local hm_locations = Player.getHMLocations()
-		model.location = hm_locations[index]
+		local location = Player.getHMLocations()[index]
+		if not location then return end
+		model.location = table.deepcopy(location)
 		Controller:send("on_gui_update", event)
 	end
 
@@ -1895,9 +1856,14 @@ function ProductionPanel:onEventAccessAll(event, model, block)
 		if User.getParameter("combinator_select_mode") ~= nil then
 			---turning off: generate from the current selection (skip if nothing picked)
 			local items = {}
-			for _, item in pairs(User.getParameter("combinator_selection") or {}) do
-				table.insert(items, item)
+			local mode = User.getParameter("combinator_select_mode")
+			local elements = mode == "products" and block.products or block.ingredients
+			if User.getParameter("combinator_source") == model.id .. "/" .. block.id then
+				for key in pairs(User.getParameter("combinator_selection") or {}) do
+					if elements[key] then items[#items + 1] = ProductionPanel.get_element(block, elements[key]) end
+				end
 			end
+			User.setParameter("combinator_source", nil)
 			User.setParameter("combinator_select_mode", nil)
 			User.setParameter("combinator_selection", {})
 			if #items > 0 then
@@ -1906,6 +1872,7 @@ function ProductionPanel:onEventAccessAll(event, model, block)
 			end
 		else
 			User.setParameter("combinator_selection", {})
+			User.setParameter("combinator_source", model.id .. "/" .. block.id)
 			User.setParameter("combinator_select_mode", event.item3)
 		end
 		Controller:send("on_gui_update", event, self.classname)
@@ -1919,6 +1886,7 @@ function ProductionPanel:onEventAccessAll(event, model, block)
 
 	if event.action == "block-expand-or-collapse" then
 		local child_block = model.blocks[event.item2]
+		if not child_block then return end
 		local is_expanded = Model.isExpandBlock(child_block)
 		Model.setExpandBlock(child_block, not(is_expanded))
 		Controller:send("on_gui_update", event, self.classname)
@@ -2117,7 +2085,9 @@ function ProductionPanel:onEventAccessWrite(event, model, block)
 
 	if event.action == "change-time" then
 		local index = event.element.selected_index
-		model.time = defines.constant.base_times[index].value or 1
+		local selected = defines.constant.base_times[index]
+		if not selected or not selected.value or selected.value <= 0 then return end
+		model.time = selected.value
 		ModelCompute.update(model)
 		Controller:send("on_gui_update", event)
 		Controller:send("on_gui_close", event, "HMProductEdition")
@@ -2158,8 +2128,7 @@ function ProductionPanel:onEventAccessWrite(event, model, block)
 	end
 
 	if event.action == "block-reset-input" then
-		local chid_block = model.blocks[event.item2] or model.block_root
-        ModelCompute.clearBlockInputs(chid_block)
+		ModelCompute.clearBlockInputs(block)
 		ModelCompute.update(model)
 		Controller:send("on_gui_update", event)
 	end
@@ -2258,6 +2227,7 @@ function ProductionPanel:onEventAccessWrite(event, model, block)
 				if #recipes == 1 then
 					local recipe = recipes[1]
 					local _, new_recipe = ModelBuilder.addRecipeIntoProductionBlock(model, block, recipe.name, recipe.type, 0)
+					if not new_recipe then return end
 					new_recipe.quality = event.item.quality
 					ModelCompute.update(model)
 					User.setParameter("scroll_element", new_recipe.id)
@@ -2298,6 +2268,7 @@ function ProductionPanel:onEventAccessWrite(event, model, block)
 				if #recipes == 1 then
 					local recipe = recipes[1]
 					local _, new_recipe = ModelBuilder.addRecipeIntoProductionBlock(model, block, recipe.name, recipe.type)
+					if not new_recipe then return end
 					new_recipe.quality = event.item.quality
 					ModelCompute.update(model)
 					User.setParameter("scroll_element", new_recipe.id)
@@ -2308,14 +2279,14 @@ function ProductionPanel:onEventAccessWrite(event, model, block)
 					Controller:send("on_gui_open", event, selector_name)
 				end
 			end
-		elseif block ~= nil and event.control == true and event.item4 ~= "none" then
+		elseif block and event.control and block.children[event.item3] then
 			local contraint = { type = "master", item = event.item }
 			local child = block.children[event.item3]
 			ModelBuilder.updateChildContraint(child, contraint)
 			ModelCompute.update(model)
 			User.setParameter("scroll_element", child.id)
 			Controller:send("on_gui_update", event)
-		elseif block ~= nil and event.shift == true and event.item4 ~= "none" then
+		elseif block and event.shift and block.children[event.item3] then
 			local contraint = { type = "exclude", item = event.item }
 			local child = block.children[event.item3]
 			ModelBuilder.updateChildContraint(child, contraint)
@@ -2327,7 +2298,7 @@ function ProductionPanel:onEventAccessWrite(event, model, block)
 
 	if event.action == "update-factory-number" then
 		local text = event.element.text
-		local ok, err = pcall(function()
+		local ok = pcall(function()
 			local value = formula(text) or 0
 			local recipe = block.children[event.item3]
 			ModelBuilder.updateFactoryNumber(recipe, value)
@@ -2341,7 +2312,7 @@ function ProductionPanel:onEventAccessWrite(event, model, block)
 
 	if event.action == "update-factory-limit" then
 		local text = event.element.text
-		local ok, err = pcall(function()
+		local ok = pcall(function()
 			local value = formula(text) or 0
 			local recipe = block.children[event.item3]
 			ModelBuilder.updateFactoryLimit(recipe, value)
@@ -2429,10 +2400,12 @@ end
 ---@param block BlockData
 function ProductionPanel:onEventAccessDelete(event, model, block)
 	if event.action == "block-remove-confirmed" then
+		if User.getParameter("block_remove_confirm") ~= model.id .. "/" .. block.id then return end
+		User.setParameter("block_remove_confirm", nil)
 		if block.parent_id == nil then
 			ModelBuilder.rebuildParentBlockOfModel(model)
 		end
-		if model.id == block.parent_id then
+		if block == model.block_root then
             ModelBuilder.removeModel(model.id)
 			event.item1 = nil
 			event.item2 = nil
@@ -2450,12 +2423,14 @@ function ProductionPanel:onEventAccessDelete(event, model, block)
     end
 
 	if event.action == "block-remove" then
-		User.setParameter("block_remove_confirm", block.id)
+		User.setParameter("block_remove_confirm", model.id .. "/" .. block.id)
 		Controller:send("on_gui_update", event, self.classname)
 	end
 
     if event.action == "block-child-remove-confirmed" then
         local child = block.children[event.item3]
+        if not child or User.getParameter("block_child_remove_confirm") ~= model.id .. "/" .. block.id .. "/" .. child.id then return end
+        User.setParameter("block_child_remove_confirm", nil)
 		ModelBuilder.blockChildRemove(model, block, child)
 		ModelCompute.update(model)
 		Controller:send("on_gui_update", event, self.classname)
@@ -2467,9 +2442,10 @@ function ProductionPanel:onEventAccessDelete(event, model, block)
 
 	if event.action == "block-child-remove" then
 		local child = block.children[event.item3]
+        if not child then return end
         local is_block = Model.isBlock(child)
         if is_block then
-            User.setParameter("block_child_remove_confirm", child.id)
+            User.setParameter("block_child_remove_confirm", model.id .. "/" .. block.id .. "/" .. child.id)
 			User.setParameter("scroll_element", child.id)
 		    Controller:send("on_gui_update", event, self.classname)
         else

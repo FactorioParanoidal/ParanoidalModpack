@@ -46,7 +46,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/storage-tank/remnants/storage-tank-remnants.png",
+				filename = "__reskins-bobs__/graphics/entity/logistics/storage-tank/remnants/storage-tank-remnants-baked.png",
 				width = 426,
 				height = 282,
 				shift = util.by_pixel(27, 21),
@@ -55,19 +55,11 @@ for name, map in pairs(tier_map) do
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/logistics/storage-tank/remnants/storage-tank-remnants-mask.png",
+				blend_mode = "additive",
 				width = 426,
 				height = 282,
 				shift = util.by_pixel(27, 21),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/logistics/storage-tank/remnants/storage-tank-remnants-highlights.png",
-				width = 426,
-				height = 282,
-				shift = util.by_pixel(27, 21),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 		},
@@ -79,7 +71,7 @@ for name, map in pairs(tier_map) do
 			sheets = {
 				-- Base
 				{
-					filename = "__reskins-bobs__/graphics/entity/logistics/storage-tank-all-corners/base/storage-tank-all-corners.png",
+					filename = "__reskins-bobs__/graphics/entity/logistics/storage-tank-all-corners/storage-tank-all-corners-baked.png",
 					priority = "extra-high",
 					frames = 1,
 					width = 219,
@@ -96,17 +88,7 @@ for name, map in pairs(tier_map) do
 					height = 215,
 					shift = util.by_pixel(-0.25, 3.75),
 					tint = inputs.tint,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/logistics/storage-tank-all-corners/storage-tank-all-corners-highlights.png",
-					priority = "extra-high",
-					frames = 1,
-					width = 219,
-					height = 215,
-					shift = util.by_pixel(-0.25, 3.75),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+					blend_mode = "additive",
 					scale = 0.5,
 				},
 				-- Shadow

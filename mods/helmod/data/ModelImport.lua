@@ -23,7 +23,7 @@ function M.newModel(data)
     model = Model.newModel()
     model.time = data.time or 1
     ModelBuilder.copyModel(model, data)
-    ModelCompute.update(model)
+    ModelCompute.update(model, true)
   end)
   if not ok then
     if model and storage.models then storage.models[model.id] = nil end
@@ -43,7 +43,7 @@ function M.paste(model, block, data)
     assert(staged_block, "destination block missing")
     -- Do not apply the source model's time when pasting into an existing model.
     ModelBuilder.pastModel(staged, staged_block, data)
-    ModelCompute.update(staged)
+    ModelCompute.update(staged, true)
   end)
   if not ok then return failed(err) end
   -- Keep the public model table identity and its id/owner; commit only after computation.

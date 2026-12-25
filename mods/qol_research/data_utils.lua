@@ -6,7 +6,10 @@ local data_utils = {}
 --- Example: create_ordering_table(5) => { 'a', 'b', 'c', 'd', 'e' }
 function data_utils.create_ordering_table(count)
     -- print('creating ordering table for count', count)
-    local digits = count <= 1 and 1 or math.ceil(math.log(count) / math.log(26))
+    local digits, capacity = 1, 26
+    while count > capacity do
+        digits, capacity = digits + 1, capacity * 26
+    end
     local current = {}
     for i = 1, digits do current[i] = i end
     local result = {}

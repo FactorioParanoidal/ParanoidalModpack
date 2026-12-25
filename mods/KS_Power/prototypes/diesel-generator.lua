@@ -1,3 +1,11 @@
+local function pictures(horizontal, vertical)
+  -- No direction shares mutable animation layers with its opposite.
+  return {
+    north = {animation = vertical}, east = {animation = horizontal},
+    south = {animation = table.deepcopy(vertical)}, west = {animation = table.deepcopy(horizontal)},
+  }
+end
+
 data:extend(
   {
     {
@@ -64,8 +72,7 @@ data:extend(
         emissions_per_minute = {pollution = 50},
       },
       vehicle_impact_sound = {filename = "__base__/sound/car-metal-impact.ogg", volume = 0.65},
-      horizontal_animation =
-      {
+      pictures = pictures({
         layers = {
           {
             filename = "__KS_Power__/graphics/entity/petroleum-generator/hr-petroleum-generator-horizontal-base.png",
@@ -101,9 +108,7 @@ data:extend(
             draw_as_glow = true,
           },
         }
-      },
-      vertical_animation =
-      {
+      }, {
         layers = {
           {
             filename = "__KS_Power__/graphics/entity/petroleum-generator/hr-petroleum-generator-vertical-base.png",
@@ -136,7 +141,7 @@ data:extend(
             draw_as_glow = true
           },
         },
-      },
+      }),
       smoke = {
         {
           name = "tank-smoke",

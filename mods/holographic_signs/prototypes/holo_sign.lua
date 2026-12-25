@@ -1,6 +1,10 @@
 
 local hit_effects = require ("__base__/prototypes/entity/hit-effects")
 local sounds = require("__base__/prototypes/entity/sounds")
+local lamp = data.raw.lamp["small-lamp"]
+-- A lamp has one connector definition. In 2.1 a one-direction container
+-- must instead receive an array of exactly one definition.
+local connector = lamp.circuit_connector or circuit_connector_definitions["lamp"]
 
 --local text_animation = settings.startup["hs-opt-text-animation"].value
 
@@ -64,7 +68,6 @@ data:extend({
     collision_box = {{-0.15, -0.15}, {0.15, 0.15}},
     selection_box = {{-0.5, -0.5}, {0.5, 0.5}},
     damaged_trigger_effect = hit_effects.entity(),
-    vehicle_impact_sound = sounds.generic_impact,
     inventory_size = 0,
     open_sound = sounds.machine_open,
     close_sound = sounds.machine_close,
@@ -79,10 +82,8 @@ data:extend({
         percent = 30
       }
     },	
-    --circuit_wire_connection_point = circuit_connector_definitions["chest"].points,
-	circuit_wire_connection_point = data.raw.lamp['small-lamp'].circuit_wire_connection_point,
-    circuit_connector_sprites = data.raw.lamp['small-lamp'].circuit_connector_sprites,
-    circuit_wire_max_distance = data.raw.lamp['small-lamp'].circuit_wire_max_distance,
+    circuit_connector = {table.deepcopy(connector)},
+    circuit_wire_max_distance = lamp.circuit_wire_max_distance,
     picture =
     {
       layers =

@@ -1,4 +1,3 @@
-local OV = angelsmods.functions.OV
 local move_item = angelsmods.functions.move_item
 
 -- when angels exploration is not present, the warfare stuff is a mess

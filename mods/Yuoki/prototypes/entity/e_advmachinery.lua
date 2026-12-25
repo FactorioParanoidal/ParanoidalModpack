@@ -103,7 +103,7 @@ data:extend({
 		module_slots = 2,
 		allowed_effects = { "consumption", "speed", "productivity", "pollution" },
 		quality_affects_energy_usage = true,
-		energy_usage_quality_multiplier = yi_energy_usage_quality_multiplier,
+		energy_usage_quality_multiplier = yi.lib.get_quality_multiplier(),
 	},
 
 	{
@@ -141,6 +141,11 @@ data:extend({
 	{
 		type = "assembling-machine",
 		name = "y_formpress2",
+		circuit_connector = circuit_connector_definitions.create_vector(universal_connector_template, {
+			{variation = 18, main_offset = util.by_pixel(29, 29)}, {variation = 18, main_offset = util.by_pixel(29, 29)},
+			{variation = 18, main_offset = util.by_pixel(29, 29)}, {variation = 18, main_offset = util.by_pixel(29, 29)},
+		}),
+		circuit_wire_max_distance = default_circuit_wire_max_distance,
 		icon_size = 64,
 		icon = "__Yuoki__/graphics/entity/fpress2_icon.png",
 		flags = { "placeable-neutral", "player-creation" },
@@ -207,7 +212,7 @@ data:extend({
 		module_slots = 2,
 		allowed_effects = { "consumption", "speed", "productivity", "pollution" },
 		quality_affects_energy_usage = true,
-		energy_usage_quality_multiplier = yi_energy_usage_quality_multiplier,
+		energy_usage_quality_multiplier = yi.lib.get_quality_multiplier(),
 	},
 
 	--

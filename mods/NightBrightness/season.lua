@@ -27,11 +27,14 @@ end
 
 -- Day of the current season (1-based) and its length in days, for any year length.
 function M.season_span(day, period)
-  local current = M.name(day, period)
-  local before, after = 0, 0
-  while before < period - 1 and M.name(day - before - 1, period) == current do before = before + 1 end
-  while before + after < period - 1 and M.name(day + after + 1, period) == current do after = after + 1 end
-  return before + 1, before + after + 1
+  -- Each boundary is the first integer day at or after an odd eighth.
+  -- Shift early summer into the next cycle so its interval stays contiguous.
+  local d = day % period
+  if d < period / 8 then d = d + period end
+  local quarter = math.floor((8 * d - period) / (2 * period))
+  local first = math.ceil((2 * quarter + 1) * period / 8)
+  local following = math.ceil((2 * quarter + 3) * period / 8)
+  return d - first + 1, following - first
 end
 
 -- Midnights (daytime 0.5) between the start of the map and now, if the day never stopped or
@@ -42,22 +45,15 @@ function M.midnights_since_start(tick, ticks_per_day, daytime)
   return math.max(0, math.floor(now - 0.5) - math.floor(start - 0.5))
 end
 
--- True if daytime passed midnight (0.5) going from last to now (daytime grows and wraps at 1).
--- A step back of less than half a day is a script setting the time back, not a wrap of the day.
-function M.passed_midnight(last, now)
-  if now >= last then return last < 0.5 and now >= 0.5 end
-  if last - now < 0.5 then return false end
-  return last < 0.5 or now >= 0.5
-end
-
--- True if daytime moved by itself from last to now in `ticks` ticks (within a small tolerance), false if a
--- script set it (freeplay sets 0.7 for the crash site at the start; console commands). Only time that
--- passed by itself counts for the calendar.
-M.TOLERANCE = 0.02
-function M.moved_by_itself(last, now, ticks, ticks_per_day, frozen)
-  local expected = frozen and 0 or ticks / math.max(1, ticks_per_day)
-  local difference = math.abs((now - last) % 1 - expected % 1)
-  return math.min(difference, 1 - difference) <= M.TOLERANCE
+-- Daytime wraps at noon, not at midnight. Use elapsed ticks only to disambiguate
+-- complete turns between samples, and reject jumps inconsistent with the surface clock.
+local TOLERANCE = 0.02
+function M.midnights_between(last, now, ticks, ticks_per_day, frozen)
+  if frozen or ticks <= 0 or ticks_per_day <= 0 then return 0 end
+  local missing = ticks / ticks_per_day - (now - last)
+  local turns = math.floor(missing + 0.5)
+  if math.abs(missing - turns) > TOLERANCE then return 0 end
+  return math.max(0, turns + math.floor(now - 0.5) - math.floor(last - 0.5))
 end
 
 -- Time of day as on the EvoUI clock: 0.5 is midnight 00:00, 0 is noon 12:00.

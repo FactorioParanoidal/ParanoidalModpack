@@ -69,19 +69,20 @@ end
 ---@param object ContextObject
 ---@param force_district boolean?
 function _context.set(player, object, force_district)
-    local context = lib.globals.player_table(player).context
+    local player_table = lib.globals.player_table(player)
+    local context = player_table.context
     local cache = context.cache
+    if not object or OBJECT_INDEX[object.id] ~= object then return end
+    local district = object.class == "District" and object or lib.get_ancestor(object, "District")
+    if not district or district.parent ~= player_table.realm then return end
+    cache.district = district.id
 
     if object.class == "District" then  ---@cast object District
-        -- Update cache
-        cache.district = object.id
-
         if force_district then context.object_id = object.id; return end
-
-        -- Set lowest-down existing object
         local factory_cache = cache.factories[object.id]
-        if factory_cache and factory_cache.factory then object = OBJECT_INDEX[factory_cache.factory]
-        elseif object.first then object = OBJECT_INDEX[object.first.id]
+        local cached = factory_cache and OBJECT_INDEX[factory_cache.factory]
+        if cached and cached.parent == object then object = cached
+        elseif object.first then object = object.first
         else context.object_id = object.id; return end
     end
 
@@ -99,9 +100,9 @@ function _context.set(player, object, force_district)
         end
 
         -- Set lowest-down existing object
-        local floor_cache_id = factory_cache.floors[object.id]
-        if floor_cache_id then object = OBJECT_INDEX[floor_cache_id]
-        else object = OBJECT_INDEX[object.top_floor.id] end  -- always exists
+        local cached = OBJECT_INDEX[factory_cache.floors[object.id]]
+        if cached and lib.get_ancestor(cached, "Factory") == object then object = cached
+        else object = object.top_floor end
     end
 
     if object.class == "Floor" then  ---@cast object Floor
@@ -111,9 +112,9 @@ function _context.set(player, object, force_district)
         -- Update cache
         -- Uses .get() method to move up through eventual subfloors
         local factory = _context.get(player, "Factory")  ---@as Factory
-        local floors_cache = cache.factories[factory.parent.id].floors
-        -- The above cache is guaranteed to exist to be able to get here
-        floors_cache[factory.id] = object.id
+        local entry = cache.factories[district.id] or {floors={}}
+        cache.factories[district.id] = entry
+        entry.factory, entry.floors[factory.id] = factory.id, object.id
     end
 
     -- Make sure the selected factory's solve is up to date
@@ -134,8 +135,10 @@ function _context.remove(player, object)
         cache.factories[object.id] = nil
     elseif object.class == "Factory" then
         local factory_cache = cache.factories[object.parent.id]
-        if factory_cache.factory == object.id then factory_cache.factory = nil end
-        factory_cache.floors[object.id] = nil
+        if factory_cache then
+            if factory_cache.factory == object.id then factory_cache.factory = nil end
+            factory_cache.floors[object.id] = nil
+        end
     end
 
     -- Try finding an adjacent object to return
@@ -295,7 +298,8 @@ function _context.ascend_floors(player, destination)
 
     if selected_floor ~= nil then
         -- Reset the subfloor we moved from if it doesn't have any additional recipes
-        if floor:count() == 1 then floor.parent:replace(floor, floor.first--[[@cast -nil]]) end
+        if not floor.first then floor.parent:remove(floor, true)
+        elseif not floor.first.next then floor.parent:replace(floor, floor.first) end
 
         _context.set(player, selected_floor)
         return true

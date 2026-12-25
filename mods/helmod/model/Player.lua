@@ -49,23 +49,24 @@ end
 -------------------------------------------------------------------------------
 ---Repport error
 ---@param error string
----@param trace string
+---@param trace? string
 function Player.repportError(error, trace)
-    if Lua_player ~= nil then
-        paranoidal_debug.print(error, Lua_player)
-    else
-        log(error)
+    local message = type(error) == "table" and serpent.line(error) or tostring(error)
+    if not (Lua_player and Lua_player.valid) then
+        log(message)
+        if trace then log(trace) end
+        return
     end
+    paranoidal_debug.print(message, Lua_player)
     if not paranoidal_debug.enabled() then
         Player.print("Не удалось выполнить действие в планировщике. Подробности записаны в журнал Factorio.")
     end
-    log(trace)
-    local error_message = {}
-    table.insert(error_message, error)
-    table.insert(error_message, trace)
-    
+    if trace then
+        log(trace)
+        message = message .. "\n" .. trace
+    end
     local storage_debug = Player.getStorageDebug()
-    storage_debug[Lua_player.index] = table.concat(error_message, "\n")
+    storage_debug[Lua_player.index] = message
 end
 
 -------------------------------------------------------------------------------
@@ -184,21 +185,23 @@ end
 
 -------------------------------------------------------------------------------
 ---Get smart tool
----@return LuaItemStack
+---@return boolean
 function Player.getSmartTool(entities)
-    if Lua_player == nil then
-        return nil
-    end
-    local script_inventory = game.create_inventory(1)
-    local tool_stack = script_inventory[1]
-    tool_stack.set_stack({ name = "blueprint" })
-    tool_stack.set_blueprint_entities(entities)
-    tool_stack.label = "Helmod Smart Tool"
-
-    Lua_player.add_to_clipboard(tool_stack)
-    Lua_player.activate_paste()
-    script_inventory.destroy()
-    return tool_stack
+    if not Lua_player or not entities or not next(entities) then return false end
+    local inventory = game.create_inventory(1)
+    local ok, err = pcall(function()
+        local stack = inventory[1]
+        stack.set_stack({ name = "blueprint" })
+        stack.set_blueprint_entities(entities)
+        stack.label = "Helmod Smart Tool"
+        Lua_player.add_to_clipboard(stack)
+        Lua_player.activate_paste()
+    end)
+    -- The clipboard owns its copy. Release the temporary inventory on error
+    -- as well, and do not return a stack whose inventory was just destroyed.
+    inventory.destroy()
+    if not ok then error(err, 0) end
+    return true
 end
 
 -------------------------------------------------------------------------------
@@ -220,11 +223,13 @@ function Player.setSmartTool(recipe, type, index)
     inventory_indexes["furnace"] = defines.inventory.crafter_modules
     local machine = nil
     if index ~= nil then
-        machine = recipe[type][index]
+        machine = recipe[type] and recipe[type][index]
     else
         machine = recipe[type]
     end
+    if not machine then return end
     local prototype = EntityPrototype(machine)
+    if not prototype:native() then return end
     local prototype_type = prototype:getType()
     local inventory_index = inventory_indexes[prototype_type] or 0
     local modules = {}
@@ -264,24 +269,26 @@ function Player.setSmartToolItemListConstantCombinator(products)
     if Lua_player == nil or products == nil then
         return nil
     end
-    local item_filters = {}
-    local fluid_filters = {}
-    for _, lua_product in pairs(products) do
-        local filter = {
-                type = lua_product.type,
-                name = lua_product.name,
-                quality = lua_product.quality or "normal",
-                comparator = "=",
-                count = math.ceil(lua_product.count)
-            }
-        if lua_product.type == "item" then
-            filter.index = #item_filters + 1
-            table.insert(item_filters, filter)
-        elseif lua_product.type == "fluid" then
-            filter.index = #fluid_filters + 1
-            table.insert(fluid_filters, filter)
+    local item_filters, fluid_filters, signals = {}, {}, {}
+    for _, product in pairs(products) do
+        local kind = product.type
+        local filters = kind == "item" and item_filters or (kind == "fluid" and fluid_filters)
+        if filters then
+            -- Fluid temperatures share a circuit signal, but qualities do not.
+            local quality = product.quality or "normal"
+            local key = kind .. "\0" .. product.name .. "\0" .. quality
+            local filter = signals[key]
+            if not filter then
+                filter = { type = kind, name = product.name, quality = quality,
+                    comparator = "=", count = 0, index = #filters + 1 }
+                signals[key] = filter
+                filters[#filters + 1] = filter
+            end
+            filter.count = filter.count + product.count
         end
     end
+    if not next(signals) then return false end
+    for _, filter in pairs(signals) do filter.count = math.ceil(filter.count) end
     local sections = {}
     if #item_filters > 0 then
         table.insert(sections, {index = #sections + 1, filters = item_filters})
@@ -321,37 +328,17 @@ function Player.setSmartToolRecipeConstantCombinator(recipe, type, index)
     if elements == nil then
         return nil
     end
-    local filters = {}
-    for id, lua_product in pairs(elements) do
+    local signals = {}
+    for id, element in pairs(elements) do
         if index == -1 or id == index then
-            local signal_index = 1
-            if index == -1 then
-                signal_index = id
-            end
-            local product_prototype = Product(lua_product)
-            local count = product_prototype:countProduct(recipe)
-            local filter = {
-                signal = {
-                    type = lua_product.type,
-                    name = lua_product.name,
-                    quality = lua_product.quality
-                },
-                count = math.ceil(count),
-                index = signal_index
+            local product = Product(element)
+            signals[#signals + 1] = {
+                type = element.type, name = element.name, quality = element.quality,
+                count = type == "product" and product:countProduct(recipe) or product:countIngredient(recipe)
             }
-            table.insert(filters, filter)
         end
     end
-    local entity = {
-        entity_number = 1,
-        name = "constant-combinator",
-        position = { 0, 0 },
-        control_behavior = {
-            filters = filters
-        }
-    }
-
-    Player.getSmartTool({ entity })
+    return Player.setSmartToolItemListConstantCombinator(signals)
 end
 
 -------------------------------------------------------------------------------
@@ -430,6 +417,7 @@ function Player.setSmartToolBuildingConstantCombinator(block)
         summary = block.summary
     end
 
+    if not summary then return end
     local by_limit = block.by_limit
 
     local sections = {}
@@ -440,22 +428,23 @@ function Player.setSmartToolBuildingConstantCombinator(block)
     table.insert(groups, {name="modules",type="item"})
     local index = 1
     for _, group in ipairs(groups) do
-        local elements = summary[group.name];
-        if table_size(elements) > 0 then
+        local elements = summary[group.name]
+        if next(elements) ~= nil then
             local section = {
                 index = index,
                 filters = {}
             }
             local signal_index = 1
             for _, element in pairs(elements) do
-                local item_name = element.name
+                local item_name, per_building = element.name, 1
                 if group.type == "entity" then
                     local entity = Player.getEntityPrototype(item_name)
-                    if entity ~= nil then
-                        local item_stacks = entity.items_to_place_this
-                        if item_stacks ~= nil then
-                            item_name = item_stacks[1].name
-                        end
+                    local placements = entity and entity.items_to_place_this
+                    local first = placements and placements[1]
+                    if type(first) == "string" then
+                        item_name = first
+                    elseif first then
+                        item_name, per_building = first.name, first.count or 1
                     end
                 end
                 if Player.getItemPrototype(item_name) ~= nil then
@@ -463,18 +452,21 @@ function Player.setSmartToolBuildingConstantCombinator(block)
                     if by_limit == true then
                         count = element.count_limit
                     end
-                    if items[item_name] ~= nil then
-                        items[item_name].count = items[item_name].count + math.ceil(count)
+                    count = math.ceil(count) * per_building
+                    local quality = element.quality or "normal"
+                    local key = item_name .. "\0" .. quality
+                    if items[key] ~= nil then
+                        items[key].count = items[key].count + math.ceil(count)
                     else
                         local filter = {
                             name = item_name,
                             count = math.ceil(count),
-                            quality = element.quality or "normal",
+                            quality = quality,
                             comparator = "=",
                             index = signal_index
                         }
                         table.insert(section.filters, filter)
-                        items[item_name] = filter
+                        items[key] = filter
                         signal_index = signal_index + 1
                     end
                 else
@@ -483,10 +475,11 @@ function Player.setSmartToolBuildingConstantCombinator(block)
             end
             if #section.filters > 0 then
                 table.insert(sections, section)
+                index = index + 1
             end
-            index = index + 1
         end
     end
+    if #sections == 0 then return end
     local entity = {
         entity_number = 1,
         name = "constant-combinator",
@@ -1897,8 +1890,6 @@ local function buildSpoilableRecipes()
         if spoil_result ~= nil then
             local product = { name = spoil_result.name, type = "item", amount = 1 }
             table.insert(products, product)
-        else
-            local i = 0
         end
         
         local recipe = {}
@@ -2058,53 +2049,56 @@ function Player.buildFluidRecipe(fluid, ingredients, temperature, product_amount
     return recipe
 end
 
-local rocket_part_recipe_cache = nil
-function Player.getRocketPartRecipe(factory)
-    -- the result without factory depends only on prototypes, memoized for the session (false = none)
-    local use_cache = not (factory and factory.name)
-    if use_cache and rocket_part_recipe_cache ~= nil then
-        return rocket_part_recipe_cache or nil
+-- MIRV2 uses the silo prototype to build a missile, with no payload inventory.
+local function payload_part(silo)
+    if silo and silo.type == "rocket-silo" and silo.name ~= "ballistic-missile-silo" then
+        return silo.fixed_recipe
     end
-    -- Get rocket silos
-    local silos = {}
-    if factory and factory.name then
-        silos = { prototypes.entity[factory.name] }
-    else
-        local entity_filters = {
-            { filter = "type",   invert = false, mode = "and", type = "rocket-silo" },
-            { filter = "hidden", invert = true,  mode = "and" },
-        }
-        silos = prototypes.get_entity_filtered(entity_filters)
-    end
-
-    -- Get rocket silo fixed recipes
-    local rocket_part_recipes = {}
-    for _, silo_prototype in pairs(silos) do
-        if silo_prototype.fixed_recipe then
-            table.insert(rocket_part_recipes, silo_prototype.fixed_recipe) -- Factorio 2.1: a LuaRecipePrototype
-        end
-    end
-
-    local result = rocket_part_recipes[1]
-    if use_cache then
-        rocket_part_recipe_cache = result or false
-    end
-    return result
 end
 
-function Player.buildRocketRecipe(prototype)
+local rocket_part_recipe_cache = nil
+function Player.getRocketPartRecipe(factory)
+    if factory and factory.name then
+        return payload_part(prototypes.entity[factory.name])
+    end
+    -- The selector has no factory yet. Cache only the prototype-based default.
+    if rocket_part_recipe_cache == nil then
+        local silos = prototypes.get_entity_filtered({
+            { filter = "type", type = "rocket-silo" },
+            { filter = "hidden", invert = true, mode = "and" },
+        })
+        rocket_part_recipe_cache = false
+        for _, silo in pairs(silos) do
+            local part = payload_part(silo)
+            if part then
+                rocket_part_recipe_cache = part
+                break
+            end
+        end
+    end
+    return rocket_part_recipe_cache or nil
+end
+
+function Player.buildRocketRecipe(prototype, factory)
     if prototype == nil then return nil end
     local products = prototype.rocket_launch_products
+    if not products or not next(products) then return nil end
+    local part = Player.getRocketPartRecipe(factory) or Player.getRocketPartRecipe()
+    if not part then return nil end
     local ingredients = {}
     table.insert(ingredients, { name = prototype.name, type = "item", amount = 1, constant = true })
     local recipe = {}
-    recipe.category = (Player.getRocketPartRecipe().categories or { "crafting" })[1] -- Factorio 2.1: categories
+    recipe.category = (part.categories or { "crafting" })[1] -- Factorio 2.1: categories
     recipe.enabled = true
     recipe.energy = 1
     recipe.force = {}
     recipe.group = { name = "helmod", order = "zzzz" }
     recipe.subgroup = { name = "helmod-rocket", order = "eeee" }
-    recipe.hidden = false
+    recipe.hidden = prototype.hidden
+    recipe.part_name = part.name
+    recipe.allowed_effects = part.allowed_effects
+    recipe.allowed_module_categories = part.allowed_module_categories
+    recipe.maximum_productivity = part.maximum_productivity
     recipe.ingredients = ingredients
     recipe.products = products
     recipe.localised_description = prototype.localised_description
@@ -2124,10 +2118,8 @@ function Player.getRocketRecipes()
 
     if Player.getRocketPartRecipe() ~= nil then
         for key, item_prototype in pairs(Player.getItemPrototypes()) do
-            if item_prototype.rocket_launch_products ~= nil and table.size(item_prototype.rocket_launch_products) > 0 then
-                local recipe = Player.buildRocketRecipe(item_prototype)
-                recipes[recipe.name] = recipe
-            end
+            local recipe = Player.buildRocketRecipe(item_prototype)
+            if recipe then recipes[recipe.name] = recipe end
         end
     end
     return recipes
@@ -2137,10 +2129,10 @@ end
 ---Return recipe
 ---@param name string
 ---@return table
-function Player.getRocketRecipe(name)
+function Player.getRocketRecipe(name, factory)
     local item_prototype = ItemPrototype(name)
     local prototype = item_prototype:native()
-    local recipe = Player.buildRocketRecipe(prototype)
+    local recipe = Player.buildRocketRecipe(prototype, factory)
 
     return recipe
 end
@@ -2151,6 +2143,7 @@ end
 ---@return table
 function Player.getBurntRecipe(name)
     local recipe_prototype = Player.getRecipe(name)
+    if not recipe_prototype then return nil end
     local recipe = {}
     recipe.category = (recipe_prototype.categories or { "crafting" })[1] -- Factorio 2.1: categories
     recipe.enabled = true

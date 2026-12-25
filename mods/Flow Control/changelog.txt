@@ -1,6 +1,15 @@
 ---------------------------------------------------------------------------------------------------
 Version: 3.2.3
 Date: 08. 02. 2025
+  Changes:
+    - Paranoidal: isolate public fitting prototypes from shared pipe data and avoid duplicate unlocks. Keep equivalent single-result mining definitions and guard against name collisions when generating private shapes.
+    - Check writable slots before switching shapes. A deferred refill is tied to the current item, quality and build tick. Close and transfer events handle refused slots without restoring an old count.
+    - Restore the Russian fitting names and setting descriptions in the Russian locale.
+  Optimizations:
+    - Reuse field and direction lists when generating cursor fittings and deep-copy only table-valued inherited fields.
+    - Skip cursor quality and state work when no fitting rotation is pending. Still restore pipes transferred into open inventories.
+  Locale:
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
   Features:
     - Paranoidal: rotate while holding an ordinary pipe cycles through four elbows, four T-junctions, two straight orientations and the original pipe. Reverse rotate cycles backwards.
     - Cursor fittings preserve the source pipe's material, stack count and quality. Supported ordinary pipes include Bob's and Bio Industries pipes; underground and special-connection pipes are excluded.
@@ -13,6 +22,7 @@ Date: 08. 02. 2025
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
     - Factorio 2.1: hide_connection_info moved from the fluid box to every pipe connection (FluidBox::hide_connection_info was removed, PipeConnectionDefinition::hide_connection_info added; without it 2.1 draws connection arrows and fluid icons on these entities).
   Bugfixes:
+    - Disabling fitting reversion no longer makes ordinary pipes drop elbows or prevents cycling their cursor fittings.
     - Paranoidal: the elbow, T-junction and straight pipes and the cursor fittings copied from them no longer show the storage tank icon. Flow Control now loads after reskins-bobs, so the copied storage tank brought its reskinned icons list, which overrides icon; the copy clears it.
 ---------------------------------------------------------------------------------------------------
 Version: 3.2.2

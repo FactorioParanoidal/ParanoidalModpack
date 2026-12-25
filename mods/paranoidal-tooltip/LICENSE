@@ -1,0 +1,40 @@
+MIT License
+
+Copyright (c) 2026 alstnrrj12
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+-------------------------------------------------------------------------------
+Exception: the building graphics and sounds listed in credits.txt are not
+covered by the MIT license above. They are used under their own licenses, as
+listed there: the building graphics by Hurricane046 under the CC BY license,
+and the Pixabay sounds under the Pixabay Content License.
+The L.U.M.E.N. observatory's graphics come from the Classic Beacon mod, Copyright (c)
+2020 Kirazy, used under the MIT license (the same permission notice as above
+applies to them, with that copyright notice).
+The achievement icons also use pictures from Factorio by Wube Software (gear
+frames, water, character corpse, quality icon, spidertron achievement, raw
+fish, planet starmap pictures, Vulcanus ground), the L.U.M.E.N. and prediction technology icons use Factorio's Nauvis
+surface, big biter icon and raw fish icon, the second sun and resource patch removal technology icons use
+Factorio's Nauvis starmap picture and iron ore sprites, the orbital photonic weapons and afraid of
+the dark technology icons use Factorio's Nauvis surface, character icon and Aquilo snow, the superfluid photons icon is Factorio's
+fusion plasma icon recoloured, the artificial leaf glow is made from Factorio's solar panel, the red sprite capture
+technology icon uses Factorio's lightning collector technology picture, the induced lightning icon and the red charge
+animations are Factorio's lightning icon and lightning rod and collector charge animations recoloured, and the L.U.M.E.N. scan sound is cut from
+Factorio's radar sound; these are not covered by the MIT license either.

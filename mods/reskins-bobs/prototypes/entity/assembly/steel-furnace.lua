@@ -76,7 +76,7 @@ local function get_steel_furnace_animation(image_name, tint)
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/assembly/steel-furnace/" .. image_name .. "-base.png",
+				filename = "__reskins-bobs__/graphics/entity/assembly/steel-furnace/" .. image_name .. "-base-baked.png",
 				priority = "high",
 				width = 172,
 				height = 174,
@@ -90,16 +90,7 @@ local function get_steel_furnace_animation(image_name, tint)
 				width = 172,
 				height = 174,
 				tint = tint,
-				shift = util.by_pixel(-1, 2),
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/assembly/steel-furnace/" .. image_name .. "-highlights.png",
-				priority = "high",
-				width = 172,
-				height = 174,
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 				shift = util.by_pixel(-1, 2),
 				scale = 0.5,
 			},
@@ -131,7 +122,7 @@ local function get_steel_furnace_remnant_animation(image_name, tint)
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/assembly/steel-furnace/remnants/" .. image_name .. "-remnants-base.png",
+				filename = "__reskins-bobs__/graphics/entity/assembly/steel-furnace/remnants/" .. image_name .. "-remnants-base-baked.png",
 				width = 268,
 				height = 238,
 				line_length = count,
@@ -142,22 +133,12 @@ local function get_steel_furnace_remnant_animation(image_name, tint)
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/assembly/steel-furnace/remnants/" .. image_name .. "-remnants-mask.png",
+				blend_mode = "additive",
 				width = 268,
 				height = 238,
 				line_length = count,
 				direction_count = count,
 				tint = tint,
-				shift = util.by_pixel(4, 0.5),
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/assembly/steel-furnace/remnants/" .. image_name .. "-remnants-highlights.png",
-				width = 268,
-				height = 238,
-				line_length = count,
-				direction_count = count,
-				blend_mode = reskins.lib.settings.blend_mode,
 				shift = util.by_pixel(4, 0.5),
 				scale = 0.5,
 			},

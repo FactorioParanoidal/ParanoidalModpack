@@ -509,7 +509,17 @@ local function build_shift_gui(player, prompt, open_dialog)
   if reopen then player.opened = frame end
 end
 
-select_shift_direction = function(player, prompt, key)
+local function shift_preview(player, prompt, saved, direction)
+  local surface = resolve_saved_surface(saved)
+  local nominal = shifted_position(saved, direction)
+  local position = surface and find_respawn_position(prompt.character_name, surface, nominal)
+  local enemy = position and surface.find_nearest_enemy{
+    position = position, max_distance = DANGER_RADIUS, force = player.force,
+  }
+  return {position = position, nominal = nominal, danger = not not enemy, choice = direction.key}
+end
+
+select_shift_direction = function(player, prompt, key, refreshed)
   local direction = DIRECTION_BY_KEY[key]
   local saved = storage.player_spawns[player.index]
   local frame = player.gui.screen[SHIFT_FRAME]
@@ -528,20 +538,18 @@ select_shift_direction = function(player, prompt, key)
     return
   end
   for _, button in pairs(grid.children) do
-    if button.tags[SHIFT_TAG] == "direction" then
-      button.toggled = button.tags.direction == key
+    local tags = button.tags
+    if tags[SHIFT_TAG] == "direction" then
+      button.toggled = tags.direction == key
     end
   end
-  local surface = resolve_saved_surface(saved)
-  local nominal = shifted_position(saved, direction)
-  local candidate = surface and find_respawn_position(prompt.character_name, surface, nominal)
-  minimap.position = candidate or nominal
-  local enemy = candidate and surface.find_nearest_enemy{
-    position = candidate, max_distance = DANGER_RADIUS, force = player.force,
-  }
-  content.status.caption = {candidate and (enemy and "timed-spawn-control.shift-enemies" or "timed-spawn-control.shift-ready")
-    or "timed-spawn-control.shift-no-position"}
-  frame.footer.confirm.enabled = candidate ~= nil
+  local preview = refreshed or shift_preview(player, prompt, saved, direction)
+  prompt.preview = preview
+  minimap.position = preview.position or preview.nominal
+  local status = {preview.position and (preview.danger and 'timed-spawn-control.shift-enemies'
+    or 'timed-spawn-control.shift-ready') or 'timed-spawn-control.shift-no-position'}
+  content.status.caption = refreshed and preview.position and {'timed-spawn-control.shift-changed', status} or status
+  frame.footer.confirm.enabled = preview.position ~= nil
   local overlay = minimap.overlay
   local marker = overlay and overlay.marker
   if marker then
@@ -552,26 +560,29 @@ end
 local function confirm_shift(player, prompt)
   local saved = storage.player_spawns[player.index]
   local direction = prompt.choice and DIRECTION_BY_KEY[prompt.choice]
-  local surface = saved and resolve_saved_surface(saved)
   if not direction or player.ticks_to_respawn == nil or not valid_shift_prompt(player, prompt) then
     print_message(player, {"timed-spawn-control.shift-failed"})
     close_shift_prompt(player.index)
     return
   end
-  -- Recheck on confirmation: the preview may already be occupied.
-  local position = find_respawn_position(prompt.character_name, surface, shifted_position(saved, direction))
-  if not position then
-    print_message(player, {"timed-spawn-control.shift-no-position"})
+  -- A warning is advisory, but consent applies to the actual position shown.
+  -- Old dialogs without a snapshot must present a destination before committing.
+  local old = prompt.preview
+  local current = shift_preview(player, prompt, saved, direction)
+  local point = current.position
+  if not (old and old.position and point and old.choice == current.choice
+      and old.position.x == point.x and old.position.y == point.y and old.danger == current.danger) then
+    select_shift_direction(player, prompt, direction.key, current)
     return
   end
-  saved.position = position
+  saved.position = point
   saved.last_shift_tick = game.tick
   player_actions(player.index).last_shift_tick = game.tick
   print_message(player, {"timed-spawn-control.shift-done", {"timed-spawn-control.direction-" .. direction.key}})
   close_shift_prompt(player.index)
 end
 
-local function handle_shift_click(player, element)
+local function handle_shift_click(player, tags)
   ensure_state()
   local prompt = storage.shift_prompts[player.index]
   if not prompt or player.ticks_to_respawn == nil or not valid_shift_prompt(player, prompt) then
@@ -579,7 +590,7 @@ local function handle_shift_click(player, element)
     return
   end
 
-  local action = element.tags[SHIFT_TAG]
+  local action = tags[SHIFT_TAG]
   if action == "keep" then
     close_shift_prompt(player.index)
   elseif action == "choose" then
@@ -589,7 +600,7 @@ local function handle_shift_click(player, element)
     prompt.step = 1
     build_shift_gui(player, prompt)
   elseif action == "direction" and prompt.step == 2 then
-    select_shift_direction(player, prompt, element.tags.direction)
+    select_shift_direction(player, prompt, tags.direction)
   elseif action == "confirm" and prompt.step == 2 then
     confirm_shift(player, prompt)
   end
@@ -601,10 +612,9 @@ local function check_overrun_on_death(event)
   close_shift_prompt(event.player_index)
 
   local player = game.get_player(event.player_index)
+  if not player then return end
   close_dialog(player, MANAGE_FRAME)
-  if not player or not player.connected then
-    return
-  end
+  if not player.connected then return end
   local saved = storage.player_spawns[event.player_index]
   local character = get_character(player)
   if not saved or not character then
@@ -712,10 +722,9 @@ local function build_manage_gui(player, confirm_reset, open_dialog)
   if reopen then player.opened = frame end
 end
 
-local function handle_manage_click(player, element)
+local function handle_manage_click(player, action)
   local frame = player.gui.screen[MANAGE_FRAME]
   if not frame then return end
-  local action = element.tags[MANAGE_TAG]
   if action == "close" then
     close_dialog(player, MANAGE_FRAME)
   elseif action == "set" then
@@ -862,16 +871,16 @@ script.on_event(defines.events.on_gui_click, function(event)
     return
   end
 
+  if element.get_mod() ~= script.mod_name then return end
+  local tags = element.tags
+  if not (tags[SHIFT_TAG] or tags[MANAGE_TAG] or tags[BUTTON_TAG]) then return end
   local player = game.get_player(event.player_index)
-  if not player or not player.valid or element.get_mod() ~= script.mod_name then return end
-  if element.tags[SHIFT_TAG] then
-    handle_shift_click(player, element)
+  if not player or not player.valid then return end
+  if tags[SHIFT_TAG] then
+    handle_shift_click(player, tags)
     return
-  elseif element.tags[MANAGE_TAG] then
-    handle_manage_click(player, element)
-    return
-  end
-  if not element.tags[BUTTON_TAG] then
+  elseif tags[MANAGE_TAG] then
+    handle_manage_click(player, tags[MANAGE_TAG])
     return
   end
 

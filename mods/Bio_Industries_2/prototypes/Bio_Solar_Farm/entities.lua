@@ -2,7 +2,6 @@ local tile_graphics = require("__base__/prototypes/tile/tile-graphics")
 local BioInd = require('common')('Bio_Industries_2')
 require("util")
 
-local ICONPATH = BioInd.modRoot .. "/graphics/icons/"
 local ICONPATH_E = BioInd.modRoot .. "/graphics/icons/entity/"
 local ENTITYPATH_BIO = BioInd.modRoot .. "/graphics/entities/"
 local REMNANTSPATH = BioInd.modRoot .. "/graphics/entities/remnants/"
@@ -10,10 +9,10 @@ local REMNANTSPATH = BioInd.modRoot .. "/graphics/entities/remnants/"
 
 
 if BI.Settings.BI_Solar_Additions then
-    local sounds = {}
-    sounds.walking_sound = {}
+    local sounds = require("__base__.prototypes.entity.sounds")
+    local walking_sound = {}
     for i = 1, 11 do
-        sounds.walking_sound[i] = {
+        walking_sound[i] = {
             filename = "__base__/sound/walking/concrete-" .. i .. ".ogg",
             volume = 1.2
         }
@@ -525,9 +524,9 @@ if BI.Settings.BI_Solar_Additions then
 				},
 				
             },
-            walking_sound = sounds.walking_sound,
+            walking_sound = walking_sound,
             map_color = { r = 93, g = 138, b = 168 },
-            vehicle_friction_modifier = dirt_vehicle_speed_modifer
+            vehicle_friction_modifier = 1.4 -- base dirt friction
         },
     })
 
@@ -546,7 +545,6 @@ if BI.Settings.BI_Solar_Additions then
 		minable = { hardness = 0.2, mining_time = 1, result = "bi-solar-boiler" },
 		max_health = 400,
 		corpse = "bi-solar-boiler-remnant",
-		vehicle_impact_sound = sounds.generic_impact,
 		mode = "output-to-separate-pipe",
 		resistances = {
 			{ type = "fire", percent = 100 },

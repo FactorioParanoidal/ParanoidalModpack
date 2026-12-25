@@ -238,12 +238,10 @@ local definitions = {
 		["prerequisites"] = { "angels-steel-smelting-1", "angels-ironworks-1" },
 	},
 }
+local research = require("tweaks.technology.finite-research")
+local installed = {}
 for name, fields in pairs(definitions) do
-	local technology = data.raw.technology[name]
-	if technology and technology.max_level ~= "infinite" then
-		for field, value in pairs(fields) do technology[field] = value end
-		technology.research_trigger = nil
-	end
+	installed[name] = research.apply(name, fields.prerequisites, fields.unit)
 end
 
 -- Перемещаем только перечисленные старые рецепты, не подменяем весь effects.
@@ -370,18 +368,31 @@ local moves = {
 		["technologies"] = { "angels-bio-farm-1" },
 	},
 }
+-- Не забираем открытие у исходной технологии, если полная замена цены
+-- и предков получателя не состоялась. В отключённой бумажной ветке OV
+-- помечает альгиновую кислоту как скрытую: повторно не выдаём её.
 local transfers = {}
-for _, move in ipairs(moves) do transfers[#transfers + 1] = { move.recipe, move.technologies } end
+local function ready(move)
+	local recipe = data.raw.recipe[move.recipe]
+	if not recipe or recipe.hidden then return false end
+	for _, name in ipairs(move.technologies) do
+		local owner = data.raw.technology[name]
+		if not owner or owner.hidden or owner.enabled == false then return false end
+		if definitions[name] and not installed[name] then return false end
+	end
+	return true
+end
+for _, move in ipairs(moves) do
+	if ready(move) then transfers[#transfers + 1] = {move.recipe, move.technologies} end
+end
 require("tweaks.technology.unlock-batch").apply(transfers, true)
 
--- Компостер и почва перенесены в bio-farm, песок — в water-washing-1 (Clowns): angels-composting
--- осталась пустым тупиком без потомков, которого в Beta 8 не было.
+-- Clowns переносит песок на water-washing-1 только при наличии sand-sluicing.
+-- Без этой ветки или при стороннем открытии компостирование всё ещё нужно.
 local composting = data.raw.technology["angels-composting"]
-if composting then
-	for _, technology in pairs(data.raw.technology) do
-		for index = #(technology.prerequisites or {}), 1, -1 do
-			if technology.prerequisites[index] == "angels-composting" then table.remove(technology.prerequisites, index) end
-		end
+if research.vacant(composting) then
+	for name, technology in pairs(data.raw.technology) do
+		if technology.prerequisites then bobmods.lib.tech.remove_prerequisite(name, "angels-composting") end
 	end
 	composting.hidden = true
 	composting.enabled = false

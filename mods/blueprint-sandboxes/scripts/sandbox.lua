@@ -1,5 +1,10 @@
 -- Managing multiple Sandboxes for each Player/Force
 local Sandbox = {}
+local restoringInventory = {} -- Controller and inventory events can arrive during a handoff.
+
+function Sandbox.IsRestoringInventory(playerIndex)
+    return restoringInventory[playerIndex] == true
+end
 
 Sandbox.pfx = BPSB.pfx .. "sb-"
 local pfxLength = string.len(Sandbox.pfx)
@@ -54,13 +59,27 @@ end
 ---@return LuaSurface | nil
 function Sandbox.GetOrCreateSandboxSurface(player)
     local playerData = storage.players[player.index]
+    if playerData.pendingControllerReturn or playerData.entryPending or restoringInventory[player.index] then return end
+    local pending = storage.pendingLabMerges
+    if pending and (pending[playerData.forceName] or storage.effectiveIsolation) then
+        Force.RetryLabMerges()
+        if pending[playerData.forceName] then return end
+    end
+    if storage.effectiveIsolation and not Isolation.OnLevelChanged() then return end
+    if playerData.pendingMainForce then
+        local main = player.force
+        if Sandbox.IsSandboxForce(main) or not Sandbox.RecordMainForce(player, main) then return end
+    end
 
     if playerData.selectedSandbox == Sandbox.player
     then
+        local main = game.forces[playerData.forceName]
+        if not main or not Lab.RebindPrivate(playerData.labName, main, playerData.sandboxForceName) then return end
         return Lab.GetOrCreateSurface(playerData.labName, playerData.forceName, playerData.sandboxForceName)
     elseif playerData.selectedSandbox == Sandbox.force
     then
         local sandboxForceData = storage.sandboxForces[playerData.sandboxForceName]
+        if not sandboxForceData or sandboxForceData.forceName ~= playerData.forceName then return end
         return Lab.GetOrCreateSurface(sandboxForceData.labName, playerData.forceName, playerData.sandboxForceName)
     else
         log("Impossible Choice for Sandbox: " .. playerData.selectedSandbox)
@@ -77,51 +96,99 @@ end
 
 ---@param player LuaPlayer
 local function RestoreCursorBlueprint(player, playerData)
-    if playerData.transitionaryBlueprintString ~= nil then
-        if Inventory.WasCursorSafelyCleared(player) then
-            player.cursor_stack.import_stack(playerData.transitionaryBlueprintString)
-            player.cursor_stack_temporary = true
-            playerData.transitionaryBlueprintString = nil
-        end
+    local blueprint = playerData.transitionaryBlueprintString
+    if not blueprint then return end
+
+    if player.is_cursor_blueprint() and Inventory.GetCursorBlueprintString(player) == blueprint then
+        -- The controller handoff already kept the original blueprint.
+        playerData.transitionaryBlueprintString = nil
+    elseif Inventory.WasCursorSafelyCleared(player) then
+        local status = player.cursor_stack.import_stack(blueprint)
+        if status == 0 or status == -1 then player.cursor_stack_temporary = true end
+        -- -1 is a partial import: do not discard the original in that case.
+        if status == 0 then playerData.transitionaryBlueprintString = nil end
     end
 end
 
+local FinishReturn
+
 ---@param player LuaPlayer
 local function StorePreSandboxStateBeforeEntrance(player, playerData)
-    playerData.preSandboxSurfaceName = player.surface.name
-    playerData.preSandboxPosition = player.position
-    playerData.preSandboxController = player.controller_type
-
-    if playerData.preSandboxCharacter == nil or player.character ~= nil then
-        playerData.preSandboxCharacter = player.character
+    local index = player.index
+    if playerData.entryPending or playerData.pendingControllerReturn or playerData.preSandboxInventory
+        or restoringInventory[index] then return false end
+    -- Put away the physical cursor before taking the inventory. This applies
+    -- to an existing God controller too, not just a character about to detach.
+    local saved = playerData.transitionaryBlueprintString
+    local controller, surface = player.controller_type, player.surface
+    restoringInventory[index] = true
+    StoreCursorBlueprint(player, playerData)
+    if (player.is_cursor_blueprint() and not playerData.transitionaryBlueprintString)
+        or (not player.is_cursor_empty() and not player.clear_cursor()) or not player.valid or not player.is_cursor_empty()
+        or player.controller_type ~= controller or player.surface ~= surface or not surface.valid then
+        restoringInventory[index] = nil
+        playerData.transitionaryBlueprintString = saved
+        if player.valid then player.print{"messages.sandbox-transition-refused"} end
+        return false
     end
-
-    -- Sometimes a Player has a volatile Inventory that needs restoring later
-    if Inventory.ShouldPersist(player.controller_type) then
-        log(player.name .. " has a volatile inventory; must persist it before entrance")
-        playerData.preSandboxInventory = Inventory.Persist(
-                player.get_main_inventory(),
-                playerData.preSandboxInventory
-        )
-    else
-        if playerData.preSandboxInventory then
-            playerData.preSandboxInventory.destroy()
-            playerData.preSandboxInventory = nil
+    if Inventory.ShouldPersist(controller) then
+        local inventory = player.get_main_inventory()
+        local held, complete = Inventory.Hold(inventory)
+        if not complete then
+            Inventory.MoveSnapshot(held, inventory)
+            local deferred = Inventory.KeepRemainder(playerData, held)
+            restoringInventory[index] = nil
+            RestoreCursorBlueprint(player, playerData)
+            if deferred then player.print{"messages.sandbox-inventory-overflow"} end
+            player.print{"messages.sandbox-transition-refused"}
+            return false
         end
+        playerData.preSandboxInventory = held
     end
+    playerData.preSandboxSurfaceName = surface.name
+    playerData.preSandboxPosition = player.position
+    playerData.preSandboxController = controller
+    playerData.preSandboxCharacter = player.character
+    playerData.entryPending = true
+    restoringInventory[index] = nil
+    return true
+end
 
-    if not Controllers.IsSandboxCompatible(player) then
-        StoreCursorBlueprint(player, playerData)
-
-        --[[
-        Otherwise, there is a Factorio "bug" that can destroy what was in the Cursor.
-        It seems to happen with something from the Inventory being in the Stack, then
-        entering the Sandbox, then copying something from the Sandbox, then exiting the
-        Sandbox. At this point, the Cursor Stack is still fine and valid, but it seems
-        to have lost its original location, so "clearing" it out will destroy it.
-        ]]
-        player.clear_cursor()
+local function finishEntrance(player, data, surface)
+    if not player.valid then return false end
+    if data.entryPending and surface.valid and player.surface == surface then
+        Sandbox.OnPlayerSurfaceChanged(player)
     end
+    if not data.entryPending then return data.insideSandbox ~= nil end
+    -- A refused entry never acquired lab permissions. A failed rollback
+    -- keeps precisely that distinction when retried with the shortcut.
+    if Sandbox.IsPlayerInsideSandbox(player) then
+        data.pendingControllerReturn = true
+        player.print{"messages.sandbox-return-pending"}
+    elseif FinishReturn(player, data) then
+        player.print{"messages.sandbox-transition-refused"}
+    end
+    return false
+end
+
+local function enterGod(player, data, surface)
+    if not StorePreSandboxStateBeforeEntrance(player, data) then
+        Controllers.RestoreRemoteView(player, data)
+        return false
+    end
+    local character = player.character
+    if character and character.walking_state.walking then
+        character.walking_state = {walking = false, direction = character.walking_state.direction}
+    end
+    if not Controllers.IsGod(player) then player.set_controller({type = defines.controllers.god}) end
+    if not player.valid then return false end
+    if character and character.valid and not character.player and not character.associated_player then
+        player.associate_character(character)
+    end
+    if data.entryPending and Controllers.IsGod(player) and surface.valid then
+        Teleport.ToPositionOnSurface(player, surface, data.lastSandboxPositions[surface.name] or {0, 0})
+    end
+    return finishEntrance(player, data, surface)
 end
 
 -- Convert the Player to Remote-view, save their previous State, and view Selected Sandbox
@@ -137,7 +204,7 @@ function Sandbox.View(player)
     end
 
     -- Store the Player's previous State (that must be referenced to Exit)
-    StorePreSandboxStateBeforeEntrance(player, playerData)
+    if not StorePreSandboxStateBeforeEntrance(player, playerData) then return end
     Controllers.StoreRemoteView(player, playerData)
 
     -- Harmlessly begin by Remotely Viewing the Sandbox
@@ -146,6 +213,7 @@ function Sandbox.View(player)
         surface = surface,
         position = playerData.lastSandboxPositions[surface.name],
     })
+    return finishEntrance(player, playerData, surface)
 end
 
 -- Convert the Player to God-mode, save their previous State, and enter Selected Sandbox
@@ -163,8 +231,9 @@ function Sandbox.Enter(player)
         return
     end
 
-    Controllers.StoreRemoteView(player, playerData)
+    local capturedView = Controllers.StoreRemoteView(player, playerData)
     if not Controllers.SafelyCloseRemoteView(player) then
+        if capturedView then Controllers.ClearRemoteView(playerData) end
         player.create_local_flying_text({
             text = {"messages.sandbox-unsafe-to-close-remote-view"},
             position = player.position,
@@ -173,31 +242,12 @@ function Sandbox.Enter(player)
     end
 
     local surface = Sandbox.GetOrCreateSandboxSurface(player)
-    if surface == nil then
+    if not surface then
+        Controllers.RestoreRemoteView(player, playerData)
         log("Completely Unknown Sandbox Surface, cannot use")
         return
     end
-
-    -- Store the Player's previous State (that must be referenced to Exit)
-    StorePreSandboxStateBeforeEntrance(player, playerData)
-
-    local character = player.character
-    -- Stop walking to prevent character from moving while in Sandbox
-    if character and character.walking_state.walking then
-        character.walking_state = {
-            walking = false,
-            direction = character.walking_state.direction,
-        }
-    end
-
-    -- Harmlessly detach the Player from their Character
-    player.set_controller({ type = defines.controllers.god })
-    if character and not character.associated_player then
-        player.associate_character(character)
-    end
-
-    -- Harmlessly teleport their God-body to the Sandbox
-    Teleport.ToPositionOnSurface(player, surface, playerData.lastSandboxPositions[surface.name] or { 0, 0 })
+    return enterGod(player, playerData, surface)
 end
 
 -- Convert the Player to their previous State, and leave Selected Sandbox
@@ -214,21 +264,44 @@ function Sandbox.Exit(player)
     playerData.lastSandboxPositions[player.surface.name] = player.position
 
     local preSandboxSurface = playerData.preSandboxSurfaceName and game.surfaces[playerData.preSandboxSurfaceName]
-    if not Controllers.IsUsingRemoteView(player) and not preSandboxSurface then
-        playerData.preSandboxSurfaceName = nil
-        log(player.name .. " has no last known Surface, so they cannot exit the Sandbox normally")
-        player.print{"messages.sandbox-exiting-without-known-entrace"}
-        Controllers.RestoreLastController(player, playerData)
-        return
+    if not preSandboxSurface or Sandbox.IsSandbox(preSandboxSurface) then
+        local character = playerData.preSandboxCharacter
+        if character and character.valid and not Sandbox.IsSandbox(character.surface) then
+            preSandboxSurface = character.surface
+            playerData.preSandboxPosition = character.position
+        else
+            preSandboxSurface = game.surfaces["nauvis"]
+            if preSandboxSurface and Sandbox.IsSandbox(preSandboxSurface) then preSandboxSurface = nil end
+            if not preSandboxSurface then
+                for _, surface in pairs(game.surfaces) do
+                    if not Sandbox.IsSandbox(surface) then
+                        preSandboxSurface = surface
+                        break
+                    end
+                end
+            end
+            playerData.preSandboxPosition = { 0, 0 }
+        end
+        if not preSandboxSurface then
+            log(player.name .. " has no available Surface to exit the Sandbox")
+            player.print{"messages.sandbox-exiting-without-known-entrace"}
+            return
+        end
+        playerData.preSandboxSurfaceName = preSandboxSurface.name
     end
 
-    -- Harmlessly teleport them out of the Sandbox
-    Teleport.ToPositionOnSurface(
-        player,
-        playerData.preSandboxSurfaceName,
-        playerData.preSandboxPosition or { 0, 0 }
-    )
-    Controllers.SafelyCloseRemoteView(player)
+    -- Harmlessly teleport them out of the Sandbox, including a remote-view return.
+    local resumeRemote = playerData.preSandboxRemotePosition and playerData.preSandboxRemoteSurfaceName
+        and game.surfaces[playerData.preSandboxRemoteSurfaceName]
+    local reached = Teleport.ToPositionOnSurface(player, preSandboxSurface, playerData.preSandboxPosition or { 0, 0 })
+    if not player.valid or playerData.pendingControllerReturn then return false end
+    -- The surface event may already have moved the camera to the saved remote view.
+    if not reached and not (resumeRemote and resumeRemote.valid and player.surface == resumeRemote and not playerData.insideSandbox) then
+        player.print{"messages.sandbox-transition-refused"}
+        return false
+    end
+    if not resumeRemote then Controllers.SafelyCloseRemoteView(player) end
+    return not playerData.insideSandbox and not Sandbox.IsPlayerInsideSandbox(player)
 end
 
 -- Keep a Player's God-state, but change between Selected Sandboxes
@@ -247,41 +320,46 @@ function Sandbox.Transfer(player)
         return
     end
 
+    if not player.valid or not Sandbox.IsPlayerInsideSandbox(player) or playerData.pendingControllerReturn then return false end
     log(player.name .. " transferring Sandboxes: " .. player.surface.name .. " -> " .. surface.name)
     playerData.lastSandboxPositions[player.surface.name] = player.position
-    Teleport.ToPositionOnSurface(player, surface, playerData.lastSandboxPositions[surface.name] or { 0, 0 })
+    if not Teleport.ToPositionOnSurface(player, surface, playerData.lastSandboxPositions[surface.name] or { 0, 0 }) then
+        playerData.selectedSandbox = playerData.insideSandbox or playerData.selectedSandbox
+        ToggleGUI.Update(player)
+        player.print{"messages.sandbox-transition-refused"}
+        return false
+    end
+    return true
 end
 
--- Update Sandboxes Player if a Player actually changes Forces (outside of this mod)
----@param player LuaPlayer
+-- Change only the player's registered private lab. A shared lab belongs to its force.
+function Sandbox.RecordMainForce(player, force, committed)
+    local data = storage.players[player.index]
+    local sandboxName = Sandbox.NameFromForce(force)
+    if not committed and not Lab.RebindPrivate(data.labName, force, sandboxName) then
+        data.pendingMainForce = true
+        return false
+    end
+    data.pendingMainForce = nil
+    if data.preSandboxForceName or data.insideSandbox then data.preSandboxForceName = force.name end
+    data.forceName, data.sandboxForceName = force.name, sandboxName
+    return true
+end
+
 function Sandbox.OnPlayerForceChanged(player)
-    local playerData = storage.players[player.index]
-    if not playerData then return end
-    local force = player.force --[[@as LuaForce]]
-    if not Sandbox.IsSandboxForce(force)
-            and playerData.forceName ~= force.name
-    then
-        log("Storing changed Player's Force: " .. player.name .. " -> " .. force.name)
-        playerData.forceName = force.name
-
-        local sandboxForceName = Sandbox.NameFromForce(force)
-        playerData.sandboxForceName = sandboxForceName
-        local labData = storage.labSurfaces[playerData.labName]
-        if labData then
-            labData.sandboxForceName = sandboxForceName
-        end
-
-        local labSurface = game.surfaces[playerData.labName]
-        if labSurface then
-            local labForce = Force.GetOrCreateSandboxForce(force)
-            Lab.AssignEntitiesToForce(labSurface, labForce)
-        end
-
-        if Isolation.IsFull() and Sandbox.IsPlayerInsideSandbox(player) then
-            player.print{"messages.sandbox-force-changed-while-in-sandbox"}
-            playerData.preSandboxForceName = force.name
-            Sandbox.Exit(player)
-        end
+    local data = storage.players[player.index]
+    local force = player.force
+    -- An entry to the sandbox force is not a new owner. Reattaching the old body on
+    -- exit may momentarily report its force; the saved return target wins that handoff.
+    if not data or restoringInventory[player.index] or Sandbox.IsSandboxForce(force) then return end
+    if storage.pendingLabMerges and storage.pendingLabMerges[data.forceName] then return end
+    if data.forceName == force.name then data.pendingMainForce = nil; return end
+    local moved = Sandbox.RecordMainForce(player, force)
+    -- The physical return target follows the actual player, even if the private lab is blocked.
+    if not moved and data.insideSandbox then data.preSandboxForceName = force.name end
+    if data.insideSandbox and (not moved or Isolation.IsFull() or not Sandbox.GetSandboxChoiceFor(player, player.surface)) then
+        player.print{"messages.sandbox-force-changed-while-in-sandbox"}
+        Sandbox.Exit(player)
     end
 end
 
@@ -290,13 +368,14 @@ end
 ---@param surface LuaSurface
 function Sandbox.GetSandboxChoiceFor(player, surface)
     local playerData = storage.players[player.index]
-    if playerData.labName and surface.name == playerData.labName then
-        return Sandbox.player
-    end
-
-    local sandboxForce = storage.sandboxForces[playerData.sandboxForceName]
-    if sandboxForce and surface.name == sandboxForce.labName then
-        return Sandbox.force
+    if playerData.pendingMainForce or (storage.pendingLabMerges and storage.pendingLabMerges[playerData.forceName]) then return end
+    local lab = storage.labSurfaces[surface.name]
+    if lab then
+        if lab.retired or lab.forceName ~= playerData.forceName or lab.sandboxForceName ~= playerData.sandboxForceName then return end
+        if surface.name == playerData.labName then return Sandbox.player end
+        local sandboxForce = storage.sandboxForces[playerData.sandboxForceName]
+        if sandboxForce and surface.name == sandboxForce.labName then return Sandbox.force end
+        return
     end
 
     if Factorissimo.IsFactory(surface) then
@@ -328,7 +407,7 @@ local function StorePreSandboxStateOnArrival(player, playerData)
             log(player.name .. " entered a Sandbox with the Sandbox Permissions; assuming none")
             playerData.preSandboxPermissionGroupId = nil
         else
-            playerData.preSandboxPermissionGroupId = player.permission_group.name
+            playerData.preSandboxPermissionGroupId = player.permission_group.group_id
         end
     else
         playerData.preSandboxPermissionGroupId = nil
@@ -392,10 +471,12 @@ local function RestoreSandboxState(player, playerData)
         if not playerData.sandboxInventory then
             playerData.sandboxInventory = Inventory.Initialize(player.get_main_inventory())
         end
-        Inventory.Restore(
-                playerData.sandboxInventory,
-                player.get_main_inventory()
-        )
+        local index = player.index
+        local previous = restoringInventory[index]
+        restoringInventory[index] = true
+        playerData.labInventoryInstalled = true
+        Inventory.Restore(playerData.sandboxInventory, player.get_main_inventory())
+        restoringInventory[index] = previous
     end
 
     RestoreCursorBlueprint(player, playerData)
@@ -403,24 +484,59 @@ end
 
 ---@param player LuaPlayer
 local function RestorePreSandboxController(player, playerData)
-    -- When exiting directly to a Remote View, we first need to restore the physical settings (if they exist)
-    if Controllers.IsUsingRemoteView(player) and player.physical_controller_type ~= playerData.preSandboxController then
-        Controllers.StoreRemoteView(player, playerData)
-        Controllers.SafelyCloseRemoteView(player)
+    -- The destination of an exit is not the camera we saved on entry. Only
+    -- a physical character can be resumed via SafelyCloseRemoteView.
+    local original = playerData.preSandboxController
+    if Controllers.IsUsingRemoteView(player) and player.physical_controller_type == defines.controllers.character
+        and original and original ~= defines.controllers.character and original ~= defines.controllers.remote then
+        if not Controllers.SafelyCloseRemoteView(player) then return false end
     end
-    Controllers.RestoreLastController(player, playerData)
+    return Controllers.RestoreLastController(player, playerData)
+end
 
-    -- Sometimes a Player is already a God (like in Sandbox), and their Inventory wasn't on a body
-    if Inventory.ShouldPersist(player.controller_type) and playerData.preSandboxInventory then
-        Inventory.Restore(
-                playerData.preSandboxInventory,
-                player.get_main_inventory()
-        )
-    end
-    if playerData.preSandboxInventory then
-        playerData.preSandboxInventory.destroy()
+local function RestorePreSandboxInventory(player, playerData)
+    local backup = playerData.preSandboxInventory
+    if not (backup and backup.valid) then
         playerData.preSandboxInventory = nil
+        return false
     end
+
+    if player.controller_type == playerData.preSandboxController and Inventory.ShouldPersist(player.controller_type) then
+        Inventory.MoveSnapshot(backup, player.get_main_inventory())
+    end
+    playerData.preSandboxInventory = nil
+    return Inventory.KeepRemainder(playerData, backup)
+end
+
+function Sandbox.ReturnPendingInventory(player)
+    if not (player and player.valid) then return end
+    local index = player.index
+    local playerData = storage.players[index]
+    local pending = playerData and playerData.inventoryReturn
+    if not pending or restoringInventory[index] or playerData.insideSandbox or playerData.preSandboxController
+            or playerData.pendingControllerReturn or Sandbox.IsSandboxForce(player.force)
+            or Sandbox.IsPlayerInsideSandbox(player) or Controllers.IsUsingRemoteView(player)
+            or Factorissimo.IsFactoryInsideSandbox(player.surface, player.position) then return end
+    local inventory = player.get_main_inventory()
+    if not (inventory and inventory.valid) then return end
+
+    restoringInventory[index] = true
+    local kept = 0
+    for i = 1, #pending do
+        local backup = pending[i]
+        if backup.valid then
+            Inventory.ReturnRemaining(backup, inventory)
+            if backup.is_empty() then
+                backup.destroy()
+            else
+                kept = kept + 1
+                pending[kept] = backup
+            end
+        end
+    end
+    for i = #pending, kept + 1, -1 do pending[i] = nil end
+    if kept == 0 then playerData.inventoryReturn = nil end
+    restoringInventory[index] = nil
 end
 
 ---@param player LuaPlayer
@@ -429,9 +545,9 @@ local function RestorePreSandboxPermissions(player, playerData)
     SurfacePropsGUI.Destroy(player)
 
     -- Swap to their original Force (in case they're not sent back to a Character)
-    if playerData.preSandboxForceName and player.force.name ~= playerData.preSandboxForceName then
-        player.force = playerData.preSandboxForceName
-    end
+    local name = playerData.preSandboxForceName or playerData.forceName
+    local home = (storage.pendingLabMerges and storage.pendingLabMerges[name]) or game.forces[name]
+    if home and home.valid and not Sandbox.IsSandboxForce(home) and player.force ~= home then player.force = home end
 
     -- Toggle Cheat mode _afterwards_, just in case EditorExtensions ever listens to this Event
     local desiredCheatMode = playerData.preSandboxCheatMode or false
@@ -455,16 +571,22 @@ local function RestorePreSandboxPermissions(player, playerData)
     end
 
     -- Swap to their original surface-list setting
-    local desiredSurfaceList = playerData.preSandboxSurfaceList or true
+    local desiredSurfaceList = playerData.preSandboxSurfaceList
+    if desiredSurfaceList == nil then desiredSurfaceList = true end
     if player.game_view_settings.show_surface_list ~= desiredSurfaceList then
         player.game_view_settings.show_surface_list = desiredSurfaceList
     end
 
-    -- Potentially lock the Research again
-    Research.DisableSandboxSpecificResearchIfNecessary(player.force --[[@as LuaForce]])
+    if not (home and home.valid and player.force == home) or Sandbox.IsSandboxForce(home) then return false end
+    Research.DisableSandboxSpecificResearchIfNecessary(home)
+    return true
 end
 
 local function CleanStates(playerData)
+    playerData.pendingControllerReturn = nil
+    playerData.entryPending = nil
+    playerData.labInventoryInstalled = nil
+    Controllers.ClearRemoteView(playerData)
     -- Cleanup some restored states that may go stale and cannot be relied on later
     playerData.preSandboxForceName = nil
     playerData.preSandboxCheatMode = nil
@@ -478,11 +600,48 @@ local function CleanStates(playerData)
     playerData.preSandboxSurfaceName = nil
 end
 
+-- Do not acquire another session over an incomplete return. The player can
+-- retry with the ordinary shortcut; no automatic controller switches on tick.
+FinishReturn = function(player, data)
+    local index = player.index
+    if restoringInventory[index] or Sandbox.IsPlayerInsideSandbox(player) then return false end
+    restoringInventory[index] = true
+    -- Remove the lab contents once, before a controller or permission failure
+    -- can let the player collect real items on the destination surface.
+    if not data.entryPending and not data.pendingControllerReturn and Controllers.IsGod(player)
+        and (data.labInventoryInstalled or (data.labInventoryInstalled == nil and Isolation.IsFull() and data.preSandboxController)) then
+        local lab = player.get_main_inventory()
+        if lab and lab.valid then
+            data.sandboxInventory = Inventory.Persist(lab, data.sandboxInventory)
+            lab.clear()
+        end
+        data.labInventoryInstalled = nil
+    end
+    local restored = RestorePreSandboxController(player, data)
+    if not player.valid then restoringInventory[index] = nil; return false end
+    -- Never reset permissions or cheat mode for an entry that did not arrive.
+    local home = data.entryPending or RestorePreSandboxPermissions(player, data)
+    if not restored or not home or Sandbox.IsPlayerInsideSandbox(player) then
+        data.pendingControllerReturn = true
+        restoringInventory[index] = nil
+        player.print{"messages.sandbox-return-pending"}
+        return false
+    end
+    local deferred = RestorePreSandboxInventory(player, data)
+    RestoreCursorBlueprint(player, data)
+    Controllers.RestoreRemoteView(player, data)
+    CleanStates(data)
+    restoringInventory[index] = nil
+    Sandbox.ReturnPendingInventory(player)
+    if deferred and data.inventoryReturn then player.print{"messages.sandbox-inventory-overflow"} end
+    return true
+end
+
 -- Is it likely that Swap to God can work?
 ---@param player LuaPlayer
 ---@return boolean
 function Sandbox.CanEnter(player)
-    if Isolation.IsNone() then return false end
+    if Isolation.IsNone() or storage.players[player.index].pendingControllerReturn then return false end
     if player.physical_controller_type ~= defines.controllers.character then return false end
     return Controllers.IsUsingRemoteView(player)
 end
@@ -496,7 +655,6 @@ function Sandbox.SwapToGod(player)
     -- Remember where they left off
     local surface = player.surface
     playerData.lastSandboxPositions[surface.name] = player.position
-    StoreCursorBlueprint(player, playerData)
 
     -- Get back to their real/physical controllers so we can save them
     local canBeSafelyReplaced = Controllers.CanBeSafelyReplaced(player)
@@ -507,7 +665,10 @@ function Sandbox.SwapToGod(player)
         })
         return
     end
+    local previousBlueprint = playerData.transitionaryBlueprintString
+    StoreCursorBlueprint(player, playerData)
     if not Controllers.SafelyCloseRemoteView(player) then
+        playerData.transitionaryBlueprintString = previousBlueprint
         player.create_local_flying_text({
             text = {"messages.sandbox-unsafe-to-close-remote-view"},
             position = player.position,
@@ -515,66 +676,82 @@ function Sandbox.SwapToGod(player)
         return
     end
 
-    -- Store the Player's previous State (that must be referenced to Exit)
-    StorePreSandboxStateBeforeEntrance(player, playerData)
-
-    -- Harmlessly detach the Player from their Character
-    local character = player.character
-    player.set_controller({ type = defines.controllers.god })
-    if character and not character.associated_player then
-        player.associate_character(character)
-    end
-
-    -- Harmlessly teleport their God-body back to the Sandbox
-    Teleport.ToPositionOnSurface(player, surface, playerData.lastSandboxPositions[surface.name] or { 0, 0 })
-
-    -- Restore states again
-    RestoreSandboxState(player, playerData)
+    if playerData.pendingControllerReturn or not surface.valid or not enterGod(player, playerData, surface) then return end
+    -- A surface change normally installs the lab state. Only a controller-only
+    -- transition on the same surface needs an explicit restore.
+    if player.surface == surface and not playerData.insideSandbox then Sandbox.OnPlayerSurfaceChanged(player) end
 end
 
 -- Update whether the Player is inside a known Sandbox
 ---@param player LuaPlayer
-function Sandbox.OnPlayerSurfaceChanged(player)
-    local playerData = storage.players[player.index]
+function Sandbox.OnPlayerSurfaceChanged(player, previousSurfaceIndex)
+    local index = player.index
+    if restoringInventory[index] then return end
+    local playerData = storage.players[index]
+    if not playerData or playerData.pendingControllerReturn then return end
     local insideSandbox = Sandbox.GetSandboxChoiceFor(player, player.surface)
     local lastKnownSandbox = playerData.insideSandbox
 
     local wasInSandbox = lastKnownSandbox ~= nil
     local nowInSandbox = not not insideSandbox
 
+    if not wasInSandbox and nowInSandbox and not Controllers.IsSandboxSupported(player) then
+        log(player.name .. " entered a Sandbox with the Controller ID " .. player.controller_type .. "; bailing out.")
+        player.create_local_flying_text({
+            text = {"messages.sandbox-entrace-from-unsupported-controller"},
+            position = player.position,
+        })
+        return -- external arrival: do not acquire a session or restore one on departure
+    end
+    if not wasInSandbox and nowInSandbox and Controllers.IsGod(player)
+            and not playerData.entryPending and not playerData.preSandboxController then
+        -- An external teleport bypassed enterGod. Hold real stacks before
+        -- installing the lab template, just as on a shortcut entry. The event
+        -- gives us the previous surface but not a position on that surface.
+        if not StorePreSandboxStateBeforeEntrance(player, playerData) then return end
+        local origin = previousSurfaceIndex and game.surfaces[previousSurfaceIndex]
+        if origin and origin.valid and not Sandbox.IsSandbox(origin) then
+            playerData.preSandboxSurfaceName = origin.name
+            playerData.preSandboxPosition = {0, 0}
+        end
+    end
     playerData.insideSandbox = insideSandbox
 
     if not wasInSandbox and nowInSandbox then
         log(player.name .." entered a Sandbox: " .. player.surface.name)
 
-        if not Controllers.IsSandboxSupported(player) then
-            log(player.name .. " entered a Sandbox with the Controller ID " .. player.controller_type .. "; bailing out.")
-            player.create_local_flying_text({
-                text = {"messages.sandbox-entrace-from-unsupported-controller"},
-                position = player.position,
-            })
-        end
-
+        -- nil is reserved for old sessions which predate the installation
+        -- marker. Leaving during setup must not clear an uninstalled inventory.
+        playerData.labInventoryInstalled = false
+        playerData.entryPending = nil
         StorePreSandboxStateOnArrival(player, playerData)
+        local surface = player.surface
+        local function stillHere()
+            return player.valid and surface.valid and player.surface == surface and playerData.insideSandbox == insideSandbox
+                and not playerData.pendingControllerReturn
+        end
         EnableSandboxFeatures(player)
+        if not stillHere() then return end
         EnforceSandboxPermissions(player)
+        if not stillHere() then return end
         RestoreSandboxState(player, playerData)
-        player.force.chart_all(player.surface)
+        if stillHere() then player.force.chart_all(surface) end
 
     elseif wasInSandbox and not nowInSandbox then
         log(player.name .. " exiting last known Sandbox " .. lastKnownSandbox .. " to new Surface: " .. player.surface.name)
 
+        if Isolation.IsNone() and not Sandbox.IsSandboxForce(player.force) then
+            playerData.preSandboxForceName = player.force.name
+        end
         StoreCursorBlueprint(player, playerData)
-        RestorePreSandboxController(player, playerData)
-        RestorePreSandboxPermissions(player, playerData)
-        RestoreCursorBlueprint(player, playerData)
-        Controllers.RestoreRemoteView(player, playerData)
-        CleanStates(playerData)
+        FinishReturn(player, playerData)
 
     elseif wasInSandbox and nowInSandbox then
         log(player.name .. " transferred from last known Sandbox " .. lastKnownSandbox .. " to new Surface: " .. player.surface.name)
 
         player.force.chart_all(player.surface)
+    elseif not nowInSandbox then
+        Sandbox.ReturnPendingInventory(player)
     end
 end
 
@@ -582,12 +759,21 @@ end
 function Sandbox.Toggle(player_index)
     local player = game.players[player_index]
     local playerData = storage.players[player.index]
+    if restoringInventory[player_index] or (playerData.entryPending and not playerData.pendingControllerReturn) then return end
 
     if Factorissimo.IsFactoryInsideSandbox(player.surface, player.position) then
         player.create_local_flying_text({
             text = {"messages.factorissimo-cannot-change-sandbox"},
             position = player.position,
         })
+        return
+    end
+
+    if playerData.pendingControllerReturn then
+        if Sandbox.IsPlayerInsideSandbox(player) then Sandbox.Exit(player) end
+        if player.valid and playerData.pendingControllerReturn and not Sandbox.IsPlayerInsideSandbox(player) then
+            FinishReturn(player, playerData)
+        end
         return
     end
 
@@ -602,6 +788,11 @@ function Sandbox.Toggle(player_index)
     elseif Sandbox.IsPlayerInsideSandbox(player) then
         Sandbox.Exit(player)
     else
+        -- Choosing the entrance method must follow, not precede, a delayed
+        -- change of isolation. Otherwise a remote visit can become a God visit.
+        if storage.effectiveIsolation then
+            if not Force.RetryLabMerges() or not Isolation.OnLevelChanged() then return end
+        end
         if Isolation.IsFull() then
             Sandbox.Enter(player)
         elseif Isolation.IsNone() then

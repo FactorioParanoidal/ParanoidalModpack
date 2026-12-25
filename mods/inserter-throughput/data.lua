@@ -1,6 +1,3 @@
-local mod_gui = require('mod-gui')
-local mod_button_style = mod_gui.button_style
-
 data:extend{
     {
         type = 'sprite',
@@ -22,7 +19,6 @@ data:extend{
     {
         type = 'custom-input',
         name = 'inserter-throughput-toggle',
-        localized_name = 'inserter-throughput-toggle-keybind',
         key_sequence = '',
     }
 }

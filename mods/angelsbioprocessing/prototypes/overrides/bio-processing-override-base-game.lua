@@ -1,5 +1,3 @@
-local OV = angelsmods.functions.OV
-
 --BASE
 data.raw["capsule"]["raw-fish"].subgroup = "angels-bio-fish"
 data.raw["capsule"]["raw-fish"].order = "aa"

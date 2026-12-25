@@ -3,6 +3,7 @@ require "prototypes.component"
 require "prototypes.utility"
 require "prototypes.recipe"
 require "prototypes.technology"
+require "prototypes.specialization"
 require "prototypes.tile"
 require "prototypes.borehole-pump"
 require "prototypes.roboport"
@@ -12,7 +13,6 @@ require "prototypes.dispatch"
 require "prototypes.hull"
 require "prototypes.progression"
 require "graphics.space-platform-build-anim.entity-build-animations"
-require "compat.power-grid-comb"
 
 data:extend {
     {

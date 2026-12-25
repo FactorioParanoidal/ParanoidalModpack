@@ -11,7 +11,13 @@ local REPAIR_TECH = require("shared").turret -- the defence tower technology (pr
 -- Level cost: base * 2.5 (size) or rate * 25 (recharge) per order of magnitude, as in 1.1.
 local function cost(scale, steps)
 	local inverse = 1 / steps
-	return scale .. "*10^(L*" .. inverse .. ")-" .. scale .. "*" .. inverse
+	local formula = scale .. "*10^(L*" .. inverse .. ")-" .. scale .. "*" .. inverse
+	-- Extreme startup combinations (e.g. 100 levels, one per decade)
+	-- exceed the uint32 research_unit_count even before map multipliers.
+	if scale * (10 ^ (cfg.max_level * inverse) - inverse) > 4294967295 then
+		return "min(4294967295," .. formula .. ")"
+	end
+	return formula
 end
 
 data:extend({

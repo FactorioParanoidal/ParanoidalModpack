@@ -1,21 +1,33 @@
-require "util"
+if not mods["zzzparanoidal"] then require("__MilesBobsExpansion2__/gfx-c1") end
 
--- 2.0: графика electronics-4/5. Своя (assembling-machine-2.png) была со старыми 1.1-размерами
--- → в 2.0 текстура кривая. Наследуем graphics_set рабочей bob-electronics-machine-3 (футпринт
--- совпадает). Делаем в data-final-fixes, чтобы захватить уже перекрашенную reskins-bobs
--- версию (reskins рескинит электронику в data-updates). Маску красим под тир:
--- продолжаем палитру тиров bob (1 красный, 2 фиолет, 3 оранж): 4 зелёный, 5 голубой.
-for _, spec in ipairs({
-	{ "electronics-machine-4", { r = 0.3,  g = 0.9,  b = 0.35 } },
-	{ "electronics-machine-5", { r = 0.25, g = 0.75, b = 1    } },
+-- Use Bob's 2×2 skin after Reskins, not obsolete 1.1 sheets. Retint only the
+-- animated masks, not shadows, lights, frozen patches or status indicators.
+local machines = data.raw["assembling-machine"]
+local donor = machines["bob-electronics-machine-3"]
+local graphics = donor and donor.graphics_set
+if not (graphics and graphics.animation) then return end
+
+local function retint(sprite, tint)
+  if not sprite then return end
+  if sprite.layers then
+    for _, layer in ipairs(sprite.layers) do retint(layer, tint) end
+  elseif sprite.north then
+    for _, direction in ipairs({"north", "east", "south", "west"}) do retint(sprite[direction], tint) end
+  elseif sprite.tint and not (sprite.draw_as_shadow or sprite.draw_as_light or sprite.draw_as_glow) then
+    local alpha = sprite.tint.a or sprite.tint[4]
+    sprite.tint = {r = tint.r, g = tint.g, b = tint.b, a = alpha}
+  end
+end
+
+for _, row in ipairs({
+  {"electronics-machine-4", {r = 0.3, g = 0.9, b = 0.35}},
+  {"electronics-machine-5", {r = 0.25, g = 0.75, b = 1}},
 }) do
-	local e = data.raw["assembling-machine"][spec[1]]
-	local base = data.raw["assembling-machine"]["bob-electronics-machine-3"]
-	if e and base and base.graphics_set then
-		e.graphics_set = table.deepcopy(base.graphics_set)
-		e.animation = nil
-		for _, layer in ipairs(e.graphics_set.animation.layers or {}) do
-			if layer.tint then layer.tint = spec[2] end
-		end
-	end
+  local machine = machines[row[1]]
+  if machine then
+    local own = machine.graphics_set or {}
+    own.animation = table.deepcopy(graphics.animation)
+    retint(own.animation, row[2])
+    machine.graphics_set = own
+  end
 end

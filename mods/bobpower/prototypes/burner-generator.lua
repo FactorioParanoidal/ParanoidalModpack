@@ -101,7 +101,7 @@ if settings.startup["bobmods-power-burnergenerator"].value == true then
             shift = util.by_pixel(40, 12),
           },
           {
-            filename = "__bobpower__/graphics/burner-generator/burner-generator-fire.png",
+            filename = "__bobpower__/graphics/burner-reactor/reactor-fire.png",
             priority = "high",
             width = 36,
             height = 19,

@@ -22,7 +22,10 @@ local get_category_items = function(category)
         end
     end
 
-    table.sort(unsorted, function(a, b) return a.value > b.value end)
+    table.sort(unsorted, function(a, b)
+        if a.value ~= b.value then return a.value > b.value end
+        return a.name < b.name
+    end)
     local map = {}
     for k, v in pairs(unsorted) do
         map[v.name] = true
@@ -34,8 +37,9 @@ end
 
 local get_burner_items = function(burner)
     local items = {}
-    for name, bool in pairs(burner.fuel_categories) do
-        for item, bool in pairs(get_category_items(name)) do
+    for key, value in pairs(burner.fuel_categories) do
+        local name = type(key) == "string" and key or value
+        for item in pairs(get_category_items(name)) do
             items[item] = true
         end
     end
@@ -60,7 +64,9 @@ function State:finish()
 end
 
 function State:update()
-    if not (self.target.valid) then
+    local body = self.character.entity
+    if not self.target.valid or self.target.force ~= body.force or self.target.surface ~= body.surface
+        or not self.target.burner or self.target.to_be_deconstructed(body.force) then
         self:finish()
         return
     end
@@ -78,8 +84,10 @@ function State:update()
     end
 
 
-    if self.current_item then
+    if self.current_item and not prototypes.item[self.current_item] then self.put_attempted = true end
+    if self.current_item and not self.put_attempted then
         if self.character:has_item(self.current_item, fuel_threshold) then
+            self.put_attempted = true
             self.character:put_item(self.target, self.current_item, fuel_threshold)
             return
         end
@@ -93,6 +101,7 @@ function State:update()
 
     self.current_item = next(self.items, self.current_item)
     self.find_attempted = false
+    self.put_attempted = false
 
     if not self.current_item then
         --We have gone through all items, none available.

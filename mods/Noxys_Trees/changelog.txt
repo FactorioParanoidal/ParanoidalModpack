@@ -1,9 +1,13 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.5.3
   Locale:
+    - Clarified Bio Industries and Noxys Trees setting tooltips against current code, corrected unavailable zero-value examples for Bob modules, and added contextual images; setting values and mechanics are unchanged.
     - Existing debug counters and tile-error descriptions use Russian wording. Debug gates and tree simulation are unchanged.
     - Russian hardcoded player-facing text: 1 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
+  Optimizations:
+    - Skip proximity searches for protected Bio Industries growth stages. Reuse tree positions between death attempts without skipping fertility or pollution rolls.
   Changes:
+    - Treat Paranoidal Alien Biomes reclaimed meadows like the corresponding green fertilised ground for tree spread and survival.
     - Version number starts with 9 (Paranoidal fork): the Mod Portal never offers an "update" over local changes.
     - Paranoidal local maintenance of 0.5.2 (not an upstream release).
     - Service runtime work every 30 ticks, retaining operation counts and fractional scheduling phase.
@@ -14,6 +18,10 @@ Version: 9.5.3
     - Restore the 1.1 spreading exclusions for Angel's trees, gardens and puffer nests under their 2.0 names.
     - Never kill the growing trees of Bio Industries (bio-tree-<tree>-<stage>), for any reason: Bio Industries decides their survival by the soil, while Noxys killed them next to the player's own seedlings and buildings. Grown trees are treated as before.
   Bug Fixes:
+    - Scale each collision box once even when young trees share its corners. Resolve surface settings again on creation, rename and deletion.
+    - Keep the private random generator and pending operations on configuration changes. Do not count failed tree creation or apply stale, repeated floor changes.
+    - Restore zero landfill fertility immediately when tree growth on landfill is disabled. Skip tile work for empty chunks.
+    - Restart surface traversal when the selected surface list changes, without resetting the tree operation schedule.
     - Growing trees of Bio Industries (bio-tree-<tree>-<stage>) no longer spread: the copies were not in its grow tables, so they never grew up and gave seedlings when cut.
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.

@@ -37,7 +37,7 @@ local biofarmpipepictures = {
 -- а файлы base 2.0 уже HR: рисовалась четверть картинки трубы.
 local assembler2pipepicturesBioreactor = assembler2pipepictures()
 assembler2pipepicturesBioreactor.north = {
-	filename = "__Bio_Industries_2__/graphics/icons/empty.png",
+	filename = "__core__/graphics/empty.png",
 	priority = "extra-high",
 	width = 1,
 	height = 1,
@@ -924,10 +924,21 @@ data:extend({ -- ###############################################################
 		crafting_categories = { "biofarm-mod-bioreactor", "biofarm-mod-bioreactor-2", "biofarm-mod-bioreactor-3" },
 		ingredient_count = 3,
 		crafting_speed = 2,
-		energy_usage = "300W",
+		energy_usage = "300kW",
 		module_specification = {
 			module_slots = 3,
 		},
 		allowed_effects = { "consumption", "speed", "productivity", "pollution" },
 	},
 })
+
+-- The three tiers use the same housing geometry, so the socket stays in place on upgrades.
+local machines = data.raw["assembling-machine"]
+for _, name in ipairs({"bi-bio-farm", "bi-bio-greenhouse", "bi-bio-reactor"}) do
+	local base = machines[name]
+	for tier = 2, 3 do
+		local upgraded = machines[name .. "-" .. tier]
+		upgraded.circuit_connector = table.deepcopy(base.circuit_connector)
+		upgraded.circuit_wire_max_distance = base.circuit_wire_max_distance
+	end
+end

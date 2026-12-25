@@ -38,7 +38,7 @@ function build_gui_frames(player)
         ignored_by_interaction=true
     }
     titlebar.add{type="empty-widget", style="flib_titlebar_drag_handle", ignored_by_interaction=true}
-    local settings_button = titlebar.add{
+    titlebar.add{
         type="sprite-button",
         name="milestones_settings_button",
         style="frame_action_button",
@@ -51,13 +51,6 @@ function build_gui_frames(player)
             action="milestones_open_settings"
         }
     }
-    if not player.admin then
-        settings_button.enabled = false
-        settings_button.tooltip = {"milestones.settings_disabled"}
-        settings_button.sprite = "milestones_settings_disabled"
-        settings_button.hovered_sprite = "milestones_settings_disabled"
-        settings_button.clicked_sprite = "milestones_settings_disabled"
-    end
     titlebar.add{
         type="sprite-button",
         name="milestones_pin_button",
@@ -134,12 +127,12 @@ end
 local function open_gui(player)
     local outer_frame = get_outer_frame(player.index)
     local storage_player = storage.players[player.index]
-    storage_player.editing_milestone_id = nil
+    storage_player.editing_milestone_id, storage_player.one_time_prevent_close = nil, nil
     build_display_page(player)
     update_settings_button(player)
     outer_frame.visible = true
     outer_frame.bring_to_front()
-    player.opened = get_main_frame(player.index)
+    if not storage_player.pinned then player.opened = get_main_frame(player.index) end
     player.set_shortcut_toggled("milestones_toggle_gui", true)
 
     if not storage_player.opened_once_before then -- Open in the center the first time
@@ -150,7 +143,9 @@ end
 
 local function close_gui(player)
     local outer_frame = get_outer_frame(player.index)
-    storage.players[player.index].editing_milestone_id = nil
+    local state = storage.players[player.index]
+    state.editing_milestone_id, state.one_time_prevent_close = nil, nil
+    release_milestones_editor(state)
     outer_frame.visible = false
     outer_frame.auto_center = false -- Remove auto_center from the force_auto_center() that we did for the first open
     get_inner_frame(player.index).clear()
@@ -178,11 +173,8 @@ end
 function refresh_gui_for_player(player)
     if not player then return end
     local state = storage.players[player.index]
-    if state and state.editing_milestone_id then return end
-    if is_display_page_visible(player.index) then
-        get_inner_frame(player.index).clear()
-        build_display_page(player)
-    end
+    if not state or state.editing_milestone_id or not (state.outer_frame and state.outer_frame.valid and state.outer_frame.visible) then return end
+    if is_display_page_visible(player.index) then build_display_page(player) end
 end
 
 function refresh_gui_for_force(force)
@@ -204,7 +196,8 @@ local function toggle_pinned(player, element)
     if storage_player.pinned then
         element.style = "flib_selected_frame_action_button"
         element.sprite = "milestones_pin_black"
-        player.opened = nil
+        storage_player.one_time_prevent_close = nil
+        if player.opened == storage_player.main_frame then player.opened = nil end
     else
         element.style = "frame_action_button"
         element.sprite = "milestones_pin_white"
@@ -222,10 +215,13 @@ events.on(defines.events.on_gui_closed, function(event)
 
         local player = game.get_player(event.player_index)
         local storage_player = storage.players[event.player_index]
-        if storage_player.one_time_prevent_close then
-            storage_player.one_time_prevent_close = false
-            player.opened = get_main_frame(player.index)
-        elseif not storage_player.pinned then
+        if not storage_player or storage_player.main_frame ~= event.element or not storage_player.outer_frame.visible then return end
+        local prevent = storage_player.one_time_prevent_close
+        storage_player.one_time_prevent_close = nil
+        if storage_player.pinned then return end
+        if prevent == event.tick and not player.opened then
+            player.opened = storage_player.main_frame
+        else
             close_gui(player)
         end
     end
@@ -233,7 +229,10 @@ end)
 
 local function display_changed(event)
     local player = game.players[event.player_index]
-    refresh_gui_for_player(player)
+    if not player then return end
+    local state = storage.players[player.index]
+    if not state or not (state.outer_frame and state.outer_frame.valid and state.outer_frame.visible) then return end
+    if is_settings_page_visible(player.index) then resize_milestones_editor(player) else refresh_gui_for_player(player) end
     local outer = get_outer_frame(player.index)
     local location = outer.location
     if outer.visible and location and (location.x < 0 or location.y < 0
@@ -244,6 +243,18 @@ end
 
 events.on(defines.events.on_player_display_resolution_changed, display_changed)
 events.on(defines.events.on_player_display_scale_changed, display_changed)
+
+local function permission_changed(event)
+    local player = game.get_player(event.player_index)
+    local state = storage.players[event.player_index]
+    if not player or not state or not (state.outer_frame and state.outer_frame.valid and state.outer_frame.visible) then return end
+    update_settings_button(player)
+    if not player.admin then state.editing_milestone_id = nil end
+    refresh_gui_for_player(player)
+end
+
+events.on(defines.events.on_player_promoted, permission_changed)
+events.on(defines.events.on_player_demoted, permission_changed)
 
 -- Quickbar shortcut
 events.on(defines.events.on_lua_shortcut, function(event)
@@ -261,18 +272,20 @@ end)
 
 -- Override `E` on the settings page
 events.on("milestones_confirm_settings", function(event)
-    if is_settings_page_visible(event.player_index) then
-        if confirm_settings_page(event.player_index) then
-            storage.players[event.player_index].one_time_prevent_close = true
-        end
+    local state = storage.players[event.player_index]
+    if is_settings_page_visible(event.player_index) and game.get_player(event.player_index).opened == state.main_frame then
+        if not state.outer_frame.milestones_settings_import_export.visible then confirm_settings_page(event.player_index) end
+        state.one_time_prevent_close = event.tick
     end
 end)
 
 -- Override `Escape` on the settings page
 events.on("milestones_cancel_settings", function(event)
-    if is_settings_page_visible(event.player_index) then
-        cancel_settings_page(event.player_index)
-        storage.players[event.player_index].one_time_prevent_close = true
+    local state = storage.players[event.player_index]
+    if is_settings_page_visible(event.player_index) and game.get_player(event.player_index).opened == state.main_frame then
+        if state.outer_frame.milestones_settings_import_export.visible then close_import_export_page(event.player_index)
+        else cancel_settings_page(event.player_index) end
+        state.one_time_prevent_close = event.tick
     end
 end)
 

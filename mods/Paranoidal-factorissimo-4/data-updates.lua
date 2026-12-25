@@ -4,15 +4,21 @@ require "prototypes.factory-pumps"
 require "script.roboport.utility-constants"
 require "compat.pyanodon"
 
-local F = "__Paranoidal-factorissimo-4__"
-
 local function blank()
     return {
-        filename = F .. "/graphics/nothing.png",
+        filename = "__core__/graphics/empty.png",
         priority = "high",
         width = 1,
         height = 1
     }
+end
+
+-- Register before IC compiles its production/handcraft policy in final fixes.
+local normal = data.raw["mod-data"] and data.raw["mod-data"]["ic-normal-result"]
+if normal then
+    for _, name in ipairs {"factory-1", "factory-2", "factory-3", "factory-4", "space-factory-1", "space-factory-2", "space-factory-3"} do
+        if data.raw.recipe[name] then normal.data.recipes[name] = true end
+    end
 end
 
 local linked_belts = {}
@@ -110,8 +116,3 @@ if data.raw["assembling-machine"]["borehole-pump"] then
     add_surface_conditions_to_borehole_recipe("borehole-pump-lava", data.raw.recipe["metallurgic-science-pack"])
     add_surface_conditions_to_borehole_recipe("borehole-pump-water", (data.raw["agricultural-tower"] or {})["agricultural-tower"])
 end
-
-data.raw.recipe["factory-1-instantiated-recycling"] = nil
-data.raw.recipe["factory-2-instantiated-recycling"] = nil
-data.raw.recipe["factory-3-instantiated-recycling"] = nil
-data.raw.recipe["factory-4-instantiated-recycling"] = nil

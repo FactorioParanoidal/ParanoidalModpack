@@ -2,13 +2,14 @@ if unitGroupUtilsG then
     return unitGroupUtilsG
 end
 local unitGroupUtils = {}
+local task = require("SquadTask")
 
 -- imports
 
 local mapUtils = require("MapUtils")
 local constants = require("Constants")
 local chunkPropertyUtils = require("ChunkPropertyUtils")
-local config = require("__Paranoidal-Rampant__/config")
+require("__Paranoidal-Rampant__/config")
 
 -- constants
 
@@ -75,7 +76,8 @@ function unitGroupUtils.findNearbySquad(map, chunk)
 end
 
 function unitGroupUtils.createSquad(position, map, group, settlers)
-    local unitGroup = group or map.surface.create_unit_group({position=position})
+    local unitGroup = group or task.create(map, position)
+    if not unitGroup or not unitGroup.valid then return end
 
     local squad = {
         group = unitGroup,

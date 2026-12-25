@@ -63,16 +63,11 @@ function Recipe:build_temperatures_data()
 
     for _, ingredient in pairs(self.proto.ingredients) do
         if ingredient.type == "fluid" then
-            -- Going in at the temperature a product of the same fluid comes out at would only
-            -- cancel that product out, making the recipe useless, so it isn't offered at all
-            local exclusive_maximum = false
-            for _, product in pairs(self.proto.products) do
-                if product.base_name == ingredient.name and ingredient.amount >= product.amount
-                        and product.temperature == ingredient.maximum_temperature then
-                    exclusive_maximum = true
-                    break
-                end
-            end
+            -- Cancelling the only output makes a reheat pointless. A returned fluid
+            -- alongside other products is a catalyst: even an exact bound is legal.
+            local only = #self.proto.products == 1 and self.proto.products[1]
+            local exclusive_maximum = only and only.base_name == ingredient.name
+                and ingredient.amount >= only.amount and only.temperature == ingredient.maximum_temperature
 
             self.temperature_data[ingredient.name] =
                 lib.temperature.generate_data(ingredient, nil, exclusive_maximum)
@@ -113,14 +108,10 @@ end
 ---@param fluid_name string
 ---@param temperature float?
 function Recipe:set_temperature(fluid_name, temperature)
+    if self.temperatures[fluid_name] == temperature then return end
     self.temperatures[fluid_name] = temperature
-
-    local priority_item = self.priority_item  -- priority is specific to one temperature
-    if priority_item and (priority_item.base_name or priority_item.name) == fluid_name then
-        self.priority_item = nil
-    end
-
     self:build_items()
+    self:validate_priority_item()
 end
 
 
@@ -213,8 +204,11 @@ function Recipe:migrate_temperatures()
     end
 
     self:build_items()
+    self:validate_priority_item()
+end
 
-    -- A priority item the recipe doesn't have anymore would pace the line by an item it never sees
+function Recipe:validate_priority_item()
+    -- Compare qualified identities, not just names of the underlying fluids.
     local priority_item = self.priority_item
     if priority_item and not priority_item.simplified then
         self.priority_item = nil
@@ -311,7 +305,12 @@ function Recipe:update_effects(force, factory)
     local drill = (machine_proto.prototype_category == "mining_drill")
     if drill and machine_proto.uses_force_mining_productivity_bonus then name = "custom-mining"
     elseif self.proto.productivity_recipe ~= nil then name = self.proto.productivity_recipe
-    else return false end  -- no recipe effects for custom recipes
+    else
+        -- The previous drill may have inherited the force's mining bonus.
+        local changed = self.productivity_effects ~= nil
+        self.productivity_effects = nil
+        return changed
+    end
 
     local productivity = factory:get_productivity_bonus(force, name--[[@cast -nil]])
     if self.productivity_effects and self.productivity_effects.productivity == productivity then
@@ -337,7 +336,7 @@ function Recipe:pack(full)
         proto = prototyper.util.simplify_prototype(self.proto, nil),
         priority_item = (self.priority_item) and
             prototyper.util.simplify_prototype(self.priority_item, "type") or nil,
-        temperatures = self.temperatures
+        temperatures = lib.flib.shallow_copy(self.temperatures)
     }
 end
 
@@ -350,7 +349,7 @@ local function unpack(packed_self, parent)
     unpacked_self.priority_item = packed_self.priority_item
 
     -- Will be automatically unpacked by the validation process
-    unpacked_self.temperatures = packed_self.temperatures
+    unpacked_self.temperatures = lib.flib.shallow_copy(packed_self.temperatures or {})
 
     return unpacked_self
 end

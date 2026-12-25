@@ -1,214 +1,104 @@
-require("__zzzparanoidal__.paralib")
--- Добавление нужных для крафта конденсаторов категорий в сборочники
-local function AssemblerTweak(name)
-    if(data.raw["assembling-machine"][name]) then
-        table.insert(data.raw["assembling-machine"][name].crafting_categories, "electronics")
-        table.insert(data.raw["assembling-machine"][name].crafting_categories, "electronics-with-fluid")
-    end
+-- Early machine pass. Keep the later Oberhaul, Beta 8 and top-tier quality
+-- limits at their own stages: other mods can still replace machines in between.
+local machines, drills = data.raw["assembling-machine"], data.raw["mining-drill"]
+local function assign(group, name, key, value)
+    local machine = group and group[name]
+    if machine then machine[key] = value end
 end
 
-AssemblerTweak("burner-assembling-machine")
-paralib.bobmods.lib.recipe.set_ingredients("burner-assembling-machine", {
-	{ type = "item", name = "motor", amount = 4 },
-	{ type = "item", name = "stone-brick", amount = 10 },
-	{ type = "item", name = "iron-plate", amount = 24 },
-})
-AssemblerTweak("assembling-machine-1")
-paralib.bobmods.lib.recipe.set_ingredients("assembling-machine-1", {
-    { type = "item", name = "iron-plate", amount = 25 },
-    { type = "item", name = "iron-gear-wheel", amount = 25 },
-    { type = "item", name = "bob-basic-circuit-board", amount = 25 },
-    { type = "item", name = "electric-motor", amount = 4 },
-    { type = "item", name = "burner-assembling-machine", amount = 1 },
-})
-AssemblerTweak("assembling-machine-2")
-paralib.bobmods.lib.recipe.set_ingredients("assembling-machine-2", {
-    { type = "item", name = "assembling-machine-1", amount = 2 },
-	{ type = "item", name = "basic-structure-components", amount = 1 },
-	{ type = "item", name = "electric-motor", amount = 4 },
-    { type = "item", name = "electronic-circuit", amount = 25 },
-})
-AssemblerTweak("assembling-machine-3")
-AssemblerTweak("bob-assembling-machine-4")
-AssemblerTweak("bob-assembling-machine-5")
-AssemblerTweak("bob-assembling-machine-6")
-AssemblerTweak("assembling-machine-7")
-AssemblerTweak("assembling-machine-8")
-AssemblerTweak("assembling-machine-9")
-
--- Автоматы 7–9 (MilesBobsExpansion2) описаны в стиле 1.1: без basic-crafting (буровые насадки, лампа),
--- без эффекта качества и без подключения к логической сети. Выравниваем по автомату 6.
-local reference = data.raw["assembling-machine"]["bob-assembling-machine-6"]
-for _, name in ipairs({ "assembling-machine-7", "assembling-machine-8", "assembling-machine-9" }) do
-    local machine = data.raw["assembling-machine"][name]
-    if machine and reference then
-        local known = {}
-        for _, category in pairs(machine.crafting_categories) do known[category] = true end
-        for _, category in pairs(reference.crafting_categories) do
-            if not known[category] then table.insert(machine.crafting_categories, category) end
+local function extend_categories(machine, extra)
+    local categories, seen = {}, {}
+    for _, list in ipairs({machine.crafting_categories or {}, extra or {}}) do
+        for _, name in ipairs(list) do
+            if not seen[name] then
+                seen[name] = true
+                categories[#categories + 1] = name
+            end
         end
-        machine.allowed_effects = table.deepcopy(reference.allowed_effects)
-        machine.allowed_module_categories = table.deepcopy(reference.allowed_module_categories)
-        machine.circuit_connector = table.deepcopy(reference.circuit_connector)
+    end
+    machine.crafting_categories = categories
+end
+
+-- Condensers need the two electronics categories. Give each tier its own
+-- list; in particular a Miles machine must not mutate its Bob donor.
+local electronics = {}
+for _, name in ipairs({"electronics", "electronics-with-fluid"}) do
+    if data.raw["recipe-category"][name] then electronics[#electronics + 1] = name end
+end
+local function assembler(name, limit)
+    local machine = machines[name]
+    if not machine then return end
+    extend_categories(machine, electronics)
+    if limit then machine.ingredient_count = limit end
+end
+assembler("burner-assembling-machine", 5)
+for i, limit in ipairs({6, 7, 9, 12, 15, 20}) do
+    assembler((i < 4 and "assembling-machine-" or "bob-assembling-machine-") .. i, limit)
+end
+local reference = machines["bob-assembling-machine-6"]
+for i = 7, 9 do
+    local name = "assembling-machine-" .. i
+    local machine = machines[name]
+    assembler(name)
+    if machine and reference then
+        extend_categories(machine, reference.crafting_categories)
+        for _, field in ipairs({"allowed_effects", "allowed_module_categories", "circuit_connector"}) do
+            machine[field] = table.deepcopy(reference[field])
+        end
         machine.circuit_wire_max_distance = reference.circuit_wire_max_distance
         machine.module_specification = nil
     end
 end
+local electronic = settings.startup["bobmods-assembly-electronicmachines"]
+if electronic and electronic.value then
+    for i, limit in ipairs({6, 10, 16}) do assign(machines, "bob-electronics-machine-" .. i, "ingredient_count", limit) end
+end
 
--- from KaoExtended (issue #190: было 4 — рецепты зданий 2.0 требуют 5-6 ингредиентов, AM2 не крафтился в AM1)
-data.raw["assembling-machine"]["assembling-machine-1"].ingredient_count = 6
-data.raw["assembling-machine"]["assembling-machine-2"].ingredient_count = 7
-data.raw["assembling-machine"]["assembling-machine-3"].ingredient_count = 9
-data.raw["assembling-machine"]["bob-assembling-machine-4"].ingredient_count = 12
-data.raw["assembling-machine"]["bob-assembling-machine-5"].ingredient_count = 15
-data.raw["assembling-machine"]["bob-assembling-machine-6"].ingredient_count = 20
+local function item(name, amount) return {type = "item", name = name, amount = amount} end
+require("tweaks.recipe.fixed-bill").inputs({
+    ["burner-assembling-machine"] = {item("motor", 4), item("stone-brick", 10), item("iron-plate", 24)},
+    ["assembling-machine-1"] = {item("iron-plate", 25), item("iron-gear-wheel", 25), item("bob-basic-circuit-board", 25),
+        item("electric-motor", 4), item("burner-assembling-machine", 1)},
+    ["assembling-machine-2"] = {item("assembling-machine-1", 2), item("basic-structure-components", 1),
+        item("electric-motor", 4), item("electronic-circuit", 25)},
+})
 
-data.raw["assembling-machine"]["bob-electronics-machine-1"].ingredient_count = 6 -- issue #190: было 5, advanced-circuit и модули требуют 6
-data.raw["assembling-machine"]["bob-electronics-machine-2"].ingredient_count = 10
-data.raw["assembling-machine"]["bob-electronics-machine-3"].ingredient_count = 16
+-- The first Angel machine has no suffix. Missing intermediate tiers must
+-- not move a neighbour's price or slots down the series.
+local function series(base, field, values, first)
+    for i, value in ipairs(values) do
+        assign(machines, i == 1 and (first or base) or base .. "-" .. i, field, value)
+    end
+end
+series("angels-liquifier", "energy_usage", {"200kW", "225kW", "275kW", "375kW"})
+series("angels-electrolyser", "energy_usage", {"1500kW", "2000kW", "2500kW", "3000kW"})
+assign(machines, "angels-casting-machine-4", "energy_usage", "350kW")
+assign(machines, "angels-sintering-oven-4", "energy_usage", "350kW")
+assign(machines, "angels-strand-casting-machine-4", "energy_usage", "300kW")
+assign(machines, "centrifuge", "energy_usage", "950kW")
 
--- ENERGY USAGE
-
-data.raw["assembling-machine"]["angels-liquifier"].energy_usage= "200kW" --from 125
-data.raw["assembling-machine"]["angels-liquifier-2"].energy_usage= "225kW" --from 150
-data.raw["assembling-machine"]["angels-liquifier-3"].energy_usage= "275kW" --from 200
-data.raw["assembling-machine"]["angels-liquifier-4"].energy_usage= "375kW" --from 300
-
-data.raw["assembling-machine"]["angels-electrolyser"].energy_usage= "1500kW"
-data.raw["assembling-machine"]["angels-electrolyser-2"].energy_usage= "2000kW"
-data.raw["assembling-machine"]["angels-electrolyser-3"].energy_usage= "2500kW"
-data.raw["assembling-machine"]["angels-electrolyser-4"].energy_usage= "3000kW"
-
-data.raw["assembling-machine"]["angels-casting-machine-4"].energy_usage= "350kW"
-data.raw["assembling-machine"]["angels-sintering-oven-4"].energy_usage= "350kW"
-
-
-
---     M O D U L E S
-
-data.raw["assembling-machine"]["assembling-machine-2"].module_slots = 1
-
-data.raw["mining-drill"]["electric-mining-drill"].module_slots = 2
-data.raw["mining-drill"]["bob-mining-drill-1"].module_slots = 3
-
-data.raw["assembling-machine"]["angels-ore-sorting-facility"].module_slots = 1
-data.raw["assembling-machine"]["angels-ore-sorting-facility-2"].module_slots = 2
-data.raw["assembling-machine"]["angels-ore-sorting-facility-3"].module_slots = 3
-data.raw["assembling-machine"]["angels-ore-sorting-facility-4"].module_slots = 4
--- Новый MK5 сохраняет четыре слота старшего сортировщика Paranoidal 1.1.
-local sorter5 = data.raw["assembling-machine"]["angels-ore-sorting-facility-5"]
-if sorter5 then sorter5.module_slots = 4 end
-
-
--- MODULE SLOTS ANGELS SMELTING
-
-data.raw["assembling-machine"]["angels-ore-processing-machine"].module_slots = 0
-data.raw["assembling-machine"]["angels-ore-processing-machine-2"].module_slots = 1
-data.raw["assembling-machine"]["angels-ore-processing-machine-3"].module_slots = 2
-data.raw["assembling-machine"]["angels-ore-processing-machine-4"].module_slots = 3
-
-data.raw["assembling-machine"]["angels-pellet-press"].module_slots = 0
-data.raw["assembling-machine"]["angels-pellet-press-2"].module_slots = 1
-data.raw["assembling-machine"]["angels-pellet-press-3"].module_slots = 2
-data.raw["assembling-machine"]["angels-pellet-press-4"].module_slots = 3
-
-data.raw["assembling-machine"]["angels-powder-mixer"].module_slots = 0
-data.raw["assembling-machine"]["angels-powder-mixer-2"].module_slots = 1
-data.raw["assembling-machine"]["angels-powder-mixer-3"].module_slots = 2
-data.raw["assembling-machine"]["angels-powder-mixer-4"].module_slots = 3
-
-data.raw["assembling-machine"]["angels-blast-furnace"].module_slots = 1
-data.raw["assembling-machine"]["angels-blast-furnace-2"].module_slots = 2
-data.raw["assembling-machine"]["angels-blast-furnace-3"].module_slots = 2
-data.raw["assembling-machine"]["angels-blast-furnace-4"].module_slots = 3
-
-data.raw["assembling-machine"]["angels-chemical-furnace"].module_slots = 1
-data.raw["assembling-machine"]["angels-chemical-furnace-2"].module_slots = 2
-data.raw["assembling-machine"]["angels-chemical-furnace-3"].module_slots = 2
-data.raw["assembling-machine"]["angels-chemical-furnace-4"].module_slots = 3
-
-data.raw["assembling-machine"]["angels-induction-furnace"].module_slots = 1
-data.raw["assembling-machine"]["angels-induction-furnace-2"].module_slots = 2
-data.raw["assembling-machine"]["angels-induction-furnace-3"].module_slots = 2
-data.raw["assembling-machine"]["angels-induction-furnace-4"].module_slots = 3
-
-data.raw["assembling-machine"]["angels-casting-machine"].module_slots = 1
-data.raw["assembling-machine"]["angels-casting-machine-2"].module_slots = 2
-data.raw["assembling-machine"]["angels-casting-machine-3"].module_slots = 3
-data.raw["assembling-machine"]["angels-casting-machine-4"].module_slots = 4
-
-data.raw["assembling-machine"]["angels-strand-casting-machine"].module_slots = 1
-data.raw["assembling-machine"]["angels-strand-casting-machine-2"].module_slots = 2
-data.raw["assembling-machine"]["angels-strand-casting-machine-3"].module_slots = 2
-data.raw["assembling-machine"]["angels-strand-casting-machine-4"].module_slots = 3
-
-data.raw["assembling-machine"]["angels-sintering-oven"].module_slots = 1
-data.raw["assembling-machine"]["angels-sintering-oven-2"].module_slots = 2
-data.raw["assembling-machine"]["angels-sintering-oven-3"].module_slots = 2
-data.raw["assembling-machine"]["angels-sintering-oven-4"].module_slots = 3
-
--- MODULE SLOTS ANGELS PETROCHEM
-
-data.raw["assembling-machine"]["angels-electrolyser"].module_slots = 0
-data.raw["assembling-machine"]["angels-electrolyser-2"].module_slots = 1
-data.raw["assembling-machine"]["angels-electrolyser-3"].module_slots = 2
-data.raw["assembling-machine"]["angels-electrolyser-4"].module_slots = 3
-
-data.raw["assembling-machine"]["angels-air-filter"].module_slots = 1
-data.raw["assembling-machine"]["angels-air-filter-2"].module_slots = 2
-
-data.raw["assembling-machine"]["angels-separator"].module_slots = 1
-data.raw["assembling-machine"]["angels-separator-2"].module_slots = 2
-data.raw["assembling-machine"]["angels-separator-3"].module_slots = 2
-data.raw["assembling-machine"]["angels-separator-4"].module_slots = 3
-
-data.raw["assembling-machine"]["angels-gas-refinery-small"].module_slots = 1
-data.raw["assembling-machine"]["angels-gas-refinery-small-2"].module_slots = 2
-data.raw["assembling-machine"]["angels-gas-refinery-small-3"].module_slots = 2
-data.raw["assembling-machine"]["angels-gas-refinery-small-4"].module_slots = 3
-
-data.raw["assembling-machine"]["angels-gas-refinery"].module_slots = 1
-data.raw["assembling-machine"]["angels-gas-refinery-2"].module_slots = 2
-data.raw["assembling-machine"]["angels-gas-refinery-3"].module_slots = 3
-data.raw["assembling-machine"]["angels-gas-refinery-4"].module_slots = 3
-
-data.raw["assembling-machine"]["angels-steam-cracker"].module_slots = 1
-data.raw["assembling-machine"]["angels-steam-cracker-2"].module_slots = 2
-data.raw["assembling-machine"]["angels-steam-cracker-3"].module_slots = 2
-data.raw["assembling-machine"]["angels-steam-cracker-4"].module_slots = 3
-
-data.raw["assembling-machine"]["angels-advanced-chemical-plant"].module_slots = 2
-data.raw["assembling-machine"]["angels-advanced-chemical-plant-2"].module_slots = 3
-
-data.raw["assembling-machine"]["chemical-plant"].module_slots = 1
-data.raw["assembling-machine"]["angels-chemical-plant-2"].module_slots = 2
-data.raw["assembling-machine"]["angels-chemical-plant-3"].module_slots = 3
-data.raw["assembling-machine"]["angels-chemical-plant-4"].module_slots = 4
-
-data.raw["assembling-machine"]["oil-refinery"].module_slots = 1
-data.raw["assembling-machine"]["angels-oil-refinery-2"].module_slots = 2
-data.raw["assembling-machine"]["angels-oil-refinery-3"].module_slots = 3
-data.raw["assembling-machine"]["angels-oil-refinery-4"].module_slots = 4
-
-data.raw["furnace"]["angels-flare-stack"].module_slots = 1
-
--- MODULE SLOTS CENTRIFUGE
-
-data.raw["assembling-machine"]["centrifuge"].module_slots = 1
-data.raw["assembling-machine"]["centrifuge"].allowed_effects = {"consumption", "speed", "pollution"}
-data.raw["assembling-machine"]["centrifuge"].energy_usage = "950kW"
-
-data.raw["assembling-machine"]["bob-centrifuge-2"].module_slots = 2
-data.raw["assembling-machine"]["bob-centrifuge-2"].allowed_effects = {"consumption", "speed", "pollution"}
-
-data.raw["assembling-machine"]["bob-centrifuge-3"].module_slots = 3
-data.raw["assembling-machine"]["bob-centrifuge-3"].allowed_effects = {"consumption", "speed", "pollution"}
-
--- MODULE SLOTS BIO-INDUSTRIES
-
-data.raw["assembling-machine"]["bi-bio-farm"].module_slots = 1
-data.raw["assembling-machine"]["bi-bio-farm-2"].module_slots = 2
-data.raw["assembling-machine"]["bi-bio-farm-3"].module_slots = 3
-data.raw["assembling-machine"]["bi-bio-greenhouse"].module_slots = 1
-data.raw["assembling-machine"]["bi-bio-greenhouse-2"].module_slots = 2
-data.raw["assembling-machine"]["bi-bio-greenhouse-3"].module_slots = 3
+local slots = "module_slots"
+assign(machines, "assembling-machine-2", slots, 1)
+assign(drills, "electric-mining-drill", slots, 2)
+assign(drills, "bob-mining-drill-1", slots, 3)
+series("angels-ore-sorting-facility", slots, {1, 2, 3, 4, 4})
+for _, family in ipairs({"ore-processing-machine", "pellet-press", "powder-mixer", "electrolyser"}) do
+    series("angels-" .. family, slots, {0, 1, 2, 3})
+end
+for _, family in ipairs({"blast-furnace", "chemical-furnace", "induction-furnace", "strand-casting-machine",
+                        "sintering-oven", "separator", "gas-refinery-small", "steam-cracker"}) do
+    series("angels-" .. family, slots, {1, 2, 2, 3})
+end
+series("angels-casting-machine", slots, {1, 2, 3, 4})
+series("angels-air-filter", slots, {1, 2})
+series("angels-gas-refinery", slots, {1, 2, 3, 3})
+series("angels-advanced-chemical-plant", slots, {2, 3})
+series("angels-chemical-plant", slots, {1, 2, 3, 4}, "chemical-plant")
+series("angels-oil-refinery", slots, {1, 2, 3, 4}, "oil-refinery")
+assign(data.raw.furnace, "angels-flare-stack", slots, 1)
+for i, name in ipairs({"centrifuge", "bob-centrifuge-2", "bob-centrifuge-3"}) do
+    assign(machines, name, slots, i)
+    assign(machines, name, "allowed_effects", {"consumption", "speed", "pollution"})
+end
+series("bi-bio-farm", slots, {1, 2, 3})
+series("bi-bio-greenhouse", slots, {1, 2, 3})

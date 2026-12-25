@@ -32,14 +32,18 @@ end
 ---@param t table|string
 ---@param vars table?
 ---@return string
-function M.entity(t, vars)
+function M.entity(t, vars, names_by_type)
   if type(t) == "string" then return t end
   if type(t) ~= "table" then error("Ожидалось выражение сущности, получено значение типа " .. type(t)) end
   local value
   if t.type == "random-of-entity-type" then
-    local names = {}
-    for name in pairs(prototypes.get_entity_filtered({ { filter = "type", type = t.entity_type } })) do
-      names[#names + 1] = name
+    local names = names_by_type and names_by_type[t.entity_type]
+    if not names then
+      names = {}
+      for name in pairs(prototypes.get_entity_filtered({ { filter = "type", type = t.entity_type } })) do
+        names[#names + 1] = name
+      end
+      if names_by_type then names_by_type[t.entity_type] = names end
     end
     value = names[math.random(#names)]
   else
@@ -51,11 +55,11 @@ end
 
 ---@param variables table[]
 ---@return table<string, number|string>
-function M.variables(variables)
+function M.variables(variables, names_by_type)
   local parsed = {}
   for _, var in pairs(variables) do
     if var.type == "entity-expression" then
-      parsed[var.name] = M.entity(var.value)
+      parsed[var.name] = M.entity(var.value, nil, names_by_type)
     elseif var.type == "number-expression" then
       parsed[var.name] = M.number(var.value)
     else

@@ -1,19 +1,5 @@
 local util = {}
 
-function util.doEvery(tick, func, args)
-	if (game.tick % tick) == 0 then func(args) end
-end
-
--- remove leading and trailing whitespaces
-function util.trim(str)
-  return str and (str:gsub("^%s*(.-)%s*$", "%1")) or ""
-end
-
--- trim and also remove multiple whitespaces
-function util.fullTrim(str)
-  return (util.trim(str):gsub("[ \t\r\n]*[\r\n][ \t\r\n]*", "\r\n"):gsub("[ \t]+", " "))
-end
-
 -- escape string for use with regex
 local quotepattern = '(['..("%^$().[]*+-?"):gsub("(.)", "%%%1")..'])'
 function util.escape(str)
@@ -45,23 +31,11 @@ function util.isCraftingMachine(entity)
 	return entity.type == "furnace" or entity.type == "assembling-machine" or entity.type == "rocket-silo"
 end
 
-function util.shallowCopy(original) -- Creates a shallow copy of a table
-    local copy = {}
-    for key,value in pairs(original) do copy[key] = value  end
-    return copy
-end
-
 function util.hasInventory(prototype)
 	for __,index in pairs(defines.inventory) do
 		if prototype.get_inventory_size(index) then return true end
 	end
 	return false
-end
-
-function util.countTable(tbl)
-	local count = 0
-	for __ in pairs(tbl) do count = count + 1 end
-	return count
 end
 
 function util.isEmpty(tbl) -- empty table
@@ -73,6 +47,7 @@ function util.isFilled(tbl) -- filled table
 end
 
 function util.distribute(entities, totalItems, func)
+	if #entities == 0 then return end
 	local insertAmount = math.floor(totalItems / #entities)
 	local remainder = totalItems % #entities
 	
@@ -87,6 +62,44 @@ function util.distribute(entities, totalItems, func)
 			func(entity, amount)
 		end
 	end
+end
+
+-- Divide a pool across an ordered array. Existing stock which could not be
+-- removed is already part of a target's share. Each pass either exhausts
+-- the pool or retires at least one full/overstocked target; a large locked
+-- balance cannot consume thousands of identical one-item iterations.
+function util.allocate(targets, pool, insert)
+	local active = targets
+	while pool > 0 and #active > 0 do
+		local total = pool
+		for _, row in ipairs(active) do total = total + row.assigned end
+		local share, extra = math.floor(total / #active), total % #active
+		local nextActive = {}
+		for _, row in ipairs(active) do
+			if row.assigned <= share then nextActive[#nextActive+1] = row end
+		end
+		if #nextActive == #active then
+			nextActive = {}
+			for i, row in ipairs(active) do
+				local wanted = share + (i <= extra and 1 or 0) - row.assigned
+				local put = wanted > 0 and insert(row, wanted) or 0
+				pool = pool - put
+				row.assigned, row.current = row.assigned + put, row.current + put
+				if put == wanted then nextActive[#nextActive+1] = row else row.full = true end
+			end
+		end
+		active = nextActive
+	end
+	return pool
+end
+
+-- A drag only needs the first target to check vehicle compatibility. Preserve epairs order.
+function util.firstEntity(tbl)
+	local ids = rawget(tbl, "id")
+	if ids then
+		for _, entity in pairs(ids) do return entity end
+	end
+	return util.epairs(tbl)() -- position-only targets, including sparse legacy tables
 end
 
 function util.epairs(tbl) -- iterator for tables with entity based indices

@@ -40,7 +40,7 @@ local function get_small_solar_panel_remnant_animation(tint)
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/power/solar-panel-small/remnants/small-solar-panel-remnants-base.png",
+				filename = "__reskins-bobs__/graphics/entity/power/solar-panel-small/remnants/small-solar-panel-remnants-base-baked.png",
 				width = 246,
 				height = 198,
 				direction_count = 1,
@@ -50,21 +50,12 @@ local function get_small_solar_panel_remnant_animation(tint)
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/power/solar-panel-small/remnants/small-solar-panel-remnants-mask.png",
+				blend_mode = "additive",
 				width = 246,
 				height = 198,
 				direction_count = 1,
 				shift = util.by_pixel(-1, -0.5),
 				tint = tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/solar-panel-small/remnants/small-solar-panel-remnants-highlights.png",
-				width = 246,
-				height = 198,
-				direction_count = 1,
-				shift = util.by_pixel(-1, -0.5),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 		},
@@ -81,7 +72,7 @@ local function get_solar_panel_remnant_animation(tint)
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/solar-panel/remnants/solar-panel-remnants.png",
+				filename = "__reskins-bobs__/graphics/entity/power/solar-panel/remnants/solar-panel-remnants-baked.png",
 				width = 290,
 				height = 282,
 				direction_count = 1,
@@ -91,21 +82,12 @@ local function get_solar_panel_remnant_animation(tint)
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/power/solar-panel/remnants/solar-panel-remnants-mask.png",
+				blend_mode = "additive",
 				width = 290,
 				height = 282,
 				direction_count = 1,
 				shift = util.by_pixel(3.5, 0),
 				tint = tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/solar-panel/remnants/solar-panel-remnants-highlights.png",
-				width = 290,
-				height = 282,
-				direction_count = 1,
-				shift = util.by_pixel(3.5, 0),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 		},
@@ -156,7 +138,7 @@ for name, map in pairs(tier_map) do
 			layers = {
 				-- Base
 				{
-					filename = "__reskins-bobs__/graphics/entity/power/solar-panel-small/base/solar-panel-small.png",
+					filename = "__reskins-bobs__/graphics/entity/power/solar-panel-small/solar-panel-small-baked.png",
 					priority = "high",
 					width = 180,
 					height = 150,
@@ -171,16 +153,7 @@ for name, map in pairs(tier_map) do
 					height = 150,
 					shift = util.by_pixel(5, 0.5),
 					tint = inputs.tint,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/power/solar-panel-small/solar-panel-small-highlights.png",
-					priority = "high",
-					width = 180,
-					height = 150,
-					shift = util.by_pixel(5, 0.5),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+					blend_mode = "additive",
 					scale = 0.5,
 				},
 				-- Shadow
@@ -219,7 +192,7 @@ for name, map in pairs(tier_map) do
 			layers = {
 				-- Base
 				{
-					filename = "__base__/graphics/entity/solar-panel/solar-panel.png",
+					filename = "__reskins-bobs__/graphics/entity/power/solar-panel/solar-panel-baked.png",
 					priority = "high",
 					width = 230,
 					height = 224,
@@ -234,16 +207,7 @@ for name, map in pairs(tier_map) do
 					height = 224,
 					shift = util.by_pixel(-3, 3.5),
 					tint = inputs.tint,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/power/solar-panel/solar-panel-highlights.png",
-					priority = "high",
-					width = 230,
-					height = 224,
-					shift = util.by_pixel(-3, 3.5),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+					blend_mode = "additive",
 					scale = 0.5,
 				},
 				-- Shadow
@@ -280,7 +244,7 @@ for name, map in pairs(tier_map) do
 			layers = {
 				-- Base
 				{
-					filename = "__reskins-bobs__/graphics/entity/power/solar-panel-large/base/solar-panel-large.png",
+					filename = "__reskins-bobs__/graphics/entity/power/solar-panel-large/solar-panel-large-baked.png",
 					priority = "high",
 					width = 308,
 					height = 274,
@@ -295,16 +259,7 @@ for name, map in pairs(tier_map) do
 					height = 274,
 					shift = util.by_pixel(5, 3.5),
 					tint = inputs.tint,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/power/solar-panel-large/solar-panel-large-highlights.png",
-					priority = "high",
-					width = 308,
-					height = 274,
-					shift = util.by_pixel(5, 3.5),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+					blend_mode = "additive",
 					scale = 0.5,
 				},
 				-- Shadow

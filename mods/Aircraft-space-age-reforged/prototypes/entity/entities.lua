@@ -6,19 +6,35 @@ local hardmode = settings.startup["aircraft-hardmode"].value
 local fuel_multiplier = settings.startup["fuel-consumption-multiplier"].value
 assert(fuel_multiplier > 0 and fuel_multiplier < math.huge, "Множитель расхода топлива самолёта должен быть конечным и положительным")
 
+local function sheet_name(spec, suffix)
+  if spec.sheet == "flying_fortress" and suffix ~= "" then return "jet" end
+  return spec.sheet
+end
+
 local function sheet(spec, suffix)
-  local name = spec.sheet
-  if name == "flying_fortress" and suffix ~= "" then name = "jet" end
+  local name = sheet_name(spec, suffix)
   return path .. "graphics/entity/" .. name .. "/hr-" .. name .. "_spritesheet" .. suffix .. ".png"
 end
 
+-- A common padded source rectangle per light sheet, relative to its old 448x448 cell.
+local light_crops = {
+  gunship = {x = 88, y = 78, width = 233, height = 190},
+  jet = {x = 32, y = 56, width = 338, height = 260},
+}
+
 local function layer(spec, suffix)
   local shadow = suffix == "-shadow"
+  local light = suffix == "-light"
+  local crop = light and light_crops[sheet_name(spec, suffix)]
+  local pixels_x = crop and (crop.x + crop.width / 2 - 224) * 0.5 or 0
+  local pixels_y = crop and (crop.y + crop.height / 2 - 224) * 0.5 or 0
   return {
-    filename = sheet(spec, suffix), width = shadow and 224 or 448, height = shadow and 224 or 448,
+    filename = sheet(spec, suffix),
+    width = shadow and 224 or crop and crop.width or 448,
+    height = shadow and 224 or crop and crop.height or 448,
     scale = shadow and 1 or 0.5, frame_count = 1, direction_count = 36, line_length = 6, max_advance = 1,
-    shift = shadow and util.by_pixel(realism and 0 or 54, realism and 0 or 35) or util.by_pixel(9, -10),
-    draw_as_shadow = shadow or nil, draw_as_light = suffix == "-light" or nil
+    shift = shadow and util.by_pixel(realism and 0 or 54, realism and 0 or 35) or util.by_pixel(9 + pixels_x, -10 + pixels_y),
+    draw_as_shadow = shadow or nil, draw_as_light = light or nil
   }
 end
 
@@ -89,7 +105,7 @@ local function make_plane(spec, carbon)
     selection_priority = 60, render_layer = "air-object", has_belt_immunity = settings.startup["aircraft-belt-immunity"].value,
     corpse = "medium-remnants", dying_explosion = "medium-explosion", create_ghost_on_death = false,
     animation = {layers = {layer(spec, ""), layer(spec, "-shadow")}},
-    light_animation = {layers = {layer(spec, "-light")}}, light = lights(spec),
+    light = lights(spec),
     sound_no_fuel = {{filename = "__base__/sound/fight/tank-no-fuel-1.ogg", volume = 0.6}},
     working_sound = table.deepcopy(settings.startup["aircraft-sound-setting"].value and jet_sound or car_sound),
     crash_trigger = table.deepcopy(data.raw.car.car.crash_trigger), stop_trigger_speed = spec.stop_speed,
@@ -99,6 +115,9 @@ local function make_plane(spec, carbon)
     minimap_representation = {filename = path .. "graphics/icons/aircraft-minimap-representation.png", flags = {"icon"}, size = {40, 40}, scale = 0.5},
     selected_minimap_representation = {filename = path .. "graphics/icons/aircraft-minimap-representation-selected.png", flags = {"icon"}, size = {40, 40}, scale = 0.5}
   }
+  if spec.sheet ~= "cargo_plane" then
+    plane.light_animation = {layers = {layer(spec, "-light")}}
+  end
   if mods["space-age"] and settings.startup["lock-surfaces-space-age"].value then
     plane.surface_conditions = {{property = "pressure", min = 700}, {property = "gravity", max = 20}}
   end

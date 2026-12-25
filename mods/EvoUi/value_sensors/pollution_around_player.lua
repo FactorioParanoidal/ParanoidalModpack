@@ -1,13 +1,14 @@
 require "template"
 
 local sensor = ValueSensor.new("pollution_around_player")
-local cache_tick, cache = nil, {}
 local reported_error = false
 
-local function status(player)
-    if cache_tick ~= game.tick then cache_tick, cache = game.tick, {} end
-    if cache[player.index] ~= nil then return cache[player.index] end
-    local api = remote.interfaces.toxic_pollution
+local function status(player, samples)
+    -- Two labels share a sample only during one synchronous display pass.
+    -- A later popup in the same tick may see a new character or surface.
+    local cache = samples and samples.toxic_status
+    if cache and cache[player.index] ~= nil then return cache[player.index] end
+    local api = ValueSensor.status_interface("toxic_pollution", samples)
     local result = false
     if api and api.get_player_status then
         local ok, value = pcall(remote.call, "toxic_pollution", "get_player_status", player.index)
@@ -18,16 +19,19 @@ local function status(player)
             reported_error = true
         end
     end
-    cache[player.index] = result -- one read per player per GUI update, even with two labels
+    if samples then
+        if not cache then cache = {}; samples.toxic_status = cache end
+        cache[player.index] = result
+    end
     return result
 end
 
-function sensor:get_line(player)
+function sensor:get_line(player, samples)
     local pollution = player.surface.get_pollution(player.position)
     local amount = tostring(math.floor(pollution + 0.5))
     self.color = { r = 255, g = 255, b = 255 }
     self.tooltip = { "sensor.pollution_around_player.environment" }
-    local sample = status(player)
+    local sample = status(player, samples)
     if sample and sample.description then
         self.tooltip = { "", { "sensor.pollution_around_player.personal" }, "\n", sample.description }
     elseif sample and sample.availability == "no_character" then
@@ -37,10 +41,10 @@ function sensor:get_line(player)
 end
 
 -- Only this sensor needs the detailed tooltip; leave other sensors' update paths untouched.
-function sensor:update_ui(owner)
+function sensor:update_ui(owner, samples)
     local player = game.players[owner.player_index]
     local label = owner[self.name]
-    label.caption = self:get_line(player)
+    label.caption = self:get_line(player, samples)
     label.tooltip = self.tooltip
     label.style.font_color = self.color
 end

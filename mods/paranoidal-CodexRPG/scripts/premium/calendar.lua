@@ -22,7 +22,11 @@ end
 -- Day index -> year, month, day of month, day of year (all 1-based).
 function C.date(n)
 	n = math.max(0, math.floor(n or 0))
-	local y = 1
+	-- A full Gregorian cycle has 97 leap years. Bound the remainder even
+	-- when a very short game day has advanced the calendar by millennia.
+	local cycles = math.floor(n / 146097)
+	n = n - cycles * 146097
+	local y = cycles * 400 + 1
 	while n >= C.year_days(y) do
 		n = n - C.year_days(y)
 		y = y + 1
@@ -38,8 +42,8 @@ end
 
 -- Year, month, day -> day index.
 function C.index(y, m, d)
-	local n = 0
-	for yy = 1, y - 1 do n = n + C.year_days(yy) end
+	local yy = y - 1
+	local n = 365 * yy + math.floor(yy / 4) - math.floor(yy / 100) + math.floor(yy / 400)
 	for mm = 1, m - 1 do n = n + C.month_days(y, mm) end
 	return n + d - 1
 end

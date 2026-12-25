@@ -37,13 +37,8 @@ local _migration = require("__reskins-library__.api.flib-migration")
 ---@param version string # The version of interest; a semantic version string.
 ---@param version_to_compare_with string # The version to compare with; a semantic version string.
 function _version.is_newer(version, version_to_compare_with)
-	local v1 = _migration.format_version(version)
-	local v2 = _migration.format_version(version_to_compare_with)
-
-	if v1 and v2 then
-		return v1 > v2
-	end
-	return nil
+	local order = _migration.compare_versions(version, version_to_compare_with)
+	return order and order > 0
 end
 
 --- Check if `version` is the same as or is newer than `version_to_compare_with`.
@@ -62,13 +57,8 @@ end
 ---@param version string # The version of interest; a semantic version string.
 ---@param version_to_compare_with string # The version to compare with; a semantic version string.
 function _version.is_same_or_newer(version, version_to_compare_with)
-	local v1 = _migration.format_version(version)
-	local v2 = _migration.format_version(version_to_compare_with)
-
-	if v1 and v2 then
-		return v1 >= v2
-	end
-	return nil
+	local order = _migration.compare_versions(version, version_to_compare_with)
+	return order and order >= 0
 end
 
 --- Check if `version` is the same as `version_to_compare_with`.
@@ -87,13 +77,8 @@ end
 ---@param version string # The version of interest; a semantic version string.
 ---@param version_to_compare_with string # The version to compare with; a semantic version string.
 function _version.is_same(version, version_to_compare_with)
-	local v1 = _migration.format_version(version)
-	local v2 = _migration.format_version(version_to_compare_with)
-
-	if v1 and v2 then
-		return v1 == v2
-	end
-	return nil
+	local order = _migration.compare_versions(version, version_to_compare_with)
+	return order and order == 0
 end
 
 ---Check if `version` is the same as or is older than `version_to_compare_with`.
@@ -112,13 +97,8 @@ end
 ---@param version string # The version of interest; a semantic version string.
 ---@param version_to_compare_with string # The version to compare with; a semantic version string.
 function _version.is_same_or_older(version, version_to_compare_with)
-	local v1 = _migration.format_version(version)
-	local v2 = _migration.format_version(version_to_compare_with)
-
-	if v1 and v2 then
-		return v1 <= v2
-	end
-	return nil
+	local order = _migration.compare_versions(version, version_to_compare_with)
+	return order and order <= 0
 end
 
 ---
@@ -138,13 +118,8 @@ end
 ---@param version string # The version of interest; a semantic version string.
 ---@param version_to_compare_with string # The version to compare with; a semantic version string.
 function _version.is_older(version, version_to_compare_with)
-	local v1 = _migration.format_version(version)
-	local v2 = _migration.format_version(version_to_compare_with)
-
-	if v1 and v2 then
-		return v1 < v2
-	end
-	return nil
+	local order = _migration.compare_versions(version, version_to_compare_with)
+	return order and order < 0
 end
 
 return _version

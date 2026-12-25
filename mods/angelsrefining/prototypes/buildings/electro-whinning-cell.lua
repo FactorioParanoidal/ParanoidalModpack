@@ -1,3 +1,10 @@
+-- Fixed mount on the casing between the rotating pipe faces; Mk3 copies Mk2.
+local connector = circuit_connector_definitions.create_single(universal_connector_template,
+  {variation = 18, main_offset = util.by_pixel(53, 52), shadow_offset = util.by_pixel(57, 55)})
+local function connectors()
+  return table.deepcopy({connector, connector, connector, connector})
+end
+
 data:extend({
   {
     type = "item",
@@ -16,6 +23,8 @@ data:extend({
   {
     type = "assembling-machine",
     name = "angels-electro-whinning-cell",
+    circuit_connector = connectors(),
+    circuit_wire_max_distance = default_circuit_wire_max_distance,
     icons = angelsmods.functions.add_number_icon_layer({
       {
         icon = "__angelsrefininggraphics__/graphics/icons/electro-whinning-cell-ico.png",
@@ -111,6 +120,8 @@ data:extend({
   {
     type = "assembling-machine",
     name = "angels-electro-whinning-cell-2",
+    circuit_connector = connectors(),
+    circuit_wire_max_distance = default_circuit_wire_max_distance,
     icons = angelsmods.functions.add_number_icon_layer({
       {
         icon = "__angelsrefininggraphics__/graphics/icons/electro-whinning-cell-ico.png",

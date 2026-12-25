@@ -44,15 +44,6 @@ local gui = {}
 ---| "misc"
 ---| "debugging"
 
----@type table<MppSettingSections, true>
-local entity_sections = {
-	miner = true,
-	belt=true,
-	space_belt=true,
-	logistics=true,
-	pole=true
-}
-
 ---@class SettingValueEntry
 ---@field type string|nil Button type
 ---@field value string Value name
@@ -111,10 +102,9 @@ end
 ---@param section LuaGuiElement
 ---@param name string
 ---@param opts? SettingSectionCreateOptions
----@return unknown
 local function append_quality_table(player_data, section, name, opts)
 	opts = opts or {}
-	quality_root = section.add{
+	local quality_root = section.add{
 		type="table",
 		direction="horizontal",
 		style="mpp_quality_table",
@@ -122,7 +112,6 @@ local function append_quality_table(player_data, section, name, opts)
 	}
 	player_data.gui.tables[name] = quality_root
 	quality_root.visible = script.feature_flags.quality
-	return quality_root
 end
 
 local function style_helper_selection(check)
@@ -136,11 +125,6 @@ end
 
 local function style_helper_blueprint_toggle(check)
 	return check and "mpp_blueprint_mode_button_active" or "mpp_blueprint_mode_button"
-end
-
----@param player_data PlayerData
-local function helper_undo_available(player_data)
-	return player_data.last_state and #player_data.last_state._collected_ghosts > 0
 end
 
 local function style_helper_quality(check, filtered)
@@ -189,7 +173,7 @@ local function create_setting_selector(player_data, root, action_type, action, v
 				tags={[action_type_override]=action, value=value.value, default=value.default},
 			}
 			button.elem_value = value.elem_value
-			local fake_placeholder = button.add{
+			button.add{
 				type="sprite",
 				sprite=value.icon,
 				ignored_by_interaction=true,
@@ -217,8 +201,7 @@ local function create_setting_selector(player_data, root, action_type, action, v
 				enabled=not value.disabled,
 			}
 			if is_filtered and not opts.alternate_visibility then
-				---@type LuaGuiElement
-				local hidden =  button.add{
+				button.add{
 					type="sprite",
 					style="mpp_filtered_entity",
 					name="filtered",
@@ -238,7 +221,7 @@ local function create_setting_selector(player_data, root, action_type, action, v
 					ignored_by_interaction = true,
 				}
 				padding.style.height = 14
-				local quality_badge = flow.add{
+				flow.add{
 					type = "sprite",
 					style = "mpp_quality_badge",
 					resize_to_sprite = false,
@@ -262,31 +245,29 @@ end
 ---@param values (SettingValueEntry | SettingValueEntryPrototype)[]
 ---@param opts? SettingSelectorOptions
 local function create_quality_selector(player_data, root, action_type, action, values, opts)
-	if #values > 10 then
-		root.clear()
-		local index = 0
-		local value = player_data.choices[action.."_choice"]
-		local choices = {}
-		for i, qual in pairs(values) do
-			---@diagnostic disable-next-line: param-type-mismatch
-			table.insert(choices, {"", "[quality="..qual.value.."] ", qual.tooltip})
-			if qual.value == value then
-				index = i
-			end
-		end
-		
-		-- player_gui.layout_dropdown = 
-		local dropdown = root.add{
-			type="drop-down",
-			style="mpp_quality_dropdown",
-			items=choices,
-			selected_index=index --[[@as uint]],
-			tags={mpp_drop_down=action, mpp_value_map="quality", default=0},
-		}
-		player_data.gui.selections[action.."_choice"] = dropdown
-	else
+	local selections, key = player_data.gui.selections, action.."_choice"
+	-- In filter mode each quality needs a real Shift+right-click target.
+	if #values <= 10 or player_data.entity_filtering_mode then
+		selections[key] = nil
 		create_setting_selector(player_data, root, action_type, action, values, opts)
+		return
 	end
+	local selected = player_data.choices[key]
+	local items, names, index = {}, {}, 0
+	for _, quality in ipairs(values) do
+		local name = quality.value
+		if name == selected or not mpp_util.get_entity_hidden(player_data, action, name) then
+			names[#names+1] = name
+			items[#items+1] = {"", "[quality="..name.."] ", quality.tooltip}
+			if name == selected then index = #names end
+		end
+	end
+	root.clear()
+	selections[action] = nil
+	selections[key] = root.add{
+		type="drop-down", style="mpp_quality_dropdown", items=items, selected_index=index,
+		tags={mpp_drop_down=action, mpp_value_map="quality", mpp_names=names},
+	}
 end
 
 ---@param player_data PlayerData
@@ -295,19 +276,14 @@ local function set_player_blueprint(player_data, button)
 	local choices = player_data.choices
 	local player_blueprints = player_data.blueprints
 	local blueprint_number = button.tags.mpp_fake_blueprint_button
-	local blueprint_flow = player_blueprints.flow[button.parent.index]
-
-	local current_blueprint = choices.blueprint_choice
-	if current_blueprint == blueprint_number then
-		return nil
-	end
-	
-	if current_blueprint and current_blueprint.valid then
-		local current_blueprint_button = player_blueprints.button[current_blueprint.item_number]
-		current_blueprint_button.style = "mpp_fake_blueprint_button"
-	end
-	
 	local blueprint = player_blueprints.mapping[blueprint_number]
+	local current_blueprint = choices.blueprint_choice
+	if not (blueprint and blueprint.valid and blueprint.valid_for_read) or current_blueprint == blueprint then return end
+	if current_blueprint and current_blueprint.valid and current_blueprint.valid_for_read then
+		local old = player_blueprints.button[current_blueprint.item_number]
+		if old and old.valid then old.style = "mpp_fake_blueprint_button" end
+	end
+	algorithm.clear_selection(player_data)
 	button.style = "mpp_fake_blueprint_button_selected"
 	choices.blueprint_choice = blueprint
 end
@@ -329,16 +305,17 @@ local function create_blueprint_entry(player_data, table_root, blueprint_item, c
 	}
 	player_data.blueprints.button[item_number] = blueprint_button
 
-	local icons = blueprint_item.preview_icons or blueprint_item.default_icons
+	local icons = blueprint_item.preview_icons or blueprint_item.default_icons or {}
 	
 	local function sprite_path(signal)
+		if not signal or not signal.name then return "item/blueprint" end
 		local sprite = signal.name
 		if signal.type == "virtual" then
 			sprite = "virtual-signal/"..sprite --wube pls
 		elseif signal.type then
 			sprite = signal.type .. "/" .. sprite
 		else
-			sprite = "entity/" .. sprite
+			sprite = "item/" .. sprite
 		end
 		if not helpers.is_valid_sprite_path(sprite) then
 			return "item/item-unknown"
@@ -366,8 +343,8 @@ local function create_blueprint_entry(player_data, table_root, blueprint_item, c
 			}
 		end
 	else
-		local bp_signal = ({next(icons)})[2].signal --[[@as SignalID]]
-		local sprite = sprite_path(bp_signal)
+		local _, icon = next(icons)
+		local sprite = sprite_path(icon and icon.signal)
 		blueprint_button.add{
 			type="sprite",
 			sprite=(sprite),
@@ -387,25 +364,26 @@ local function create_blueprint_entry(player_data, table_root, blueprint_item, c
 	player_data.blueprints.delete[item_number] = delete_button
 
 	local label, tooltip = mpp_util.blueprint_label(blueprint_item)
-	blueprint_line.add{
+	local title = blueprint_line.add{
 		type="label",
 		caption=label,
 		tooltip=mpp_util.wrap_tooltip(tooltip),
 	}
+	title.style.single_line = true
+	title.style.maximal_width = 240
 
 	local cached = player_data.blueprints.cache[item_number]
 	if not cached then
 		cached = blueprint_meta:new(blueprint_item)
 		player_data.blueprints.cache[item_number] = cached
 	else
-		if not cached:check_valid() then
-			blueprint_button.style = "mpp_fake_blueprint_button_invalid"
-			if player_data.choices.blueprint_choice == blueprint_item then
-				player_data.choices.blueprint_choice = nil
-			end
-		end
+		cached:check_valid()
 	end
-	if cursor_stack and cursor_stack.valid and cached.valid then
+	if not cached.valid then
+		blueprint_button.style = "mpp_fake_blueprint_button_invalid"
+		if player_data.choices.blueprint_choice == blueprint_item then player_data.choices.blueprint_choice = nil end
+	end
+	if cursor_stack and cursor_stack.valid and cursor_stack.valid_for_read and cached.valid then
 		player_data.blueprints.original_id[item_number] = cursor_stack.item_number
 	end
 
@@ -413,6 +391,18 @@ local function create_blueprint_entry(player_data, table_root, blueprint_item, c
 		set_player_blueprint(player_data, blueprint_button)
 	end
 end
+
+local function fit_settings(player, pane)
+	local size, scale = player.display_resolution, player.display_scale
+	pane.style.maximal_height = math.max(100, math.floor(size.height / scale) - 114)
+	pane.style.maximal_width = math.max(180, math.floor(size.width / scale) - 64)
+end
+
+script.on_event({defines.events.on_player_display_resolution_changed, defines.events.on_player_display_scale_changed}, function(event)
+	local player = game.get_player(event.player_index)
+	local frame = player and player.gui.screen.mpp_settings_frame
+	if frame and frame.mpp_body then fit_settings(player, frame.mpp_body) end
+end)
 
 ---@param player LuaPlayer
 function gui.create_interface(player)
@@ -424,7 +414,11 @@ function gui.create_interface(player)
 
 	local titlebar = frame.add{type="flow", name="mpp_titlebar", direction="horizontal"}
 	titlebar.add{type="label", style="frame_title", name="mpp_titlebar_label", caption={"mpp.settings_frame"}}
-	titlebar.add{type="empty-widget", name="mpp_titlebar_spacer", horizontally_strechable=true}
+	titlebar.drag_target = frame
+	titlebar.mpp_titlebar_label.ignored_by_interaction = true
+	local spacer = titlebar.add{type="empty-widget", name="mpp_titlebar_spacer", style="draggable_space_header"}
+	spacer.style.horizontally_stretchable = true
+	spacer.ignored_by_interaction = true
 	player_gui.quality_toggle = titlebar.add{
 		type="sprite-button",
 		style=style_helper_advanced_toggle(player_data.quality_pickers),
@@ -453,11 +447,14 @@ function gui.create_interface(player)
 		sprite="mpp_undo_enabled",
 		tooltip=mpp_util.wrap_tooltip{"controls.undo"},
 		tags={mpp_undo=true},
-		enabled=helper_undo_available(player_data),
+		enabled=mpp_util.can_undo(player_data),
 	}
 
+	-- The controls and Undo stay in the header when the blueprint list grows.
+	frame = frame.add{type="scroll-pane", name="mpp_body", direction="vertical", style="naked_scroll_pane"}
+	fit_settings(player, frame)
 	do -- layout selection
-		local table_root, section = create_setting_section(player_data, frame, "layout", {column_count=2})
+		local table_root = create_setting_section(player_data, frame, "layout", {column_count=2})
 
 		local choices = List()
 		local index = 0
@@ -502,33 +499,31 @@ function gui.create_interface(player)
 	end
 
 	do -- Miner selection
-		local table_root, section = create_setting_section(player_data, frame, "miner")
-		local quality_root = append_quality_table(player_data, section, "miner_quality", {column_count=10})
+		local _, section = create_setting_section(player_data, frame, "miner")
+		append_quality_table(player_data, section, "miner_quality", {column_count=10})
 	end
 
 	do -- Belt selection
-		local table_root, section = create_setting_section(player_data, frame, "belt")
-		local quality_root = append_quality_table(player_data, section, "belt_quality", {column_count=10})
+		local _, section = create_setting_section(player_data, frame, "belt")
+		append_quality_table(player_data, section, "belt_quality", {column_count=10})
 	end
 
 	do -- Space belt selection
-		local table_root, section = create_setting_section(player_data, frame, "space_belt")
-		local quality_root = append_quality_table(player_data, section, "space_belt_quality", {column_count=10})
+		local _, section = create_setting_section(player_data, frame, "space_belt")
+		append_quality_table(player_data, section, "space_belt_quality", {column_count=10})
 	end
 
 	do -- Logistics selection
-		local table_root, section = create_setting_section(player_data, frame, "logistics")
-		local quality_root = append_quality_table(player_data, section, "logistics_quality", {column_count=10})
+		local _, section = create_setting_section(player_data, frame, "logistics")
+		append_quality_table(player_data, section, "logistics_quality", {column_count=10})
 	end
 
 	do -- Electric pole selection
-		local table_root, section = create_setting_section(player_data, frame, "pole")
-		local quality_root = append_quality_table(player_data, section, "pole_quality", {column_count=10})
+		local _, section = create_setting_section(player_data, frame, "pole")
+		append_quality_table(player_data, section, "pole_quality", {column_count=10})
 	end
 
 	do -- Blueprint settings
-		---@type LuaGuiElement, LuaGuiElement
-		--local table_root, section = create_setting_section(player_data, frame, "blueprints")
 		local section = frame.add{type="flow", direction="vertical"}
 		player_data.gui.section["blueprints"] = section
 		section.add{type="label", style="subheader_caption_label", caption={"mpp.settings_blueprints_label"}}
@@ -546,7 +541,7 @@ function gui.create_interface(player)
 			sprite="mpp_blueprint_add",
 			tags={mpp_blueprint_receptacle=true},
 		}
-		local blueprint_label = player_gui.blueprint_add_section.add{
+		player_gui.blueprint_add_section.add{
 			type="label",
 			caption={"mpp.label_add_blueprint", },
 		}
@@ -555,18 +550,18 @@ function gui.create_interface(player)
 		for i = 1, #player_data.blueprint_items do
 			---@type LuaItemStack
 			local item = player_data.blueprint_items[i]
-			if item.valid and item.is_blueprint then
+			if item.valid and item.valid_for_read and item.is_blueprint then
 				create_blueprint_entry(player_data, root, item)
 			end
 		end
 	end
 
 	do -- Misc selection
-		local table_root, section = create_setting_section(player_data, frame, "misc")
+		create_setting_section(player_data, frame, "misc")
 	end
 
 	do -- Debugging rendering options
-		local table_root, section = create_setting_section(player_data, frame, "debugging")
+		create_setting_section(player_data, frame, "debugging")
 	end
 end
 
@@ -592,14 +587,12 @@ local function update_miner_selection(player)
 	player_data.gui.section["miner"].visible = restrictions.miner_available
 	if not restrictions.miner_available then return end
 
-	local near_radius_min, near_radius_max = restrictions.miner_size[1], restrictions.miner_size[2]
-	local far_radius_min, far_radius_max = restrictions.miner_radius[1], restrictions.miner_radius[2]
 	local values = List() --[[@as List<SettingValueEntry>]]
 	local existing_choice_is_valid = false
-	local cached_miners, cached_resources = enums.get_available_miners()
+	local cached_miners = enums.get_available_miners()
 	
 	for _, miner_proto in pairs(cached_miners) do
-		local miner = mpp_util.miner_struct(miner_proto.name)
+		local miner = mpp_util.miner_struct(miner_proto.name, false, player_choices.miner_quality_choice)
 		if mpp_util.check_filtered(miner_proto) or miner.filtered then goto skip_miner end
 		if mpp_util.check_entity_hidden(player_data, "miner", miner_proto) then goto skip_miner end
 
@@ -1205,14 +1198,6 @@ local function update_misc_selection(player)
 		}
 	end
 
-	if player_data.advanced and false then
-		values:push{
-			value="dumb_power_connectivity",
-			tooltip={"mpp.dumb_power_connectivity"},
-			icon=("entity/medium-power-pole"),
-		}
-	end
-
 	local misc_section = player_data.gui.section["misc"]
 	misc_section.visible = #values > 0
 
@@ -1414,10 +1399,9 @@ local function abort_blueprint_mode(player)
 	if not player_data.blueprint_add_mode then return end
 	player_data.blueprint_add_mode = false
 	update_blueprint_selection(player_data)
+	if not player.clear_cursor() then return end
 	local cursor_stack = player.cursor_stack
-	if cursor_stack == nil then return end
-	player.clear_cursor()
-	cursor_stack.set_stack("mining-patch-planner")
+	if cursor_stack then cursor_stack.set_stack("mining-patch-planner") end
 end
 
 ---@param player LuaPlayer
@@ -1435,6 +1419,7 @@ end
 
 ---@param event EventDataGuiClick
 local function on_gui_click(event)
+	if not event.element.valid or event.element.get_mod() ~= script.mod_name then return end
 	local player = game.get_player(event.player_index) --[[@as LuaPlayer]]
 	---@type PlayerData
 	local player_data = storage.players[event.player_index]
@@ -1484,8 +1469,9 @@ local function on_gui_click(event)
 			algorithm.clear_selection(player_data)
 		end
 
-		if player_data.gui.selections[action][last_value] then
-			player_data.gui.selections[action][last_value].style = style_helper_selection(false)
+		local group = player_data.gui.selections[action]
+		if group and group[last_value] and group[last_value].valid then
+			group[last_value].style = style_helper_selection(false)
 		end
 
 		if event.shift and event.button == defines.mouse_button_type.right and evt_ele_tags.mpp_filterable then
@@ -1495,17 +1481,16 @@ local function on_gui_click(event)
 			local visible_values = 0
 			for _, element in pairs(event.element.parent.children) do
 				---@cast element LuaGuiElement
-				if not element.filtered and element.enabled then
+				local option = element.tags.value
+				if option and element.enabled and not mpp_util.get_entity_hidden(player_data, action, option) then
 					visible_values = visible_values + 1
 				end
 			end
 
-			if #event.element.parent.children < 2 then
-				player.print({"mpp.msg_print_cant_hide_last_choice"})
+			if is_filtered then
+				player_data.filtered_entities[entity] = false
 			elseif value == last_value then
 				player.print({"mpp.msg_print_cant_hide_current_choice"})
-			elseif is_filtered then
-				player_data.filtered_entities[entity] = false
 			elseif visible_values > 1 then
 				player_data.filtered_entities[entity] = "user_hidden"
 			else
@@ -1523,7 +1508,6 @@ local function on_gui_click(event)
 	elseif evt_ele_tags["mpp_toggle"] then
 		abort_blueprint_mode(player)
 		
-		local action = evt_ele_tags["mpp_toggle"]
 		local value = evt_ele_tags["value"]
 		local last_value = player_data.choices[value.."_choice"]
 
@@ -1533,8 +1517,9 @@ local function on_gui_click(event)
 				player.print({"mpp.msg_belt_planner_err_create_planner_no_previous_state"})
 				return
 			end
-			belt_planner.clear_belt_planner_stack(player_data)
-			common.give_belt_blueprint(last_state)
+			if not common.give_belt_blueprint(last_state) then
+				player.print({"mpp.msg_belt_planner_err_previous_state"})
+			end
 			return
 		end
 		
@@ -1550,11 +1535,10 @@ local function on_gui_click(event)
 		event.element.style = style_helper_selection(not last_value)
 		if evt_ele_tags.refresh then update_selections(player) end
 	elseif evt_ele_tags["mpp_blueprint_add_mode"] then
+		if not player.clear_cursor() then return end
+		local cursor = player.cursor_stack
+		if player_data.blueprint_add_mode and not (cursor and cursor.set_stack("mining-patch-planner")) then return end
 		player_data.blueprint_add_mode = not player_data.blueprint_add_mode
-		player.clear_cursor()
-		if not player_data.blueprint_add_mode then
-			player.cursor_stack.set_stack("mining-patch-planner")
-		end
 		player_data.gui["blueprint_add_section"].visible = player_data.blueprint_add_mode
 		player_data.gui["blueprint_add_button"].style = style_helper_blueprint_toggle(player_data.blueprint_add_mode)
 		update_blueprint_selection(player_data)
@@ -1566,9 +1550,7 @@ local function on_gui_click(event)
 			not cursor_stack.valid_for_read or
 			not cursor_stack.is_blueprint
 		) then
-			if cursor_stack and not cursor_stack.is_blueprint then
-				player.print({"mpp.msg_blueprint_valid"})
-			end
+			player.print({"mpp.msg_blueprint_valid"})
 			return nil
 		elseif not mpp_util.validate_blueprint(player, cursor_stack) then
 			return nil
@@ -1593,8 +1575,7 @@ local function on_gui_click(event)
 			pending_slot = player_blueprints.find_empty_stack()
 		end
 		
-		if pending_slot then
-			pending_slot.set_stack(cursor_stack)
+		if pending_slot and pending_slot.set_stack(cursor_stack) then
 			local blueprint_table = player_data.gui.tables["blueprints"]
 			create_blueprint_entry(player_data, blueprint_table, pending_slot, cursor_stack)
 		else
@@ -1611,10 +1592,13 @@ local function on_gui_click(event)
 		local choices = player_data.choices
 		local deleted_number = evt_ele_tags["mpp_delete_blueprint_button"]
 		local player_blueprints = player_data.blueprints
-		if choices.blueprint_choice and choices.blueprint_choice.item_number == deleted_number then
+		local item = player_blueprints.mapping[deleted_number]
+		if not (item and item.valid) then return end
+		if choices.blueprint_choice == item then
+			algorithm.clear_selection(player_data)
 			choices.blueprint_choice = nil
 		end
-		player_blueprints.mapping[deleted_number].clear()
+		item.clear()
 		player_blueprints.flow[deleted_number].destroy()
 
 		player_blueprints.mapping[deleted_number] = nil
@@ -1624,8 +1608,10 @@ local function on_gui_click(event)
 		player_blueprints.cache[deleted_number] = nil
 		player_blueprints.original_id[deleted_number] = nil
 	elseif evt_ele_tags["mpp_undo"] then
-		local state = player_data.last_state
-		if not state then return end
+		if event.element ~= player_data.gui.undo_button or not mpp_util.can_undo(player_data) then
+			mpp_util.update_undo_button(player_data)
+			return
+		end
 		algorithm.cleanup_last_state(player_data)
 		return
 	end
@@ -1634,6 +1620,7 @@ script.on_event(defines.events.on_gui_click, on_gui_click)
 
 ---@param event EventDataGuiSelectionStateChanged
 local function on_gui_selection_state_changed(event)
+	if not event.element.valid or event.element.get_mod() ~= script.mod_name or event.element.selected_index == 0 then return end
 	local player = game.get_player(event.player_index) --[[@as LuaPlayer]]
 	local element = event.element
 	local evt_ele_tags = element.tags
@@ -1647,15 +1634,28 @@ local function on_gui_selection_state_changed(event)
 
 	local value
 	if value_map == "layout" then
-		value = layouts[element.selected_index].name
+		local layout = layouts[element.selected_index]
+		if not layout then return end
+		value = layout.name
 	elseif value_map == "quality" then
-		value = mpp_util.quality_list()[element.selected_index].value
+		local names = evt_ele_tags.mpp_names
+		if names then
+			value = names[element.selected_index]
+		else
+			-- A window saved before filtered drop-downs used the full prototype list.
+			local entry = mpp_util.quality_list()[element.selected_index]
+			value = entry and entry.value
+		end
+		if not value or not prototypes.quality[value] or mpp_util.get_entity_hidden(player_data, action, value) then
+			gui.update_quality_sections(player_data)
+			return
+		end
 	else
 		return
 	end
 	player_data.choices[action.."_choice"] = value
 
-	if action == "layout_choice" then
+	if action == "layout" then
 		algorithm.clear_selection(player_data)
 	end
 	update_selections(player)
@@ -1665,14 +1665,12 @@ script.on_event(defines.events.on_gui_selection_state_changed, on_gui_selection_
 ---@param event EventData.on_gui_elem_changed
 local function on_gui_elem_changed(event)
 	local element = event.element
-	local player = game.get_player(event.player_index) --[[@as LuaPlayer]]
+	if not element.valid or element.get_mod() ~= script.mod_name then return end
 	---@type PlayerData
 	local player_data = storage.players[event.player_index]
 	local evt_ele_tags = element.tags
 	if evt_ele_tags["mpp_prototype"] then
 		local action = evt_ele_tags.value
-		local old_choice = player_data.choices[action.."_choice"]
-		local old_quality_choice = player_data.choices[action.."_choice"]
 		local elem_value = element.elem_value
 		if type(elem_value) == "string" then
 			element.children[1].visible = false

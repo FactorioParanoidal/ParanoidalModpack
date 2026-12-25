@@ -1,1403 +1,502 @@
-PClib_log("Entered file " .. debug.getinfo(1).source)
+-- Legacy difficulty access is explicit. Ordinary 2.1 recipes have only one
+-- writable root; looking at a recipe must never manufacture extra tables.
+local boolean_properties = {
+  "allow_as_intermediate", "allow_decomposition", "allow_inserter_overload",
+  "allow_intermediates", "always_show_made_in", "always_show_products", "enabled",
+  "hidden", "hide_from_player_crafting", "hide_from_stats", "show_amount_in_title", "unlock_results",
+}
+local split_properties = {
+  "emissions_multiplier", "energy_required", "overload_multiplier", "requester_paste_multiplier",
+  "result_count", "main_product", "result", "ingredients", "results",
+}
+for _, property in ipairs(boolean_properties) do split_properties[#split_properties + 1] = property end
 
-return function(mod_args)
-  local common = _ENV[mod_args.mod_shortname]
+local function check_difficulty(key)
+  if key ~= "" and key ~= "normal" and key ~= "expensive" then
+    error(string.format("%s не является допустимым уровнем сложности!", key))
+  end
+end
 
-  --~ AD_lib.recipe = AD_lib.recipe or {}
-  local recipe_stuff = {}
+local function resolve(value, readable)
+  if data then
+    if type(value) == "table" and value.type == "recipe" then return value end
+    if type(value) == "string" then return data.raw.recipe[value] end
+  elseif readable and prototypes then
+    if type(value) == "string" then return prototypes.recipe[value] end
+    if (type(value) == "userdata" or type(value) == "table") and value.object_name == "LuaRecipePrototype"
+      and value.valid ~= false then return value end
+  end
+end
 
-  -- We need the item functions for the recipe functions are used!
-  --~ common.item_functions = common.item_functions or
-                          --~ common.import_from_file(common[file], lib)
-  do
-    local lib = "item_functions"
-    if not common[lib] then
-      common[lib] = {}
-      common.import_from_file(common[lib], "__Pi-C_lib__.libs."..lib)
+local function split(recipe)
+  local normal, expensive = recipe.normal, recipe.expensive
+  if normal == nil then normal = {}; recipe.normal = normal end
+  if expensive == nil then expensive = {}; recipe.expensive = expensive end
+  if normal and normal == expensive then
+    expensive = table.deepcopy(normal)
+    recipe.expensive = expensive
+  end
+  for _, key in ipairs(split_properties) do
+    local source = recipe[key]
+    if source == nil and normal then source = normal[key] end
+    if source == nil and expensive then source = expensive[key] end
+    if source ~= nil then
+      if normal and normal[key] == nil then normal[key] = table.deepcopy(source) end
+      if expensive and expensive[key] == nil then expensive[key] = table.deepcopy(source) end
     end
   end
-  local item_stuff = common.item_functions
+end
 
-  -- Added by Pi-C
-  ------------------------------------------------------------------------------------
-  --          Generate functions to change individual properties of recipes         --
-  ------------------------------------------------------------------------------------
-  -- List of all recipe properties
-  -- (We must copy them when creating difficulties, we also need them to generate
-  --  the functions for setting individual properties!)
-  local recipe_properties = {
-    -- Boolean values
-    allow_as_intermediate = "boolean",
-    allow_decomposition = "boolean",
-    allow_inserter_overload = "boolean",
-    allow_intermediates = "boolean",
-    always_show_made_in = "boolean",
-    always_show_products = "boolean",
-    enabled = "boolean",
-    hidden = "boolean",
-    hide_from_player_crafting = "boolean",
-    hide_from_stats = "boolean",
-    show_amount_in_title = "boolean",
-    unlock_results = "boolean",
-    -- Numeric values
-    emissions_multiplier = "double",
-    energy_required = "double",
-    overload_multiplier = "integer",
-    requester_paste_multiplier = "integer",
-    result_count = "integer",
-    -- String values
-    main_product = "string",
-    result = "string",
-    -- Table values!
-    ingredients = "table",
-    results = "table",
-  }
-
-
-  ------------------------------------------------------------------------------------
-  --                           Check recipe and difficulty                          --
-  ------------------------------------------------------------------------------------
-  -- Make sure we've got a valid difficulty name!
-  local function check_difficulty(difficulty)
-    if difficulty ~= "" and difficulty ~= "normal" and difficulty ~= "expensive" then
-      error(string.format("%s не является допустимым уровнем сложности!", difficulty))
+local function detach_lists(record, first, second)
+  for _, field in ipairs({"ingredients", "results"}) do
+    local list = record[field]
+    if list and ((first and list == first[field]) or (second and list == second[field])) then
+      record[field] = table.deepcopy(list)
     end
   end
+end
 
-  -- Get actual recipe data
-  local function check_recipe(recipe_or_name)
-    local ret
+local function write_one(value, difficulty, action, ...)
+  check_difficulty(difficulty)
+  local recipe = resolve(value)
+  if not recipe then return end
+  if difficulty == "" then
+    detach_lists(recipe, recipe.normal, recipe.expensive)
+    return action(recipe, ...)
+  end
+  if recipe[difficulty] == false then return end
+  split(recipe)
+  local variant = recipe[difficulty]
+  local other = difficulty == "normal" and "expensive" or "normal"
+  detach_lists(variant, recipe, recipe[other])
+  return action(variant, ...)
+end
 
-    local t = type(recipe_or_name)
-    if data then
-      ret = (t == "table" and recipe_or_name.type == "recipe" and recipe_or_name) or
-            data.raw.recipe[recipe_or_name]
-    elseif game then
-      if (t == "table" or t == "userdata") and
-          recipe_or_name.object_name == "LuaRecipePrototype" then
-        ret = recipe_or_name
-      elseif t == "string" then
-        ret = game.recipe_prototypes[recipe_or_name]
+local function write_all(value, action, ...)
+  local recipe = resolve(value)
+  if not recipe then return end
+  -- Snapshot inherited lists before changing the root, not after. A partially
+  -- populated legacy variant must not share the root's mutable list.
+  if recipe.normal or recipe.expensive then
+    split(recipe)
+    for _, key in ipairs({"normal", "expensive"}) do
+      local variant = recipe[key]
+      if variant then
+        detach_lists(variant, recipe, key == "normal" and recipe.expensive)
+        action(variant, ...)
       end
     end
+  end
+  return action(recipe, ...)
+end
 
-    return ret
+local function set_property(recipe, property, value)
+  if type(value) ~= "boolean" then error(string.format("Для %s ожидалось логическое значение!", property)) end
+  recipe[property] = value
+end
+
+local function name_of(input)
+  if type(input) == "string" then return input end
+  if type(input) == "table" then return input.name or input[1] end
+end
+
+local function has_name(list, name)
+  for _, row in ipairs(list) do if name_of(row) == name then return true end end
+  return false
+end
+
+-- Only numeric quantities cross the historic 1 item : 10 fluid boundary.
+-- Probability, display flags and the original order of independent rolls survive.
+local amounts = {"amount", "amount_min", "amount_max", "catalyst_amount", "ignored_by_stats", "ignored_by_productivity"}
+local fluid_fields = {"temperature", "minimum_temperature", "maximum_temperature", "fluidbox_index",
+  "fluidbox_multiplier", "optional_fluidbox_indexes"}
+local item_fields = {"quality", "quality_change", "quality_min", "quality_max", "spoil_weight", "always_fresh",
+  "percent_spoiled", "reset_freshness_on_craft", "affected_by_quality", "extra_count_fraction"}
+local function change_kind(row, kind)
+  if row.type == kind then return true end
+  if row.type ~= "item" and row.type ~= "fluid" then return false end
+  if row.extra_count_fraction and row.extra_count_fraction ~= 0 then return false end
+  for _, field in ipairs(amounts) do
+    local amount = row[field]
+    if amount ~= nil then
+      if type(amount) ~= "number" then return false end
+      row[field] = kind == "fluid" and amount * 10 or math.ceil(amount / 10)
+    end
+  end
+  for _, field in ipairs(kind == "fluid" and item_fields or fluid_fields) do row[field] = nil end
+  row.type = kind
+  return true
+end
+
+local function probability(n)
+  return type(n) == "number" and n >= 0 and n <= 1
+end
+
+local function valid_rolls(row)
+  local shared = row.shared_probability
+  if shared ~= nil and (type(shared) ~= "table" or not probability(shared.min)
+      or not probability(shared.max) or shared.min > shared.max) then return false end
+  if row.independent_probability ~= nil and not probability(row.independent_probability) then return false end
+  return row.extra_count_fraction == nil or (row.type == "item" and probability(row.extra_count_fraction))
+end
+
+local function valid_quantity(row, product)
+  local function valid(n)
+    return type(n) == "number" and n >= 0 and n < math.huge
+      and (row.type == "fluid" or (n % 1 == 0 and n <= 65535))
+  end
+  if product then
+    if not valid_rolls(row) then return false end
+  elseif row.independent_probability ~= nil or row.shared_probability ~= nil or row.extra_count_fraction ~= nil then
+    return false
+  end
+  for _, key in ipairs({"ignored_by_stats", "ignored_by_productivity", "catalyst_amount"}) do
+    if row[key] ~= nil and not valid(row[key]) then return false end
+  end
+  if row.amount ~= nil then return valid(row.amount) and (product or row.amount > 0) end
+  return product and valid(row.amount_min) and valid(row.amount_max) and row.amount_min <= row.amount_max
+end
+
+local function expected(row)
+  local amount = row.amount or (row.amount_min + row.amount_max) / 2
+  local shared = row.shared_probability
+  local chance = (row.independent_probability or 1) * (shared and (shared.max - shared.min) or 1)
+  return (amount + (row.extra_count_fraction or 0)) * chance
+end
+
+return function(mod_args, common)
+  common = common or _ENV[mod_args.mod_shortname]
+  if not common.item_functions then
+    common.item_functions = {}
+    common.import_from_file(common.item_functions, "__Pi-C_lib__.libs.item_functions")
+  end
+  local items = common.item_functions
+  local api = {}
+
+  function api.difficulty_split(input)
+    local recipe = resolve(input)
+    if recipe then split(recipe) end
   end
 
-
-  ------------------------------------------------------------------------------------
-  --                           Set properties of a recipe                           --
-  ------------------------------------------------------------------------------------
-  local function recipe_set_difficulty_property_value(recipe_in, property, difficulty, value)
-    common.entered_function({recipe_in, property, difficulty, value})
-
-    -- Sanitize arguments
-    check_difficulty(difficulty)
-    local recipe = check_recipe(recipe_in)
-
-    if not recipe_properties[property] then
-      error(string.format("%s не является допустимым свойством рецепта!", property))
+  for _, key in ipairs(boolean_properties) do
+    api["set_difficulty_"..key] = function(recipe, difficulty, value)
+      return write_one(recipe, difficulty, set_property, key, value)
     end
-    if
-      (recipe_properties[property] == "boolean" and type(value) ~= "boolean") or
-      (recipe_properties[property] == "double" and type(value) ~= "number") or
-      (recipe_properties[property] == "integer" and
-        type(value) ~= "number" or
-        (type(value) == "number" and value ~= math.floor(value))
-      ) or
-      (recipe_properties[property] == "string" and type(value) ~= "string") or
-      (recipe_properties[property] == "table" and type(value) ~= "table")
-    then
-      error(string.format("%s не является значением типа %s!", value, recipe_properties[property]))
+    api["set_"..key] = function(recipe, value)
+      return write_all(recipe, set_property, key, value)
     end
+  end
 
-    -- Set value
-    if recipe then
-      if difficulty == "" then
-        recipe[property] = value
-      else
-        if not recipe[difficulty] then
-          recipe_stuff.difficulty_split(recipe.name)
+  local function specification(input, product)
+    local name = name_of(input)
+    if type(name) ~= "string" or name == "" then return end
+    local kind = items.get_basic_type(input)
+    if not kind then return end
+    if type(input) == "table" then
+      -- item() also accepts partial ranges for display. Do not silently turn a
+      -- malformed recipe write into a deterministic product or an ingredient.
+      if input.amount_min ~= nil or input.amount_max ~= nil then
+        if not product or input.amount_min == nil or input.amount_max == nil
+          or input.amount ~= nil or input[2] ~= nil then return end
+      end
+      if input.amount ~= nil and type(input.amount) ~= "number" then return end
+      if input[2] ~= nil and type(input[2]) ~= "number" then return end
+    end
+    local row = type(input) == "string" and {name = name, amount = 1} or items.item(input)
+    row.type = kind
+    row.amount_per_sec = nil
+    if valid_quantity(row, product) then return row end
+  end
+
+  local function legacy_row(record)
+    if record.result then
+      return {type = "item", name = record.result, amount = record.result_count or 1}
+    end
+  end
+
+  local function ensure_display(record, product)
+    if not product or record.main_product ~= nil then return end
+    if not record.subgroup or not (record.icon or record.icons) then record.main_product = product end
+  end
+
+  function api.result_check(record)
+    if not data or not record then return false end
+    local old = legacy_row(record)
+    if old then
+      if not valid_quantity(old, true) or not items.get_type(old.name) then return false end
+      local list = record.results or {}
+      -- Do not silently drop a conflicting single-result declaration.
+      for _, row in ipairs(list) do
+        if items.matches(row, old) then return false end
+      end
+      list[#list + 1] = old
+      record.results, record.result, record.result_count = list, nil, nil
+      if record.ingredients or record.type == "recipe" then ensure_display(record, old.name) end
+    elseif not record.results then
+      record.results = {}
+    end
+    return true
+  end
+
+  -- Mutators operate on original rows, never on a rate/summary returned by a
+  -- getter. Duplicate products are legal; duplicate ingredients are not.
+  local function append(record, product, input, only_new)
+    local row = specification(input, product)
+    if not row then return false end
+    if product then
+      if not api.result_check(record) then return false end
+      local list = record.results
+      local previous = #list == 1 and name_of(list[1])
+      local added = items.add(list, row)
+      if added and previous then ensure_display(record, previous) end
+      return added
+    end
+    local list = record.ingredients or {}
+    for i, existing in ipairs(list) do
+      if name_of(existing) == row.name then
+        if not only_new then
+          local merged = items.combine(existing, row)
+          if merged then list[i] = merged end
         end
-        recipe[difficulty][property] = value
+        return false
       end
     end
-
-    common.entered_function("leave")
+    list[#list + 1] = row
+    record.ingredients = list
+    return true
   end
 
-  -- Generate functions!
-  -- Set property for one difficulty ("" is the property in the recipe root):
-  -- recipe_stuff.recipe_set_difficulty_X(recipe, difficulty, item_in)
-  --
-  -- Set property for all difficulties, including no difficulty (directly in the recipe root):
-  -- recipe_stuff.set_X(recipe, value)
-  for property, p in pairs(recipe_properties) do
-    if p == "boolean" then
-      -- Usage: recipe -- name (string) or recipe data (table)
-      recipe_stuff["set_difficulty_"..property] = function(recipe, difficulty, value)
-        recipe_set_difficulty_property_value(recipe, property, difficulty, value)
-      end
+  local function set(record, product, input)
+    local row = specification(input, product)
+    if not row then return false end
+    if product and not api.result_check(record) then return false end
+    return items.set(record[product and "results" or "ingredients"], row)
+  end
 
-      -- Usage: recipe -- name (string) or recipe data (table)
-      recipe_stuff["set_"..property] = function(recipe, value)
-        recipe_stuff["set_difficulty_"..property](recipe, "", value)
-        recipe_stuff["set_difficulty_"..property](recipe, "normal", value)
-        recipe_stuff["set_difficulty_"..property](recipe, "expensive", value)
-      end
-
+  local function product_display(record, row)
+    if record.subgroup and (record.icon or record.icons) then return true end
+    local family = row.type == "fluid" and "fluid" or items.get_type(row)
+    local prototype = family and data.raw[family] and data.raw[family][name_of(row)]
+    if not prototype then return false end
+    if not (record.icon or record.icons) then
+      if prototype.icons then record.icons = table.deepcopy(prototype.icons)
+      elseif prototype.icon then record.icon, record.icon_size = prototype.icon, prototype.icon_size
+      else return false end
     end
+    record.subgroup = record.subgroup or prototype.subgroup or (family == "fluid" and "fluid" or "other")
+    record.order = record.order or prototype.order
+    return true
   end
 
-
-  -- Modified by Pi-C
-  ------------------------------------------------------------------------------------
-  --                           Create recipe difficulties                           --
-  ------------------------------------------------------------------------------------
-  -- Copy recipe properties from recipe root to recipe difficulties
-  local function split_line(recipe_in, tag)
-    --~ common.entered_function({recipe_in, tag})
-
-    -- Sanitize arguments
-    local recipe = check_recipe(recipe_in)
-
-    if recipe then
-      -- Checking for nil explicitely because Boolean properties set to "false" will
-      -- mess things up!
-      if recipe[tag] ~= nil then
-        recipe.normal[tag] = recipe.normal[tag] ~= nil and recipe.normal[tag] or
-                                table.deepcopy(recipe[tag])
-        recipe.expensive[tag] = recipe.expensive[tag] ~= nil and recipe.expensive[tag] or
-                                table.deepcopy(recipe[tag])
-      -- Only recipe.normal exists
-      elseif recipe.normal[tag] ~= nil and recipe.expensive[tag] == nil then
-        recipe.expensive[tag] = table.deepcopy(recipe.normal[tag])
-      -- Only recipe.expensive exists
-      elseif recipe.expensive[tag] ~= nil and recipe.normal[tag] == nil then
-        recipe.normal[tag] = table.deepcopy(recipe.expensive[tag])
-      end
-    end
-
-    --~ common.entered_function("leave")
-  end
-
-  -- Modified by Pi-C
-  -- Make sure the difficulties exist
-  recipe_stuff.difficulty_split = function(recipe_in)
-    common.entered_function({recipe_in})
-
-    local recipe = check_recipe(recipe_in)
-
-    if recipe then
-      recipe.normal = recipe.normal or {}
-      recipe.expensive = recipe.expensive or {}
-
-      for property, p in pairs(recipe_properties) do
-        split_line(recipe, property)
-      end
-    else
-      common.writeDebug("Рецепт %s не существует.", {recipe_in})
-    end
-
-    common.entered_function("leave")
-  end
-
-
-
-  ------------------------------------------------------------------------------------
-  ------------------------------------------------------------------------------------
-  --                            Functions for ingredients                           --
-  ------------------------------------------------------------------------------------
-  ------------------------------------------------------------------------------------
-
-
-  ------------------------------------------------------------------------------------
-  --                                 Add ingredients                                --
-  ------------------------------------------------------------------------------------
-  -- Modified by Pi-C
-  -- Add new item to ingredients. If it already is an ingredient, add to its amount.
-  recipe_stuff.add_difficulty_ingredient = function(recipe_in, difficulty, item_in)
-    common.entered_function({recipe_in, difficulty, item_in})
-
-    -- Sanitize arguments
-    check_difficulty(difficulty)
-    local recipe = check_recipe(recipe_in)
-    local item = item_stuff.item(item_in)
-
-    local ret
-
-    if recipe and item and item_stuff.get_type(item.name) then
-      if difficulty == "" then
-        recipe.ingredients = recipe.ingredients or {}
-        item_stuff.add(recipe.ingredients, item)
-      else
-        if not recipe[difficulty] then
-          recipe_stuff.difficulty_split(recipe)
+  local function remove(record, product, selector)
+    local name = name_of(selector)
+    if not name then return false end
+    if product and not api.result_check(record) then return false end
+    local list = record[product and "results" or "ingredients"]
+    if not list then return false end
+    for i = #list, 1, -1 do
+      if items.matches(list[i], selector) then
+        if product and #list == 1 and not product_display(record, list[i]) then return false end
+        table.remove(list, i)
+        if product and record.main_product == name and not has_name(list, name) then
+          record.main_product = list[1] and name_of(list[1]) or nil
         end
-        recipe[difficulty].ingredients = recipe[difficulty].ingredients or {}
-        ret = item_stuff.add(recipe[difficulty].ingredients, item)
-      end
-
-    else
-      if not recipe then
-        common.writeDebug("Рецепт %s не существует.", {recipe_in})
-      end
-      if not item_stuff.get_basic_type(item.name) then
-        common.writeDebug("Ингредиент %s не существует.", {item_in})
+        return true
       end
     end
-
-    common.entered_function("leave")
-    return ret
+    return false
   end
 
-
-  -- Modified by Pi-C
-  recipe_stuff.add_ingredient = function(recipe, item)
-    common.entered_function(recipe, item)
-
-    if recipe and item  then
-      recipe_stuff.add_difficulty_ingredient(recipe, "", item)
-      recipe_stuff.add_difficulty_ingredient(recipe, "normal", item)
-      recipe_stuff.add_difficulty_ingredient(recipe, "expensive", item)
-    else
-      if not recipe then
-        common.writeDebug("Нет рецепта!")
-      end
-      if not item then
-        common.writeDebug("Нет ингредиента!")
-      end
+  -- Build the replacement first. On an incompatible ingredient collision or
+  -- a conversion with no faithful representation, leave the original intact.
+  local function replace(record, product, old, target)
+    local field = product and "results" or "ingredients"
+    local list = record[field]
+    local old_name = name_of(old)
+    if not target or not old_name then return false end
+    if product and record.result then
+      if record.result ~= old_name and not (list and has_name(list, old_name)) then return false end
+      if not api.result_check(record) then return false end
+      list = record.results
     end
-
-    common.entered_function("leave")
-  end
-
-
-  -- Modified by Pi-C
-  -- Only add this item if it's not yet an ingredient in this recipe!
-  recipe_stuff.add_new_difficulty_ingredient = function(recipe_in, difficulty, item_in)
-    common.entered_function({recipe_in, difficulty, item_in})
-
-    -- Sanitizing arguments
-    check_difficulty(difficulty)
-    local recipe = check_recipe(recipe_in)
-    local item = item_stuff.item(item_in)
-
-    local ret
-
-    if recipe and item and item_stuff.get_type(item.name) then
-      if difficulty == "" then
-        recipe.ingredients = recipe.ingredients or {}
-        ret = item_stuff.add_new(recipe.ingredients, item)
-      else
-        if not recipe[difficulty] then
-          recipe_stuff.difficulty_split(recipe)
-        end
-        recipe[difficulty].ingredients = recipe[difficulty].ingredients or {}
-        ret = item_stuff.add_new(recipe[difficulty].ingredients, item)
-      end
-
-    else
-      if not recipe then
-        common.writeDebug("Рецепт %s не существует.", {recipe_in})
-      end
-      if not item then
-        common.writeDebug("Ингредиент %s не существует.", {item_in})
-      end
-    end
-
-    common.entered_function("leave")
-    return ret
-  end
-
-
-  -- Modified by Pi-C
-  recipe_stuff.add_new_ingredient = function(recipe, item)
-    common.entered_function({recipe, item})
-
-    if recipe and item  then
-      recipe_stuff.add_new_difficulty_ingredient(recipe, "", item)
-      recipe_stuff.add_new_difficulty_ingredient(recipe, "normal", item)
-      recipe_stuff.add_new_difficulty_ingredient(recipe, "expensive", item)
-    else
-      if not recipe then
-        common.writeDebug("Нет рецепта!")
-      end
-      if not item then
-        common.writeDebug("Нет ингредиента!")
-      end
-    end
-
-    common.entered_function("leave")
-  end
-
-
-  ------------------------------------------------------------------------------------
-  --                               Remove ingredients                               --
-  ------------------------------------------------------------------------------------
-  -- Modified by Pi-C
-  recipe_stuff.remove_difficulty_ingredient = function(recipe_in, difficulty, item_name)
-    common.entered_function({recipe_in, difficulty, item_name})
-
-    -- Sanitize arguments
-    check_difficulty(difficulty)
-    local recipe = check_recipe(recipe_in)
-
-    item_name = type(item_name) == "string" and item_name or
-                type(item_name) == "table" and item_name.name or
-                common.arg_err(item_name, "item name or item")
-
-    local ret
-
-    if recipe and item_name then
-      if difficulty == "" then
-        ret = item_stuff.remove(recipe.ingredients, item_name)
-      else
-        if not recipe[difficulty] then
-          recipe_stuff.difficulty_split(recipe)
-        end
-        ret = item_stuff.remove(recipe[difficulty].ingredients, item_name)
-      end
-    else
-      if not recipe then
-        common.writeDebug("Рецепт %s не существует.", {recipe_in})
-      end
-    end
-
-    common.entered_function("leave")
-    return ret
-  end
-
-
-  -- Modified by Pi-C
-  recipe_stuff.remove_ingredient = function(recipe, item)
-    common.entered_function({recipe, item})
-
-    if recipe and item  then
-      recipe_stuff.remove_difficulty_ingredient(recipe, "", item)
-      recipe_stuff.remove_difficulty_ingredient(recipe, "normal", item)
-      recipe_stuff.remove_difficulty_ingredient(recipe, "expensive", item)
-    else
-      if not recipe then
-        common.writeDebug("Нет рецепта!")
-      end
-      if not item then
-        common.writeDebug("Нет ингредиента!")
-      end
-    end
-
-    common.entered_function("leave")
-  end
-
-
-  ------------------------------------------------------------------------------------
-  --                               Replace ingredients                              --
-  ------------------------------------------------------------------------------------
-  -- Added by Pi-C
-  -- If the old item is an ingredient, remove it and add the new item instead.
-  recipe_stuff.replace_difficulty_ingredient = function(recipe_in, difficulty, old, new)
-    common.entered_function({recipe_in, difficulty, old, new})
-
-    -- Sanitize arguments
-    check_difficulty(difficulty)
-    local recipe = check_recipe(recipe_in)
-
-    if type(old) ~= "string" and (type(old) ~= "table" or not old.name and old.type) then
-      error(string.format("\"%s\" не является допустимым именем предмета или предметом!", old))
-    end
-    if type(new) ~= "string" and (type(new) ~= "table" or not new.name and new.type) then
-      error(string.format("\"%s\" не является допустимым именем предмета или предметом!", new))
-    end
-
-    local retval = false
-
-    -- Recipe must exist
-    if recipe then
-      local ingredient, ingredients
-      local new_item, new_name, new_type, old_name, old_type
-
-      old_name = (type(old) == "string" and old) or (type(old) == "table" and old.name)
-
-
-      --~ ingredients = BI_Functions.lib.get_difficulty_recipe_ingredients(recipe, difficulty)
-      ingredients = recipe_stuff.get_difficulty_recipe_ingredients(recipe, difficulty)
-
-      -- We only need to do this if the old item is among the recipe ingredients
-      if ingredients and ingredients[old_name] then
-
-        ingredient = ingredients[old_name]
-        new_name = type(new) == "string" and new or type(new) == "table" and new.name
-        new_type = item_stuff.get_basic_type(new)
-        old_type = ingredient.type
-
-        -- "new" was just a name, use data from old item!
-        if type(new) == "string" then
-          new_item = {
-            name = new_name,
-            type = new_type,
-            amount = ingredient.amount,
-            catalyst_amount = ingredient.catalyst_amount
-          }
-          -- Add data for fluid ingredients, if necessary
-          if new_type == "fluid" then
-            new_item.temperature = ingredient.temperature
-            new_item.minimum_temperature = ingredient.minimum_temperature
-            new_item.maximum_temperature = ingredient.maximum_temperature
-            new_item.fluidbox_index = ingredient.fluidbox_index
-          end
-
-          -- Switch from fluid to item?
-          if old_type == "fluid" and new_type == "item" then
-            common.writeDebug("Замена жидкости (%s) на предмет (%s)!",
-                          {common.enquote(old_name), common.enquote(new_name)})
-            new_item.amount = math.ceil(new_item.amount * 0.1)
-            new_item.catalyst_amount = math.ceil(new_item.catalyst_amount * 0.1)
-            new_item.minimum_temperature = nil
-            new_item.maximum_temperature = nil
-
-          -- Switch from item to fluid
-          elseif old_type == "item" and new_type == "fluid" then
-            common.writeDebug("Замена предмета (%s) на жидкость (%s)!",
-                          {common.enquote(old_name), common.enquote(new_name)})
-            new_item.amount = new_item.amount * 10
-            new_item.catalyst_amount = new_item.catalyst_amount * 10
-
-          -- Same item
-          else
-            common.writeDebug("Типы %s и %s совпадают (%s)!",
-                  {common.enquote(old_name), common.enquote(new_name), common.enquote(old_type)})
-          end
-
-          new_item.catalyst_amount = new_item.catalyst_amount > 0 and
-                                      new_item.catalyst_amount or
-                                      nil
-
-        -- "new" was an item specification, use that!
+    if not list or not has_name(list, old_name) then return false end
+    local next_list, found = {}, false
+    local existing_index
+    for _, source in ipairs(list) do
+      local row = source
+      if items.matches(source, old) then
+        found = true
+        if target.inherit then
+          row = items.item(source)
+          row.type = row.type or "item"
+          if not change_kind(row, target.type) or not valid_quantity(row, product) then return false end
+          row.name, row.amount_per_sec = target.name, nil
         else
-          new_item = item_stuff.item(new)
+          row = table.deepcopy(target)
         end
-
-        -- Remove old ingredient
-        recipe_stuff.remove_difficulty_ingredient(recipe, difficulty, old)
-        -- Add new ingredient
-        recipe_stuff.add_difficulty_ingredient(recipe, difficulty, new_item)
-
-        retval = true
       end
-
-    else
-      if not recipe then
-        common.writeDebug("Рецепт %s не существует.", {recipe_in})
-      end
-      --~ if not new_type then
-        --~ common.writeDebug("Ingredient %s does not exist.", {new})
-      --~ end
-    end
-
-    common.entered_function("leave")
-    return retval
-  end
-
-
-  -- Modified by Pi-C
-  recipe_stuff.replace_ingredient = function(recipe, old, new)
-    common.entered_function({recipe, old, new})
-
-    if recipe and old and new then
-      recipe_stuff.replace_difficulty_ingredient(recipe, "", old, new)
-      recipe_stuff.replace_difficulty_ingredient(recipe, "normal", old, new)
-      recipe_stuff.replace_difficulty_ingredient(recipe, "expensive", old, new)
-    else
-      if not recipe then
-        common.writeDebug("Нет рецепта!")
-      end
-      if not old then
-        common.writeDebug("Нет старого ингредиента для замены!")
-      end
-      if not new then
-        common.writeDebug("Нет нового ингредиента!")
-      end
-    end
-
-    common.entered_function("leave")
-  end
-
-
-  -- Modified by Pi-C
-  recipe_stuff.replace_ingredient_in_all = function(old, new)
-    common.entered_function({old, new})
-
-    if new and item_stuff.get_basic_type(new) then
-      for r, recipe in pairs(data.raw.recipe) do
-        common.writeDebug("Рецепт «%s»: попытка заменить ингредиент «%s» на «%s»",
-                        {r, old and old.name or old or "nil", new and new.name or new or "nil"})
-        recipe_stuff.replace_ingredient(recipe.name, old, new)
-      end
-    else
-      common.writeDebug("%s — недопустимый ингредиент!", {new})
-    end
-
-    common.entered_function("leave")
-  end
-
-
-  ------------------------------------------------------------------------------------
-  --                                 Set ingredients                                --
-  ------------------------------------------------------------------------------------
-  -- If the item is used in the recipe, it will be overwritten (new amount)
-  -- Added by Pi-C
-  recipe_stuff.set_difficulty_ingredient = function(recipe_in, difficulty, item_in)
-    common.entered_function({recipe_in, difficulty, item_in})
-
-    -- Sanitize arguments
-    check_difficulty(difficulty)
-    local recipe = check_recipe(recipe_in)
-    local item = item_stuff.item(item_in)
-
-    local ret
-
-    if recipe and item and item_stuff.get_type(item.name) then
-      if difficulty == "" then
-        ret = item_stuff.set(recipe.ingredients, item)
-      else
-        if not recipe[difficulty] then
-          recipe_stuff.difficulty_split(recipe.name)
-        end
-        ret = item_stuff.set(recipe[difficulty].ingredients, item)
-      end
-
-    else
-      if not recipe then
-        common.writeDebug("Рецепт %s не существует.", {recipe_in})
-      end
-      if not item_stuff.get_basic_type(item.name) then
-        common.writeDebug("%s — недопустимый ингредиент.", {item_in})
-      end
-    end
-
-    common.entered_function("leave")
-    return ret
-  end
-
-  -- Modified by Pi-C
-  recipe_stuff.set_ingredient = function(recipe, item)
-    common.entered_function({recipe, item})
-
-    if recipe and item then
-      recipe_stuff.set_difficulty_ingredient(recipe, "", item)
-      recipe_stuff.set_difficulty_ingredient(recipe, "normal", item)
-      recipe_stuff.set_difficulty_ingredient(recipe, "expensive", item)
-    else
-      if not recipe then
-        common.writeDebug("Нет рецепта!")
-      end
-      if not item then
-        common.writeDebug("Нет ингредиента!")
-      end
-    end
-
-    common.entered_function("leave")
-  end
-
-
-
-  ------------------------------------------------------------------------------------
-  ------------------------------------------------------------------------------------
-  --                              Functions for results                             --
-  ------------------------------------------------------------------------------------
-  ------------------------------------------------------------------------------------
-
-
-  ------------------------------------------------------------------------------------
-  --                                   Add result                                   --
-  ------------------------------------------------------------------------------------
-  -- Modified by Pi-C
-  -- TODO: Check whether main_product must be set (#results > 1 and no subgroup)
-  recipe_stuff.add_difficulty_result = function(recipe_in, difficulty, item_in)
-    common.entered_function({recipe_in, difficulty, item_in})
-    -- Sanitize arguments
-    check_difficulty(difficulty)
-    local recipe = check_recipe(recipe_in)
-    local item = item_stuff.item(item_in)
-
-    local ret
-
-    if recipe and item and item_stuff.get_type(item.name) then
-      if difficulty == "" then
-        recipe_stuff.result_check(recipe)
-        ret = item_stuff.add(recipe.results, item)
-      else
-        if not recipe[difficulty] then
-          recipe_stuff.difficulty_split(recipe)
-        end
-        recipe_stuff.result_check(recipe[difficulty])
-        ret = item_stuff.add(recipe[difficulty].results, item)
-      end
-    else
-      if not recipe then
-        common.writeDebug("Рецепт %s не существует.", {recipe_in})
-      end
-      if not item_stuff.get_basic_type(item.name) then
-        common.writeDebug("Предмет %s не существует.", {item_in})
-      end
-    end
-
-    common.entered_function("leave")
-    return ret
-  end
-
-
-  -- Modified by Pi-C
-  recipe_stuff.add_result = function(recipe, item)
-    common.entered_function({recipe, item})
-
-    if recipe and item then
-      recipe_stuff.add_difficulty_result(recipe, "", item)
-      recipe_stuff.add_difficulty_result(recipe, "normal", item)
-      recipe_stuff.add_difficulty_result(recipe, "expensive", item)
-    else
-      if not recipe then
-        common.writeDebug("Нет рецепта!")
-      end
-      if not item then
-        common.writeDebug("Нет ингредиента!")
-      end
-    end
-
-    common.entered_function("leave")
-  end
-
-
-  ------------------------------------------------------------------------------------
-  --                                 Replace results                                --
-  ------------------------------------------------------------------------------------
-  -- Added by Pi-C
-  -- If the old item is a result, remove it and add the new item instead.
-  recipe_stuff.replace_difficulty_result = function(recipe_in, difficulty, old, new)
-    common.entered_function({recipe_in, difficulty, old, new})
-
-    -- Sanitize arguments
-    check_difficulty(difficulty)
-    local recipe = check_recipe(recipe_in)
-
-    local old_name = (type(old) == "string") and old or
-                      (type(old) == "table") and old.name or
-                      error(string.format("\"%s\" не является допустимым значением старого результата!", old))
-    local new_name = (type(new) == "string") and new or
-                      (type(new) == "table") and new.name or
-                      error(string.format("\"%s\" не является допустимым значением нового результата!", old))
-
-    -- Will be "item" or "fluid"
-    local new_type = item_stuff.get_basic_type(new_name)
-    local old_type
-
-    --~ local result, results, main_product, diff_results
-    local result, results
-    local retval = false
-
-    if recipe and old_name and new_name then
-      --~ results = BI_Functions.lib.get_difficulty_recipe_results(recipe_in, difficulty)
-      results = recipe_stuff.get_difficulty_recipe_results(recipe_in, difficulty)
-
-      -- Check whether recipe has old result
-      if results and results[old_name] then
-
-        old_type = results[old_name].type
-
-        -- Set main_product, if necessary
-        if difficulty == "" and recipe.main_product == old_name then
-          recipe.main_product = new_name
-        elseif difficulty ~= "" and recipe[difficulty].main_product == old_name then
-          recipe[difficulty].main_product = new_name
-        end
-
-        -- Remove old result
-        recipe_stuff.remove_difficulty_result(recipe, difficulty, old_name)
-
-        -- Add new result
-        result = table.deepcopy(results[old_name])
-        result.name = new_name
-        result.type = new_type
-
-        -- Result "new" is just a string, use data from old result!
-        if (type(new) == "string") then
-          -- Switch from "fluid" to "item"
-          if old_type == "fluid" and new_type == "item" then
-            result.amount = result.amount and math.ceil(result.amount * 0.1)
-            result.amount_min = result.amount_min and math.ceil(result.amount_min * 0.1)
-            result.amount_max = result.amount_max and math.ceil(result.amount_max * 0.1)
-            result.catalyst_amount = result.catalyst_amount and math.ceil(result.catalyst_amount * 0.1)
-
-            result.temperature = nil
-            result.fluidbox_index = nil
-
-          -- Switch from "item" to "fluid"
-          elseif old_type == "item" and new_type == "fluid" then
-            result.amount = result.amount and math.ceil(result.amount * 10)
-            result.amount_min = result.amount_min and math.ceil(result.amount_min * 10)
-            result.amount_max = result.amount_max and math.ceil(result.amount_max * 10)
-            result.catalyst_amount = result.catalyst_amount and math.ceil(result.catalyst_amount * 10)
-          end
-
-        -- Result "new" is an item
+      if not product and name_of(row) == target.name then
+        if existing_index then
+          local merged = items.combine(next_list[existing_index], row)
+          if not merged then return false end
+          next_list[existing_index] = merged
         else
-          result.type = new_type
-          result.amount = new.amount
-          result.amount_min = new.amount_min
-          result.amount_max = new.amount_max
-          result.catalyst_amount = new.catalyst_amount
-          result.independent_probability = new.independent_probability or new.probability -- Factorio 2.1
-          result.temperature = new.temperature
-          result.fluidbox_index = new.fluidbox_index
+          next_list[#next_list + 1] = row
+          existing_index = #next_list
         end
-
-        -- Add new result!
-        recipe_stuff.add_difficulty_result(recipe, difficulty, result)
-        retval = true
-      end
-    else
-      if not recipe then
-        common.writeDebug("Рецепт %s не существует.", {recipe_in})
-      end
-      if not new_type then
-        common.writeDebug("Результат %s не существует.", {new})
-      end
-    end
-
-    common.entered_function("leave")
-    return retval
-  end
-
-
-  -- Added by Pi-C
-  recipe_stuff.replace_result = function(recipe, old, new)
-    common.entered_function({recipe, old, new})
-
-    recipe = type(recipe) == "table" and recipe.type == "recipe" and recipe or data.raw.recipe[recipe]
-
-    if recipe and old and new then
-      recipe_stuff.replace_difficulty_result(recipe, "", old, new)
-      recipe_stuff.replace_difficulty_result(recipe, "normal", old, new)
-      recipe_stuff.replace_difficulty_result(recipe, "expensive", old, new)
-
-    else
-      if not recipe then
-        common.writeDebug("Нет рецепта!")
-      end
-      if not old then
-        common.writeDebug("Нет старого результата для замены!")
-      end
-      if not new then
-        common.writeDebug("Нет нового результата!")
-      end
-    end
-
-    common.entered_function("leave")
-  end
-
-
-  -- Added by Pi-C
-  recipe_stuff.replace_result_in_all = function(old, new)
-    common.entered_function({old, new})
-
-    --~ if new and item_stuff.get_basic_type(new) then
-    if old and new and item_stuff.get_basic_type(new) then
-      for i, recipe in pairs(data.raw.recipe) do
-        recipe_stuff.replace_result(recipe, old, new)
-      end
-    else
-      common.writeDebug("%s — недопустимый результат!", {new})
-    end
-
-    common.entered_function("leave")
-  end
-
-
-
-  ------------------------------------------------------------------------------------
-  --                                  Remove result                                 --
-  ------------------------------------------------------------------------------------
-  -- Modified by Pi-C
-  -- TODO: Check whether a new main_product is needed!
-  recipe_stuff.remove_difficulty_result = function(recipe_in, difficulty, item_name)
-    common.entered_function({recipe_in, difficulty, item_name})
-
-    -- Sanitize arguments
-    check_difficulty(difficulty)
-    local recipe = check_recipe(recipe_in)
-
-    local ret
-
-    if recipe and item_name then
-      if difficulty == "" then
-        recipe_stuff.result_check(recipe)
-        ret = item_stuff.remove(recipe.results, item_name)
       else
-        if not recipe[difficulty] then
-          recipe_stuff.difficulty_split(recipe)
+        next_list[#next_list + 1] = row
+      end
+    end
+    if not found then return false end
+    record[field] = next_list
+    if product and record.main_product == old_name and not has_name(next_list, old_name) then
+      record.main_product = target.name
+    end
+    return true
+  end
+
+  local function replacement(new, product)
+    local target = specification(new, product)
+    if target and type(new) == "string" then target.inherit = true end
+    return target
+  end
+
+  local function read_rows(recipe, difficulty, product)
+    if not data then
+      if product then return recipe.products, recipe.energy end
+      return recipe.ingredients
+    end
+    local field = product and "results" or "ingredients"
+    local function rows(record)
+      if not record then return end
+      local list = record[field]
+      if product and record.result then
+        local legacy = legacy_row(record)
+        local separate = true
+        for _, row in ipairs(list or {}) do
+          if items.matches(row, legacy) then separate = false; break end
         end
-        recipe_stuff.result_check(recipe[difficulty])
-        ret = item_stuff.remove(recipe[difficulty].results, item_name)
-      end
-    else
-      if not recipe then
-        common.writeDebug("Нет рецепта!")
-      end
-      if not item_name then
-        common.writeDebug("Нет названия предмета!")
-      end
-    end
-
-    common.entered_function("leave")
-    return ret
-  end
-
-  -- Modified by Pi-C
-  recipe_stuff.remove_result = function(recipe, item)
-    common.entered_function({recipe, item})
-
-    if recipe and item then
-      recipe_stuff.remove_difficulty_result(recipe, "", item)
-      recipe_stuff.remove_difficulty_result(recipe, "normal", item)
-      recipe_stuff.remove_difficulty_result(recipe, "expensive", item)
-    else
-      if not recipe then
-        common.writeDebug("Нет рецепта!")
-      end
-      if not item then
-        common.writeDebug("Нет предмета!")
-      end
-    end
-
-    common.entered_function("leave")
-  end
-
-
-  ------------------------------------------------------------------------------------
-  --                                   Set result                                   --
-  ------------------------------------------------------------------------------------
-  -- If the item is used in the recipe, it will be overwritten (new amount)
-  -- Added by Pi-C
-  recipe_stuff.set_difficulty_result = function(recipe_in, difficulty, item_in)
-    common.entered_function({recipe_in, difficulty, item_in})
-
-    -- Sanitize arguments
-    check_difficulty(difficulty)
-    local recipe = check_recipe(recipe_in)
-    local item = item_stuff.item(item_in)
-
-    local ret
-
-    if recipe and item and item_stuff.get_type(item.name) then
-      if difficulty == "" then
-        recipe_stuff.result_check(recipe)
-        ret = item_stuff.set(recipe.results, item)
-      else
-        if not recipe[difficulty] then
-          recipe_stuff.difficulty_split(recipe.name)
+        if separate then
+          -- Match result_check without appending to the caller's results on a read.
+          local combined = {}
+          for i, row in ipairs(list or {}) do combined[i] = row end
+          combined[#combined + 1] = legacy
+          list = combined
         end
-        recipe_stuff.result_check(recipe[difficulty])
-        ret = item_stuff.set(recipe[difficulty].results, item)
       end
-
-    else
-      if not recipe then
-        common.writeDebug("Рецепт %s не существует.", {recipe_in})
-      end
-      if not item_stuff.get_basic_type(item.name) then
-        common.writeDebug("%s — недопустимый результат.", {item_in})
+      if list then return list, record.energy_required or recipe.energy_required or 0.5 end
+    end
+    if difficulty == nil then
+      local list, time = rows(recipe.normal)
+      if list then return list, time end
+      list, time = rows(recipe.expensive)
+      if list then return list, time end
+    elseif difficulty ~= "" then
+      local variant = recipe[difficulty]
+      if variant == false then return end
+      if variant then
+        local list, time = rows(variant)
+        if list then return list, time end
+        return rows(recipe), variant.energy_required or recipe.energy_required or 0.5
       end
     end
-
-    common.entered_function("leave")
-    return ret
+    return rows(recipe)
   end
 
-
-  -- Modified by Pi-C
-  recipe_stuff.set_result = function(recipe, item)
-    common.entered_function({recipe, item})
-
-    if recipe and item then
-      recipe_stuff.set_difficulty_result(recipe, "", item)
-      recipe_stuff.set_difficulty_result(recipe, "normal", item)
-      recipe_stuff.set_difficulty_result(recipe, "expensive", item)
-    else
-      if not recipe then
-        common.writeDebug("Нет рецепта!")
-      end
-      if not item then
-        common.writeDebug("Нет предмета!")
-      end
-    end
-
-    common.entered_function("leave")
-  end
-
-
-  ------------------------------------------------------------------------------------
-  --                                   Get result                                   --
-  ------------------------------------------------------------------------------------
-  -- Returns table with all results for a difficulty, or nil
-  recipe_stuff.get_difficulty_recipe_results = function(recipe_in, difficulty)
-    common.entered_function({recipe_in, difficulty})
-
-    -- Sanitize arguments
-    check_difficulty(difficulty)
-    local recipe = check_recipe(recipe_in)
-
-    local ret = {}
-
-    if recipe then
-      --~ local name, amount, amount_min, amount_max, catalyst_amount, probability
-      local name, amount, amount_min, amount_max
-      local results, crafting_time
-
-      -- Get results for difficulty
-      if difficulty == "" then
-        recipe_stuff.result_check(recipe)
-        results = recipe.results
-        crafting_time = recipe.energy_required or 0.5
-      else
-        if not recipe[difficulty] then
-          recipe_stuff.difficulty_split(recipe)
+  -- The historical lookup is by name. An optional family filter also exposes
+  -- the fluid in the rare case where both an item and a fluid share one name.
+  local function read(input, difficulty, product, family, wanted)
+    local recipe = resolve(input, true)
+    if not recipe then return end
+    local rows, time = read_rows(recipe, difficulty, product)
+    if not rows then return end
+    local by_name = {}
+    for _, source in pairs(rows) do
+      local name = name_of(source)
+      local kind = source.type or "item"
+      if name and (not family or kind == family) and (not wanted or wanted == name) then
+        local row = items.item(source)
+        row.type = kind
+        local total = by_name[name]
+        if product and time and time > 0 then
+          row.amount_per_sec = valid_rolls(row) and expected(row) / time or nil
         end
-        recipe_stuff.result_check(recipe[difficulty])
-        results = recipe[difficulty].results
-        crafting_time = recipe[difficulty].energy_required or 0.5
-      end
-
-      -- Cumulate results in case the same result is used several times
-      for r, result in ipairs(results) do
-        name = result[1] or result.name
-        amount = result[2] or result.amount
-
-        if name then
-          ret[name] = ret[name] or {
-            name                          = name,
-            type                          = result.type or "item",
-            amount                        = 0,
-            amount_min                    = 0,
-            amount_max                    = 0,
-            catalyst_amount               = 0,
-            independent_probability                   = 0,
-
-            -- We'll need this to calculate average values
-            cnt                   = 0,
-            min_max_cnt           = 0
-          }
-
-          -- amount has precedence over amount_min/amount_max!
-          if amount and amount > 0 then
-            ret[name].amount                = ret[name].amount + amount
-          -- amount_max must be >= amount_min!
-          else
-            amount_min = result.amount_min
-            amount_max = result.amount_max
-
-            if amount_min or amount_max then
-              ret[name].min_max_cnt = ret[name].min_max_cnt + 1
-
-              if (not amount_max or amount_max < amount_min) then
-                amount_max =  amount_min
-              elseif not amount_min then
-                amount_min = amount_max
-              end
-  common.writeDebug("Результат: %s\nимя: %s\tколичество: %s\tминимальное количество: %s\tмаксимальное количество: %s",
-                    {result, name, amount or "nil", amount_min or "nil", amount_max or "nil"})
-
-              ret[name].amount_min      = amount_min and (ret[name].amount_min + amount_min) or
-                                                          ret[name].amount_min
-              ret[name].amount_max      = amount_max and ret[name].amount_max + amount_max or
-                                                          ret[name].amount_max
+        if not total or (kind == "item" and total.type ~= "item") then
+          by_name[name] = row
+        elseif total.type == kind then
+          local lo = (total.amount or total.amount_min) + (row.amount or row.amount_min)
+          local hi = (total.amount or total.amount_max) + (row.amount or row.amount_max)
+          local rate = total.amount_per_sec and row.amount_per_sec and total.amount_per_sec + row.amount_per_sec
+          for key, value in pairs(total) do
+            if key == "catalyst_amount" or key == "ignored_by_productivity" or key == "ignored_by_stats" then
+              total[key] = value + (row[key] or 0)
+            elseif key ~= "amount" and key ~= "amount_min" and key ~= "amount_max" and value ~= row[key] then
+              total[key] = nil
             end
           end
-          ret[name].catalyst_amount   = ret[name].catalyst_amount + (tonumber(result.catalyst_amount) or 0)
-          ret[name].independent_probability = ret[name].independent_probability +
-                                        (tonumber(result.independent_probability or result.probability) or 1)
-
-          -- We only need this if it differs from the default value
-          if result.show_details_in_recipe_tooltip == false then
-            ret[name].show_details_in_recipe_tooltip = false
+          for _, key in ipairs({"catalyst_amount", "ignored_by_productivity", "ignored_by_stats"}) do
+            if total[key] == nil then total[key] = row[key] end
           end
-
-          ret[name].cnt               = ret[name].cnt + 1
+          total.amount, total.amount_min, total.amount_max = nil, nil, nil
+          if lo == hi then total.amount = lo else total.amount_min, total.amount_max = lo, hi end
+          if product and time and time > 0 then total.amount_per_sec = rate end
+          if row.show_details_in_recipe_tooltip == false then total.show_details_in_recipe_tooltip = false end
         end
       end
+    end
+    if wanted then return by_name[wanted] end
+    if next(by_name) then return by_name end
+  end
 
-      -- Prepare the final list
-      for r, result in pairs(ret) do
-
-        -- Multiplication is faster than division!
-        result.cnt = result.cnt > 0 and 1/result.cnt or 1
-        result.min_max_cnt = result.min_max_cnt > 0 and 1/result.min_max_cnt
-
-        result.amount             = tonumber(result.amount) and (result.amount > 0) and
-                                      result.amount or nil
-        -- Round up to next full number for values with x > y.5
-        -- (Either both or none of amount_min and amount_max exist!)
-        result.amount_min         = result.min_max_cnt and
-                                      math.floor(0.5 + (result.amount_min * result.min_max_cnt)) or
-                                      nil
-        result.amount_max         = result.min_max_cnt and
-                                      math.floor(0.5 + (result.amount_max * result.min_max_cnt)) or
-                                      nil
-
-        result.catalyst_amount    = result.catalyst_amount > 0 and
-                                      math.floor(0.5 + (result.catalyst_amount * result.cnt)) or nil
-        result.independent_probability = result.independent_probability > 0 and result.independent_probability ~= 1 and
-                                      math.floor(0.5 + (result.independent_probability * result.cnt)) or nil
-
-        result.min_max_cnt = nil
-        result.cnt = nil
-
-        result.amount_per_sec = result.amount and (result.amount / crafting_time) or
-                                ((result.amount_min or 0) + (result.amount_max or 0)) * 0.5 / crafting_time
+  -- Maintain the paired historical APIs with one implementation per operation.
+  local function expose(noun, product)
+    local plural = noun.."s"
+    for verb, action in pairs({add = append, remove = remove, set = set}) do
+      api[verb.."_difficulty_"..noun] = function(recipe, difficulty, input)
+        return write_one(recipe, difficulty, action, product, input)
+      end
+      api[verb.."_"..noun] = function(recipe, input)
+        return write_all(recipe, action, product, input)
       end
     end
-common.show("ret", ret)
-
-    common.entered_function("leave")
-    return ret
+    api["replace_difficulty_"..noun] = function(recipe, difficulty, old, new)
+      return write_one(recipe, difficulty, replace, product, old, replacement(new, product))
+    end
+    api["replace_"..noun] = function(recipe, old, new)
+      return write_all(recipe, replace, product, old, replacement(new, product))
+    end
+    api["replace_"..noun.."_in_all"] = function(old, new)
+      if not data or not name_of(old) then return end
+      local target = replacement(new, product)
+      if not target then return end
+      for _, recipe in pairs(data.raw.recipe) do write_all(recipe, replace, product, old, target) end
+    end
+    api["get_difficulty_recipe_"..plural] = function(recipe, difficulty, family)
+      check_difficulty(difficulty)
+      return read(recipe, difficulty, product, family)
+    end
+    api["get_recipe_"..plural] = function(recipe, family)
+      return read(recipe, nil, product, family)
+    end
+    api["recipe_has_difficulty_"..noun] = function(recipe, difficulty, name, family)
+      check_difficulty(difficulty)
+      common.assert(name, "string", "имя компонента рецепта")
+      return read(recipe, difficulty, product, family, name)
+    end
+    api["recipe_has_"..noun] = function(recipe, name, family)
+      common.assert(name, "string", "имя компонента рецепта")
+      return read(recipe, nil, product, family, name)
+    end
   end
 
-
-  -- Returns table with all results for "normal", "expensive", or no difficulty
-  -- (in that order) or nil
-  recipe_stuff.get_recipe_results = function(recipe_in)
-    common.entered_function({recipe_in})
-
-    local recipe = check_recipe(recipe_in)
-
-    local ret
-    common.writeDebug("Получение результатов рецепта %s",
-                      {recipe and recipe.name or "nil"})
-    if recipe then
-      -- If difficulty doesn't exist, it will be created from the raw recipe, so we don't
-      -- need to check recipe.results!
-      ret = recipe_stuff.get_difficulty_recipe_results(recipe, "normal") or
-            recipe_stuff.get_difficulty_recipe_results(recipe, "expensive")
-    end
-
-    common.entered_function("leave")
-    return ret
+  expose("ingredient", false)
+  expose("result", true)
+  function api.add_new_difficulty_ingredient(recipe, difficulty, input)
+    return write_one(recipe, difficulty, append, false, input, true)
   end
-
-
-  ------------------------------------------------------------------------------------
-  --                        Check whether recipe has a result                       --
-  ------------------------------------------------------------------------------------
-  -- Returns table with accumulated amount data for requested result or nil
-  recipe_stuff.recipe_has_difficulty_result = function(recipe_in, difficulty, result_name)
-    common.entered_function({recipe_in, difficulty, result_name})
-
-    -- Sanitize arguments
-    check_difficulty(difficulty)
-    local recipe = check_recipe(recipe_in)
-
-    if type(result_name) ~= "string" then
-      error(string.format("%s не является допустимым именем результата!", result_name))
-    end
-
-    local ret
-
-    if recipe then
-      ret = recipe_stuff.get_difficulty_recipe_results(recipe, difficulty)
-    end
-
-    common.entered_function("leave")
-    return ret and ret[result_name]
+  function api.add_new_ingredient(recipe, input)
+    return write_all(recipe, append, false, input, true)
   end
-
-
-  -- Returns table with accumulated amount data for requested result or nil
-  recipe_stuff.recipe_has_result = function(recipe_in, result_name)
-    common.entered_function({recipe_in, result_name})
-
-    local recipe = check_recipe(recipe_in)
-
-    if type(result_name) ~= "string" then
-      error(string.format("%s не является допустимым именем результата!", result_name))
-    end
-
-    local ret
-
-    if recipe then
-      ret = recipe_stuff.get_recipe_results(recipe)
-    end
-
-    common.entered_function("leave")
-    return ret and ret[result_name]
-  end
-
-
-  ------------------------------------------------------------------------------------
-  --                                 Get ingredients                                --
-  ------------------------------------------------------------------------------------
-  recipe_stuff.get_difficulty_recipe_ingredients = function(recipe_in, difficulty)
-    common.entered_function({recipe_in, difficulty})
-
-    -- Sanitize arguments
-    check_difficulty(difficulty)
-    local recipe = check_recipe(recipe_in)
-
-    local ret = {}
-    local ingredients
-
-    if recipe then
-      if difficulty == "" then
-        ingredients = recipe.ingredients
-      else
-        if not recipe[difficulty] then
-          recipe_stuff.difficulty_split(recipe)
-        end
-        ingredients = recipe[difficulty].ingredients
-      end
-
-      local name, amount, t_min, t_max
-      for i, ingredient in ipairs(ingredients or common.EMPTY_TAB) do
-
-        name = ingredient.name or ingredient[1]
-        amount = ingredient.amount or ingredient[2]
-        if not (name and amount) then
-          error(string.format("%s не является допустимым описанием ингредиента рецепта!",
-                                serpent.line(ingredient)))
-        end
-
-        ret[name] = ret[name] or {
-          name = name,
-          type = ingredient.type or "item",
-          amount = 0,
-          catalyst_amount = 0,
-          temperature = (ingredient.type == "fluid") and 0 or nil,
-          minimum_temperature = (ingredient.type == "fluid") and 0 or nil,
-          maximum_temperature = (ingredient.type == "fluid") and 0 or nil,
-          cnt = 0,
-          min_max_cnt = 0,
-        }
-        ret[name].amount = ret[name].amount + amount
-        ret[name].catalyst_amount = ret[name].catalyst_amount + (ingredient.catalyst_amount or 0)
-        ret[name].cnt = ret[name].cnt + 1
-
-        -- Only for fluids!
-        if ingredient.type == "fluid" then
-          -- temperature will overwrite minimum_temperature/maximum_temperature
-          if ingredient.temperature then
-            ret[name].temperature = ret[name].temperature + ingredient.temperature
-
-          -- No minimum temperature without maximum temperature (and vice versa)!
-          elseif ingredient.minimum_temperature or ingredient.maximum_temperature then
-            t_min = ingredient.minimum_temperature or ingredient.maximum_temperature
-            t_max = ingredient.maximum_temperature or ingredient.minimum_temperature
-
-            if t_min then
-             if (t_max <= t_min) then
-              ret[name].temperature = ret[name].temperature + t_min
-              else
-                ret[name].minimum_temperature = ret[name].minimum_temperature + t_min
-                ret[name].maximum_temperature = ret[name].maximum_temperature + t_max
-                ret[name].min_max_cnt = ret[name].min_max_cnt + 1
-              end
-            end
-          end
-          -- Use the first fluidbox_index we find!
-          ret[name].fluidbox_index = ret[name].fluidbox_index or ingredient.fluidbox_index
-        end
-      end
-
-      -- Prepare the final list
-      for i_name, i_data in pairs(ret) do
-        -- We only need to do this if there are any temperatures!
-        if i_data.temperature or i_data.minimum_temperature then
-
-          if (i_data.cnt > 0) then
-            -- Average temperature
-            i_data.temperature = i_data.temperature and i_data.temperature / i_data.cnt
-
-            -- Only necessary if there are minimum/maximum temperatures
-            if i_data.min_max_cnt > 0 then
-
-              -- Average minimum/maximum temperatures
-              i_data.min_max_cnt = (i_data.min_max_cnt > 0) and (1/i_data.min_max_cnt) or 1
-
-              i_data.minimum_temperature = i_data.minimum_temperature * i_data.min_max_count
-              i_data.maximum_temperature = i_data.maximum_temperature * i_data.min_max_count
-
-              -- No temperature yet, keep minumum/maximum temperature?
-              if not i_data.temperature then
-                if i_data.maximum_temperature <= i_data.minimum_temperature then
-
-                  i_data.temperature = i_data.minimum_temperature
-                  i_data.minimum_temperature = nil
-                  i_data.maximum_temperature = nil
-                end
-              -- Temperature already exists, add average of minimum/maximum temperature!
-              elseif i_data.minimum_temperature then
-                -- Account for unreasonable values
-                if i_data.minimum_temperature and i_data.maximum_temperature and
-                    i_data.maximum_temperature <= i_data.minimum_temperature then
-                  i_data.temperature = i_data.temperature + i_data.minimum_temperature
-                -- Add average
-                else
-                  i_data.temperature = (i_data.minimum_temperature + i_data.maximum_temperature) * 0.5
-                end
-                i_data.minimum_temperature = nil
-                i_data.maximum_temperature = nil
-              end
-            end
-          end
-        end
-
-        -- Remove counters
-        i_data.cnt = nil
-        i_data.min_max_cnt = nil
-      end
-    end
-common.show("ret", ret)
-
-  --~ common.entered_function("leave")
-    return next(ret) and ret
-  end
-
-
-  recipe_stuff.get_recipe_ingredients = function(recipe_in)
-    common.entered_function({recipe_in})
-
-    local recipe = check_recipe(recipe_in)
-
-    local ret
-    if recipe then
-      -- If difficulty doesn't exist, it will be created from the raw recipe, so we don't
-      -- need to check recipe.ingredients!
-      ret = recipe_stuff.get_difficulty_recipe_ingredients(recipe, "normal") or
-            recipe_stuff.get_difficulty_recipe_ingredients(recipe, "expensive")
-    end
-
-    --~ common.entered_function("leave")
-    return ret
-  end
-
-
-  ------------------------------------------------------------------------------------
-  --               Check whether recipe is using a certain ingredient               --
-  ------------------------------------------------------------------------------------
-  recipe_stuff.recipe_has_difficulty_ingredient = function(recipe_in, difficulty, ingredient)
-    common.entered_function({recipe_in, difficulty, ingredient})
-
-    -- Sanitize arguments
-    check_difficulty(difficulty)
-    local recipe = check_recipe(recipe_in)
-    if type(ingredient) ~= "string" then
-      error(string.format("%s не является допустимым именем ингредиента!", ingredient))
-    end
-
-    local ret, ingredients
-    if recipe then
-      ingredients = recipe_stuff.get_difficulty_recipe_ingredients(recipe_in, difficulty)
-      ret = ingredients and ingredients[ingredient]
-    end
-
-    common.entered_function("leave")
-    return ret
-  end
-
-
-  recipe_stuff.recipe_has_ingredient = function(recipe_in, ingredient)
-    common.entered_function({recipe_in, ingredient})
-
-    local recipe = check_recipe(recipe_in)
-
-    if type(ingredient) ~= "string" then
-      error(string.format("%s не является допустимым именем ингредиента!", ingredient))
-    end
-
-    local ret, ingredients
-
-    if recipe then
-      ingredients = recipe_stuff.get_recipe_ingredients(recipe.ingredients)
-      ret = ingredients and ingredients[ingredient]
-    end
-  --~ common.show("Return", ret)
-
-    common.entered_function("leave")
-    return ret
-  end
-
-
-  ------------------------------------------------------------------------------------
-  --                    Convert recipe.result to recipe.results!                    --
-  ------------------------------------------------------------------------------------
-  recipe_stuff.result_check = function(object)
-    common.entered_function({object})
-
-    if object then
-      object.results = object.results or {}
-
-      if object.result then
-        local item = item_stuff.basic_item({name = object.result})
-
-        if object.result_count then
-          item.amount = object.result_count
-          object.result_count = nil
-        end
-
-        item_stuff.add_new(object.results, item)
-
-        if object.ingredients then  -- It's a recipe
-          if not object.main_product then
-            -- If we already have one, add the rest
-            if object.icon or object.subgroup or object.order or item.type ~= "item" then
-              if (not object.icon) and data.raw[item.type][item.name] and
-                                        data.raw[item.type][item.name].icon then
-                object.icon = data.raw[item.type][item.name].icon
-                object.icon_size = data.raw[item.type][item.name].icon_size
-
-              -- Make sure objects also have an icons definition
-              elseif not object.icons and data.raw[item.type][item.name] and
-                                            data.raw[item.type][item.name].icons and
-                                            -- Don't assume that an icon already exists,
-                                            -- it could be set later on!
-                                            data.raw[item.type][item.name].icon then
-                object.icons = {
-                  {
-                    icon = data.raw[item.type][item.name].icon,
-                    icon_size = 64,
-                    --~ icon_mipmaps = data.raw[item.type][item.name].icon_mipmaps
-                  }
-                }
-              end
-              if not object.subgroup and data.raw[item.type][item.name] and
-                                          data.raw[item.type][item.name].subgroup then
-                object.subgroup = data.raw[item.type][item.name].subgroup
-              end
-              if not object.order and data.raw[item.type][item.name] and
-                                        data.raw[item.type][item.name].order then
-                object.order = data.raw[item.type][item.name].order
-              end
-
-              if data.raw[item.type][item.name] and
-                  data.raw[item.type][item.name].main_product then
-                object.main_product = data.raw[item.type][item.name].main_product
-              end
-
-            -- Otherwise just use main_product as a cheap way to set them all.
-            else
-              object.main_product = object.result
-            end
-          end
-        end
-        object.result = nil
-      end
-
-    else
-      common.writeDebug("%s не существует.", {object})
-    end
-
-    common.entered_function("leave")
-  end
-
-
-  ------------------------------------------------------------------------------------
-  PClib_log("Leaving file "..debug.getinfo(1).source)
-  return recipe_stuff
+  return api
 end

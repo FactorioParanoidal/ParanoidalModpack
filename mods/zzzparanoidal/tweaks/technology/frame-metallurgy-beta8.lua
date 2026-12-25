@@ -9,10 +9,5 @@ end
 -- exposes bronze-alloy-x instead; leave the legacy prototype but not its unlock.
 local bronze = data.raw.technology["angels-bronze-smelting-1"]
 if bronze then
-    for i = #(bronze.effects or {}), 1, -1 do
-        local effect = bronze.effects[i]
-        if effect.type == "unlock-recipe" and effect.recipe == "bob-bronze-alloy" then
-            table.remove(bronze.effects, i)
-        end
-    end
+    bobmods.lib.tech.remove_recipe_unlock(bronze.name, "bob-bronze-alloy")
 end

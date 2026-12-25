@@ -1,36 +1,31 @@
---Удаляем из игры имбовые сельскохозяйственные модули, их рецепты и технологии
---(решение 2021 года, коммит 897a7572cc «Выпиливаем имбалансные агромодули из игры»)
-local removed = {}
+-- Решение 2021 года, 897a7572cc: исключить агромодули, включая варианты Bob.
+-- Категория остаётся: на неё ссылаются ограничения машин и совместимость.
+local raw, removed, unlocks = data.raw, {}, {}
+local any = false
 for i = 1, 8 do
-	local name = i == 1 and "angels-bio-yield-module" or ("angels-bio-yield-module-" .. i)
-	if data.raw.module[name] or data.raw.recipe[name] or data.raw.technology[name] then
-		removed[name] = true
-	end
-	data.raw.module[name] = nil
-	data.raw.recipe[name] = nil
-	data.raw.recipe[name .. "-recycling"] = nil
-	data.raw.technology[name] = nil
+  local name = i == 1 and "angels-bio-yield-module" or "angels-bio-yield-module-" .. i
+  local reverse = name .. "-recycling"
+  if raw.module[name] or raw.recipe[name] or raw.recipe[reverse] or raw.technology[name] then any = true end
+  removed[name], unlocks[name], unlocks[reverse] = true, true, true
+  raw.module[name], raw.recipe[name], raw.recipe[reverse], raw.technology[name] = nil, nil, nil, nil
 end
+if not any then return end
 
-if not next(removed) then
-	return
+-- Не изменяем на месте общие массивы, в том числе у копий чужих технологий.
+local function retained(rows, effects)
+  local kept
+  for i, row in ipairs(rows) do
+    local drop = effects and row.type == "unlock-recipe" and unlocks[row.recipe] or not effects and removed[row]
+    if drop then
+      if not kept then
+        kept = {}
+        for j = 1, i - 1 do kept[j] = rows[j] end
+      end
+    elseif kept then kept[#kept + 1] = row end
+  end
+  return kept or rows
 end
-
--- висячие ссылки на удалённые техи/рецепты в остальных технологиях
-for _, tech in pairs(data.raw.technology) do
-	if tech.prerequisites then
-		for i = #tech.prerequisites, 1, -1 do
-			if removed[tech.prerequisites[i]] then
-				table.remove(tech.prerequisites, i)
-			end
-		end
-	end
-	if tech.effects then
-		for i = #tech.effects, 1, -1 do
-			local effect = tech.effects[i]
-			if effect.type == "unlock-recipe" and removed[effect.recipe] then
-				table.remove(tech.effects, i)
-			end
-		end
-	end
+for _, tech in pairs(raw.technology) do
+  if tech.prerequisites then tech.prerequisites = retained(tech.prerequisites, false) end
+  if tech.effects then tech.effects = retained(tech.effects, true) end
 end

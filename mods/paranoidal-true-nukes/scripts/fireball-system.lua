@@ -93,10 +93,11 @@ end
 --   pass "sweep": the second pass of True Nukes: whatever is left in the circle (remnants, items on the
 --                 ground, things spawned by the deaths) dies or is destroyed; ghosts and resources stay
 -- Returns the number of killed or destroyed entities.
-local function kill_or_destroy(v, force, cause)
+local function kill_or_destroy(v, force, cause, surface)
+  force = cache.live_force(force)
   if cause and cause.valid then
-    if not v.die(force, cause) and v.valid and v.destructible then v.destroy{raise_destroy = true} end
-  elseif not v.die(force) and v.valid and v.destructible then
+    if not v.die(force, cause) and v.valid and v.surface == surface and v.destructible then v.destroy{raise_destroy = true} end
+  elseif not v.die(force) and v.valid and v.surface == surface and v.destructible then
     v.destroy{raise_destroy = true}
   end
 end
@@ -106,20 +107,21 @@ local function fireball_cell(surface, area, cx, cy, fireball_r, crater_edge, pas
   local count = 0
   local list = pass == "kill" and cache.find_with_health(surface, area) or surface.find_entities_filtered{area = area}
   for _,v in pairs(list) do
-    if v.valid then
+    if v.valid and v.surface == surface then
       local t = v.type
       local p = v.position
       local dx, dy = p.x-cx, p.y-cy
-      if dx*dx+dy*dy <= fireballSq and t ~= "resource" and t ~= "entity-ghost" and t ~= "tile-ghost" then
+      if p.x >= area.left_top.x and p.x < area.right_bottom.x and p.y >= area.left_top.y and p.y < area.right_bottom.y
+        and dx*dx+dy*dy <= fireballSq and t ~= "resource" and not t:find("ghost", 1, true) and v.destructible then
         count = count + 1
         if t == "tree" and not deathStatsForTrees then
           v.destroy()
         elseif t == "character" then
-          if cause and cause.valid then v.die(force, cause) else v.die(force) end
+          if cause and cause.valid then v.die(cache.live_force(force), cause) else v.die(cache.live_force(force)) end
         elseif corpseMap[v.name] and not deathStatsForOther then
           v.destroy{raise_destroy = true}
         else
-          kill_or_destroy(v, force, cause)
+          kill_or_destroy(v, force, cause, surface)
         end
       end
     end
@@ -128,8 +130,9 @@ local function fireball_cell(surface, area, cx, cy, fireball_r, crater_edge, pas
   if settings.global["destroy-resources-in-crater"].value then
     local edgeSq = crater_edge*crater_edge
     for _,v in pairs(surface.find_entities_filtered{area = area, type = "resource"}) do
-      local p = v.position
-      if v.valid and (p.x-cx)*(p.x-cx)+(p.y-cy)*(p.y-cy) <= edgeSq then v.destroy() end
+      local p = v.valid and v.position
+      if p and p.x >= area.left_top.x and p.x < area.right_bottom.x and p.y >= area.left_top.y and p.y < area.right_bottom.y
+        and (p.x-cx)*(p.x-cx)+(p.y-cy)*(p.y-cy) <= edgeSq then v.destroy() end
     end
   end
   -- decoratives in the fireball: unmapped ones destroyed in bulk where the cell lies inside the circle
@@ -151,7 +154,7 @@ local function fireball_cell(surface, area, cx, cy, fireball_r, crater_edge, pas
       elseif result[1] ~= nil then
         local rnd = math.random()
         surface.destroy_decoratives{position = vp}
-        if rnd <= result[2] then
+        if rnd <= result[2] and prototypes.decorative[result[1]] then
           surface.create_decoratives{decoratives = {{name = result[1], position = vp, amount = 1}}}
         end
       end
@@ -165,66 +168,34 @@ end
 -- returned nothing).
 local function partial_fireball(surface_index, chunkLoaderStruct, chunkPosAndArea, originPos, x, y, killPlanes, force, cause, corpseMap)
   local count = 0
-  local entities = game.surfaces[surface_index].find_entities_filtered{area = chunkPosAndArea.area}
-  local fireballSq = chunkLoaderStruct.fireball_r*chunkLoaderStruct.fireball_r;
-  for _,e in pairs(entities) do
-    if(e.valid and (not (string.match(e.type, "ghost"))) and ((e.type ~= "resource") and (killPlanes or (e.type ~= "car")))
-      and --e.position.x>=x and e.position.x<x+32 and e.position.y>=y and e.position.y<y+32 and
-      (e.position.x-originPos.x)*(e.position.x-originPos.x) + (e.position.y-originPos.y)*(e.position.y-originPos.y)<=fireballSq) then
-      count = count + 1
-      if e.type=="tree" then
-        count = count - 0.9 -- a destroyed tree costs about a tenth of a death (no death event, remnants, loot)
-        e.destroy()
-      elseif e.type == "character" then
-        if(cause and cause.valid) then
-          e.die(force, cause)
-        else
-          e.die(force)
-        end
-      elseif(corpseMap[e.name]) then
-        e.destroy{raise_destroy = true}
-      elseif(cause ~= nil and cause.valid) then
-        if not e.die(force, cause) then
-          if(e.destructible) then
-            e.destroy{raise_destroy = true}
-          end
-        end
-      else
-        if not e.die(force) then
-          if(e.destructible) then
-            e.destroy{raise_destroy = true}
-          end
-        end
-      end
-    end
-  end
-  entities = game.surfaces[surface_index].find_entities_filtered{area = chunkPosAndArea.area}
-  for _,e in pairs(entities) do
-    if(e.valid and (not (string.match(e.type, "ghost"))) and ((e.type ~= "resource")) and (killPlanes or e.type ~= "car")
-      and --e.position.x>=x and e.position.x<x+32 and e.position.y>=y and e.position.y<y+32 and
-      (e.position.x-originPos.x)*(e.position.x-originPos.x) + (e.position.y-originPos.y)*(e.position.y-originPos.y)<=fireballSq) then
-      count = count + 1
-      if e.type=="tree" then
-        count = count - 0.9 -- a destroyed tree costs about a tenth of a death (no death event, remnants, loot)
-        e.destroy()
-      elseif e.type == "character" then
-        if(cause and cause.valid) then
-          e.die(force, cause)
-        else
-          e.die(force)
-        end
-      elseif(corpseMap[e.name]) then
-        e.destroy{raise_destroy = true}
-      elseif(cause ~= nil and cause.valid) then
-        if not e.die(force, cause) then
-          if(e.destructible) then
-            e.destroy{raise_destroy = true}
-          end
-        end
-      else
-        if not e.die(force) then
-          if(e.destructible) then
-            e.destroy{raise_destroy = true}
+  local surface = game.surfaces[surface_index]
+  local fireballSq = chunkLoaderStruct.fireball_r^2
+  local small = chunkLoaderStruct.fireball_r < 80
+  local stats = settings.global
+  local trees = stats["retain-death-statistics-for-trees"].value or (small and stats["retain-death-statistics-for-trees-small"].value)
+  local other = stats["retain-death-statistics"].value or (small and stats["retain-death-statistics-small"].value)
+  -- Query again for remnants and loot, not for objects whose footprint merely
+  -- crosses this chunk's edge. The neighbouring chunk owns their centres.
+  for pass = 1, 2 do
+    local entities = surface.find_entities_filtered{area = chunkPosAndArea.area}
+    for _, e in pairs(entities) do
+      if e.valid and e.surface == surface and e.destructible and e.type ~= "resource" and not e.type:find("ghost", 1, true)
+          and (killPlanes or e.type ~= "car") then
+        local p = e.position
+        local dx, dy = p.x - originPos.x, p.y - originPos.y
+        if p.x >= x and p.x < x+32 and p.y >= y and p.y < y+32 and dx*dx + dy*dy <= fireballSq then
+          if e.type == "tree" and not trees then
+            count = count + 0.1
+            e.destroy()
+          else
+            count = count + 1
+            if e.type == "character" then
+              if cause and cause.valid then e.die(cache.live_force(force), cause) else e.die(cache.live_force(force)) end
+            elseif corpseMap[e.name] and not other then
+              e.destroy{raise_destroy = true}
+            else
+              kill_or_destroy(e, force, cause, surface)
+            end
           end
         end
       end
@@ -258,7 +229,7 @@ local function partial_fireball(surface_index, chunkLoaderStruct, chunkPosAndAre
       elseif(result[1] ~=nil) then
         local rnd = math.random();
         game.surfaces[surface_index].destroy_decoratives{position = v.position};
-        if(rnd<=result[2]) then
+        if rnd <= result[2] and prototypes.decorative[result[1]] then
           game.surfaces[surface_index].create_decoratives{decoratives={{name=result[1], position=tmpPos, amount=1}}}
         end
       end

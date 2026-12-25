@@ -1,10 +1,19 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.113.0
 Date: 2026-10-21
+  Bugfixes:
+    - Do not put an already empty shield buffer on cooldown when a repair draws no energy from it. Only a positive payment can break a shield.
+    - Reserve the minimum survivable shield payment before debiting any tower. Respect an earlier rescue, current ownership, disabled shields and live turret positions while coverage or research changes are queued.
+    - Keep tower charge and shield downtime through moves and rebuilds. Retry failed shield helpers; rebind repair energy, target lists and range overlays on relocation.
+    - Recheck shield ownership before a repair beam fires. Skip unaffordable targets without charging for zero healing. Track moved and cloned buildings in their new chunks.
+    - Bound extreme upgrade formula results to the research unit counter and report shield stats from the capped buffer and input.
+  Optimizations:
+    - Order reserve donors only for a split shield payment. Avoid building temporary damage lists in hot chunks and skip the full target purge when enabling shields.
   Locale:
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Optimizations:
+    - Reuse the ordered repair-tower snapshot when rebuilding shields instead of scanning the entire map for towers again.
     - Reading tower squares (towers built or moved, range research, the shield switched off) is split into strips of 16 tiles and queued: at most 8 strips per tick for the repair side and 8 searches per tick for the shield. Many towers built at once or a research with hundreds of towers no longer stop the game for one long tick.
     - A range research reads only the ring between the old and the new square. When the square shrinks, the shield drops the links outside it without any search; turrets inside keep their shield records and their look schedule.
     - "Shield generation" and its capacity/regeneration levels switch the towers of the force a few per tick.
@@ -13,10 +22,19 @@ Date: 2026-10-21
     - Only buildings whose centre is inside a tower square are watched.
     - A tower re-reads its square for buildings created without events every 30 s (was every 5 s), in strips.
     - An undamaged turret under a shield is looked at every 30 s (was every 5 s). A hit that would kill it is still intercepted at once; only chip damage outside fights is repaired later.
+  Graphics:
+    - Paranoidal: Recompress nine further turret PNGs losslessly, retaining their lights, shadows and masks.
+    - Paranoidal: Recompress the repair-turret remnants sheet losslessly.
   Changes:
+    - While placing a defence tower, show its research-adjusted repair and shield area at the build cursor and outline existing towers of the player's force on the current surface.
     - Optional dependency on paranoidal-picker-tools instead of even-pickier-dollies: the dollies are part of that mod now, with the same PickerDollies interface.
     - Shortened the Russian tower description; numbers and mechanics are unchanged.
     - First damage of a building outside a fight is noticed after up to about 3 s (was 1 s); inside hot chunks after up to 15 ticks.
+  Bugfixes:
+    - Recheck live repair and shield ownership before spending power; preserve protection from the current force after a capture.
+    - Limit each repair beam to the durability paid by the current pack.
+    - Keep shield capacity and recharge monotone across research tiers.
+    - Coalesce repeated move notifications and consume the shield deadline once.
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
 ---------------------------------------------------------------------------------------------------

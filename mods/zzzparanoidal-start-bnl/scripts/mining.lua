@@ -3,6 +3,8 @@
 local config = require("shipwreck-config")
 local quality = require("scripts.quality")
 local fire = require("scripts.fire")
+local tooltip = require("scripts.wreck-tooltip")
+local cargo = require("scripts.cargo")
 local M = {}
 
 local loot = {[config.ship] = config.ship_loot} -- wreck name -> loot entries
@@ -33,19 +35,22 @@ end
 
 function M.on_tick(state)
     local entries = state.targets
+    local players = next(entries) and game.connected_players
     for id, entry in pairs(entries) do
         local active = false
-        if entry.wreck.valid and entry.target.valid then
-            for _, player in pairs(game.connected_players) do
+        if entry.wreck.valid and entry.target.valid and entry.wreck.minable
+            and entry.wreck.surface == entry.target.surface
+            and entry.wreck.position.x == entry.target.position.x and entry.wreck.position.y == entry.target.position.y then
+            for _, player in pairs(players) do
                 if mining(player, entry.target) then active = true; break end
             end
         end
         if not active then
             entries[id] = nil
             if entry.target.valid then
-                for _, player in pairs(game.connected_players) do
+                for _, player in pairs(players) do
                     if player.selected == entry.target then
-                        player.selected = entry.wreck.valid and entry.wreck or nil
+                        player.selected = entry.wreck.valid and entry.wreck.surface == player.surface and entry.wreck or nil
                     end
                 end
                 entry.target.destroy()
@@ -61,13 +66,16 @@ function M.on_tick(state)
         if not (target_name or (wreck and wreck.valid and wreck_of[wreck.name])) then
             watch[index] = nil -- points elsewhere now
         end
-        if target_name and mining(player, wreck) and fire.is_burning(wreck) then
+        if target_name and wreck.type == "container" then watch[index] = tooltip.refresh(wreck, nil, watch[index]) end
+        local trying = target_name and mining(player, wreck)
+        if trying and fire.is_burning(wreck) then
             -- first put it out, then mine it (scripts/fire.lua locks a burning wreck)
             if player.can_reach_entity(wreck) then fire.too_hot(player, wreck) end
-        elseif target_name and mining(player, wreck) and wreck.minable and player.can_reach_entity(wreck) then
+        elseif trying and wreck.minable and player.can_reach_entity(wreck) then
             local entry = entries[wreck.unit_number]
             if not entry then
-                local target = wreck.surface.create_entity({name = target_name, position = wreck.position, force = wreck.force})
+                local target = wreck.surface.create_entity({name = target_name, position = wreck.position,
+                    force = wreck.force, snap_to_grid = false})
                 if target then
                     target.destructible = false
                     target.health = target.max_health * wreck.get_health_ratio()
@@ -87,10 +95,14 @@ function M.on_selected(state, event)
     local selected = player and player.selected
     if selected and selected.valid and (targets[selected.name] or wreck_of[selected.name]) then
         state.watch = state.watch or {}
-        if not state.watch[event.player_index] then
-            state.watch[event.player_index] = true
-            return true
-        end
+        local new = state.watch[event.player_index] == nil
+        local hint = true
+        if selected.type == "container" then hint = tooltip.refresh(selected) end
+        state.watch[event.player_index] = hint
+        return new
+    elseif state.watch and state.watch[event.player_index] ~= nil then
+        state.watch[event.player_index] = nil
+        return true
     end
     return false
 end
@@ -99,6 +111,8 @@ local function is_start(state, entity)
     return state.start[script.register_on_object_destroyed(entity)] == true
 end
 
+M.recover_cargo = cargo.recover
+
 -- Contents go to the player before the mining result, so the result buffer holds only loot.
 function M.on_pre_player_mined(state, event)
     local entity = event.entity
@@ -106,23 +120,42 @@ function M.on_pre_player_mined(state, event)
     if not is_start(state, entity) then return end
     local player = game.get_player(event.player_index)
     local inventory = entity.get_inventory(defines.inventory.chest)
-    if not (player and inventory) or inventory.is_empty() then return end
+    if not (player and inventory) then return end
+    M.recover_cargo(state)
+    if inventory.is_empty() then return end
+    local surface = entity.surface
+    local position = player.physical_surface == surface and player.physical_position or entity.position
+    local main = player.character and player.character.get_main_inventory()
     for i = 1, #inventory do
         local stack = inventory[i]
         if stack.valid_for_read then
-            local inserted = player.insert(stack)
-            if inserted < stack.count then
-                local rest = {name = stack.name, count = stack.count - inserted, quality = stack.quality.name}
-                entity.surface.spill_item_stack({position = player.position, stack = rest, enable_looted = true, allow_belts = false})
+            -- Let the engine split spent magazines and tools exactly once.
+            if main and (stack.is_ammo or stack.is_tool or stack.is_repair_tool or stack.item) then
+                main.transfer_from_stack(stack)
+            else
+                local inserted = player.insert(stack)
+                if inserted >= stack.count then stack.clear() else stack.count = stack.count - inserted end
             end
-            stack.clear()
+            if stack.valid_for_read then cargo.unload(state, surface, position, stack) end
         end
     end
 end
 
--- `steps`: quality steps the wreck lost in a fire (scripts/fire.lua).
-local function scripted_loot(state, buffer, entries, steps)
-    buffer.clear()
+-- Only replace this wreck's prototype drops. The event buffer is dynamic
+-- and may already contain unrelated contributions from earlier handlers.
+local prototype_drops = {}
+for name, entries in pairs(loot) do
+    local products = {}
+    for _, entry in ipairs(entries) do products[entry[1]] = true end
+    prototype_drops[name] = products
+end
+
+local function scripted_loot(state, buffer, entity, steps)
+    local entries, products = loot[entity.name], prototype_drops[entity.name]
+    for i = #buffer, 1, -1 do
+        local stack = buffer[i]
+        if stack.valid_for_read and products[stack.name] and not stack.item then stack.clear() end
+    end
     for _, entry in ipairs(entries) do
         local count = quality.roll(entry)
         if count > 0 and prototypes.item[entry[1]] then
@@ -152,7 +185,12 @@ function M.on_mined(state, event)
                 if entry.wreck.valid and player then
                     -- Finish through normal player mining so contents, loot and other mods'
                     -- mining handlers are processed by the engine exactly once.
-                    player.mine_entity(entry.wreck, true)
+                    local wreck = entry.wreck
+                    if wreck.surface == entity.surface and wreck.position.x == entity.position.x and wreck.position.y == entity.position.y
+                        and wreck.minable and not fire.is_burning(wreck) and player.can_reach_entity(wreck)
+                        and not player.mine_entity(wreck, true) and wreck.valid and player.valid and player.can_reach_entity(wreck) then
+                        player.selected = wreck
+                    end
                 end
                 return
             end
@@ -162,7 +200,7 @@ function M.on_mined(state, event)
     local buffer = event.buffer
     if not (loot[entity.name] and buffer and buffer.valid) then return end
     if is_start(state, entity) then
-        scripted_loot(state, buffer, loot[entity.name], fire.steps_of(entity))
+        scripted_loot(state, buffer, entity, fire.steps_of(entity))
         -- hazardous cargo of a wreck without an inventory that did not go off in a fire
         local leftover = fire.leftover(entity)
         if leftover then buffer.insert(leftover) end

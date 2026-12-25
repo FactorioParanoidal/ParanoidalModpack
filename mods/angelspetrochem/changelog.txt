@@ -1,13 +1,36 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.3
+  Bugfixes:
+    - Handle optional Revamp hydrogen fuel and cobaltate separately and attach the RTG prerequisite only to the matching technologies.
+    - Apply the fluid-control and rubber prerequisites to the current Bob barrel-processing and walking-vehicle IDs. Handle optional Warfare fluids independently of the recipes.
+    - Isolate base turret fuel changes and avoid duplicated oil entries. Keep additional mining products, extra enriched-fuel inputs and other machines' crafting categories.
+  Optimizations:
+    - Removed the unreferenced pre-transfer heavy pump prototype file. Barreling in refining is unchanged.
+    - Removed four unused local pipe picture builders and unused local references in the raw fluids and overrides. The exported pipe graphics are unchanged.
+    - Skip category lookups for hidden recipes when filling missing machine tints.
+    - Keep added fluid ports and tier-specific crafting categories local to their centrifuge rather than editing inherited arrays.
+    - Group the Bob fluid aliases and submit flare recipes in ordered batches, retaining the separate clarifier route for aqueous sodium hydroxide.
+    - Register each sodium compound replacement once when Bob hard mode and RTG are both enabled.
+    - Recognise Revamp's current chemical plant gate without hiding extra research rewards. Isolate the hydrazine generator filter when converting to Angel's gas.
+    - Skip the second empty override flush after the recipe tint pass in ordinary builds.
+    - Register identical Bob fluid conversions and the thorium-cell recipe closure once; skip the empty data-updates flush after recycling is updated.
 Date: 04.06.2026
+  Features:
+    - Paranoidal: add a circuit connector to the flare stack for optional overflow control and to the fast burner reactor for temperature and fuel monitoring.
   Locale:
+    - Localise the fuel list in the petrochem introduction using the shared tips helper.
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
   Changes:
+    - Paranoidal: standardize by-product steam from water enrichment and cooling at 165 °C without changing recipe amounts.
+    - Иконки урана и отработавшей ячейки используют совпадающие штатные изображения Factorio.
+    - Remove migrations for saves from before the Factorio 2.1 port.
     - Paranoidal: liquid plastic used for casting is a 220 C melt, and liquid polyethylene is a 150 C polymer melt instead of 0 C. Liquid resin and rubber remain chemical intermediates; ordinary gases, steam, coolant loops, heat capacities and recipe amounts are unchanged.
     - Paranoidal: corrected heavy-water, allyl-chloride and epichlorohydrin tooltip formulas; renamed coal gasification and mineral-oil synthesis. The legacy naphtha fluid is described as heavy residual fuel oil, matching its accepted Russian name; IDs, palettes and recipe mechanics are unchanged.
     - Paranoidal: the sulfur oxide fluid represents sulfur trioxide (SO3); updated its formula and English names, and described sulfur synthesis as combined combustion and oxidation. Legacy IDs, recipe amounts and existing molecular graphics are unchanged.
   Bugfixes:
+    - The optional Bob hydrazine generator accepts the Angels gas that replaces its fuel.
+    - Skip unsupported centrifuge recipe substitutions in the 2.0.0 migration without clearing the existing assignment.
+    - Correct indentation of historical changelog continuations.
     - Paranoidal: angelspetrochemgraphics is now a plain required dependency instead of "~" (load order is unchanged): Factorio 2.0 never reuses the data stage cache (cache-prototype-data) while any enabled mod has a "~" dependency.
     - Fixed Centrifuge pipe graphics (1293)
   Compatibility:
@@ -116,11 +139,11 @@ Date: 01.01.2023
       - Reduced speed of Air filter 2 to 1.5
     - Aligned refining and fractioning inputs, outputs and icons (863)
       - Oil Refining now only uses a single input pipe, the same pipe used in the advanced refining recipes
-        (Advanced light oil refining, Oil and condensates refining, Advanced heavy oil refining)
+      (Advanced light oil refining, Oil and condensates refining, Advanced heavy oil refining)
       - Gas fractioning now only uses a single input pipe, the same pipe used in the advanced fractioning recipes
-        (Advanced light gas refining, Advanced heavy gas refining, Advanced medium gas refining)
+      (Advanced light gas refining, Advanced heavy gas refining, Advanced medium gas refining)
       - Gas fractioning now only uses the first three output pipes, the same pipes used in the advanced fractioning recipes
-        (Advanced heavy gas refining, Advanced light gas refining, Advanced medium gas refining)
+      (Advanced heavy gas refining, Advanced light gas refining, Advanced medium gas refining)
       - The oil refining and the gas fractioning recipe icons are slightly altered to reflect the fluid layout of their respective recipe.
     - Updated sound volume of the following buildings: (482)
       - Chemical plant, Advanced chemical plant

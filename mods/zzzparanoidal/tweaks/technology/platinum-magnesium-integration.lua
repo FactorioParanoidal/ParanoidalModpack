@@ -2,20 +2,14 @@
 -- Поздно, после OV.execute и восстановления модульной системы. Остальные рецептуры не меняются.
 local technologies, recipes = data.raw.technology, data.raw.recipe
 local function prerequisite(name, parent)
-    local technology = assert(technologies[name], "Отсутствует технология: " .. name)
+    assert(technologies[name], "Отсутствует технология: " .. name)
     assert(technologies[parent], "Отсутствует предварительная технология: " .. parent)
-    technology.prerequisites = technology.prerequisites or {}
-    for _, value in ipairs(technology.prerequisites) do if value == parent then return end end
-    technology.prerequisites[#technology.prerequisites + 1] = parent
+    bobmods.lib.tech.add_prerequisite(name, parent)
 end
 local function unlock(name, recipe)
-    local technology = assert(technologies[name], "Отсутствует технология: " .. name)
+    assert(technologies[name], "Отсутствует технология: " .. name)
     assert(recipes[recipe], "Отсутствует рецепт: " .. recipe)
-    technology.effects = technology.effects or {}
-    for _, effect in ipairs(technology.effects) do
-        if effect.type == "unlock-recipe" and effect.recipe == recipe then return end
-    end
-    technology.effects[#technology.effects + 1] = { type = "unlock-recipe", recipe = recipe }
+    bobmods.lib.tech.add_recipe_unlock(name, recipe)
 end
 local consumers = {
     { "angels-ore-sorting-facility-5", "paranoidal-platinum-servo", 4, "angels-advanced-ore-refining-4", "paranoidal-platinum-servos" },
@@ -26,23 +20,31 @@ local consumers = {
 }
 for _, row in ipairs(consumers) do
     local recipe = assert(recipes[row[1]], "Отсутствует рецепт-потребитель платины: " .. row[1])
-    local found = false
+    local inputs, found = {}, false
     for _, ingredient in ipairs(recipe.ingredients) do
-        if (ingredient.name or ingredient[1]) == row[2] then
-            ingredient.amount = row[3]
-            found = true
+        if (ingredient.type or "item") == "item" and (ingredient.name or ingredient[1]) == row[2] then
+            if not found then
+                local part = table.deepcopy(ingredient)
+                part.type, part.name, part.amount = "item", row[2], row[3]
+                part[1], part[2] = nil, nil
+                inputs[#inputs + 1], found = part, true
+            end
+        else
+            inputs[#inputs + 1] = ingredient
         end
     end
-    if not found then recipe.ingredients[#recipe.ingredients + 1] = { type = "item", name = row[2], amount = row[3] } end
+    if not found then inputs[#inputs + 1] = { type = "item", name = row[2], amount = row[3] } end
+    recipe.ingredients = inputs
     prerequisite(row[4], row[5])
 end
--- Clowns 2.0 скрывает литьё магния при выключенном plate-trigger, несмотря на оставшихся потребителей.
--- Возвращаем два последних шага Beta 8; действующая добыча и обработка руды/слитков сохраняются.
+-- Clowns включает магний до OV. Поддерживаем и версию со скрытым литьём:
+-- после OV восстанавливаем только два последних шага, не затрагивая добычу и слитки.
 for _, name in ipairs({ "clowns-molten-magnesium-smelting", "clowns-plate-magnesium" }) do
     local recipe = assert(recipes[name], "Отсутствует рецепт магния: " .. name)
     recipe.hidden = false
     recipe.enabled = false
-    recipe.localised_name = nil -- Удаляем служебное имя angels-void, имя берётся из результата.
+    local label = recipe.localised_name
+    if type(label) == "table" and label[1] == "item-name.angels-void" then recipe.localised_name = nil end
     unlock("advanced-magnesium-smelting", name)
 end
 assert(data.raw.fluid["clowns-liquid-molten-magnesium"]).hidden = false

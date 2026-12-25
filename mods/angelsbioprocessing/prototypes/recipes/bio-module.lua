@@ -1,79 +1,21 @@
-data:extend({
-  {
-    type = "recipe",
-    name = "angels-bio-yield-module",
-    localised_name = { "item-name.angels-bio-yield-module" },
-    enabled = false,
-    ingredients = {
-      { type = "item", name = "angels-crystal-splinter-green", amount = 1 },
-      { type = "item", name = "advanced-circuit", amount = 5 },
-      { type = "item", name = "electronic-circuit", amount = 5 },
-      { type = "item", name = "angels-token-bio", amount = 1 },
-    },
-    energy_required = 15,
-    results = { { type = "item", name = "angels-bio-yield-module", amount = 1 } },
-  },
-  {
-    type = "recipe",
-    name = "angels-bio-yield-module-2",
-    localised_name = { "item-name.angels-bio-yield-module-2" },
-    enabled = false,
-    ingredients = {
-      { type = "item", name = "angels-bio-yield-module", amount = 4 },
-      { type = "item", name = "angels-crystal-shard-green", amount = 1 },
-      { type = "item", name = "advanced-circuit", amount = 5 },
-      { type = "item", name = "processing-unit", amount = 5 },
-      { type = "item", name = "angels-token-bio", amount = 2 },
-    },
-    energy_required = 30,
-    results = { { type = "item", name = "angels-bio-yield-module-2", amount = 1 } },
-  },
-  {
-    type = "recipe",
-    name = "angels-bio-yield-module-3",
-    localised_name = { "item-name.angels-bio-yield-module-3" },
-    enabled = false,
-    ingredients = {
-      { type = "item", name = "angels-bio-yield-module-2", amount = 5 },
-      { type = "item", name = "angels-crystal-full-green", amount = 1 },
-      { type = "item", name = "advanced-circuit", amount = 5 },
-      { type = "item", name = "processing-unit", amount = 5 },
-      { type = "item", name = "angels-token-bio", amount = 3 },
-    },
-    energy_required = 60,
-    results = { { type = "item", name = "angels-bio-yield-module-3", amount = 1 } },
-  },
-})
-
-if mods["bobmodules"] then
-  data.raw.recipe["angels-bio-yield-module"].energy_required = 7.5
-  data.raw.recipe["angels-bio-yield-module-2"].energy_required = 15
-  data:extend({
-    {
-      type = "recipe",
-      name = "angels-bio-yield-module-4",
-      enabled = false,
-      ingredients = {
-        { type = "item", name = "angels-bio-yield-module-3", amount = 1 },
-        { type = "item", name = "bob-productivity-module-4", amount = 1 },
-        { type = "item", name = "bob-pollution-create-module-4", amount = 1 },
-        { type = "item", name = "angels-token-bio", amount = 1 },
-      },
-      energy_required = 60,
-      results = { { type = "item", name = "angels-bio-yield-module-4", amount = 1 } },
-    },
-    {
-      type = "recipe",
-      name = "angels-bio-yield-module-5",
-      enabled = false,
-      ingredients = {
-        { type = "item", name = "angels-bio-yield-module-4", amount = 1 },
-        { type = "item", name = "bob-productivity-module-5", amount = 1 },
-        { type = "item", name = "bob-pollution-create-module-5", amount = 1 },
-        { type = "item", name = "angels-token-bio", amount = 1 },
-      },
-      energy_required = 120,
-      results = { { type = "item", name = "angels-bio-yield-module-5", amount = 1 } },
-    },
-  })
+local recipes = {}
+local function item(name, amount) return {type = "item", name = name, amount = amount} end
+for i, row in ipairs(require("prototypes.yield-tiers").tiers) do
+  local inputs = {}
+  if row.previous then inputs[1] = item(row.previous, row.bob and 1 or i + 2) end
+  if row.bob then
+    inputs[#inputs + 1] = item(row.productivity_module, 1)
+    inputs[#inputs + 1] = item(row.partner, 1)
+  else
+    inputs[#inputs + 1] = item(row.crystal, 1)
+    inputs[#inputs + 1] = item("advanced-circuit", 5)
+    inputs[#inputs + 1] = item(i == 1 and "electronic-circuit" or "processing-unit", 5)
+  end
+  inputs[#inputs + 1] = item("angels-token-bio", row.bob and 1 or i)
+  recipes[i] = {
+    type = "recipe", name = row.name, enabled = false, energy_required = row.time,
+    localised_name = not row.bob and {"item-name." .. row.name} or nil,
+    ingredients = inputs, results = {item(row.name, 1)},
+  }
 end
+data:extend(recipes)

@@ -1,6 +1,7 @@
 local Object = require("backend.data.Object")
 local Floor = require("backend.data.Floor")
 local FactoryItem = require("backend.data.FactoryItem")
+local blueprint_store = require("backend.blueprint_store")
 
 ---@class Factory: Object, ObjectMethods
 ---@field class "Factory"
@@ -10,6 +11,7 @@ local FactoryItem = require("backend.data.FactoryItem")
 ---@field archived boolean
 ---@field name string
 ---@field blueprints_inventory LuaInventory
+---@field blueprint_reserve LuaInventory? Legacy overflow; never bound to the player's inventory widget.
 ---@field notes string
 ---@field productivity_boni table<string, IntegerEffectValue>
 ---@field first FactoryItem?
@@ -23,25 +25,26 @@ script.register_metatable("Factory", Factory)
 
 ---@param name string?
 ---@param solver_name SolverName
+---@param defer_inventory boolean?
 ---@return Factory
-local function init(name, solver_name)
+local function init(name, solver_name, defer_inventory)
     local object = Object.init({
         archived = false,
         --owner = nil,
         --shared = false,
 
         name = name,
-        blueprints_inventory = game.create_inventory(MAGIC_NUMBERS.blueprint_limit),
+        blueprints_inventory = not defer_inventory and game.create_inventory(MAGIC_NUMBERS.blueprint_limit) or nil,
         notes = "",
         productivity_boni = {},
         first = nil,
-        top_floor = Floor.init(1, solver_name),
+        top_floor = not defer_inventory and Floor.init(1, solver_name) or nil,
 
         tick_of_deletion = nil,
         tick_of_solver_update = nil,
         last_valid_modset = nil
     }, "Factory", Factory)  ---@as Factory
-    object.top_floor.parent = object
+    if object.top_floor then object.top_floor.parent = object end
     return object
 end
 
@@ -63,6 +66,7 @@ end
 
 ---@param product FactoryItem
 function Factory:remove(product)
+    if not product or product.parent ~= self then return end
     product.parent = nil
     self:_remove(product)
 end
@@ -70,6 +74,7 @@ end
 ---@param product FactoryItem
 ---@param new_product FactoryItem
 function Factory:replace(product, new_product)
+    if product == new_product or product.parent ~= self then return end
     product.parent = nil
     new_product.parent = self
     self:_replace(product, new_product)
@@ -172,9 +177,15 @@ end
 ---@param desired_tick MapTick
 ---@param player LuaPlayer
 function Factory:schedule_solver_update(desired_tick, player)
-    -- Get rid of any previously scheduled refreshes
-    if self.tick_of_solver_update then
-        lib.nth_tick.cancel(self.tick_of_solver_update)
+    -- A pending calculation reads the latest effects. Coalesce successive
+    -- notifications without indefinitely postponing the same factory.
+    local pending = self.tick_of_solver_update
+    if pending then
+        local event = storage.nth_tick_events[pending]
+        if event and event.handler_name == "update_solver" and event.metadata.factory_id == self.id then
+            if pending > game.tick and pending <= desired_tick then return pending end
+            lib.nth_tick.cancel(pending)
+        end
         self.tick_of_solver_update = nil
     end
 
@@ -185,6 +196,7 @@ function Factory:schedule_solver_update(desired_tick, player)
 
     local actual_tick = lib.nth_tick.register(desired_tick, "update_solver", metadata)
     self.tick_of_solver_update = actual_tick
+    return actual_tick
 end
 
 
@@ -200,12 +212,20 @@ function Factory:refresh_lines(player, starting_tick)
     -- Keep the selected factory's data consistent until its scheduled UI refresh
     if lib.context.get(player, "Factory") == self then solver.update(player, self) end
 
-    self:schedule_solver_update(starting_tick, player)
-    return starting_tick + MAGIC_NUMBERS.factory_solver_update_delay
+    local scheduled = self:schedule_solver_update(starting_tick, player)
+    return math.max(starting_tick, scheduled) + MAGIC_NUMBERS.factory_solver_update_delay
 end
 
 function Factory:clear_solver_cache()
     self.top_floor:clear_solver_cache()
+end
+
+function Factory:destroy_blueprints()
+    local inventory = self.blueprints_inventory
+    if inventory and inventory.valid then inventory.destroy() end
+    local reserve = self.blueprint_reserve
+    if reserve and reserve.valid then reserve.destroy() end
+    self.blueprint_reserve = nil
 end
 
 
@@ -213,6 +233,7 @@ end
 ---@field class "Factory"
 ---@field name string
 ---@field blueprint_strings table<integer, string> sparse
+---@field blueprint_reserve_strings table<integer, string>? sparse
 ---@field notes string
 ---@field productivity_boni table<string, IntegerEffectValue>
 ---@field items PackedFactoryItem[]
@@ -221,20 +242,13 @@ end
 ---@param full boolean
 ---@return PackedFactory packed_self
 function Factory:pack(full)
-    local blueprint_strings = {}
-    for index = 1, #self.blueprints_inventory do
-        local item = self.blueprints_inventory[index]  ---@as LuaItemStack
-        if item.valid_for_read then
-            blueprint_strings[index] = item.export_stack()
-        end
-    end
-
     return {
         class = self.class,
         name = self.name,
-        blueprint_strings = blueprint_strings,
+        blueprint_strings = blueprint_store.pack(self.blueprints_inventory),
+        blueprint_reserve_strings = blueprint_store.pack(self.blueprint_reserve),
         notes = self.notes,
-        productivity_boni = self.productivity_boni,
+        productivity_boni = lib.flib.shallow_copy(self.productivity_boni),
         items = self:_pack(full),
         top_floor = self.top_floor:pack(full)
     }
@@ -243,29 +257,36 @@ end
 ---@param packed_self PackedFactory
 ---@return Factory factory
 local function unpack(packed_self)
-    local unpacked_self = init(packed_self.name, packed_self.top_floor.solver)
-
-    unpacked_self.blueprints_inventory = game.create_inventory(MAGIC_NUMBERS.blueprint_limit)
-    for index, blueprint in pairs(packed_self.blueprint_strings) do
-        unpacked_self.blueprints_inventory[index].import_stack(blueprint)
-    end
-
+    local unpacked_self = init(packed_self.name, packed_self.top_floor.solver, true)
     unpacked_self.notes = packed_self.notes
-    unpacked_self.productivity_boni = packed_self.productivity_boni
+    unpacked_self.productivity_boni = lib.flib.shallow_copy(packed_self.productivity_boni)
 
     unpacked_self.first = Object.unpack(packed_self.items, FactoryItem.unpack, unpacked_self)  ---@as FactoryItem
 
-    unpacked_self.top_floor = Floor.unpack(packed_self.top_floor)
+    unpacked_self.top_floor = Floor.unpack(packed_self.top_floor, 1)
     unpacked_self.top_floor.parent = unpacked_self
 
+    -- Allocate inventories only after unpacking the plan; this factory owns both on failure.
+    local ok, err = pcall(blueprint_store.unpack, unpacked_self, packed_self)
+    if not ok then
+        unpacked_self:destroy_blueprints()
+        error(err, 0)
+    end
     return unpacked_self
 end
 
 ---@param player LuaPlayer
 ---@return Factory clone
 function Factory:clone(player)
-    local clone = unpack(self:pack(false))
-    clone:validate(player)
+    local clone
+    local ok, err = Object.try_without_index(function()
+        clone = unpack(self:pack(false))
+        clone:validate(player)
+    end)
+    if not ok then
+        if clone then clone:destroy_blueprints() end
+        error(err, 0)
+    end
     return clone
 end
 
@@ -279,6 +300,8 @@ function Factory:validate(player)
     self.valid = self:_validate(player) and self.valid
     self.valid = self.top_floor:validate(player) and self.valid
 
+    -- Old copies can still share this map; validation must not edit another plan.
+    self.productivity_boni = lib.flib.shallow_copy(self.productivity_boni)
     -- Remove any invalid boni, no need to mark the factory as invalid
     for recipe_name, _ in pairs(self.productivity_boni) do
         if not PRODUCTIVITY_RECIPES[recipe_name] then

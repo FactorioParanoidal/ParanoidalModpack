@@ -152,7 +152,7 @@ data:extend({
       layers = {
         {filename = BUILDINGS .. "hr-loot-chest.png", width = 66, height = 76, shift = util.by_pixel(-1, -1), scale = 1,
          tint = {r = 0.6, g = 0.75, b = 0.45}},
-        {filename = BUILDINGS .. "hr-loot-chest-shadow.png", width = 110, height = 50, shift = util.by_pixel(25, 16), scale = 1, draw_as_shadow = true},
+        {filename = "__base__/graphics/entity/iron-chest/iron-chest-shadow.png", width = 110, height = 50, shift = util.by_pixel(25, 16), scale = 1, draw_as_shadow = true},
       },
     },
   },
@@ -179,7 +179,7 @@ if settings.startup[shared.setting.loot_chest].value then
       picture = {
         layers = {
           {filename = BUILDINGS .. "hr-loot-chest.png", width = 66, height = 76, shift = util.by_pixel(-0.5, -0.5), scale = 0.5},
-          {filename = BUILDINGS .. "hr-loot-chest-shadow.png", width = 110, height = 50, shift = util.by_pixel(12.5, 8), scale = 0.5, draw_as_shadow = true},
+          {filename = "__base__/graphics/entity/iron-chest/iron-chest-shadow.png", width = 110, height = 50, shift = util.by_pixel(12.5, 8), scale = 0.5, draw_as_shadow = true},
         },
       },
       circuit_connector = circuit_connector_definitions.create_single(universal_connector_template, {

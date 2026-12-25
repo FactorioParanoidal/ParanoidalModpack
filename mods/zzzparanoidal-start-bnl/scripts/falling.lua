@@ -19,6 +19,7 @@ local M = {}
 local cfg = config.falling
 
 M.landers = {} -- kind -> function(surface, position, data)
+M.lost = {} -- optional handler for a flight with no impact event
 
 local RADIUS = {small = 2.5, medium = 3.5, big = 5, pod = 2}
 
@@ -76,15 +77,17 @@ end
 local function recorder_fallback(surface)
     local f = storage.bnl.falling
     if f.recorder_landed or not util.item_exists("bnl-flight-recorder") then return end
-    f.recorder_landed = true
     local ship = storage.shipwreck and storage.shipwreck.ship
+    if ship and ship.valid then surface = ship.surface end
     local position = ship and ship.valid and ship.position or util.ship_position()
     if ship and ship.valid and not fire.is_burning(ship) and ship.insert({name = "bnl-flight-recorder", count = 1}) > 0 then
         f.recorder_box = ship
     else
         f.recorder_drops = surface.spill_item_stack({position = position, stack = {name = "bnl-flight-recorder", count = 1},
-            enable_looted = true, allow_belts = false})
+            enable_looted = true, allow_belts = false, use_start_position_on_failure = true})
+        if not f.recorder_drops[1] then return end
     end
+    f.recorder_landed = true
     announce_recorder(surface, position)
     log("zzzparanoidal-start-bnl: flight recorder placed at the starliner (its falling piece did not land)")
 end
@@ -126,7 +129,7 @@ function M.shadow(surface, target, kind, impact_tick)
     local f = storage.bnl.falling
     f.shadows = f.shadows or {}
     f.shadows[#f.shadows + 1] = {object = object, from = from, to = impact_tick, s0 = s0, spin = spin}
-    script.on_nth_tick(cfg.shadow_interval, update_shadows)
+    if #f.shadows == 1 then script.on_nth_tick(cfg.shadow_interval, update_shadows) end
 end
 
 update_shadows = function(event)
@@ -141,7 +144,7 @@ update_shadows = function(event)
         else
             local t = math.min(1, (tick - sh.from) / (sh.to - sh.from))
             local s = 1 + (sh.s0 - 1) * (1 - t)
-            local k = (1 / s - 1 / sh.s0) / (1 - 1 / sh.s0)
+            local k = sh.s0 == 1 and t or (1 / s - 1 / sh.s0) / (1 - 1 / sh.s0)
             object.x_scale, object.y_scale = s, s
             object.color = {0, 0, 0, a0 + (1 - a0) * k}
             object.orientation = (sh.spin * (1 - t)) % 1
@@ -174,7 +177,7 @@ scheduler.handler("falling-sound", function(job)
             local p = player.position
             local dx, dy = p.x - job.target.x, p.y - job.target.y
             if dx * dx + dy * dy <= limit then
-                near[#near + 1] = player.index
+                near[#near + 1] = player
             else
                 player.play_sound({path = "bnl-falling-whistle", position = job.target})
             end
@@ -182,17 +185,40 @@ scheduler.handler("falling-sound", function(job)
     end
     if near[1] then
         scheduler.at(math.max(game.tick + 1, (job.impact or game.tick) - cfg.incoming_lead), "falling-incoming",
-            {target = job.target, players = near})
+            {target = job.target, players = near, surface = job.surface})
     end
 end)
 
 scheduler.handler("falling-incoming", function(job)
-    for _, index in ipairs(job.players) do
-        local player = game.get_player(index)
-        if player and player.connected then
+    for _, ref in ipairs(job.players) do
+        local player = ref
+        if type(ref) == "number" then player = game.get_player(ref) end -- pre-update job
+        if player and player.valid and player.connected and (not job.surface or player.surface_index == job.surface) then
             player.play_sound({path = "bnl-falling-incoming", position = job.target})
         end
     end
+end)
+
+-- Expire lost flights even if the last projectile never impacts. Normal
+-- landings cancel this single outstanding deadline when the sky is clear.
+local MAX_AGE = 3600
+local function arm_expiry(f)
+    if f.expiring or not f.incoming[1] then return end
+    f.expiring = true
+    scheduler.at(math.max(game.tick + 1, f.incoming[1].tick + MAX_AGE), "falling-expire")
+end
+
+scheduler.handler("falling-expire", function(_, tick)
+    local f = storage.bnl and storage.bnl.falling
+    if not f then return end
+    f.expiring = nil
+    local list = f.incoming
+    while list[1] and list[1].tick + MAX_AGE <= tick do
+        local rec = table.remove(list, 1)
+        local lost = M.lost[rec.kind]
+        if lost then lost(game.get_surface(rec.surface), rec.target, rec.data) end
+    end
+    arm_expiry(f)
 end)
 
 -- Projectile from the west-south-west onto `target`; `data` comes back to the lander.
@@ -209,7 +235,9 @@ function M.launch(surface, target, kind, data)
     if not projectile then return false end
     flight.start(projectile, from, target, kind, cfg.flight) -- the piece, its flame tail and smoke (not pods)
     local incoming = storage.bnl.falling.incoming
-    incoming[#incoming + 1] = {target = target, surface = surface.index, kind = kind, data = data, tick = game.tick}
+    incoming[#incoming + 1] = {target = target, surface = surface.index, kind = kind, data = data,
+        projectile = projectile, tick = game.tick}
+    arm_expiry(storage.bnl.falling)
     return true
 end
 
@@ -219,6 +247,7 @@ function M.plan(surface)
         return
     end
     local n = util.int(cfg.count)
+    if n < 1 then recorder_fallback(surface); return end
     local times = {}
     local landing = util.landing_tick()
     for i = 1, n do times[i] = landing + math.random(cfg.first_tick, cfg.last_tick) end
@@ -240,18 +269,18 @@ function M.plan(surface)
         times[#times + 1] = landing + math.random(cfg.first_tick, cfg.last_tick)
         sizes[#sizes + 1] = "small"
     end
+    local ends, recorder_impact = 0, nil
     for i, t in ipairs(times) do
-        scheduler.at(math.max(game.tick + 1, t - cfg.warning), "falling-warn",
-            {kind = sizes[i], surface = surface.index, recorder = i == recorder or nil})
+        local warning = math.max(game.tick + 1, t - cfg.warning)
+        scheduler.at(warning, "falling-warn", {kind = sizes[i], surface = surface.index, recorder = i == recorder or nil})
+        -- Warning and launch are both dispatched on scheduler boundaries.
+        local impact = scheduler.due(scheduler.due(warning) + cfg.warning - cfg.flight) + cfg.flight
+        if i == recorder then recorder_impact = impact end
+        ends = math.max(ends, impact)
     end
-    -- a minute after its planned impact: if the recorder has not landed, it is put into the starliner
-    scheduler.at(times[recorder] + 60 * 60, "falling-recorder-check", {surface = surface.index})
-    -- the last planned impact keeps the journal warning active until the shower ends
-    local ends = 0
-    for _, t in ipairs(times) do
-        if t > ends then ends = t end
-    end
+    scheduler.at(recorder_impact + 60 * 60, "falling-recorder-check", {surface = surface.index})
     storage.bnl.falling.ends = ends
+    storage.bnl.falling.origin_surface = surface.index
 end
 
 -- Consume all-clear jobs already queued in older saves without announcing the hidden timer.
@@ -263,7 +292,8 @@ scheduler.handler("falling-warn", function(job, tick)
     local target = pick_target(surface, job.recorder)
     if not target then return end
     job.target = target
-    M.shadow(surface, target, job.kind, tick + cfg.warning) -- launch at +warning-flight, flight ticks
+    local launch = scheduler.due(tick + cfg.warning - cfg.flight)
+    M.shadow(surface, target, job.kind, launch + cfg.flight)
     -- small pieces fall silently, medium ones are announced, big ones with the impact point
     if job.kind == "big" then
         util.say({"bnl.falling-warning", {"bnl.falling-size-" .. job.kind}, util.gps(target, surface)})
@@ -271,7 +301,7 @@ scheduler.handler("falling-warn", function(job, tick)
         util.say(util.joke("falling-warning-medium"))
     end
     scheduler.at(tick + cfg.warning - cfg.flight, "falling-launch", job)
-    M.sound_before(surface, target, tick + cfg.warning - cfg.flight)
+    M.sound_before(surface, target, launch)
 end)
 
 scheduler.handler("falling-launch", function(job)
@@ -287,7 +317,7 @@ local function cargo(state, wreck, kind)
         local entry = cfg.cargo[math.random(#cfg.cargo)]
         if util.item_exists(entry[1]) then
             local count = util.int({entry[2], entry[3]})
-            inventory.insert({name = entry[1], count = count, quality = quality.of(state, entry[1])})
+            util.supply(wreck, entry[1], count, quality.of(state, entry[1]), inventory)
         end
     end
 end
@@ -325,6 +355,7 @@ local function land_debris(surface, position, kind, data)
             f.recorder_drops = surface.spill_item_stack({position = wreck.position, stack = {name = "bnl-flight-recorder", count = 1},
                 enable_looted = true, allow_belts = false})
         end
+        if not f.recorder_box and not (f.recorder_drops and f.recorder_drops[1]) then return end
         f.recorder_landed = true
         -- the piece with the recorder survives the blasts and impacts around it and never burns: it
         -- is not tracked by the fire (no hazardous cargo, nothing can set it alight)
@@ -347,21 +378,28 @@ local function on_trigger(event)
     local surface = game.get_surface(event.surface_index)
     local position = event.target_position or event.source_position
     if not (surface and position) then return end
-    local incoming = storage.bnl and storage.bnl.falling and storage.bnl.falling.incoming
-    local data
-    if incoming then
-        for i, rec in ipairs(incoming) do
-            if rec.surface == event.surface_index and rec.kind == kind
-                and math.abs(rec.target.x - position.x) < 2 and math.abs(rec.target.y - position.y) < 2 then
-                data = rec.data
-                table.remove(incoming, i)
-                break
+    local f = storage.bnl and storage.bnl.falling
+    if not (f and f.incoming and M.landers[kind]) then return end
+    -- Two pieces of one size can be aimed at neighbouring buildings. Prefer
+    -- the actual projectile, then the closest fresh target (FIFO on ties).
+    local best, distance
+    for i, rec in ipairs(f.incoming) do
+        if rec.surface == event.surface_index and rec.kind == kind and event.tick < rec.tick + MAX_AGE then
+            if rec.projectile and rec.projectile == event.source_entity then best = i; break end
+            local dx, dy = rec.target.x - position.x, rec.target.y - position.y
+            local d2 = dx * dx + dy * dy
+            if math.abs(dx) < 2 and math.abs(dy) < 2 and (not distance or d2 < distance) then
+                best, distance = i, d2
             end
         end
-        -- forget lost flights (a projectile destroyed in the air)
-        for i = #incoming, 1, -1 do
-            if incoming[i].tick + 3600 < event.tick then table.remove(incoming, i) end
-        end
+    end
+    if not best then return end
+    local data = table.remove(f.incoming, best).data
+    if f.incoming[1] then
+        arm_expiry(f)
+    elseif f.expiring then
+        f.expiring = nil
+        scheduler.cancel("falling-expire")
     end
     if kind ~= "pod" then
         -- no position: every player hears it at full volume, however far the piece fell
@@ -372,5 +410,38 @@ local function on_trigger(event)
 end
 
 events.on(defines.events.on_script_trigger_effect, on_trigger)
+
+local terrain_jobs = {['falling-warn']=true, ['falling-launch']=true, ['falling-sound']=true,
+    ['falling-incoming']=true, ['falling-recorder-check']=true, ['pod-launch']=true}
+local function forget_surface(event)
+    local f = storage.bnl and storage.bnl.falling
+    if not f then return end
+    local index = event.surface_index
+    local retired = scheduler.take_surface(index, terrain_jobs)
+    local lost_pods = {}
+    for _, job in ipairs(retired) do
+        if job.kind == 'pod-launch' then lost_pods[#lost_pods + 1] = job.data end
+        if job.kind == 'falling-warn' or job.kind == 'falling-launch' then f.ends = game.tick end
+    end
+    if f.origin_surface == index then f.ends = game.tick end
+    for i = #f.incoming, 1, -1 do
+        local rec = f.incoming[i]
+        if rec.surface == index then
+            table.remove(f.incoming, i)
+            if rec.kind == 'pod' and rec.data then lost_pods[#lost_pods + 1] = rec.data end
+        end
+    end
+    if not f.incoming[1] and f.expiring then
+        f.expiring = nil
+        scheduler.cancel('falling-expire')
+    end
+    -- Pass no coordinates to the fallback: these now belong to other terrain.
+    if M.lost.pod then
+        for _, data in ipairs(lost_pods) do M.lost.pod(nil, nil, data) end
+    end
+end
+
+events.on(defines.events.on_surface_deleted, forget_surface)
+events.on(defines.events.on_surface_cleared, forget_surface)
 
 return M

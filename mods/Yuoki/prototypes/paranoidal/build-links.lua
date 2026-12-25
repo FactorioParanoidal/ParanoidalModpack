@@ -2,7 +2,7 @@
 local P = require("prototypes.paranoidal.lib")
 
 -- Alien blood is exported in the build's barrels (Yuoki canisters were removed): 10 barrels -> 1 Reputation.
-if data.raw.item["ye_blood-barrel"] then
+if data.raw.item["ye_blood-barrel"] and data.raw.item.barrel then
 	data:extend({
 		{
 			type = "recipe",
@@ -20,8 +20,9 @@ if data.raw.item["ye_blood-barrel"] then
 			order = "e-blood",
 		},
 	})
+	YUOKI_PARANOIDAL.owned_recipes["ye-export-blood"] = true
 else
-	log("Yuoki (Paranoidal): ye_blood-barrel not found, blood export not created")
+	log("Yuoki (Paranoidal): missing filled or empty barrel, blood export not created")
 end
 
 -- YI suit grids, one step above the power armor each suit improves (recipes and stats: armor.lua).

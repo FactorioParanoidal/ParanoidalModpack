@@ -67,16 +67,6 @@ data:extend({
 		categories = {"yuoki-fame"},
 	},
 
-	-- fame
-	{
-		type = "item",
-		name = "y-fame",
-		icon_size = 64,
-		icon = "__Yuoki__/graphics/icons/fame-icon.png",
-		subgroup = "y-stargate-f",
-		stack_size = 10000,
-	},
-
 	-- stargate recipe
 	{
 		type = "recipe",
@@ -119,7 +109,7 @@ data:extend({
 		enabled = true,
 		ingredients = {
 			{ type = "item", name = "y-alien-infuser", amount = 1 },
-			{ type = "item", name = "y-ups-flywheel-b", amount = 1 },
+			{ type = "item", name = "y_compensator_25", amount = 1 },
 			{ type = "item", name = "y-unicomp-a2", amount = 100 },
 		},
 		results = {

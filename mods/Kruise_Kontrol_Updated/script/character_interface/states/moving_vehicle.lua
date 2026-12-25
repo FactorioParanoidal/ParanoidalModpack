@@ -3,18 +3,16 @@ local Moving_vehicle = {}
 
 Moving_vehicle.metatable = { __index = Moving_vehicle }
 
-function Moving_vehicle.new(Character, destination, radius)
-    if not destination.valid then
-        --For position type hacks.
-        destination.valid = true
-    end
+function Moving_vehicle.new(Character, destination, radius, timeout)
     local state =
     {
         type = "moving_vehicle",
         character = Character,
+        vehicle = Character:get_vehicle(),
         destination = destination or error("Для создания состояния перемещения не указано место назначения."),
         radius = radius or 0.5,
         fail_count = -1,
+        tick_to_timeout = timeout and game.tick + timeout,
     }
     return setmetatable(state, Moving_vehicle.metatable)
 end
@@ -25,27 +23,24 @@ end
 
 function Moving_vehicle:get_destination()
     --Since destination can be either an entity or a position directly...
-    return (self.destination and self.destination.position) or { self.destination[1], self.destination[2] }
+    return self.destination.position or self.destination
 end
 
 function Moving_vehicle:clear_path()
-    if not self.path then return end
-    for k, node in pairs(self.path) do
-        if node.rendering then
-            node.rendering.destroy()
-            node.rendering = nil
-        end
+    util.restore_waypoints(self)
+    for _, node in pairs(self.path or {}) do
+        if node.rendering and node.rendering.valid then node.rendering.destroy() end
+        node.rendering = nil
     end
-    if self.next_node_render then
-        self.next_node_render.destroy()
-    end
+    if self.next_node_render and self.next_node_render.valid then self.next_node_render.destroy() end
+    self.next_node_render = nil
 end
 
 function Moving_vehicle:render_path()
     local path = self.path
     if not path then return end
     for k, node in pairs(path) do
-        local next_index, next_node = next(path, k)
+        local next_node = path[k + 1]
         if next_node then
             node.rendering = rendering.draw_line
                 {
@@ -74,8 +69,8 @@ end
 local flags = { cache = false, allow_destroy_friendly_entities = false, prefer_straight_paths = true, no_break = true }
 
 function Moving_vehicle:request_path()
-    if self.path_request_index then return end
-    local entity = self.character:get_vehicle()
+    if self.path_request_index or (self.retry_tick and game.tick < self.retry_tick) then return end
+    local entity = self.vehicle
     local destination = self:get_destination()
     local radius = self:get_destination_radius()
     --error(serpent.block(destination))
@@ -92,13 +87,12 @@ function Moving_vehicle:request_path()
     end
     ]]
 
-    self.path_request_index = entity.surface.request_path({
+    self.character:request_path(self, entity.surface, {
         bounding_box = { { -r, -r }, { r, r } },
         collision_mask = collision_mask,
         start = entity.position,
         goal = destination,
-        --force = entity.force,
-        force = "neutral",
+        force = entity.force,
         radius = radius,
         can_open_gates = true,
         path_resolution_modifier = -3,
@@ -110,31 +104,40 @@ function Moving_vehicle:request_path()
     self.character:print("Запрошен путь. ")
 end
 
-function Moving_vehicle:finish()
-    if self.character:get_vehicle() then
-        self.character:get_vehicle().riding_state = { acceleration = defines.riding.acceleration.braking, direction = defines.riding.direction.straight }
+local function still_driving(self)
+    local vehicle, character = self.vehicle, self.character
+    if not (vehicle and vehicle.valid and vehicle.type == "car" and character:get_vehicle() == vehicle) then return false end
+    local driver = vehicle.get_driver()
+    return driver and (driver == character.entity or driver == character.player)
+end
+
+function Moving_vehicle:finish(reached)
+    if still_driving(self) then
+        self.vehicle.riding_state = { acceleration = defines.riding.acceleration.braking, direction = defines.riding.direction.straight }
     end
-    self.character:pop_state()
     self:cleanup()
+    self.character:finish_movement(reached)
 end
 
-function Moving_vehicle:move_to_next_node()
-    local node = self.path[1]
-    --self.character:print("Reached a waypoint.")
-    table.remove(self.path, 1)
-    if node.rendering then
-        node.rendering.destroy()
-        node.rendering = nil
-    end
+-- Indices within a driving update are offsets from the next waypoint. Keep the
+-- per-node line/arrow sequence and consume all passed nodes together afterwards.
+local function waypoint(state, index)
+    local tail = state.path_tail
+    return state.path[tail and tail + 1 - index or index]
+end
+
+function Moving_vehicle:retire_node(index)
+    local node = waypoint(self, index)
+    if node.rendering and node.rendering.valid then node.rendering.destroy() end
+    node.rendering = nil
     self.total_distance = self.total_distance - (node.distance_to_next or 0)
-    self:render_path_to_node()
+    self:render_path_to_node(index + 1)
 end
 
-function Moving_vehicle:render_path_to_node()
-    if self.next_node_render then
-        self.next_node_render.destroy()
-    end
-    local node = self.path[1]
+function Moving_vehicle:render_path_to_node(index)
+    if self.next_node_render and self.next_node_render.valid then self.next_node_render.destroy() end
+    self.next_node_render = nil
+    local node = waypoint(self, index or 1)
     if not node then return end
     self.next_node_render = rendering.draw_line
         {
@@ -171,10 +174,12 @@ function Moving_vehicle:follow_path()
     local node
     local target_orientation
     local orientation_diff
+    local head = 1
     while true do
-        node = self.path[1]
+        node = waypoint(self, head)
         if not node then
-            self:finish()
+            util.drop_waypoints(self, head - 1)
+            self:finish(self.character:distance(self.destination) <= self:get_destination_radius() + 7.5)
             return
         end
         distance_to_node = util.distance(position, node.position)
@@ -209,13 +214,13 @@ function Moving_vehicle:follow_path()
       ]]
 
         if distance_to_node < turn_distance then
-            self:move_to_next_node()
+            self:retire_node(head)
+            head = head + 1
         else
             break
         end
     end
-
-    local total_orientation_diff = math.abs(orientation_diff)
+    util.drop_waypoints(self, head - 1)
 
     local acceleration = defines.riding.acceleration.accelerating
 
@@ -237,10 +242,6 @@ function Moving_vehicle:follow_path()
     end
 
     vehicle.riding_state = { acceleration = acceleration, direction = direction }
-end
-
-local is_near = function(a, b)
-    return math.abs(a - b) < 1
 end
 
 local rect_dist = function(position_1, position_2)
@@ -274,9 +275,8 @@ function Moving_vehicle:clear_obstacles(position)
 end
 
 function Moving_vehicle:check_stuck()
-    if not (self.path and self.path[1]) then return end
-
-    local node = self.path[1]
+    local node = self.path and waypoint(self, 1)
+    if not node then return end
 
     if node == self.last_stuck_node then
         self.character:get_vehicle().orientation = get_orientation_to(self.character:get_vehicle().position, node.position)
@@ -286,12 +286,7 @@ function Moving_vehicle:check_stuck()
 end
 
 function Moving_vehicle:update()
-    if not self.destination.valid then
-        self:finish()
-        return
-    end
-
-    if not (self.character:get_vehicle()) then
+    if not self:can_drive() then
         self:finish()
         return
     end
@@ -303,14 +298,14 @@ function Moving_vehicle:update()
     if self.character:update_every_n_ticks(100) then
         if self:check_path() then
             --Will return true if it checks and we are actually already in range.
-            self:finish()
+            self:finish(true)
             return
         end
     end
 
     if not self.path then
         if self.character:distance(self.destination) <= (self.radius + 7.5) then
-            self:finish()
+            self:finish(true)
             return
         end
 
@@ -321,17 +316,24 @@ function Moving_vehicle:update()
     self:follow_path()
 end
 
-local remove = table.remove
+function Moving_vehicle:can_drive()
+    return still_driving(self) and self.destination.valid ~= false
+        and (not self.destination.surface or self.destination.surface == self.vehicle.surface)
+        and (not self.tick_to_timeout or game.tick <= self.tick_to_timeout)
+end
 
 function Moving_vehicle:on_path_recieved(event)
-    if not self.destination.valid then
+    if not self:can_drive() then
         self:finish()
         return
     end
 
     self.path_request_index = nil
+    if event.try_again_later then self.retry_tick = game.tick + 30; return end
+    self.retry_tick = nil
     self.character:print("Запрос пути завершён")
     local path = event.path
+    self:clear_path()
     if not path then
         self.path = nil
         self.fail_count = self.fail_count + 1
@@ -343,23 +345,10 @@ function Moving_vehicle:on_path_recieved(event)
 
     local destination = self:get_destination()
 
-    local self_position = self.character:get_position()
-    local dist_to_dest = util.distance(self_position, destination)
-
-    for k, node in pairs(path) do
-        local next = path[k + 1]
-        if not next then break end
-
-        local distance = util.distance(node.position, destination)
-        if distance > util.distance(next.position, destination) and distance > dist_to_dest then
-            remove(path, k)
-        else
-            break
-        end
-    end
+    util.trim_path(path, self.character:get_position(), destination, util.distance)
 
     local total = 0
-    for k, node in pairs(path) do
+    for k, node in ipairs(path) do
         local next = path[k + 1]
         if not next then break end
         node.distance_to_next = util.distance(node.position, next.position)
@@ -367,20 +356,24 @@ function Moving_vehicle:on_path_recieved(event)
         total = total + node.distance_to_next
     end
 
-    for k = (#path), 1, -1 do
-        local node = path[k]
-        local next = path[k - 1]
-        if not (node and next) then break end
-
-        if node.orientation_to_next == next.orientation_to_next then
-            next.distance_to_next = next.distance_to_next + node.distance_to_next
-            remove(path, k)
+    local length, first_removed = #path, nil
+    for k = length, 2, -1 do
+        local node, previous = path[k], path[k - 1]
+        if node.orientation_to_next == previous.orientation_to_next then
+            previous.distance_to_next = previous.distance_to_next + node.distance_to_next
+            path[k], first_removed = false, k
         end
+    end
+    if first_removed then
+        local write = first_removed
+        for i = first_removed + 1, length do
+            if path[i] then path[write], write = path[i], write + 1 end
+        end
+        for i = length, write, -1 do path[i] = nil end
     end
 
     self.total_distance = total
 
-    self:clear_path()
     self.path = event.path
     self:render_path()
 end

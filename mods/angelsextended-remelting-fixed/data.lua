@@ -1,10 +1,6 @@
-if not aragasmods then aragasmods = {} end
-
-if not aragasmods.functions then aragasmods.functions = {} end
-
-if aragasmods.functions then
-	aragasmods.functions.OV = require("prototypes.override-functions")
-end
+aragasmods = aragasmods or {}
+aragasmods.functions = aragasmods.functions or {}
+aragasmods.functions.OV = require("prototypes.override-functions")
 
 require("prototypes.remelting-category")
 
@@ -32,7 +28,6 @@ if angelsmods and angelsmods.smelting then
     require("prototypes.recipes.angelssmelting.remelting-steel")
     require("prototypes.recipes.angelssmelting.remelting-tin")
     require("prototypes.recipes.angelssmelting.remelting-titanium")
-    require("prototypes.recipes.angelssmelting.remelting-tungsten")
     require("prototypes.recipes.angelssmelting.remelting-zinc")
 end
 
@@ -56,3 +51,4 @@ end
 if mods["ShinyAngelGFX"] and iconset then -- Check if iconset exist as it could be edited in the future
     require("prototypes.remelting-override-shinygfx")
 end
+

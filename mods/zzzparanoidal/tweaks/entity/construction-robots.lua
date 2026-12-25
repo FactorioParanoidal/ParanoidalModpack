@@ -1,7 +1,19 @@
 -- set immunity to fire
 for _, bot in pairs(data.raw["construction-robot"]) do
-	bot.resistances = bot.resistances or {}
-	table.insert(bot.resistances, {type = "fire", percent = 100})
+	local resistances = bot.resistances or {}
+	local fire
+	for _, resistance in ipairs(resistances) do
+		if resistance.type == "fire" then
+			fire = resistance
+			break
+		end
+	end
+	if fire then
+		fire.percent = 100
+	else
+		resistances[#resistances + 1] = { type = "fire", percent = 100 }
+		bot.resistances = resistances
+	end
 end
 
 -- Correct Bob's MK3/MK4 links before unminable-robots removes upgrades together with minability.

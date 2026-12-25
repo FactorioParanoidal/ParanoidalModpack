@@ -65,8 +65,7 @@ M.exempt_groups = {
         "bob-module-circuit-board"}},
     {name = "equipment", equipment = true},
     {name = "reactors", entity_types = {"reactor"}},
-    {name = "wind turbines", items = {"texugo-wind-turbine", "texugo-wind-turbine2", "texugo-wind-turbine3",
-        "wind-turbine-2"}},
+    {name = "wind turbines", items = {"texugo-wind-turbine", "texugo-wind-turbine2", "texugo-wind-turbine3"}},
     {name = "vehicles", entity_types = {"car", "locomotive", "spider-vehicle"}},
     {name = "roboports", entity_types = {"roboport"}},
 }
@@ -100,78 +99,75 @@ function M.after_gate_items(raw, gate)
     local technologies = raw.technology or {}
     local result = {}
     if not technologies[gate] then return result end
-    local behind = {}
-    local function is_behind(name)
-        local known = behind[name]
-        if known ~= nil then return known end
-        behind[name] = false -- the graph is acyclic; this only guards against a broken one
-        local found = name == gate
-        if not found then
-            for _, prerequisite in pairs(technologies[name].prerequisites or {}) do
-                if technologies[prerequisite] and is_behind(prerequisite) then
-                    found = true
-                    break
-                end
+    -- Walk children from the gate. Disabled technologies still take part in
+    -- prerequisite paths, but do not grant any recipes themselves.
+    local children, behind = {}, {[gate] = true}
+    for name, technology in pairs(technologies) do
+        for _, parent in pairs(technology.prerequisites or {}) do
+            local list = children[parent]
+            if not list then list = {}; children[parent] = list end
+            list[#list + 1] = name
+        end
+    end
+    local pending, head = {gate}, 1
+    while head <= #pending do
+        for _, child in ipairs(children[pending[head]] or {}) do
+            if not behind[child] then
+                behind[child], pending[#pending + 1] = true, child
             end
         end
-        behind[name] = found
-        return found
+        head = head + 1
     end
+
+    -- true = late, false = at least one early path, nil = no known source.
     local unlocks = {}
     for name, technology in pairs(technologies) do
         if technology.hidden ~= true and technology.enabled ~= false then
             for _, effect in pairs(technology.effects or {}) do
-                if effect.type == "unlock-recipe" and effect.recipe then
-                    local list = unlocks[effect.recipe] or {}
-                    list[#list + 1] = name
-                    unlocks[effect.recipe] = list
-                end
+                local id = effect.type == "unlock-recipe" and effect.recipe
+                if id and unlocks[id] ~= false then unlocks[id] = behind[name] == true end
             end
         end
     end
-    local early, late = {}, {}
+    local launches, era, queue = {}, {}, {}
+    for _, kind in ipairs(classify.item_types) do
+        for name, item in pairs(raw[kind] or {}) do
+            if item.rocket_launch_products then launches[name] = item.rocket_launch_products end
+        end
+    end
+    local function offer(name, late)
+        if name and (era[name] == nil or (era[name] and not late)) then
+            era[name] = late
+            if launches[name] then queue[#queue + 1] = name end
+        end
+    end
+    -- Hidden fixed recipes can run without appearing in a crafting menu.
+    -- Hidden legacy duplicates, on the other hand, must not make a late
+    -- product look like a starting item merely because enabled defaults true.
+    local fixed = {}
+    for _, kind in ipairs(M.crafting_machine_types) do
+        for _, machine in pairs(raw[kind] or {}) do
+            if machine.fixed_recipe then fixed[machine.fixed_recipe] = true end
+        end
+    end
     for name, recipe in pairs(raw.recipe or {}) do
-        if not classify.has_category(recipe, classify.recycling, "recycling") then
-            local era
-            if recipe.enabled ~= false then
-                era = early
-            elseif unlocks[name] then
-                era = late
-                for _, technology in ipairs(unlocks[name]) do
-                    if not is_behind(technology) then
-                        era = early
-                        break
-                    end
-                end
-            end
-            if era then
-                for _, product in ipairs(classify.products(recipe)) do
-                    if product.type == "item" then era[product.name] = true end
-                end
+        local late = unlocks[name]
+        if recipe.enabled ~= false and (not recipe.hidden or fixed[name]) then late = false end
+        if late ~= nil and not classify.is_recycling(recipe) then
+            for _, product in pairs(recipe.results or classify.products(recipe)) do
+                offer(classify.item_product(product), late)
             end
         end
     end
-    -- Rocket launch products belong to the era of the launched item: a satellite made only after the gate
-    -- gives an after-gate space science pack. Repeated until nothing changes (launch products may be launched).
-    local changed = true
-    while changed do
-        changed = false
-        for _, kind in ipairs(classify.item_types) do
-            for name, item in pairs(raw[kind] or {}) do
-                local era = (early[name] and early) or (late[name] and late) or nil
-                for _, product in ipairs(era and item.rocket_launch_products or {}) do
-                    local product_name = product.name or product[1]
-                    if (product.type or "item") == "item" and product_name and not era[product_name] then
-                        era[product_name] = true
-                        changed = true
-                    end
-                end
-            end
-        end
+    -- A launch product may be launched in turn. Only a new or earlier path
+    -- propagates; even cyclic payload chains enqueue each payload at most twice.
+    head = 1
+    while head <= #queue do
+        local name = queue[head]
+        for _, product in pairs(launches[name]) do offer(classify.item_product(product), era[name]) end
+        head = head + 1
     end
-    for name in pairs(late) do
-        if not early[name] then result[name] = true end
-    end
+    for name, late in pairs(era) do if late then result[name] = true end end
     return result
 end
 
@@ -199,30 +195,29 @@ function M.without_quality(effects)
     return result
 end
 
--- "Quality everywhere" mode: modules with quality fit every crafting machine and drill with slots.
+-- Effect and category filters are independent. Nil categories are unrestricted;
+-- nil effects mean all effects on a drill and none on a crafting machine.
+local function include_quality(list)
+    if type(list) == "string" then list = {list} end
+    local copy = {}
+    for _, value in ipairs(list) do
+        if value == "quality" then return end
+        copy[#copy + 1] = value
+    end
+    copy[#copy + 1] = "quality"
+    return copy
+end
+
 function M.with_quality(machine, drill)
     if (machine.module_slots or 0) <= 0 then return false end
     local effects = machine.allowed_effects
-    if effects == nil then
-        if drill then return false end -- drills: nil allows every effect
-        effects = {}
-    elseif type(effects) == "string" then
-        effects = {effects}
-    end
-    for _, effect in pairs(effects) do
-        if effect == "quality" then return false end
-    end
-    local list = {}
-    for _, effect in pairs(effects) do list[#list + 1] = effect end
-    list[#list + 1] = "quality"
-    machine.allowed_effects = list
+    if not drill and effects == nil then effects = {} end
     local categories = machine.allowed_module_categories
-    if type(categories) == "table" then
-        local found = false
-        for _, category in pairs(categories) do if category == "quality" then found = true end end
-        if not found then categories[#categories + 1] = "quality" end
-    end
-    return true
+    local new_effects = effects and include_quality(effects)
+    local new_categories = categories and include_quality(categories)
+    if new_effects then machine.allowed_effects = new_effects end
+    if new_categories then machine.allowed_module_categories = new_categories end
+    return new_effects ~= nil or new_categories ~= nil
 end
 
 -- Defect penalty: 1/m energy (and pollution) for every crafting machine.
@@ -231,19 +226,23 @@ function M.machine_energy(raw)
     local changed = 0
     for _, kind in ipairs(M.crafting_machine_types) do
         for _, machine in pairs(raw[kind] or {}) do
-            local dictionary = machine.energy_usage_quality_multiplier
-            if not machine.quality_affects_energy_usage then
-                machine.quality_affects_energy_usage = true
-                dictionary = {}
-                for name in pairs(raw.quality) do
-                    if not defect_tier(name) then dictionary[name] = 1 end
+            local original = machine.energy_usage_quality_multiplier
+            if not machine.quality_affects_energy_usage or original then
+                -- Never extend a shared donor dictionary in place. Unspecified
+                -- qualities on an already opted-in machine retain native fallback.
+                local dictionary = {}
+                if machine.quality_affects_energy_usage then
+                    for name, value in pairs(original) do dictionary[name] = value end
+                else
+                    machine.quality_affects_energy_usage = true
+                    for name in pairs(raw.quality) do
+                        if not defect_tier(name) then dictionary[name] = 1 end
+                    end
                 end
-            end
-            if dictionary then
-                -- A defect factor declared by the owner is kept (Bio gardens: a defect absorbs less, not more).
                 for tier = 1, 5 do
                     local key = "ic-defect-" .. tier
-                    if dictionary[key] == nil then dictionary[key] = 1 / model.multiplier(-tier) end
+                    -- An explicit owner factor wins, notably for Bio gardens.
+                    dictionary[key] = original and original[key] or 1 / model.multiplier(-tier)
                 end
                 machine.energy_usage_quality_multiplier = dictionary
             end
@@ -288,16 +287,16 @@ end
 -- Returns the counts of white recipes, changed drills and opened machines.
 function M.positive_quality(raw, finished, everywhere)
     local white = 0
-    for _, recipe in pairs(raw.recipe or {}) do
-        local has_item = false
-        for _, product in ipairs(classify.products(recipe)) do
-            if product.type == "item" then has_item = true break end
-        end
-        -- Recycling keeps native quality: results at least the input quality, modules may raise it.
-        if has_item and not everywhere and not classify.is_recycling(recipe)
-            and not classify.quality_allowed(recipe, finished) and recipe.allow_quality ~= false then
-            recipe.allow_quality = false
-            white = white + 1
+    if not everywhere then
+        for _, recipe in pairs(raw.recipe or {}) do
+            -- Native recycling keeps the input quality or a better one.
+            if recipe.allow_quality ~= false and not classify.is_recycling(recipe) then
+                local allowed, has_item = classify.quality_allowed(recipe, finished)
+                if has_item and not allowed then
+                    recipe.allow_quality = false
+                    white = white + 1
+                end
+            end
         end
     end
     local drills = 0
@@ -338,9 +337,10 @@ M.recycling_minimum = 0.0625
 
 function M.slow_recycling(raw, finished, no_defect, minimum)
     local slowed = 0
-    for _, name in ipairs(sorted_keys(raw.recipe or {})) do
-        local recipe = raw.recipe[name]
-        if classify.watched_recycling(recipe, finished, no_defect) and (recipe.energy_required or 0.5) < minimum then
+    -- No insertion and no ordered diagnostics here: only short cycles can
+    -- need work. Do not sort the whole recipe registry to change a few times.
+    for _, recipe in pairs(raw.recipe or {}) do
+        if (recipe.energy_required or 0.5) < minimum and classify.watched_recycling(recipe, finished, no_defect) then
             recipe.energy_required = minimum
             slowed = slowed + 1
         end
@@ -391,7 +391,7 @@ function M.apply(raw, options)
         for kind in pairs(turrets) do
             for name in pairs(raw[kind] or {}) do placed[name] = true end
         end
-        for _, kind in ipairs({"gun", "ammo", "item", "item-with-entity-data"}) do
+        for _, kind in ipairs(classify.item_types) do
             for name, item in pairs(raw[kind] or {}) do
                 if finished[name] and (kind == "gun" or kind == "ammo" or placed[item.place_result or ""]) then
                     no_defect[name] = true
@@ -410,7 +410,7 @@ function M.apply(raw, options)
         for name in pairs(raw[kind] or {}) do belts[name] = true end
     end
     local belt_items = 0
-    for _, kind in ipairs({"item", "item-with-entity-data"}) do
+    for _, kind in ipairs(classify.item_types) do
         for name, item in pairs(raw[kind] or {}) do
             local result = item.place_result or ""
             if finished[name] and not no_defect[name]

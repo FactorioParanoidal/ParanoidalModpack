@@ -1,3 +1,11 @@
+-- Bob omits these categories along with its dedicated electronic assemblers. The pack also uses
+-- them for capacitors and I/O in ordinary assemblers, independently of that optional family.
+if not settings.startup["bobmods-assembly-electronicmachines"].value then
+	for _, name in ipairs({"electronics", "electronics-with-fluid"}) do
+		if not data.raw["recipe-category"][name] then data:extend({{type = "recipe-category", name = name}}) end
+	end
+end
+
 -- from KaoExtended
 data:extend({
 	{
@@ -360,7 +368,7 @@ data:extend({
 	{
 		type = "recipe",
 		name = "angels-iron-gear-wheel-stack-casting-fast",
-		categories = {"angels-strand-casting"},
+		categories = {"angels-strand-casting-2"},
 		subgroup = "angels-iron-casting",
 		enabled = false,
 		energy_required = 2,
@@ -398,7 +406,7 @@ data:extend({
 		enabled = false,
 		energy_required = 4,
 		ingredients = {
-			{ type = "fluid", name = "angels-liquid-molten-steel", amount = 80 },
+			{ type = "fluid", name = "angels-liquid-molten-steel", amount = 48 },
 			{ type = "fluid", name = "water", amount = 40 },
 		},
 		results = { { type = "item", name = "angels-steel-gear-wheel-stack", amount = 2 } },
@@ -421,12 +429,12 @@ data:extend({
 	{
 		type = "recipe",
 		name = "angels-steel-gear-wheel-stack-casting-fast",
-		categories = {"angels-strand-casting"},
+		categories = {"angels-strand-casting-2"},
 		subgroup = "angels-steel-casting",
 		enabled = false,
 		energy_required = 2,
 		ingredients = {
-			{ type = "fluid", name = "angels-liquid-molten-steel", amount = 140 },
+			{ type = "fluid", name = "angels-liquid-molten-steel", amount = 84 },
 			{ type = "fluid", name = "angels-liquid-coolant", amount = 40, maximum_temperature = 50 },
 		},
 		results = {
@@ -469,7 +477,7 @@ data:extend({
 		icons = {
 			{
 				icon = data.raw.item["iron-gear-wheel"].icon,
-				icon_size = data.raw.item["iron-gear-wheel"].iconsize,
+				icon_size = data.raw.item["iron-gear-wheel"].icon_size,
 			},
 			{
 				icon = "__zzzparanoidal__/graphics/smelting/iron-gear-wheel-stack.png",

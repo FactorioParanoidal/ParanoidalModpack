@@ -28,19 +28,6 @@ local tier_map = {
 	["angels-ore-floatation-cell-4"] = { tier = 4, prog_tier = 5 },
 }
 
-local function return_pipe_overlay(direction)
-	local animation = {
-		filename = "__angelsrefininggraphics__/graphics/entity/ore-floatation-cell/ore-flotation-cell-pipe-cover-overlays.png",
-		priority = "extra-high",
-		width = 333,
-		height = 363,
-		x = direction * 333,
-		shift = util.by_pixel_hr(-1, -1),
-		scale = 0.5,
-	}
-	return animation
-end
-
 -- Reskin entities, create and assign extra details
 for name, map in pairs(tier_map) do
 	---@type data.AssemblingMachinePrototype
@@ -53,6 +40,15 @@ for name, map in pairs(tier_map) do
 	inputs.tint = map.tint or reskins.lib.tiers.get_tint(tier)
 
 	reskins.lib.setup_standard_entity(name, tier, inputs)
+
+	-- Each axis has its pipe covers baked into the hull. Keep the recipe overlap above the froth.
+	for _, animation in pairs(entity.graphics_set.animation) do
+		for _, layer in ipairs(animation.layers) do
+			if layer.filename == "__angelsrefininggraphics__/graphics/entity/ore-floatation-cell/ore-flotation-cell-base.png" then
+				layer.filename = "__reskins-angels__/graphics/entity/refining/ore-flotation-cell/ore-flotation-cell-base-baked.png"
+			end
+		end
+	end
 
 	entity.graphics_set.working_visualisations = {
 		-- Idle animation
@@ -122,6 +118,15 @@ for name, map in pairs(tier_map) do
 			always_draw = true,
 			animation = {
 				layers = {
+					-- Neutral correction limited to the recipe overlay's footprint.
+					{
+						filename = "__reskins-angels__/graphics/entity/refining/ore-flotation-cell/ore-flotation-cell-baked-recipe-overlap.png",
+						priority = "extra-high",
+						width = 171,
+						height = 121,
+						shift = { 0.96875, 0.078125 },
+						scale = 0.5,
+					},
 					-- Mask
 					{
 						filename = "__reskins-angels__/graphics/entity/refining/ore-flotation-cell/ore-flotation-cell-mask.png",
@@ -130,30 +135,11 @@ for name, map in pairs(tier_map) do
 						height = 363,
 						shift = util.by_pixel_hr(-1, -1),
 						tint = inputs.tint,
-						scale = 0.5,
-					},
-					-- Highlights
-					{
-						filename = "__reskins-angels__/graphics/entity/refining/ore-flotation-cell/ore-flotation-cell-highlights.png",
-						priority = "extra-high",
-						width = 333,
-						height = 363,
-						shift = util.by_pixel_hr(-1, -1),
-						blend_mode = reskins.lib.settings.blend_mode,
+						blend_mode = "additive",
 						scale = 0.5,
 					},
 				},
 			},
-		},
-
-		-- Pipe cover overlays
-		{
-			always_draw = true,
-			render_layer = "higher-object-under",
-			north_animation = return_pipe_overlay(0),
-			east_animation = return_pipe_overlay(1),
-			south_animation = return_pipe_overlay(0),
-			west_animation = return_pipe_overlay(1),
 		},
 
 		-- Vertical Pipe Shadow Patch

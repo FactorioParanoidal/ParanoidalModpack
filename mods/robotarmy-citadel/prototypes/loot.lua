@@ -6,12 +6,20 @@
 local S = require("lib.shared")
 local raw = data.raw
 
+local item_types = {"item", "tool", "capsule", "repair-tool", "ammo", "module"}
+local available = {} -- local to this final-fixes pass, including negative results
 local function usable(name)
-  for _, t in pairs({"item", "tool", "capsule", "repair-tool", "ammo", "module"}) do
-    local item = raw[t] and raw[t][name]
-    if item then return not item.hidden and not item.parameter end
+  if available[name] == nil then
+    available[name] = false
+    for _, t in ipairs(item_types) do
+      local item = raw[t] and raw[t][name]
+      if item then
+        available[name] = not item.hidden and not item.parameter
+        break
+      end
+    end
   end
-  return false
+  return available[name]
 end
 
 -- {item, probability, min, max}. Plates of Bob's metals where they exist, vanilla fallbacks always.
@@ -79,7 +87,7 @@ local CORES = {
 for _, f in pairs(S.foundries) do CORES[E["foundry_" .. f]] = {1, 3} end
 for name, n in pairs(CORES) do
   for _, t in pairs({"simple-entity-with-owner", "electric-energy-interface", "radar"}) do
-    local p = raw[t][name]
+    local p = raw[t] and raw[t][name]
     if p then p.loot = {{type = "item", name = S.core_item, independent_probability = 1, amount_min = n[1], amount_max = n[2]}} end
   end
 end

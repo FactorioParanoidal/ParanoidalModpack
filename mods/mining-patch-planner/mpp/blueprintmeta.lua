@@ -1,7 +1,4 @@
-local EAST = defines.direction.east
 local NORTH = defines.direction.north
-local SOUTH = defines.direction.south
-local WEST = defines.direction.west
 
 ---@class EvaluatedBlueprint
 ---@field valid boolean Are all blueprint entities valid
@@ -30,8 +27,8 @@ function bp_meta:new(bp)
 	---@type EvaluatedBlueprint
 	local new = setmetatable({}, self)
 
-	new.valid = true
-	new.w, new.h = bp.blueprint_snap_to_grid.x, bp.blueprint_snap_to_grid.y
+	local grid = bp.blueprint_snap_to_grid
+	new.w, new.h = grid and grid.x or 0, grid and grid.y or 0
 	new.ox, new.oy = 0, 0
 	if bp.blueprint_position_relative_to_grid then
 		new.ox = bp.blueprint_position_relative_to_grid.x
@@ -40,8 +37,7 @@ function bp_meta:new(bp)
 	new.entities = bp.get_blueprint_entities() or {}
 	new.entity_names = bp.cost_to_build
 
-	new:evaluate_tiling()
-	new:evaluate_miners()
+	new:check_valid()
 
 	return new
 end
@@ -49,56 +45,40 @@ end
 ---Marks capstone BlueprintEntities
 function bp_meta:evaluate_tiling()
 	local sw, sh = self.w, self.h
-	local buckets_x, buckets_y = {}, {}
-
-	for i, ent in pairs(self.entities) do
+	-- The trailing edge closes the final repetition. Blueprint serialization
+	-- order does not tell us which of two seam entries is the trailing one.
+	local rows = {}
+	for _, ent in ipairs(self.entities) do
 		local x, y = ent.position.x, ent.position.y
 		ent.direction = ent.direction or NORTH
-		if not buckets_x[x] then buckets_x[x] = {} end
-		table.insert(buckets_x[x], ent)
-		if not buckets_y[y] then buckets_y[y] = {} end
-		table.insert(buckets_y[y], ent)
-
+		local row = rows[y] or {}
+		row[x], rows[y] = true, row
 	end
-
-	for _, bucket in pairs(buckets_y) do
-		for i = 1, #bucket-1 do
-			local e1 = bucket[i] ---@type BlueprintEntityEx
-			local e1x = e1.position.x
-			for j = 2, #bucket do
-				local e2 = bucket[j] ---@type BlueprintEntityEx
-				local e2x = e2.position.x
-				if e1x + sw == e2x or e1x - sw == e2x then
-					e2.capstone_x = true
-				end
-			end
-		end
-	end
-
-	for _, bucket in pairs(buckets_x) do
-		for i = 1, #bucket-1 do
-			local e1 = bucket[i] ---@type BlueprintEntityEx
-			local e1y = e1.position.y
-			for j = 2, #bucket do
-				local e2 = bucket[j] ---@type BlueprintEntityEx
-				local e2y = e2.position.y
-				if e1y + sh == e2y or e1y - sh == e2y then
-					e2.capstone_y = true
-				end
-			end
-		end
+	for _, ent in ipairs(self.entities) do
+		local x, y = ent.position.x, ent.position.y
+		ent.capstone_x = rows[y][x-sw]
+		ent.capstone_y = rows[y-sh] and rows[y-sh][x]
 	end
 end
 
 function bp_meta:evaluate_miners()
-	for _, ent in pairs(self.entities) do
-		local name = ent.name
-		if prototypes.entity[name].type == "mining-drill" then
-			--local proto = prototypes.entity[name]
-			self.miner_name = name
-			return
+	self.miner_name, self.miner_quality = nil, nil
+	local reach
+	for _, ent in ipairs(self.entities) do
+		local proto = prototypes.entity[ent.name]
+		if not proto or (ent.quality and not prototypes.quality[ent.quality]) then return false end
+		if proto.type == "mining-drill" then
+			if self.miner_name and self.miner_name ~= ent.name then return false end
+			self.miner_name = ent.name
+			-- The convolution has one radius. Use the smallest for mixed
+			-- qualities but retain the individual quality on each ghost.
+			local quality = ent.quality or "normal"
+			local radius = proto.get_mining_drill_radius(quality)
+			if not radius or not proto.vector_to_place_result then return false end
+			if not reach or radius < reach then reach, self.miner_quality = radius, quality end
 		end
 	end
+	return self.miner_name ~= nil
 end
 
 ---@return BlueprintEntityEx[]
@@ -114,14 +94,16 @@ function bp_meta:get_mining_drills()
 end
 
 function bp_meta:check_valid()
-	for k, v in pairs(self.entity_names) do
-		if not prototypes.entity[v.name or k] and not prototypes.item[v.name or k] then
-			self.valid = false
-			return false
-		elseif v.quality and not prototypes.quality[v.quality] then
-			self.valid = false
-			return false
-		end
+	self.valid = false
+	if not (self.w and self.h and self.w > 0 and self.h > 0 and self.entities and self:evaluate_miners()) then return false end
+	for k, v in pairs(self.entity_names or {}) do
+		local name = type(v) == "table" and v.name or k
+		if not prototypes.item[name] then return false end
+		if type(v) == "table" and v.quality and not prototypes.quality[v.quality] then return false end
+	end
+	if self.tiling_version ~= 2 then
+		self:evaluate_tiling()
+		self.tiling_version = 2
 	end
 	self.valid = true
 	return true
@@ -132,7 +114,7 @@ end
 function bp_meta:get_resource_categories()
 	local categories = {}
 	local proto = prototypes.entity[self.miner_name]
-	if proto.resource_categories then
+	if proto and proto.resource_categories then
 		for cat, bool in pairs(proto.resource_categories) do
 			categories[cat] = bool
 		end
@@ -152,6 +134,9 @@ function bp_meta:get_entity_categories()
 		["inserter"] = "inserter",
 		["container"] = "container",
 		["logistic-container"] = "container",
+		["linked-container"] = "container",
+		["pipe"] = "pipe",
+		["pipe-to-ground"] = "pipe",
 		["loader"] = "inserter",
 		["loader-1x1"] = "inserter",
 		["electric-pole"] = "pole",

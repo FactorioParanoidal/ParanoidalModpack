@@ -1,6 +1,2 @@
---heroturrets = { util = get_liborio() }
-heroturrets = { }	
-
---require("wiki") 
---wiki_register_mod_wiki(heroturrets_wiki)
-
+-- Kept for mods that hook the data stage before ranks are generated.
+heroturrets = heroturrets or {}

@@ -1,6 +1,6 @@
 -- Quality-control expansion, data stage: workshop, control post, signals, GUI sprites and inputs.
--- Machine statistics, recipes, refinement recipes and unlocks are finished in expansion-final.lua,
--- after Paranoidal has rebalanced assembling machine 1 and every item exists.
+-- Construction bills precede Recycler. Machine statistics and refinement recipes
+-- still wait for the late rebalance and classification in expansion-final.lua.
 local names = require("scripts.expansion.names")
 local util = require("util")
 
@@ -66,6 +66,22 @@ local BASE_SIGNAL = "__base__/graphics/icons/signal/"
 local REPAIR = "__base__/graphics/icons/repair-pack.png"
 local ALERTS = "__core__/graphics/icons/alerts/"
 
+-- AAI Industry and Bob's Electronics load first when installed. Never expose a
+-- zero-cost placeholder to Recycler or the ingredient classification pass.
+local function construction(name, part, amount)
+    local machine = data.raw.item["burner-assembling-machine"] and "burner-assembling-machine" or "assembling-machine-1"
+    local board = data.raw.item["bob-basic-circuit-board"] and "bob-basic-circuit-board" or "electronic-circuit"
+    return {
+        type = "recipe", name = name, enabled = false, energy_required = 5,
+        ingredients = {
+            {type = "item", name = machine, amount = 1},
+            {type = "item", name = part, amount = amount},
+            {type = "item", name = board, amount = 5},
+        },
+        results = {{type = "item", name = name, amount = 1}},
+    }
+end
+
 data:extend({
     {type = "fuel-category", name = names.repair_fuel, fuel_value_type = {"description.ic-repair-resource-value"}},
     {
@@ -111,14 +127,8 @@ data:extend({
         fuel_categories = {names.repair_fuel}, fuel_value = "1EJ", stack_size = 1,
         flags = {"not-stackable", "hide-from-fuel-tooltip"},
     },
-    {
-        type = "recipe", name = names.workshop, enabled = false, energy_required = 5,
-        ingredients = {}, results = {{type = "item", name = names.workshop, amount = 1}},
-    },
-    {
-        type = "recipe", name = names.post, enabled = false, energy_required = 5,
-        ingredients = {}, results = {{type = "item", name = names.post, amount = 1}},
-    },
+    construction(names.workshop, "repair-pack", 10),
+    construction(names.post, "inserter", 3),
 
     -- Refinement workshop: an assembler in yellow hazard stripes. Furnace logic recognises the
     -- inserted item by itself; the burner slots are the repair-pack store.

@@ -1,4 +1,4 @@
-local attackBall = require("prototypes/utils/AttackBall")
+require("prototypes/utils/AttackBall")
 local constants = require("libs/Constants")
 
 -- Factorio 2.1 runs a module required under two different relative names once; 2.0 ran prototypes/utils/FireUtils
@@ -31,7 +31,7 @@ for _, robot in pairs(data.raw["logistic-robot"]) do
     if (settings.startup["rampantFixed--unkillableLogisticRobots"].value) then
         robot.resistances = {}
         for damageType, _ in pairs(data.raw["damage-type"]) do
-            robot.resistances[damageType] = {
+            robot.resistances[#robot.resistances + 1] = {
                 type = damageType,
                 percent = 100
             }
@@ -48,7 +48,7 @@ for _, robot in pairs(data.raw["construction-robot"]) do
     if (settings.startup["rampantFixed--unkillableConstructionRobots"].value) then
         robot.resistances = {}
         for damageType, _ in pairs(data.raw["damage-type"]) do
-            robot.resistances[damageType] = {
+            robot.resistances[#robot.resistances + 1] = {
                 type = damageType,
                 percent = 100
             }

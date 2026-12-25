@@ -30,4 +30,50 @@ util.get_orientation_to = function(position_1, position_2)
   return orientation % 1
 end
 
+-- A fresh or legacy path is dense and forward. Reverse once on the first long
+-- advance, then retire from the end without shifting the remaining waypoints.
+local function reverse(path, n)
+  for i = 1, math.floor(n / 2) do
+    local j = n + 1 - i
+    path[i], path[j] = path[j], path[i]
+  end
+end
+
+function util.drop_waypoints(state, count)
+  if count == 0 then return end
+  local path = state.path
+  local n = state.path_tail or #path
+  if not state.path_tail and count < n then
+    if count == 1 and n <= 16 then table.remove(path, 1); return end
+    reverse(path, n)
+  end
+  for i = n, n - count + 1, -1 do path[i] = nil end
+  state.path_tail = n > count and n - count or nil
+end
+
+-- Restore the original values under the surviving keys before pairs() destroys
+-- the lines. Never assume numerical iteration order on a large path.
+function util.restore_waypoints(state)
+  if state.path_tail then
+    reverse(state.path, state.path_tail)
+    state.path_tail = nil
+  end
+end
+
+-- Path results arrive in forward order. Skip an obsolete prefix without
+-- removing keys underneath pairs() or shifting the entire suffix per node.
+function util.trim_path(path, position, goal, distance)
+  local current = distance(position, goal)
+  local first, length = 1, #path
+  while first < length do
+    local d = distance(path[first].position, goal)
+    if d <= current or d <= distance(path[first + 1].position, goal) then break end
+    first = first + 1
+  end
+  if first > 1 then
+    for i = first, length do path[i - first + 1] = path[i] end
+    for i = length - first + 2, length do path[i] = nil end
+  end
+end
+
 return util

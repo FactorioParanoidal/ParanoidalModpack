@@ -1,115 +1,99 @@
-
-function tech_has_prereq(force,tech, check_prereq_only)
-    if force.technologies[tech] then 
-    local valid = (not force.technologies[tech].researched) or check_prereq_only
-    local pre = prototypes.technology[tech].prerequisites
-    if valid then	
-    for k,req in pairs (pre) do
-        if not force.technologies[req.name].researched then 
-            valid=false
-            break
-            end
-        end end
-    return valid
-    end
-    end
-    
-    
-function get_tech_level(force,techname)
-    local level = 1
-    while true do 
-        if not (force.technologies[techname..'-'..level] and force.technologies[techname..'-'..level].researched) then break end
-        level=level+1
-        end
-    return level-1
+local function prereqs_met(technology)
+  for _, prerequisite in pairs(technology.prerequisites) do
+    if not prerequisite.researched then return false end
+  end
+  return true
 end
-    
 
--- research utils
+function tech_has_prereq(force, tech, check_prereq_only)
+  local technology = force.technologies[tech]
+  if not technology then return nil end
+  return (check_prereq_only or not technology.researched) and prereqs_met(technology)
+end
+
+-- Consecutive numbered prototypes may transition into a multi-level technology.
+function get_tech_level(force, techname)
+  local technologies, level = force.technologies, 1
+  while true do
+    local technology = technologies[techname .. "-" .. level]
+    if not technology then return level - 1 end
+    if not technology.researched then return math.max(level, technology.level) - 1 end
+    level = math.max(level, technology.level) + 1
+  end
+end
+
 function is_multilevel(technology)
-    if technology.object_name == "LuaTechnology" then
-      technology = technology.prototype
-    end
-    return technology.level ~= technology.max_level
+  if technology.object_name == "LuaTechnology" then technology = technology.prototype end
+  return technology.level ~= technology.max_level
+end
+
+function get_research_progress(technology, level)
+  if level and technology.level ~= level and is_multilevel(technology) then return 0 end
+  local force = technology.force
+  local current = force.current_research
+  if current and current.name == technology.name then return force.research_progress end
+  return technology.saved_progress
+end
+
+function get_research_unit_count(technology, level)
+  local formula = technology.research_unit_count_formula
+  if not formula or not level or level == technology.level then return technology.research_unit_count end
+  local prototype = technology.object_name == "LuaTechnology" and technology.prototype or technology
+  local count = math.floor(helpers.evaluate_expression(formula, { l = level, L = level }))
+  local multiplier = prototype.ignore_tech_cost_multiplier and 1 or game.difficulty_settings.technology_price_multiplier
+  return math.max(1, math.floor(count * multiplier))
+end
+
+local basic_packs = {
+  ["basic-tech-card"] = true,
+  ["automation-science-pack"] = true,
+  ["logistic-science-pack"] = true,
+  ["chemical-science-pack"] = true,
+  ["military-science-pack"] = true,
+  ["utility-science-pack"] = true,
+  ["production-science-pack"] = true,
+}
+local space_packs = {
+  ["space-science-pack"] = true,
+  ["se-rocket-science-pack"] = true,
+  ["se-astronomic-science-pack-1"] = true,
+  ["se-biological-science-pack-1"] = true,
+  ["se-energy-science-pack-1"] = true,
+  ["se-material-science-pack-1"] = true,
+}
+
+local function uses_basic_packs(ingredients, require_packs, space_exploration)
+  if require_packs and #ingredients == 0 then return false end
+  for _, ingredient in ipairs(ingredients) do
+    local name = ingredient.name
+    if not basic_packs[name] and not (space_exploration and space_packs[name]) then return false end
   end
-  --- @param technology LuaTechnology
-  --- @param level uint
-  --- @return double
-  function get_research_progress(technology, level)
-    local force = technology.force
-    local current_research = force.current_research
-    if current_research and current_research.name == technology.name then
-      if not is_multilevel(technology) or technology.level == level then
-        return force.research_progress
-      else
-        return 0
-      end
-    else
-      return force.get_saved_technology_progress(technology) or 0
+  return true
+end
+
+function get_techs_available_for_force(force, excludes, with_ingredients, allow_locked)
+  local available, excluded = {}, {}
+  if excludes then
+    for _, name in pairs(excludes) do excluded[name] = true end
+  end
+  local space_exploration = script.active_mods["space-exploration"]
+  -- There is no approved locked-tech list. Keep the compatibility parameter
+  -- without admitting all technologies disabled by other mods.
+  for name, tech in pairs(force.technologies) do
+    if tech.enabled and not tech.researched and not excluded[name] and prereqs_met(tech)
+      and uses_basic_packs(tech.research_unit_ingredients, with_ingredients, space_exploration) then
+      available[#available + 1] = name
     end
   end
-  function get_research_unit_count(technology, level)
-    local formula = technology.research_unit_count_formula
-    if formula then
-      local level = level or technology.level
-      return math.floor(helpers.evaluate_expression(formula, { l = level, L = level }))
-    else
-      return math.floor(technology.research_unit_count) --[[@as double]]
-    end
-  end
-
-
-
-
-
--- get all avaliable techs for force
-function get_techs_available_for_force(force,excludes,with_ingredients, allow_locked)
-  local available = {}
-  local locked = {} --TO DO...
-
-  for name,tech in pairs (force.technologies) do
-    if (tech.enabled or (allow_locked and tech.visible_when_disabled and in_list(locked,name))) and tech_has_prereq(force,name) then
-      if (not excludes) or (not in_list(excludes,name)) then
-        table.insert(available,name) 
-        end
-      end
-    end
-
-  -- remove expensive space techs
-  local basic = {"basic-tech-card","automation-science-pack","logistic-science-pack","chemical-science-pack","military-science-pack","utility-science-pack","production-science-pack"}
-  if script.active_mods['space-exploration'] then 
-    concat_lists(basic, {'space-science-pack','se-rocket-science-pack','se-astronomic-science-pack-1','se-biological-science-pack-1','se-energy-science-pack-1','se-material-science-pack-1'})
-    end
-
-
-  for t=#available,1,-1 do
-    local tech = available[t]
-    local ing = prototypes.technology[tech].research_unit_ingredients 
-    if with_ingredients and #ing<1 then table.remove(available,t) 
-      else 
-      for i=1, #ing do if not in_list(basic,ing[i].name) then 
-        table.remove (available,t)
-        break
-        end end
-      end
-    end
-
   return available
+end
+
+function GetTechCost(tech, mp)
+  local cost = {}
+  local units = get_research_unit_count(tech)
+  mp = mp or 1
+  for _, ingredient in ipairs(tech.research_unit_ingredients) do
+    cost[#cost + 1] = { name = ingredient.name, count = math.ceil(ingredient.amount * units * mp) }
   end
-
-
-  function GetTechCost(tech,mp)
-    local ing = tech.research_unit_ingredients
-    local c = tech.research_unit_count
-    if c<=0 then c=game.evaluate_expression(tech.research_unit_count_formula, {L=tech.level, l=tech.level}) end
-    mp=mp or 1
-    local cost = {}
-    for k,i in pairs (ing) do
-      local pack = i.name
-      local qt = i.amount
-      local count=math.ceil(qt*c*mp)
-      table.insert(cost, {name=pack, count=count})
-      end
-    return cost
-    end
-    
+  return cost
+end

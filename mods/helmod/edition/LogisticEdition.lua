@@ -94,7 +94,7 @@ end
 ---On event
 ---@param event LuaEvent
 function LogisticEdition:onEvent(event)
-	local model, block, recipe = self:getParameterObjects()
+	self:getParameterObjects()
 	local logistic_quality = User.getParameter("logistic_quality") or "normal"
 
 	if event.action == "items-logistic-select" then

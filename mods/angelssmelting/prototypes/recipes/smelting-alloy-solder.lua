@@ -115,7 +115,7 @@ data:extend({
     },
     results = {
       { type = "item", name = "angels-roll-solder", amount = 8 },
-      { type = "fluid", name = "angels-liquid-coolant-used", amount = 40, temperature = 300 },
+      { type = "fluid", name = "angels-liquid-coolant-used", amount = 40, temperature = 100 },
     },
     main_product = "angels-roll-solder",
     icons = angelsmods.functions.add_number_icon_layer(

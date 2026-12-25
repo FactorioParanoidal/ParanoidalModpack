@@ -1,5 +1,6 @@
 -- Недостающие основные пакеты: технология стоит после технологии, требующей/открывающей пакет, но сама его не требует.
 -- Пакет добавляется в том же количестве, что красный (или первый пакет цены). Применяется после research-beta8.
+if mods["angelsindustries"] and angelsmods.industries.tech then return end
 local add = {
     logistic = {"angels-bio-desert-farming-1", "angels-bio-swamp-farming-1", "angels-bio-temperate-farming-1", "phosphorus-processing-1"},
     chemical = {"bob-pumpjacks-2", "bob-solar-panel-equipment-2", "bob-vehicle-solar-panel-equipment-2", "worker-robots-speed-1",
@@ -14,22 +15,35 @@ local add = {
         "angels-bio-farm-advanced-upgrade-2", "follower-robot-count-4", "angels-silver-smelting-3"},
 }
 
-for pack, names in pairs(add) do
+-- A copied technology may still use the donor's unit or ingredients. Read
+-- the original price once, then detach only owners receiving a new pack.
+local prices = {}
+for _, pack in ipairs({"logistic", "chemical", "production", "utility"}) do
     local item = pack .. "-science-pack"
-    for _, name in ipairs(names) do
-        local tech = data.raw.technology[name]
-        local ing = tech and tech.unit and tech.unit.ingredients
-        if not ing then
-            log("missing-science-packs: нет технологии " .. name)
-        else
-            local amount, has
-            for _, i in ipairs(ing) do
-                local n, a = i[1] or i.name, i[2] or i.amount
-                if n == item then has = true end
-                if n == "automation-science-pack" then amount = a end
-                amount = amount or a
+    if bobmods.lib.item.exists("item", item) then
+        for _, name in ipairs(add[pack]) do
+            local tech = data.raw.technology[name]
+            local ingredients = tech and not tech.research_trigger and tech.unit and tech.unit.ingredients
+            if ingredients and ingredients[1] then
+                local price = prices[name]
+                if not price then
+                    price = {present = {}}
+                    prices[name] = price
+                    for _, row in ipairs(ingredients) do
+                        local id, amount = row[1] or row.name, row[2] or row.amount
+                        price.present[id] = true
+                        if id == "automation-science-pack" or not price.amount then price.amount = amount end
+                    end
+                end
+                if not price.present[item] and price.amount and price.amount > 0 then
+                    if not price.private then
+                        tech.unit = table.deepcopy(tech.unit)
+                        price.private = tech.unit.ingredients
+                    end
+                    table.insert(price.private, {item, price.amount})
+                    price.present[item] = true
+                end
             end
-            if not has then table.insert(ing, {item, amount or 1}) end
         end
     end
 end

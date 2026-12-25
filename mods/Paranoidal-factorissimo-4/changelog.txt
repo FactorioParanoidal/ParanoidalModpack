@@ -1,15 +1,161 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.20.0
 Date: 2026-11-16
+  Bugfixes:
+    - Check the complete map capture interface before registering or hiding floors. Retire obsolete capture events without replacing other handlers. Skip missing Jetpack methods and malformed flight records.
+    - Put the Korean mining and research messages and factory floor name under their English counterparts' locale keys.
+    - Match packed hull type as well as room and generation during recovery and rejected placement. Convert a redundant hull only in the slot that still holds its own item.
+    - Keep held items through both Helion travel hops. Align interior triggers and landings with the torus in existing and new halls. Allow switching to the nano-emitter without enabling gunfire.
+    - Keep the first queued gallery passage on repeated clicks and notify the source if its destination disappears before travel.
+    - Exit between touching reactors without snapping to a tile centre. If the aisle is blocked, walking through aligned doors can lead into the connected hall.
+  Features:
+    - Support the Helion service walkway: use both physical exits, move legacy landings outside the plasma ring and allow repair tools subject to original permissions.
+    - External rooms may opt into panel entry from any reachable side. Joined reactors can transfer a visit between plots without changing its original return point.
+  Locale:
+    - Removed Korean and Polish entries for retired factory options and the former preview technology.
+    - Named bonus power station output in the electric network production tooltip in English and Russian.
+    - Replace five static tips with bilingual simulations of factory sizes, ports, recursion and hull protection.
+    - Port feedback explains why a direction or rate command did not take effect instead of showing Beep, Boop or Beeple. The fluid-port research tooltip describes the fixed pumping speed.
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
   Major Features:
+    - Added the versioned factorissimo-external-rooms interface for explicitly bound, externally owned buildings. Providers describe named doors and bounded room contents; Factorissimo allocates isolated plots, applies intersected visitor permissions, owns walking/return travel, evacuation and quarantined cleanup without turning the host into a factory.
+    - Count Fatmice cleaning and shaft demand. Match local MF batches to reachable consumers, including when the bonus buffer is full. Preserve unchanged meters across rebuilds.
+    - Show mechanical station diagnostics in the dispatcher. Industrial sets now gain 3%, 6% or 10% at the lower of the economy and output tiers.
+    - Add a separate mechanical power station for local fuel-driven Yuoki shafts. Meter completed MF cycles and actual generator output, reject external shafts and reward fully balanced industrial sets. Exclude energy converters from workshop bonuses.
+    - Pure steam power stations can discover hidden fuel-economy, output and native air-cleaner bonuses. A third interior panel appears only after qualification. Boilers and engines are never replaced: a bounded energy interface credits only measured local steam generation.
+    - Walk between touching factories at matching ports, even at empty ports. Alt mode shows green two-way arrows in the void exactly opposite the ports, with one label per destination clear of the specialization panels. Ordinary doors and logistics connections are unchanged.
+    - Added Operation Optimization after Factory architecture 1: uniform machine parks save operating energy, and serial workshops also gain crafting speed. Interior indicators explain the current tier and refresh on hover.
+    - Hover over a specialization panel to highlight the counted machines and dim the workshop around them. Click the panel to pin the highlights for your view only; click it again to clear them.
     - Paranoidal: the Factorissimo fork of the build is renamed from factorissimo-2-notnotmelon to Paranoidal-factorissimo-4 (title "Paranoidal Factorissimo 4"). Prototype, setting, remote interface (factorissimo), command, custom input and storage names are unchanged; graphics paths are __Paranoidal-factorissimo-4__.
+  Bugfixes:
+    - Allow newly crafted tier 1–4 factories to stack in pairs for upgrade recipes. Packed factories with their own interiors remain unstackable.
+    - Clear leftover visitor holds, late entry requests and travel cooldowns when a player is permanently deleted. Keep unconfirmed characters quarantined and preserve visits on disconnect.
+    - Release obsolete external room coordinates and surface references after the provider accepts the last delayed notification. Keep room history and newer host bindings intact.
+    - Clear dispatcher cameras before a deleted plot is reused. Recheck access on rejoin and stop fancy previews when lighting research is lost or a factory becomes inactive.
+    - Preserve a redirected remote view and its window instead of overwriting them with the previous camera request.
+    - Keep copied display settings while a missing controller is rebuilt. Rejoin live groups without replacing their filters, and keep deleted groups private.
+    - Refresh factory icons when a blueprint changes the settings of an existing display controller.
+    - Keep display edits made while an interior blueprint is waiting to build. Copy the controller note with its settings and keep a factory with a note when picked up.
+    - Use the blueprint stack supplied by the selection event before falling back to the cursor. Keep the missing-source warning when copying a ghost again, and skip invalidated recovery ghosts.
+    - Recheck blueprint ownership and the destination plot after scripted changes and before pasting. Release cancelled plans safely.
+    - Place the interior plan even if its own floor is still under fog of war when the delay expires.
+    - Cancel queued blueprints and revoke old cut selections on ownership transfers, even if a lab changes hands twice. Keep older plans for unchanged owners.
+    - Resume cancelled construction deliveries into a matching undamaged stack when all request slots are occupied. Skip the extra slot search for absent grades or existing orders. Preserve quality, order priority and remaining capacity.
+    - Keep requests for waiting builders when another robot has already reserved the stock. Count matching cargo on its way to a partly served item request only once.
+    - Avoid importing items already assigned to a partial delivery from another provider, including a separate construction network covering the same target. Skip robot scans when uncontested supplies already cover the request.
+    - Count supplies waiting to return from a cancelled export by item and quality. Retry blocked returns after normal imports instead of ordering the same items again.
+    - Unblock the construction chest when a needed return holds the only exit and surplus fills the stockroom. Exchange stacks only with a storage route, and resume removal if demand vanishes again.
+    - Keep conflicting legacy factory IDs from redirecting construction requests or hiding another room's service chests. Release all stale references to a discarded job without cancelling another room's order.
+    - Count a standing factory only once for launch rewards. Ignore lost or foreign hulls, and recount after a placement, ownership or remote factory data change during a batch of launches.
+    - Process legacy aliases once for pollution, statistics and upgrades. Release their work entries on removal without dropping a different room's ID.
+    - Ignore stale lighting jobs before the first-tick rebuild. Do not change another floor's lights through a stale room reference.
+    - Log missing third-party layout upgrade methods and continue with the remaining upgrades. Keep the saved list for when the provider returns.
+    - Keep the dispatcher catalog progressing through name and icon edits. Release cancelled shared jobs when the last reader leaves.
+    - Recount a missing floor lighting entry from its existing room flags before updating or removing a light. Clear obsolete individual lights when daylight returns.
+    - Recheck sandbox rooms after scripted carrier destruction. Protect occupied vehicles, moved packed items and newly placed nested buildings. Reject lab transfers with a displaced hull or conflicting factory helpers.
+    - Revalidate doors during transit, keep existing packed exits usable and avoid returning to a reassigned room. Recover stranded visitors without adopting a replacement character. A force change in remote view no longer suspends evacuation.
+    - Release a detached character from either seat of the temporary evacuation car. Never eject a replacement occupant or destroy an occupied car.
+    - Repair missing construction helpers, including the output chest, after loading a factory. Resume its partial upgrade scan only at the original site for the same force. Recreate requests for a replaced input chest.
+    - Stop replenishing hidden construction robots after research loss. Cancel pending imports and surplus removal without discarding waiting items or robots already carrying cargo.
+    - Stop tracking workshop bonuses on machines without a live local effect receiver. Keep workshop composition, thresholds and other machines' bonuses unchanged.
+    - Validate entire sandbox ownership transfers and check local packed items before removing carriers or nested rooms. Keep refused exterior chest returns for retry.
+    - Do not undo external travel redirections or take control of another player's character during evacuation. Keep unconfirmed room occupants quarantined.
+    - Reconcile queued upgrade marks against assignments at target positions. A cancelled power station refresh no longer takes the place of a later request.
+    - Inspecting a specialization panel no longer changes when production bonuses are applied. Restrict factory previews to the owner and mutual allies, and discard outdated name and icon jobs in the dispatcher.
+    - Keep disabled space factory recipe identifiers without free empty recipes when neither integration supplies ingredients.
+    - Base greenhouse solar power on the parent value before rain, not the weather when the greenhouse was built. Repair existing floors once.
+    - Preserve configured displays, including disabled signals, on ordinary pickup. Packed previews and space-platform hub selection reject obsolete and competing stacks just like placement.
+    - Preserve a pending robot request scan when research rebuilds the same equipment for the same force. On oversized uncontended scans, recognize a sampled robot already carrying the exact item and quality to its upgrade target, without replacing oldest-first rechecks.
+    - Follow standing parents when counting launches and interrupt record streaks when a workshop moves into or out of a sandbox. Greenhouses can use their parent planet's solar property without creating its missing surface.
+    - Retain named or configured rooms on pickup, return one packed hull at its original quality and health from script deconstruction outside labs, and reject obsolete packed tags or a copy competing with an existing bound item.
+    - Recognize packed items in discarded local cargo and corpse inventories during sandbox teardown; linked chests and player inventories do not authorize disposal.
+    - Restore factory ownership before using transferred save state, reject cross-force hull clones, and reevaluate recursion after forces merge.
+    - Repair missing native belt, fluid and circuit links without taking an unrelated peer or discarding live fluid buffers. Guard connection helper creation against refusal.
+    - Keep stock for already dispatched construction jobs and do not send surplus to an exterior chest with no available storage route.
+    - Keep the dispatcher in remote view only, stop uptime counts when the sensor has no measurement, and invalidate a steam station at both ends of a reported move.
+    - Look past an exhausted local pole search before declaring that no pole can connect the factory.
+    - Exclude packed factories from recycling at item definition time rather than leaving dangling references to removed recipes.
+    - Used machine quality in dispatch power estimates and stopped counting undocumented old connections as past launches.
+    - Requested only the placement item chosen by construction robots and updated existing requests even when new slots were unavailable.
+    - Recheck waiting upgrades at publication when they fit the 32-check budget. For larger sets, use spare checks for the oldest observations when no other factory is queued; keep unchecked demand in the snapshot.
+    - Space Exploration: accounted for transferred and spilled portions separately when replacing an entity with its grounded form.
+    - Factory recovery now explains that a connected administrator and their inventory are required when called from the server console.
+    - Load saves with outdated Picker Dollies event IDs by subscribing to the current move event instead of the ID stored in the save.
+    - Apply factory preview mode and display-density changes immediately, and refresh the active preview on multiplayer rejoin.
+    - Port and passage rechecks skip invalidated search results and only treat registered factory hulls as neighbors. Heat ports rebuild missing helpers before transferring heat again.
+    - Recheck the external-room body, rights and exact landing across transit; retire moved hosts and check the entire slot and the provider's approved handles before cleanup.
+    - Validate external-room doors and observer policies before admission, retry blocked emergency returns, account for detached visitor bodies, use the correct force-merge event fields, and quarantine equipment holding fluids.
+    - External-room travel shares the existing cooldown, transit surface and recovery authority. Ordinary factory doors keep priority, a recognized blocked passage cannot fall through to another route, and unknown room contents quarantine only their plot.
+    - Ecology boosts serviced air cleaners without discounting exported pollution; old clouds and nested transfers no longer receive a repeated export discount. Other local effects and original boiler/engine identities are preserved.
+    - Blueprint ghosts no longer suspend steam-station bonuses or occupy a station refresh slot. Building the actual equipment still triggers a refresh.
+    - Operation Optimization uses the mod's tier-0 speed/efficiency symbols in its technology artwork and research effects, not actual tier-1 modules.
+    - Chest ports ignore construction logistics helpers; linked terminals sharing one inventory no longer transfer to themselves.
+    - Rejected construction no longer edits the player's undo history.
+    - Inactive factories disconnect their external power links without disabling local generators or the internal distribution pole.
+    - Interior lighting no longer follows the last factory to update on a shared floor. On mixed floors without solar power, only researched workshops receive the built-in light.
+    - Sandbox cleanup skips packed items in shared linked inventories and stale duplicates of a live bound item.
+    - Power Grid Comb excludes factory infrastructure in both selection modes; factory recovery help describes the actual command.
+    - Factory travel now handles failed teleports and retries a failed return from the transit surface.
+    - Moved passage arrows one tile farther outside the workshop to clear the logistics indicators, with matching green arrows and labels.
+    - Factory passages now arrive at the port or on a free tile immediately beside it, not farther inside the workshop.
+    - The nested factory milestone requires an active interior, not an empty building.
+    - Operation Optimization handles previous furnace recipes returned as prototypes, without stopping the factory update.
+    - Specialization tooltips no longer suggest changing the machine park; they still show each group's count and share, the current tier, and the next tier's requirements.
+    - Inactive specialization indicators now use dedicated dimmed tier-0 icons; active tiers keep their existing icons.
+    - Specialization labels scale with their in-world panels instead of staying small on high-density displays.
+    - Aligned the workshop and power station panels, moved them below the entrance, and enlarged the power station icon to match the module icons.
+    - Aligned the nearest lower-left passage name with the power monitor and restored inline icons in passage names.
+    - Kept workshop inspection highlights without dimming the floor while the power station panel is shown.
+    - Factory blueprints distinguish copies, cuts and death recovery. Copies, including older blueprints with only an ID tag, cannot unpack the original. Building from a packed item uses its own interior even when a ghost references another factory.
+  Optimizations:
+    - Build the eight local platform animations in one pass without duplicating their layers. Keep the 32-step timing and private copies of DLC layers.
+    - Avoid resetting map generation for consecutive factory interiors on the same floor when all settings still match. Restore changed settings as before.
+    - Skip full steam plant searches in unclassified rooms without boilers. Skip further checks for zero generation while still verifying every nonzero reading.
+    - Check construction helper ownership by index. Reuse the live upgrade target when rechecking waiting orders without changing the shared probe budget or queue order.
+    - Read machine positions and bounds once when refreshing a workshop for several viewers together. Keep highlights and masks separate for each player.
+    - Skip the dispatcher merge sort for ID lists verified to be in ascending order while collecting rows.
+    - Reuse overlapping construction networks within a single order scan. Avoid duplicate item classification and skip proxy planning when stock covers demand and no old requests remain.
+    - Skip generator reads when the station buffer is already full. Keep the live per-tick checks whenever there is room for credit.
+    - Reuse verified parent links and sandbox ancestry within one statistics pass. Keep live pollution transfers, fresh measurements and the original summation order.
+    - Drop obsolete positions and live surface references from newly cleared external rooms after cleanup. Keep terminal IDs, reserved plots and undelivered notifications.
+    - Reuse target checks within one robot request publication. Skip exterior route and slot searches when stock contains only reserved items or repair tools.
+    - Group workshop machines directly into the panel lists. Inspection alone no longer sorts groups or checks steam station eligibility.
+    - Share workshop and station scan bounds and keep them only for live energy or air-cleaner checks. Reduce repeated equipment and filter effect reads.
+    - Balance single-item chest links without building quality maps. Preserve slot order, quality and metadata handling.
+    - Reuse floor methods within each pollution pass and skip the traversal queue for shallow nested power estimates. Keep chunk order and live measurements.
+    - Reuse the first placement item per entity or tile prototype across construction requests. Keep live quality and robot order checks, and avoid storing empty proxy groups.
+    - Skip sorting empty and single-group workshop lists and rebuilding already empty bonus sets.
+    - Reject mixed workshops before reading steam connections and build each flow network from its own component's edges. Flat rooms skip the nested power walk.
+    - Allocate steam-flow adjacency lists only for the circuit being evaluated, without changing rated flow or specialization bonuses.
+    - Reuse the checked force index when crediting steam power; reuse a temporary position within each pollution transfer batch without changing release amounts or order.
+    - Skip zero-output generators in the steam station's per-tick credit calculation before checking their status, network and room bounds. Credit, sampling and generator order are unchanged.
+    - Reuse the steam-station calculation when a fresh check confirms the same ordered graph, including pending rechecks. Keep live cleaner checks, helper retries and credit timing unchanged.
+    - Skip steam connections in rooms without the required equipment, reject known workshop blockers before a full scan, and combine reachability passes where the output tier does not need them separately.
+    - Keep distant pole wires untouched and skip exterior port and pole searches when no hull is bound. Keep unchanged robot insert plans and visible dispatcher rows without rewriting them.
+    - Cache specialization eligibility and IndustrialCraft mode-twin models per prototype; keep live recipe reads and existing grouping.
+    - Update external door cells per binding. Routine travel only services active visits, pending notifications and cleanup work, not the history of retired hosts.
+    - Skip unrelated port walls on local rechecks, share the neighbor search during bulk connection checks, and coalesce consecutive redundant area checks.
+    - New fluid ports use one native pump and a passive terminal at the other end, with the pump still configured for 100 units per tick. The terminal uses one tile of that side's pipeline extent. Existing two-pump connections stay as they are.
+    - Applying the same fluid direction from a blueprint keeps the connectors and their contents. Reversing a working fluid port leaves its passive terminal in place or retains both pumps on an older port.
+    - Reused workshop and neighbor lookups, and matched passages against opposing ports only.
+    - Find the first free interior slot without sorting occupied slots; update the preview's GUI geometry only when values change.
+    - Reuse the specialization hover mask when the floor bounds and machine openings have not changed.
   Changes:
+    - Removed a shadowed flags field from the borehole pump. The direction filter is unchanged.
+    - Removed the unused blue and green dot sheets and red and yellow arrow sheets for port indicators.
+    - Removed unused factory connector and wall mask helpers, unused locals and an unused second result from the indicator lookup.
+    - Show chosen display icons before factory buttons, active specialization bonuses with tooltips in the list and details, and the details rename button in the upper-right corner.
+    - Open a compact card for the selected factory instead of its native storage-tank window. Reuse the dispatcher name editor and show current estimates separately from full-load consumption. Add sorting by the first displayed icon.
+    - Start interior names next to the power monitor and show southern passage destinations under the arrows on each side of the entrance.
     - Missing internal factory bindings are logged and shown in chat only with paranoidal-debug-chat enabled. Lookup results and factory behaviour are unchanged.
     - Paranoidal: the tips get language-neutral schemes (outside and inside size of the four buildings and the power pole, connection types by research, port indicators, recursion, hull and alarm; graphics/tips, pingo -s4) and the "Ports" entry an animation in which iron plates go into the building and gears come out through the ports (each outside port and its inside end are linked by a line of their own colour and route, with rings on the ports). Text fixes: the pole only has to cover the building with its supply area, the inside end of a port is at the same wall, every connection has an indicator (arrow or dot), rotation changes pipes and chests only, the siren is heard by the players inside.
   Compatibility:
-    - Saves made before the rename: factorissimo-2-notnotmelon 9.20.0 stays in the build as a save bridge without content that keeps the old Factorissimo state. In on_init this mod takes that state over before its other initialization (factories, interiors, connections, packed factories, names, dispatcher, records), then empties the bridge in on_configuration_changed of the same load, rebuilds the dispatcher button and windows and redraws names, overlay icons, port markers and planet icons. Icons drawn on ghosts of copied factories before the rename are not redrawn. A save with factory floors but no bridge state shows a warning.
-    - The hidden optional dependency (?) factorissimo-2-notnotmelon >= 9.20.0 refuses to load this mod next to the full old Factorissimo.
+    - Import factory records, including packed factories and connections, directly through Factorio's migrates_from. The separate save bridge is retired. Disable the old mod if it is still installed.
     - The migrations of factorissimo-2-notnotmelon are not part of this mod: they are already applied to old saves under the old name, and as migrations of a mod new to the save they would run again over the transferred state (2.0.0.json would turn every unpacked factory item into a packed one without data; the permission fix would undo a deliberate server setting).
+  Graphics:
+    - Переход плиток к пустоте использует вулканический лист Space Age, когда DLC доступен в mods. Сохранены местный переход и резервная анимация платформы для профиля без DLC.
+    - Paranoidal: Recompress the tier-four factory wall tile and shadow without changing pixels or dimensions.
+    - Paranoidal: Use the Core empty image for invisible linked-belt structures.
 ---------------------------------------------------------------------------------------------------
 Version: 9.12.0
 Date: 2026-10-19
@@ -30,7 +176,6 @@ Date: 2026-10-19
     - Paranoidal: power of factories in the dispatcher. A list row shows a short figure before the buttons: what the factory takes, or "+..." in green when it gives power to the network; the details panel shows consumption (estimate), and with generators inside also production (with working/total generators) and balance. New states "Supplies power" and "No electric network" (separate from "No power"). Sorting "By power": factories that give power first, then by growing consumption, not yet measured ones last. Consumption is estimated (the engine has no power statistics per entity): working consumers at full usage with modules and beacons plus drain, idle ones at drain, roboports at idle usage; steam engines and turbines exactly, burner generators at full power while working, solar panels by the solar power of the floor (none on factory floors, whose surface property "solar-power" is 0: solar panels there, also the hidden panels of Bio Industries farms, solar boilers and musk mats, are not counted at all), energy interfaces by their settings; nested factories add their values.
     - Paranoidal: factory building 4 in the dispatcher (picture, building filter), in the Milestones preset addon, PM RPG experience 50 % of the level bar when launched, standard quality only like buildings 1-3.
   Changes:
-    - Paranoidal Space Age branch: while paranoidal-space-age-filter hides Space Age from this mod, factories on Nauvis look and work as without Space Age: the Nauvis factory floor keeps the clouds of Nauvis (no fog), out-of-map has no space look, and artillery, rocket silos and cargo landing pads get no ceiling surface condition (the indoor restriction script keeps them out of factories, as without Space Age). The factory floors of the planets keep their fog.
     - Paranoidal: shortened the EN/RU waiting tooltip to explain sample freshness and normal waiting without diagnostic implementation jargon. Sampling and status classification are unchanged.
     - Paranoidal: hidden construction-robot and EfficientSmelting service-item stack sizes moved to paranoidal-stack-sizes; the optional service-item rules safely skip absent prototypes.
     - Paranoidal: expensive upgrade-queue checks are sliced into at most 32 candidates per tick across all factories, with round-robin jobs and complete request snapshots. Cancelled, moved and retargeted orders are checked again before publication; pending jobs survive reloads. The queue sleeps when empty.
@@ -44,7 +189,6 @@ Date: 2026-10-19
     - Paranoidal: one interior pass once a minute per factory gives the activity, machines, nested factories and power; it replaces the separate activity check and the searches of the details panel. A factory whose generators produce counts as active (streaks, records).
     - Paranoidal: factory names are no longer shown on the map and the minimap (a script label cannot be shown on the big map only), only on the building and inside above the gate in alt mode. Existing map labels are removed once by the sampling, without a migration.
   Bugfixes:
-    - Paranoidal port to Factorio 2.1 (Space Age only): the borehole pump uses the entity flag no-logistic-connection instead of enable_logistic_control_behavior, which 2.1 removed; loading with Space Age no longer fails. Without Space Age the pump does not exist.
     - Paranoidal: fill the hidden robot inventory only after the new roboport is registered; replenishment no longer clears unrelated robot items. Inactive factories and revoked roboport research cancel outstanding exterior requests.
     - Paranoidal: an open dispatcher resumes automatic refresh after the player reconnects.
     - Paranoidal: mining a factory no longer treats a character corpse, a flying robot or another collisionless player entity as disposable infrastructure. Contents and quality are retained in the packed factory.
@@ -67,7 +211,6 @@ Date: 2026-10-19
     - Paranoidal: Russian names of factory buildings: "Фабрика 1-4" instead of "Заводское строение 1-4", and "фабрика" / "фабричное здание" instead of "заводское строение" / "завод" in every Russian text of the mod (entities, tiles, technologies, descriptions, settings, messages, dispatcher, tips and tricks). The same texts in ParanoidalLocale are changed too, because it overrides this locale.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Compatibility:
-    - Paranoidal Space Age branch: no optional dependency on space-age, so with Space Age enabled the mod loads in the same order as without it; paranoidal-space-age-filter hides the expansion from it in any case.
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
     - Paranoidal port to Factorio 2.1: logistic chest door animation, sound, opened duration and landing offset moved into robot_door (2.1 LogisticContainerPrototype).
     - Paranoidal port to Factorio 2.1: defines.inventory.assembling_machine_*, furnace_* and rocket_silo_input/output/modules replaced by defines.inventory.crafter_input/output/modules/trash.
@@ -92,7 +235,7 @@ Date: 2026-10-16
     - Paranoidal: factory connections are only created after their connection research (fluid, chest, heat, circuit). Connections that already exist are kept.
     - Paranoidal: deconstruction by script removes a factory building like a pickup: an empty factory is deleted, otherwise the packed factory is dropped. Inside a Blueprint Sandboxes lab (god mode) the factory is deleted completely, with the factories built inside it and packed factories lying inside. Other script destruction still rebuilds the building.
     - Paranoidal: clearing or deleting a sandbox lab also deletes packed factories lying on its ground or in its chests.
-    - Paranoidal: factories are immune to quality and defects. Factory recipes are standard quality only (quality modules have no effect); factory items never get defects (ic-more-qualities). The quality of a building no longer changes its ports, fluid port speed or internal entities; factories placed before keep their ports and internal entities until they are moved.
+    - Paranoidal: factories are immune to quality and defects. Factory recipes are standard quality only (quality modules have no effect); factory items never get defects (ic-more-qualities). New factory interiors use standard ports and internal entities regardless of building quality. Existing interiors keep their saved layout, including any legacy ports, when moved; fluid ports use the fixed configured speed. Packed items retain the building item's quality.
     - Paranoidal: factory ids are never reused.
     - Paranoidal: fluid port speed (100 per tick) and the fluid flow limit (250 per tick) are fixed values instead of depending on load order. The factory tooltip shows the real values without per-quality values.
   Bugfixes:

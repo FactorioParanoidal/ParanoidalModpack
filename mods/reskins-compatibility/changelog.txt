@@ -1,7 +1,26 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.3.10
 Date: 2026-01-31
+  Bugfixes:
+    - Do not apply pre-overhaul Bio Industries graphics while the 2.x fork supplies its own icons and shared boiler remnants.
+    - Isolate Extended Angels warehouse tier overlays and keep Bio Industries recipes with incomplete composite sources unchanged.
+    - Use current Bob beacon and belt IDs; keep loader animations without a source belt. Respect separate entity and technology settings for crating, beltboxes and miniloaders.
+    - Isolate classic drill tip speeds, preserve boiler fire layers, pass crate pictures, support single and layered mini sprites, and use current Base underwater pump paths. Optional artwork is still required.
   Graphics:
+    - Share the library's metal variations and standalone animation splitter. Mark AAI ground pictures for matching Prismatic inserts without replacing other mods' variations.
+    - Remove unused Mad Clown's artwork, retired machine patches and disconnected adapters. Declare the active powder variants directly.
+    - Share Extended Angels machine, field and warehouse graphics builders. Use the original swamp and desert tree layers instead of the temperate tree in every generator.
+    - Use current Clowns item IDs and ground variations without overriding the curated Beta 8 icons or assigning the archived casting technology images.
+    - Separate AAI loader technology and entity tinting. Support incomplete optional die and reactor families.
+    - Paranoidal: bake fixed surfaces into the composter, butchery, three refugiums, bioprocessor and basic crop farm. Keep tier colours separate.
+    - Generate classic and semi-classic drill animations from directional geometry and the common Bob's speed profile. The optional images are still not included in this modpack.
+    - Paranoidal: use compact C1 motion for the bio press, seed extractor and nutrient extractor.
+    - Paranoidal: Recompress four integration PNGs losslessly.
+    - Paranoidal: Reuse the compact two-frame Bob boiler remnant mask in Bio Industries and Spaceblock.
+    - Paranoidal: Bake Extended Angels surface highlights and icons; keep layered animation and optical effects. Retain the original icon highlights for translucent tints.
+    - Paranoidal: Use the baked boiler icon in Spaceblock.
+    - Paranoidal: Use the baked Bob’s boiler remnants in the optional Bio Industries and Spaceblock reskins.
+    - Paranoidal: Reuse the baked Bob boiler bodies in the optional Bio Industries and SpaceBlock compatibility paths.
     - Paranoidal: replaced 3 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
     - Paranoidal build: removed 157 images for integrations not shipped in this modpack: classic/semi-classic mining drills, reactor glow, P-U-M-P-S, loaders, classic beacons, NauvisDay, Deadlock stacking and Mini Machines. Extended Angels and Mad Clown's artwork is retained; adding the absent addons requires restoring their images.
     - Paranoidal build: removed the osmium plate original already redirected to pack artwork by zzzparanoidal's final graphics pass. Replacement files and settings-dependent alternatives are unchanged.

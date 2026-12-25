@@ -16,12 +16,13 @@ local H_OFFSET = 2        -- turret distance from the wagon centre along the wag
 local V_OFFSET = -0.325   -- screen-space lift that puts the turrets on the wagon roof
 local SERVICE_PERIOD = 60 -- ticks between two fuel/sanity services of one wagon
 local PARK_CHECK = 2      -- ticks at zero speed before the train state is read
-local MIN_TRANSFER = 1    -- smaller top-ups are skipped
+local fuel = require("script.fuel")
+require("util") -- table.deepcopy in the clone handler
 
 local ev = defines.events
 local ts = defines.train_state
 local ENTITY = defines.target_type.entity
-local sin, cos, min, ceil = math.sin, math.cos, math.min, math.ceil
+local sin, cos, floor = math.sin, math.cos, math.floor
 local TAU = 2 * math.pi
 
 -- States a train can only leave through on_train_changed_state.
@@ -69,12 +70,11 @@ local function place(wagon, speed)
 end
 
 -- Prototype data, identical on every peer; read lazily because on_load must not depend on it.
-local fuels, capacity
+local fuels
 
 local function load_prototypes()
     local md = prototypes.mod_data[MOD_DATA]
     fuels = md and md.data.fuels or {}
-    capacity = prototypes.entity[TURRET].fluidbox_prototypes[1].get_volume() -- Factorio 2.1: volume became get_volume()
 end
 
 local function init_storage()
@@ -87,9 +87,13 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Dynamic handlers: registered only while at least one wagon exists (same rule in on_load).
 
-local on_tick, on_destroyed, on_state, on_turret_died, on_rotated
+local on_tick, on_destroyed, on_state, on_turret_died, on_rotated, on_mined, on_pre_mined
 local live = false
+-- A synchronous death or raised-destroy listener can split the train while
+-- the old wagon is still valid. Never adopt it during its own retirement.
+local retiring = {}
 local TURRET_FILTER = { { filter = "name", name = TURRET } }
+local PART_FILTER = { { filter = "name", name = WAGON }, { filter = "name", name = TURRET } }
 
 local function sync_handlers()
     local want = storage.list[1] ~= nil
@@ -98,11 +102,21 @@ local function sync_handlers()
     script.on_event(ev.on_tick, want and on_tick or nil)
     script.on_event(ev.on_object_destroyed, want and on_destroyed or nil)
     script.on_event(ev.on_train_changed_state, want and on_state or nil)
-    script.on_event(ev.on_player_rotated_entity, want and on_rotated or nil)
+    script.on_event({ev.on_player_rotated_entity, ev.on_player_flipped_entity, ev.script_raised_teleported}, want and on_rotated or nil)
     if want then
         script.on_event(ev.on_entity_died, on_turret_died, TURRET_FILTER)
+        script.on_event(ev.on_pre_player_mined_item, on_pre_mined, TURRET_FILTER)
+        script.on_event(ev.on_robot_pre_mined, on_pre_mined, TURRET_FILTER)
+        script.on_event(ev.on_player_mined_entity, on_mined, PART_FILTER)
+        script.on_event(ev.on_robot_mined_entity, on_mined, PART_FILTER)
+        script.on_event(ev.on_space_platform_mined_entity, on_mined, PART_FILTER)
     else
         script.on_event(ev.on_entity_died, nil)
+        script.on_event(ev.on_pre_player_mined_item, nil)
+        script.on_event(ev.on_robot_pre_mined, nil)
+        script.on_event(ev.on_player_mined_entity, nil)
+        script.on_event(ev.on_robot_mined_entity, nil)
+        script.on_event(ev.on_space_platform_mined_entity, nil)
     end
 end
 
@@ -110,6 +124,7 @@ end
 -- Records
 
 local function activate(rec)
+    if not rec.li or rec.pending then return end
     rec.idle = 0
     if rec.mi then return end
     local moving = storage.moving
@@ -132,8 +147,8 @@ end
 local function forget(rec)
     local units = storage.units
     units[rec.id] = nil
-    units[rec.t1] = nil
-    units[rec.t2] = nil
+    if rec.t1 then units[rec.t1] = nil end
+    if rec.t2 then units[rec.t2] = nil end
     if rec.mi then deactivate(rec) end
     local list = storage.list
     local i, n = rec.li, #list
@@ -142,6 +157,13 @@ local function forget(rec)
     last.li = i
     list[n] = nil
     rec.li = nil
+    if n == 1 then
+        storage.cursor, storage.service_credit = 1, nil
+    elseif storage.cursor == n and i < n then
+        storage.cursor = i -- the next due wagon moved to the removed slot
+    elseif storage.cursor > n - 1 then
+        storage.cursor = 1
+    end
 end
 
 local function destroy(entity)
@@ -171,45 +193,71 @@ local function make_turret(wagon, position, quarter)
     })
 end
 
---- Creates the turrets of a wagon once; returns the record.
-local function register(wagon)
-    local id = wagon.unit_number
-    local rec = storage.units[id]
-    if rec then return rec end
+-- A pending clone or relocation owns plain data, never a reference to another
+-- wagon's live helpers. A fresh helper has no fluid previously charged to it.
+local function restore_clone(rec)
+    local saved = rec.clone_snapshot
+    if not saved then return end
+    fuel.restore(rec, rec.a, saved[1])
+    saved[1] = nil
+    fuel.restore(rec, rec.b, saved[2])
+    rec.clone_snapshot = nil
+end
 
+local function defer_helpers(rec)
+    if not rec.li or rec.pending then return end
+    local a, b = rec.a, rec.b
+    rec.clone_snapshot = {fuel.snapshot(a), fuel.snapshot(b)}
+    if rec.mi then deactivate(rec) end
+    if rec.t1 then storage.units[rec.t1] = nil end
+    if rec.t2 then storage.units[rec.t2] = nil end
+    rec.a, rec.b, rec.t1, rec.t2, rec.w1, rec.w2 = nil, nil, nil, nil, nil, nil
+    rec.rest_x, rec.rest_y, rec.rest_o = nil, nil, nil
+    rec.pending, rec.retry_tick = true, game.tick + 1
+    destroy(a)
+    destroy(b)
+end
+
+local function create_turrets(rec)
+    local wagon = rec.wagon
     local q = quadrant(place(wagon, 0))
     local a = make_turret(wagon, PA, q)
-    local b = a and make_turret(wagon, PB, (q + 2) % 4)
-    if not b then
+    local b = a and a.valid and make_turret(wagon, PB, (q + 2) % 4)
+    if not (a and a.valid and b and b.valid) then
         destroy(a)
-        wagon.destroy()
-        return nil
+        destroy(b)
+        rec.pending = true
+        rec.retry_tick = game.tick + SERVICE_PERIOD
+        if not rec.creation_warned then
+            log("Flamethrower Wagon: helper creation failed for wagon " .. rec.id .. "; retry scheduled")
+            rec.creation_warned = true
+        end
+        return false
     end
+    rec.a, rec.b, rec.q = a, b, q
+    rec.t1, rec.t2 = a.unit_number, b.unit_number
+    rec.pending, rec.retry_tick, rec.creation_warned = nil, nil, nil
+    storage.units[rec.t1], storage.units[rec.t2] = rec, rec
+    rec.w1 = script.register_on_object_destroyed(a)
+    rec.w2 = script.register_on_object_destroyed(b)
+    a.minable_flag, b.minable_flag = wagon.minable_flag, wagon.minable_flag
+    a.destructible, b.destructible = wagon.destructible, wagon.destructible
+    restore_clone(rec)
+    activate(rec)
+    return true
+end
 
+local function register(wagon)
+    local id = wagon.unit_number
+    if retiring[id] then return end
+    local rec = storage.units[id]
+    if rec then return rec end
     local list = storage.list
     local li = #list + 1
-    rec = {
-        wagon = wagon,
-        a = a,     -- turret at the front end of the wagon orientation
-        b = b,
-        q = q,     -- base direction quadrant of turret a
-        id = id,
-        t1 = a.unit_number,
-        t2 = b.unit_number,
-        li = li,
-        idle = 0,
-    }
-    list[li] = rec
-    local units = storage.units
-    units[id] = rec
-    units[rec.t1] = rec
-    units[rec.t2] = rec
-
-    script.register_on_object_destroyed(wagon)
-    script.register_on_object_destroyed(a)
-    script.register_on_object_destroyed(b)
-
-    activate(rec) -- a new train is in manual mode; the poll parks it if it is not
+    rec = {wagon = wagon, id = id, li = li, idle = 0, pending = true}
+    list[li], storage.units[id] = rec, rec
+    rec.watcher = script.register_on_object_destroyed(wagon)
+    create_turrets(rec)
     sync_handlers()
     return rec
 end
@@ -219,17 +267,18 @@ end
 
 local function move(rec, wagon, speed)
     local a, b = rec.a, rec.b
-    if not (a.valid and b.valid) then
-        teardown(rec)
-        return
+    if not (a and a.valid and b and b.valid) then
+        defer_helpers(rec)
+        return false
     end
-    local q = quadrant(place(wagon, speed))
+    local orientation = place(wagon, speed)
+    local q = quadrant(orientation)
     local dq = (q - rec.q) % 4
     if dq ~= 0 then
         if dq == 2 then
             -- The wagon was flipped at once (rotation): turret b is at the front now.
-            a, b = b, a
-            rec.a, rec.b = a, b
+            fuel.flip(rec)
+            a, b = rec.a, rec.b
         else
             -- A curve crossed a quarter: the roof picture of the gun depends on the base direction.
             a.direction = DIRECTIONS[q]
@@ -237,69 +286,59 @@ local function move(rec, wagon, speed)
         end
         rec.q = q
     end
-    a.teleport(PA)
-    b.teleport(PB)
+    -- Turrets cannot teleport between surfaces. A partial failure must not
+    -- leave a live gun firing at the previous location.
+    if a.surface ~= wagon.surface or b.surface ~= wagon.surface or not a.teleport(PA) or not b.teleport(PB) then
+        defer_helpers(rec)
+        return false
+    end
+    if speed == 0 then
+        rec.rest_x, rec.rest_y, rec.rest_o = PA[1], PA[2], orientation
+    else
+        rec.rest_o = nil
+    end
+    return true
 end
 
 ---------------------------------------------------------------------------------------------------
 -- Fuel
 
-local function mix(f, name, amount, temperature)
-    if not f then
-        return { name = name, amount = amount, temperature = temperature }
-    end
-    local total = f.amount + amount
-    return {
-        name = name,
-        amount = total,
-        temperature = (f.amount * f.temperature + amount * temperature) / total,
-    }
+local function follow_owner(gun, wagon)
+    if gun.force ~= wagon.force then gun.force = wagon.force end
+    if gun.minable_flag ~= wagon.minable_flag then gun.minable_flag = wagon.minable_flag end
+    if gun.destructible ~= wagon.destructible then gun.destructible = wagon.destructible end
 end
 
---- Need of one turret for the wagon fluid. A turret with another fuel fires it first and is
---- switched when nearly empty; a fluid that is no fuel (any more) is replaced at once.
-local function need_of(f, name)
-    if not f then return capacity, nil end
-    if f.name == name then return capacity - f.amount, f end
-    if f.amount < MIN_TRANSFER or not fuels[f.name] then return capacity, nil end
-    return 0, nil
+-- A silent teleport can displace a parked gun without moving its wagon.
+-- Compare the native fixed-point position with a small rounding allowance.
+local function displaced(gun, target)
+    local pos = gun.position
+    return math.abs(pos.x - target[1]) > 1 / 256 or math.abs(pos.y - target[2]) > 1 / 256
 end
 
 --- Services one record; returns false when the record was removed.
 local function service(rec)
     local wagon, a, b = rec.wagon, rec.a, rec.b
-    if not (wagon.valid and a.valid and b.valid) then
-        teardown(rec)
-        return false
+    if not wagon.valid then teardown(rec); return false end
+    if rec.pending then
+        if game.tick < (rec.retry_tick or 0) or not create_turrets(rec) then return true end
+        a, b = rec.a, rec.b
     end
-    if not rec.mi and wagon.speed ~= 0 then activate(rec) end -- moved without a state change
-
-    if not capacity then load_prototypes() end
-    -- Factorio 2.1: LuaEntity::fluidbox was removed; storage 1 of a turret is its fluid box (2 is the internal buffer)
-    local fa, fb = a.get_fluid(1), b.get_fluid(1)
-    if fa and fb and capacity - fa.amount < MIN_TRANSFER and capacity - fb.amount < MIN_TRANSFER then
+    if not (a and a.valid and b and b.valid) or a.surface ~= wagon.surface or b.surface ~= wagon.surface then
+        defer_helpers(rec)
         return true
     end
-
-    local src = wagon.get_fluid(1)
-    if not src then return true end
-    local name = src.name
-    if not fuels[name] then return true end
-
-    local need_a, keep_a = need_of(fa, name)
-    local need_b, keep_b = need_of(fb, name)
-    if need_a < MIN_TRANSFER then need_a = 0 end
-    if need_b < MIN_TRANSFER then need_b = 0 end
-    local want = need_a + need_b
-    if want == 0 then return true end
-
-    local got = wagon.extract_fluid({ name = name, amount = min(want, src.amount) }) -- Factorio 2.1: remove_fluid{} renamed
-    if got <= 0 then return true end
-    local give_a = got * need_a / want
-    local give_b = got - give_a
-    local temperature = src.temperature
-    if give_a > 0 then a.set_fluid(1, mix(keep_a, name, give_a, temperature)) end
-    if give_b > 0 then b.set_fluid(1, mix(keep_b, name, give_b, temperature)) end
+    follow_owner(a, wagon)
+    follow_owner(b, wagon)
+    if wagon.speed ~= 0 then
+        if not rec.mi then activate(rec) end
+    else
+        local orientation = place(wagon, 0)
+        if (rec.rest_o ~= orientation or rec.rest_x ~= PA[1] or rec.rest_y ~= PA[2]
+            or displaced(a, PA) or displaced(b, PB)) and not move(rec, wagon, 0) then return true end
+    end
+    if not fuels then load_prototypes() end
+    fuel.service(rec, fuels)
     return true
 end
 
@@ -324,8 +363,9 @@ on_tick = function()
                     rec.idle = idle
                     if idle == 1 then
                         move(rec, wagon, 0) -- settle exactly where the wagon stopped
-                    elseif idle == PARK_CHECK and PARKED[wagon.train.state] then
-                        deactivate(rec)
+                    elseif idle == PARK_CHECK then
+                        local train = wagon.train
+                        if train and train.valid and PARKED[train.state] then deactivate(rec) end
                     end
                 end
             end
@@ -336,19 +376,32 @@ on_tick = function()
     local n = #list
     if n == 0 then return end
     local cursor = storage.cursor
-    for _ = 1, ceil(n / SERVICE_PERIOD) do
+    -- Carry fractional work forward rather than rounding up every tick.
+    local credit = (storage.service_credit or SERVICE_PERIOD - 1) + n
+    local count = floor(credit / SERVICE_PERIOD)
+    storage.service_credit = credit % SERVICE_PERIOD
+    for _ = 1, count do
         if cursor > n then cursor = 1 end
         if service(list[cursor]) then cursor = cursor + 1 end
         n = #list
-        if n == 0 then break end
+        if n == 0 then return end -- forget() resets the cursor and credit
     end
     storage.cursor = cursor
 end
 
 on_destroyed = function(event)
     if event.type ~= ENTITY then return end
-    local rec = storage.units[event.useful_id]
-    if rec then teardown(rec) end
+    local id = event.useful_id
+    local rec = storage.units[id]
+    if not rec then return end
+    local registration = id == rec.id and rec.watcher or id == rec.t1 and rec.w1 or id == rec.t2 and rec.w2
+    if registration and registration ~= event.registration_number then return end
+    if not rec.wagon.valid then
+        teardown(rec)
+    elseif not rec.pending and not (rec.a.valid and rec.b.valid) then
+        -- A silently removed helper is not a killed or mined wagon.
+        defer_helpers(rec)
+    end
 end
 
 on_state = function(event)
@@ -362,28 +415,61 @@ on_state = function(event)
     end
 end
 
+-- Service can be up to a second old. Mirror a newly protected wagon before
+-- the engine creates the proxy's mining result, never by deleting a buffer item.
+on_pre_mined = function(event)
+    local turret = event.entity
+    if not (turret and turret.valid) then return end
+    local rec = storage.units[turret.unit_number]
+    if rec and (turret == rec.a or turret == rec.b) and (not rec.wagon.valid or not rec.wagon.minable_flag) then
+        turret.minable_flag = false
+    end
+end
+
+-- Both proxy turrets and the wagon can be mined. The engine already supplied
+-- one wagon item to this event; remove the siblings before another mining action.
+on_mined = function(event)
+    local entity = event.entity
+    if not (entity and entity.valid) then return end
+    local rec = storage.units[entity.unit_number]
+    if not rec then return end
+    retiring[rec.id] = true
+    forget(rec)
+    if rec.a ~= entity then destroy(rec.a) end
+    if rec.b ~= entity then destroy(rec.b) end
+    if rec.wagon ~= entity and rec.wagon.valid then rec.wagon.destroy({raise_destroy = true}) end
+    retiring[rec.id] = nil
+    sync_handlers()
+end
+
 --- A killed turret kills its wagon (remnants, death events, ghost for rebuilding).
 on_turret_died = function(event)
     local turret = event.entity
+    if not (turret and turret.valid) then return end
     local rec = storage.units[turret.unit_number]
-    if not rec then return end
-    forget(rec)
-    destroy(rec.a == turret and rec.b or rec.a)
+    if not rec or retiring[rec.id] then return end
     local wagon = rec.wagon
     if wagon.valid then
+        -- Protection may have changed since service. Never bypass it with
+        -- destroy(); the helper's destruction watcher will rebuild the pair.
+        if not wagon.destructible then return end
         local cause = event.cause
         if cause and not cause.valid then cause = nil end
-        if not wagon.die(event.force, cause) then destroy(wagon) end
+        retiring[rec.id] = true
+        local killed = wagon.die(event.force, cause)
+        retiring[rec.id] = nil
+        if not rec.li or (not killed and wagon.valid) then return end
     end
+    forget(rec)
+    destroy(rec.a == turret and rec.b or rec.a)
     sync_handlers()
 end
 
 on_rotated = function(event)
     local entity = event.entity
-    if entity.valid and entity.name == WAGON then
-        local rec = storage.units[entity.unit_number]
-        if rec then activate(rec) end
-    end
+    if not (entity and entity.valid) or (entity.name ~= WAGON and entity.name ~= TURRET) then return end
+    local rec = storage.units[entity.unit_number]
+    if rec then activate(rec) end
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -394,7 +480,7 @@ local function on_built(event)
     if wagon and wagon.valid and wagon.name == WAGON then register(wagon) end
 end
 
---- Safety net for wagons created by scripts without raise_built: every rolling stock joins a train.
+--- Adopt scripted builds, and recheck parked wagons when their train is split or joined.
 local function on_train_created(event)
     local train = event.train
     if not (train and train.valid) then return end
@@ -402,14 +488,21 @@ local function on_train_created(event)
     local units = storage.units
     for i = 1, #wagons do
         local wagon = wagons[i]
-        if wagon.name == WAGON and not units[wagon.unit_number] then register(wagon) end
+        local rec = units[wagon.unit_number]
+        if rec then
+            activate(rec)
+        elseif wagon.name == WAGON then
+            register(wagon)
+        end
     end
 end
 
---- Factorio 2.1: LuaEntity::fluidbox was removed; copies the fluid box (storage 1) of one turret to another.
-local function copy_fluid(from, to)
-    local fluid = from.get_fluid(1)
-    if fluid then to.set_fluid(1, fluid) else to.clear_fluid(1) end
+-- Plain data survives a deferred clone even if its source wagon is removed meanwhile.
+local function clone_snapshot(rec)
+    if rec.pending then return rec.clone_snapshot and table.deepcopy(rec.clone_snapshot) end
+    -- One watcher can already be queued while the opposite helper is alive.
+    -- snapshot() represents only the missing side as an empty record.
+    return {fuel.snapshot(rec.a), fuel.snapshot(rec.b)}
 end
 
 local function on_cloned(event)
@@ -420,16 +513,25 @@ local function on_cloned(event)
         if not storage.units[dst.unit_number] then dst.destroy() end
         return
     end
+    if dst.name ~= WAGON then return end
     local rec = register(dst)
     if not rec then return end
     local src = event.source
     local old = src and src.valid and storage.units[src.unit_number]
-    if old and old ~= rec and old.a.valid and old.b.valid then
-        copy_fluid(old.a, rec.a)
-        copy_fluid(old.b, rec.b)
-        rec.a.health = old.a.health
-        rec.b.health = old.b.health
+    if not old or old.wagon ~= src or old == rec or rec.clone_received then return end
+    -- on_train_created may already have registered the new wagon. Registration
+    -- and the one-time transfer of helper state are separate operations.
+    rec.clone_received = true
+    local saved = clone_snapshot(old)
+    if saved and not rec.clone_snapshot then rec.clone_snapshot = saved end
+    if old.fluid_returns then
+        local held = rec.fluid_returns or {}
+        rec.fluid_returns = held
+        for _, fluid in ipairs(old.fluid_returns) do
+            held[#held + 1] = table.deepcopy(fluid) -- includes the internal gun destination
+        end
     end
+    if not rec.pending then restore_clone(rec) end
 end
 
 --- Drops broken records, adopts unknown wagons and removes orphan turrets.
@@ -437,7 +539,11 @@ local function reconcile()
     local list = storage.list
     for i = #list, 1, -1 do
         local rec = list[i]
-        if rec and not (rec.wagon.valid and rec.a.valid and rec.b.valid) then teardown(rec) end
+        if not rec.wagon.valid then
+            teardown(rec)
+        elseif not rec.pending and not (rec.a and rec.a.valid and rec.b and rec.b.valid) then
+            defer_helpers(rec)
+        end
     end
     local units = storage.units
     for _, surface in pairs(game.surfaces) do
@@ -452,6 +558,8 @@ end
 
 script.on_init(function()
     init_storage()
+    load_prototypes()
+    reconcile()
     sync_handlers()
 end)
 
@@ -483,6 +591,7 @@ remote.add_interface(MOD_DATA, {
 local WAGON_FILTER = { { filter = "name", name = WAGON } }
 script.on_event(ev.on_built_entity, on_built, WAGON_FILTER)
 script.on_event(ev.on_robot_built_entity, on_built, WAGON_FILTER)
+script.on_event(ev.on_space_platform_built_entity, on_built, WAGON_FILTER)
 script.on_event(ev.script_raised_built, on_built, WAGON_FILTER)
 script.on_event(ev.script_raised_revive, on_built, WAGON_FILTER)
 script.on_event(ev.on_entity_cloned, on_cloned, { { filter = "name", name = WAGON }, { filter = "name", name = TURRET } })

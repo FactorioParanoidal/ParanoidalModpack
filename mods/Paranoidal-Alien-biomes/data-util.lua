@@ -36,12 +36,4 @@ function data_util.concatenate_lists(a, b)
   end
 end
 
-function data_util.list_to_set(list)
-  local set = {}
-  for _, item in pairs(list) do
-    set[item] = true
-  end
-  return set
-end
-
 return data_util

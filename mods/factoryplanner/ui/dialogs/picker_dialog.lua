@@ -14,6 +14,7 @@ local GROUP_MAX_ROWS = 3
 ---@field belt_proto FPBeltPrototype?
 ---@field belt_stack integer
 ---@field selected_group_id integer?
+---@field translations TranslationTables?
 
 -- ** ITEM PICKER **
 ---@param modal_data PickerDialogModalData
@@ -34,6 +35,9 @@ local function apply_item_filter(player, search_term)
     local modal_data = lib.globals.modal_data(player)  ---@as PickerDialogModalData
     local modal_elements = modal_data.modal_elements
     local show_unresearched = lib.globals.preferences(player).show_unresearched_items
+    local translations = lib.globals.player_table(player).translation_tables
+    local refresh_names = translations ~= modal_data.translations
+    modal_data.translations = translations
 
     -- Groups are indexed continuously, so using ipairs here is fine
     local first_visible_group_id = nil
@@ -42,11 +46,18 @@ local function apply_item_filter(player, search_term)
 
         for _, subgroup_table in pairs(group.subgroup_tables) do
             for item_data, element in pairs(subgroup_table) do
-                local matches_search = (search_term == item_data.name)
-                    or (string.find(item_data.translated_name, search_term, 1, true) ~= nil)
+                if refresh_names then
+                    -- Open dialogs in older saves keep only the category ID in the button tags.
+                    local kind = item_data.type or storage.prototypes.items[element.tags.category_id].name
+                    local dictionary = translations and translations[kind]
+                    local text = dictionary and dictionary[item_data.name]
+                    item_data.translated_name = helpers.multilingual_to_lower(text or item_data.name)
+                end
+                local matches_search = search_term == "" or search_term == item_data.name
+                    or string.find(item_data.translated_name, search_term, 1, true) ~= nil
                 local visible = matches_search and (show_unresearched or item_data.unlocked)
 
-                element.visible = visible
+                if element.visible ~= visible then element.visible = visible end
                 any_item_visible = any_item_visible or visible
             end
         end
@@ -75,6 +86,7 @@ local function add_item_picker(parent_flow, player, selected_group_name)
     local modal_data = player_table.ui_state.modal_data  ---@as PickerDialogModalData
     local modal_elements = modal_data.modal_elements
     local translations = player_table.translation_tables
+    modal_data.translations = translations
     -- Share prototype queries across items and custom recipes; buttons retain the results for this dialog
     local unlock_cache = {}  ---@type PrototypeUnlockCache
     local force = player.force  ---@as LuaForce
@@ -222,14 +234,15 @@ local function add_item_picker(parent_flow, player, selected_group_name)
         button_item.tooltip = tooltip
 
         -- Figure out the translated name here so search doesn't have to repeat the work for every character
-        local translated_name = (translations) and translations[item_proto.type][item_name] or nil
-        translated_name = (translated_name) and helpers.multilingual_to_lower(translated_name) or item_name
+        local dictionary = translations and translations[item_proto.type]
+        local translated_name = helpers.multilingual_to_lower((dictionary and dictionary[item_name]) or item_name)
 
         ---@class SubgroupKey
         ---@field name string
         ---@field translated_name string
+        ---@field type ItemType?
         ---@field unlocked boolean
-        local subgroup_key = {name=item_name, translated_name=translated_name, unlocked=unlocked}
+        local subgroup_key = {name=item_name, type=item_proto.type, translated_name=translated_name, unlocked=unlocked}
         subgroup_table[subgroup_key] = button_item
     end
 

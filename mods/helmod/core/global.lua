@@ -52,7 +52,6 @@ end
 ---@return number
 function formula(operation)
   if operation == nil or operation == "" then return 0 end
-  local allowed = false
   for i=1, string.len(operation) do
   	if operation:find("^[0-9.()/*%-+%%^ ]+$") == nil then
   	 error({code=1}) -- invalid formula
@@ -110,8 +109,7 @@ function readPropertySafeWithError(object, property, default)
       value = object[property]
     end)
     if not(ok) then
-      Player.print(object.name)
-      Player.repportError(err, Player.traceEvent(data))
+      Player.repportError(err, "property: " .. tostring(property))
     end
   end
   return value

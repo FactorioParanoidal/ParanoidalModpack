@@ -89,7 +89,26 @@ if data.raw["recipe-category"]["metallurgy-or-assembling"] then
     table.insert(data.raw["assembling-machine"]["assembling-machine-1"].crafting_categories or {}, "metallurgy-or-assembling")
 end
 
-if settings.startup["Factorissimo2-space-architecture"].value then
+if not settings.startup["Factorissimo2-space-architecture"].value then return end
+-- Retain saved recipe references without offering a free hull if a script unlocks
+-- everything. These disabled placeholders consume the same plain hull they return.
+if not (mods["space-exploration"] or (mods["space-age"] and not mods["space-is-fake"])) then
+    for tier = 1, 3 do
+        local name = "space-factory-" .. tier
+        local item = data.raw.item[name]
+        if item then
+            item.auto_recycle = false
+            data:extend {{
+                type = "recipe", name = name, main_product = name, localised_name = {"entity-name." .. name},
+                enabled = false, hidden = true, unlock_results = false, auto_recycle = false,
+                allow_decomposition = false, allow_as_intermediate = false, maximum_productivity = 0,
+                allow_productivity = false, allow_quality = false, energy_required = 15 * (tier + 1),
+                ingredients = {{type = "item", name = name, amount = 1}},
+                results = {{type = "item", name = name, amount = 1}},
+            }}
+        end
+    end
+else
     data:extend {{
         type = "recipe",
         name = "space-factory-1",

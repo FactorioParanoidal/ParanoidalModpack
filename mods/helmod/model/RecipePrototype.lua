@@ -99,7 +99,7 @@ RecipePrototype = newclass(Prototype, function(base, object, object_type)
         elseif base.lua_type == defines.mod.recipes.technology.name then
             Prototype.init(base, Player.getTechnology(base.object_name))
         elseif base.lua_type == defines.mod.recipes.rocket.name then
-            local recipe = Player.getRocketRecipe(base.object_name)
+            local recipe = Player.getRocketRecipe(base.object_name, type(object) == "table" and object.factory or nil)
             Prototype.init(base, recipe)
         elseif base.lua_type == defines.mod.recipes.agricultural.name then
             Prototype.init(base, Player.getAgriculturalRecipe(base.object_name))
@@ -128,6 +128,58 @@ RecipePrototype = newclass(Prototype, function(base, object, object_type)
     end
 end)
 
+local function fluid_rows(rows)
+    local fluids = {}
+    for _, row in ipairs(rows or {}) do
+        if row.type == "fluid" then fluids[#fluids + 1] = row end
+    end
+    return fluids
+end
+
+local function fits_fluid_role(rows, boxes, filters_apply)
+    if #rows > #boxes then return false end
+    local assigned = {}
+    local function assign(row, seen)
+        local index = row.fluidbox_index or 0
+        for i, box in ipairs(boxes) do
+            if not seen[i] and (index == 0 or index == i)
+                and (not filters_apply or not box.filter or box.filter.name == row.name) then
+                seen[i] = true
+                if not assigned[i] or assign(assigned[i], seen) then
+                    assigned[i] = row
+                    return true
+                end
+            end
+        end
+        return false
+    end
+    for _, row in ipairs(rows) do
+        if not assign(row, {}) then return false end
+    end
+    return true
+end
+
+-- Runtime fluidbox prototypes carry roles and entity indices. Fuel boxes do not serve recipes.
+local function fits_recipe(machine, recipe_name, inputs, outputs)
+    local fixed_recipe = machine.fixed_recipe
+    if fixed_recipe and fixed_recipe.name ~= recipe_name then return false end
+    if #inputs == 0 and #outputs == 0 then return true end
+
+    local energy_source = machine.fluid_energy_source_prototype
+    local fuel = energy_source and energy_source.fluid_box
+    local spent = energy_source and energy_source.output_fluid_box
+    local in_boxes, out_boxes = {}, {}
+    for _, box in ipairs(machine.fluidbox_prototypes or {}) do
+        if (not fuel or box.index ~= fuel.index) and (not spent or box.index ~= spent.index) then
+            if box.production_type == "input" then in_boxes[#in_boxes + 1] = box end
+            if box.production_type == "output" then out_boxes[#out_boxes + 1] = box end
+        end
+    end
+    -- The API explicitly ignores prototype filters on assembling machines.
+    local filters_apply = machine.type ~= "assembling-machine"
+    return fits_fluid_role(inputs, in_boxes, filters_apply) and fits_fluid_role(outputs, out_boxes, filters_apply)
+end
+
 --- Return allowed machines
 ---@return table
 function RecipePrototype:getAllowedMachines()
@@ -140,6 +192,10 @@ function RecipePrototype:getAllowedMachines()
         all_productions = Player.getOffshorePumps(self.lua_prototype.name)
     else
         local recipe_ingredient_count = self:getIngredientCount()
+        local recipe_native = self.lua_type == defines.mod.recipes.recipe.name
+            and self.lua_prototype ~= nil and self.lua_prototype.object_name == "LuaRecipePrototype"
+        local fluid_inputs = recipe_native and fluid_rows(self:getRawIngredients())
+        local fluid_outputs = recipe_native and fluid_rows(self:getRawProducts())
         local all_ready = {}
         local categories = self:getAllCategories()
         local categories_machines = Player.getCategoriesMachines()
@@ -153,7 +209,12 @@ function RecipePrototype:getAllowedMachines()
                         local factory_ingredient_count = factory_prototype:getIngredientCount()
                         --- check ingredient limitation
                         if factory_ingredient_count >= recipe_ingredient_count then
-                            is_valid = true
+                            is_valid = not recipe_native
+                                or fits_recipe(factory_prototype:native(), self.lua_prototype.name, fluid_inputs, fluid_outputs)
+                        end
+                        -- Also filter previously cached machine lists when opening an old plan.
+                        if self.lua_type == defines.mod.recipes.rocket.name and not Player.getRocketPartRecipe(production) then
+                            is_valid = false
                         end
                         --- check mineable require
                         if self.lua_prototype.name ~= nil and self.lua_type == defines.mod.recipes.resource.name then
@@ -254,7 +315,6 @@ function RecipePrototype:getAllowedEffectMessage(effect_name)
         local message_name = string.format("item-limitation.%s-effect", effect_name)
         return {message_name}
     end
-    return nil
 end
 
 -------------------------------------------------------------------------------
@@ -325,11 +385,39 @@ function RecipePrototype:getAllCategories()
     return {}
 end
 
+local function quality_name(id)
+    if type(id) == "string" then return id end
+    return id and id.name
+end
+
+-- A fixed grade wins even over the selected recipe grade. Disabling just the
+-- roll still lets a higher-quality input determine the result.
+local function fixed_grade(product)
+    local minimum = quality_name(product.quality_min)
+    if minimum and minimum == quality_name(product.quality_max) then return minimum end
+end
+
+-- Combine expected yields only after applying each row's own exclusion. When
+-- two different rolls reach the same grade, include their shares exactly once.
+local function combined_product(left, right)
+    local a, b = Product(left), Product(right)
+    local amount = a:getAmount() + b:getAmount()
+    local eligible = a:getBonusAmount() * (left.quality_probality or 1)
+        + b:getBonusAmount() * (right.quality_probality or 1)
+    return {
+        type = right.type, name = right.name, quality = right.quality,
+        temperature = right.temperature, minimum_temperature = right.minimum_temperature,
+        maximum_temperature = right.maximum_temperature, amount = amount,
+        ignored_by_productivity = math.max(0, amount - eligible)
+    }
+end
+
 -------------------------------------------------------------------------------
 ---Return products array of Prototype (duplicates are combined into one entry)
 ---@param factory table
+---@param defer_grades boolean? Keep differently graded rolls apart for getQualityProducts.
 ---@return table
-function RecipePrototype:getProducts(factory)
+function RecipePrototype:getProducts(factory, defer_grades)
     local raw_products = self:getRawProducts(factory)
     ---if recipe is a voider
     if #raw_products == 1 and Product(raw_products[1]):getElementAmount() == 0 then
@@ -341,16 +429,14 @@ function RecipePrototype:getProducts(factory)
     local factory_prototype = EntityPrototype(factory)
     local lua_products = {}
     for r, raw_product in pairs(raw_products) do
-        local product_id = raw_product.type .. "/" .. raw_product.name
-        if raw_product.temperature then
-            product_id = product_id .. "#" .. raw_product.temperature
+        local product = Product(raw_product)
+        local product_id = raw_product.type .. "/" .. product:getTableKey()
+        if defer_grades and raw_product.type == "item"
+                and (raw_product.affected_by_quality == false or fixed_grade(raw_product)) then
+            product_id = r -- numeric roll index, separate from the string keys of ordinary products
         end
         if lua_products[product_id] ~= nil then
-            ---make a new product table for the combined result
-            ---combine product amounts, averaging in variable and probabilistic outputs
-            local amount_a = Product(lua_products[product_id]):getElementAmount()
-            local amount_b = Product(raw_product):getElementAmount()
-            lua_products[product_id] = { type = raw_product.type, name = raw_product.name, amount = amount_a + amount_b }
+            lua_products[product_id] = combined_product(lua_products[product_id], raw_product)
         else
             lua_products[product_id] = raw_product
         end
@@ -397,9 +483,9 @@ function RecipePrototype:getProducts(factory)
     ---insert burnt
     if factory ~= nil and factory_prototype:getEnergyType() == "burner" then
         local energy_prototype = factory_prototype:getEnergySource()
-        if energy_prototype ~= nil and energy_prototype:getFuelCount() ~= nil then
-            local fuel_count = energy_prototype:getFuelCount()
-            if fuel_count ~= nil and fuel_count.type == "item" then
+        local fuel_count = energy_prototype and energy_prototype:getFuelCount()
+        if fuel_count then
+            if fuel_count.type == "item" then
                 local item = ItemPrototype(fuel_count.name)
                 local burnt_result = item:getBurntResult()
                 if burnt_result ~= nil then
@@ -409,11 +495,13 @@ function RecipePrototype:getProducts(factory)
                         if factory.effects ~= nil then
                             consumption_effect = 1 + (factory.effects.consumption or 0)
                         end
-                        factor = self:getEnergy() * consumption_effect / factory.speed
+                        local speed = factory.speed or 1
+                        factor = self:getEnergy(factory) * consumption_effect / (speed > 0 and speed or 1)
                     end
                     table.insert(raw_products,
-                        { type = burnt_result.type, name = burnt_result.name, amount = fuel_count.count * factor,
-                            catalyst_amount = fuel_count.count * factor })
+                        { type = "item", name = burnt_result.name, amount = fuel_count.count * factor,
+                            catalyst_amount = fuel_count.count * factor, burnt = true,
+                            quality = factory.fuel_quality or "normal" })
                 end
             end
         end
@@ -427,7 +515,7 @@ end
 ---@param quality string
 ---@return table
 function RecipePrototype:getQualityProducts(factory, quality)
-    local raw_products = self:getProducts(factory)
+    local raw_products = self:getProducts(factory, true)
     if quality == nil then
         quality = "normal"
     end
@@ -441,39 +529,43 @@ function RecipePrototype:getQualityProducts(factory, quality)
         quality_effect = factory.effects.quality or 0
     end
 
-    if quality_effect > 0 then
-        local quality_products = {}
-        local probability_results = ModelCompute.computeQualityProbability(lua_quality, quality_effect)
-        if probability_results ~= nil then
-            for key, probability_result in pairs(probability_results) do
-                for _, raw_product in pairs(raw_products) do
-                    if raw_product.type == "item" then
-                        if key == 0 then
-                            raw_product.quality = probability_result.name
-                            raw_product.quality_probality = probability_result.probability
-                        else
-                            local quality_product = Product(raw_product):clone()
-                            quality_product.quality = probability_result.name
-                            quality_product.quality_probality = probability_result.probability
-                            table.insert(quality_products, quality_product)
-                        end
-                    end
-                end
-            end
-        end
-        if #quality_products > 0 then
-            for _, quality_product in pairs(quality_products) do
-                table.insert(raw_products, quality_product)
-            end
-        end
-    else
-        for _, raw_product in pairs(raw_products) do
-            if raw_product.type == "item" then
-                raw_product.quality = lua_quality.name
-            end
+    if quality_effect > 0 and self.lua_type == defines.mod.recipes.recipe.name then
+        local allowed = self:getAllowedEffects()
+        if allowed and allowed.quality == false then quality_effect = 0 end
+    end
+    local probability_results = ModelCompute.computeQualityProbability(lua_quality, quality_effect)
+    if probability_results == nil then return raw_products end
+    local quality_products, indices = {}, {}
+    local function add_grade(raw_product, grade, probability)
+        if probability <= 0 then return end -- a guaranteed upgrade has no base-grade flow
+        local result = table.deepcopy(raw_product)
+        result.quality, result.quality_probality = grade, probability
+        local grades = indices[result.name]
+        if not grades then grades = {}; indices[result.name] = grades end
+        local index = grades[grade]
+        if index then
+            quality_products[index] = combined_product(quality_products[index], result)
+        else
+            grades[grade] = #quality_products + 1
+            quality_products[#quality_products + 1] = result
         end
     end
-    return raw_products
+    for _, raw_product in ipairs(raw_products) do
+        if raw_product.type == "item" and not raw_product.burnt then
+            local fixed = fixed_grade(raw_product)
+            if fixed or raw_product.affected_by_quality == false then
+                add_grade(raw_product, fixed or quality, 1)
+            else
+                for i = 0, #probability_results do
+                    local roll = probability_results[i]
+                    add_grade(raw_product, roll.name, roll.probability)
+                end
+            end
+        else
+            quality_products[#quality_products + 1] = raw_product
+        end
+    end
+    return quality_products
 end
 
 -------------------------------------------------------------------------------
@@ -485,8 +577,8 @@ function RecipePrototype:getQualityIngredients(factory, quality)
     local raw_ingredients = self:getIngredients(factory)
     for _, raw_ingredient in pairs(raw_ingredients) do
         if raw_ingredient.type == "item" then
-            if self.is_support_fuel_quality == true and raw_ingredient.burnt == true then
-                raw_ingredient.quality = factory.fuel_quality or "normal"
+            if raw_ingredient.burnt then
+                raw_ingredient.quality = factory and factory.fuel_quality or "normal"
             elseif self.is_support_quality == true then
                 raw_ingredient.quality = quality
             end
@@ -699,10 +791,10 @@ end
 function RecipePrototype:getRocketPenalty(factory)
     local factory_prototype = EntityPrototype(factory)
     local rocket_prototype = factory_prototype:native()
-    local recipe_part_name = rocket_prototype.fixed_recipe and rocket_prototype.fixed_recipe.name -- Factorio 2.1: a LuaRecipePrototype
-    local rocket_part_prototype = RecipePrototype(recipe_part_name):native()
-    local factory_speed = factory.speed_total
-    local cycles_time = rocket_part_prototype.energy * rocket_prototype.rocket_parts_required / factory_speed
+    local part = rocket_prototype and rocket_prototype.fixed_recipe
+    local factory_speed = factory and factory.speed_total or 0
+    if not part or factory_speed <= 0 then return 1 end
+    local cycles_time = part.energy * rocket_prototype.rocket_parts_required / factory_speed
     cycles_time = cycles_time / (1 + factory.effects.productivity)
     local total_time = defines.constant.rocket_deploy_delay + cycles_time 
     local factor = cycles_time / total_time
@@ -710,12 +802,10 @@ function RecipePrototype:getRocketPenalty(factory)
 end
 
 function RecipePrototype:getRocketEnergy(factory)
-    local factory_prototype = EntityPrototype(factory)
-    local rocket_prototype = factory_prototype:native()
-    local recipe_part_name = rocket_prototype.fixed_recipe and rocket_prototype.fixed_recipe.name -- Factorio 2.1: a LuaRecipePrototype
-    local rocket_part_prototype = RecipePrototype(recipe_part_name):native()
-    local rocket_energy = rocket_part_prototype.energy * rocket_prototype.rocket_parts_required
-    return rocket_energy
+    local silo = factory and EntityPrototype(factory):native()
+    local part = silo and silo.fixed_recipe
+    if not part then return 0 end
+    return part.energy * silo.rocket_parts_required
 end
 
 -------------------------------------------------------------------------------
@@ -723,7 +813,12 @@ end
 ---@param factory table
 ---@return table
 function RecipePrototype:getIngredients(factory)
-    local raw_ingredients = self:getRawIngredients(factory)
+    local raw_ingredients = self:getRawIngredients(factory) or {}
+    -- Synthetic recipes own their lists, unlike the fresh array returned by
+    -- LuaRecipePrototype. Never retain one machine's fuel/parts on the next call.
+    if self.lua_type ~= defines.mod.recipes.recipe.name or self.is_customized then
+        raw_ingredients = table.deepcopy(raw_ingredients)
+    end
     if self.lua_prototype ~= nil and factory ~= nil then
         local factory_prototype = EntityPrototype(factory)
         local energy_prototype = factory_prototype:getEnergySource()
@@ -748,19 +843,14 @@ function RecipePrototype:getIngredients(factory)
         end
 
         if self.lua_type == defines.mod.recipes.rocket.name then
-            -- if allready added, skip
-            if self.is_appended == nil then
-                local rocket_prototype = factory_prototype:native()
-                local recipe_part_name = rocket_prototype.fixed_recipe and rocket_prototype.fixed_recipe.name -- Factorio 2.1: a LuaRecipePrototype
-                --local rocket_part_prototype = RecipePrototype(recipe_part_name):native()
-                local rocket_part_prototype = Player.getRecipe(recipe_part_name)
-                local ingredients = rocket_part_prototype.ingredients
-                for _, ingredient in pairs(ingredients) do
-                    ingredient.amount = ingredient.amount * rocket_prototype.rocket_parts_required
+            local silo = factory_prototype:native()
+            local part = silo and silo.fixed_recipe
+            if part then
+                for _, ingredient in pairs(part.ingredients) do
+                    ingredient.amount = ingredient.amount * silo.rocket_parts_required
                     table.insert(raw_ingredients, ingredient)
                 end
             end
-            self.is_appended = true
         elseif self.lua_type ~= defines.mod.recipes.energy.name then
             local consumption_effect = 1
             local factory_speed = 1
@@ -775,9 +865,9 @@ function RecipePrototype:getIngredients(factory)
             end
             ---recipe
             if energy_type == "burner" then
-                if energy_prototype ~= nil and energy_prototype:getFuelCount() ~= nil then
-                    local fuel_count = energy_prototype:getFuelCount()
-                    local factor = self:getEnergy() * consumption_effect / factory_speed
+                local fuel_count = energy_prototype and energy_prototype:getFuelCount()
+                if fuel_count then
+                    local factor = self:getEnergy(factory) * consumption_effect / factory_speed
                     local burner_ingredient = { name = fuel_count.name, type = fuel_count.type,
                         amount = fuel_count.count * factor, burnt = true }
                     table.insert(raw_ingredients, burner_ingredient)
@@ -804,9 +894,9 @@ function RecipePrototype:getIngredients(factory)
         else
             ---recipe energy
             if energy_type == "burner" then
-                if energy_prototype ~= nil and energy_prototype:getFuelCount() ~= nil then
-                    local fuel_count = energy_prototype:getFuelCount()
-                    local factor = self:getEnergy()
+                local fuel_count = energy_prototype and energy_prototype:getFuelCount()
+                if fuel_count then
+                    local factor = self:getEnergy(factory)
                     local burner_ingredient = { name = fuel_count.name, type = fuel_count.type,
                         amount = fuel_count.count * factor, burnt = true }
                     table.insert(raw_ingredients, burner_ingredient)
@@ -900,7 +990,8 @@ end
 function RecipePrototype:getHidden()
     if self.lua_prototype ~= nil then
         if self.lua_type == defines.mod.recipes.recipe.name or self.lua_type == defines.mod.recipes.burnt.name 
-        or self.lua_type == defines.mod.recipes.resource.name or self.lua_type == defines.mod.recipes.energy.name then
+        or self.lua_type == defines.mod.recipes.resource.name or self.lua_type == defines.mod.recipes.energy.name
+        or self.lua_type == defines.mod.recipes.rocket.name then
             return self.lua_prototype.hidden
         elseif self.lua_type == defines.mod.recipes.technology.name then
             return false

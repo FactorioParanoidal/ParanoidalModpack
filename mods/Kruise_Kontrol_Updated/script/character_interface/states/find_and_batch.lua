@@ -8,6 +8,8 @@ function Find_and_batch.new(Character, job_type, param)
         type = "find_and_batch",
         character = Character,
         job_type = job_type,
+        force = Character.entity.force,
+        surface = Character.entity.surface,
         param = param,
         max_radius = param.radius or 64,
         fail_cache = {}
@@ -26,7 +28,11 @@ local entity_key = function(entity)
     local unit_number = entity.unit_number
     if unit_number then return unit_number end
     local position = entity.position
-    return entity.name .. "@" .. position.x .. "," .. position.y
+    return entity.surface_index .. ":" .. entity.force_index .. ":" .. entity.name .. "@" .. position.x .. "," .. position.y
+end
+
+function Find_and_batch:skip_target(entity)
+    self.fail_cache[entity_key(entity)] = true
 end
 
 local job_filters =
@@ -36,7 +42,8 @@ local job_filters =
         return ratio and ratio < 1
     end,
     fuel = function(entity)
-        return entity.burner ~= nil
+        local fuel = entity.burner and entity.get_fuel_inventory()
+        return fuel and fuel.is_empty()
     end,
     mine = function(entity)
         return entity.type ~= "deconstructible-tile-proxy"
@@ -49,13 +56,21 @@ local job_filters =
 local search_radii = { 8, 16, 32 }
 
 function Find_and_batch:find_in_radius(radius)
+    local force_index
+    if self.job_type == "upgrade" then
+        local current = self.character.entity.force.index
+        self.param.force = self.param.force or current -- pre-fix saved batches had no force filter
+        force_index = self.param.force
+        if current ~= force_index then return {}, 0 end
+    end
     local entities = self.character:find_nearby_entities(radius, self.param)
     local filter = job_filters[self.job_type]
     local fail_cache = self.fail_cache
     local result = {}
     local count = 0
     for _, entity in pairs(entities) do
-        if (not filter or filter(entity)) and not fail_cache[entity_key(entity)] then
+        if entity.valid and (not force_index or entity.force.index == force_index) and
+            (not filter or filter(entity)) and not fail_cache[entity_key(entity)] then
             count = count + 1
             result[count] = entity
         end
@@ -80,22 +95,26 @@ function Find_and_batch:find()
         result, count = self:find_in_radius(max_radius)
     end
 
-    local fail_cache = self.fail_cache
     for k = 1, count do
-        fail_cache[entity_key(result[k])] = true
+        self:skip_target(result[k])
     end
 
     return result
 end
 
 function Find_and_batch:update()
+    local body = self.character.entity
+    if (self.force and self.force ~= body.force) or (self.surface and self.surface ~= body.surface) then
+        self:finish()
+        return
+    end
     local entities = self:find()
     if not next(entities) then
         self:finish()
         return
     end
 
-    self.character:batch_job(self.job_type, entities)
+    self.character:batch_job(self.job_type, entities, self.character.entity.force.index, self.param.to_be_deconstructed)
 end
 
 return setmetatable(Find_and_batch, { __call = function(this, ...) return Find_and_batch.new(...) end })

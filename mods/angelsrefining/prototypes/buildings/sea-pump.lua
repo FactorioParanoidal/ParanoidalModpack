@@ -170,7 +170,6 @@ data:extend({
         },
       },
     },
-    walking_sound = sounds.oil,
     collision_box = { { -0.5, -0.5 }, { 0.5, 0.5 } },
     selection_box = { { -0.5, -0.5 }, { 0.5, 0.5 } },
     stage_counts = { 0 },

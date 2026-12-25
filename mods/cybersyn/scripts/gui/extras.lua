@@ -345,25 +345,32 @@ end
 --- Shows, refreshes or removes one player's HUD.
 --- @param player LuaPlayer
 --- @param pd PlayerData
-function extras.hud_refresh(player, pd)
+--- @param l1 LocalisedString? shared only within this HUD pass
+--- @param l2 LocalisedString?
+function extras.hud_refresh(player, pd, l1, l2)
 	if not hud_wanted(player, pd) then
 		local frame = player.gui.screen[HUD]
 		if frame and frame.valid then frame.destroy() end
-		return
+		return l1, l2
 	end
 	local frame = hud_frame(player, pd)
-	local l1, l2 = extras.hud_text()
+	if not l1 then l1, l2 = extras.hud_text() end
 	frame.lines.line1.caption = l1
 	frame.lines.line2.caption = l2
+	return l1, l2
 end
 
 --- Every HUD_TICKS (registered unconditionally in scripts/main.lua): connected players with the setting on.
 function extras.hud_tick()
 	local manager_data = storage.manager
 	if not manager_data then return end
+	-- The text uses global counters, not the viewer's settings or force.
+	local l1, l2
 	for i, pd in pairs(manager_data.players) do
-		local player = game.get_player(i)
-		if player and player.connected and (pd.hud_on ~= false) then extras.hud_refresh(player, pd) end
+		if pd.hud_on ~= false then
+			local player = game.get_player(i)
+			if player and player.connected then l1, l2 = extras.hud_refresh(player, pd, l1, l2) end
+		end
 	end
 end
 

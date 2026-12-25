@@ -15,6 +15,7 @@
 local function remove_technology_to_unlock(shortcut)
 	if data.raw.shortcut[shortcut] then
 		data.raw.shortcut[shortcut].technology_to_unlock = nil
+		data.raw.shortcut[shortcut].unavailable_until_unlocked = false
 	end
 end
 

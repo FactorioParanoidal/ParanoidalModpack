@@ -455,13 +455,10 @@ end
 
 local function setupWarheadsForWeapon(setup)
   local sprites = setup.sprite_types or sprite_types
-  local sprite_type = sprites[setup.type]
   local weapontype = setup.weapon
-  local text_location = setup.text_location or "__paranoidal-true-nukes__/graphics/warheads/"
 
   for w,v in pairs(setup.warheads) do
     if(weaponTypes[weapontype]) then
-      local style = sprite_type[v.style or 1]
       local result = createAppearance({sprite_types = sprites, type = setup.type, style = v.style, tints = v.tints, text = v.text})
       weaponTypes[weapontype].icons[w] = result.icons
       weaponTypes[weapontype].lights[w] = result.lights

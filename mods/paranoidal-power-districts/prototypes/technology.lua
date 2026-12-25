@@ -1,4 +1,5 @@
 local S = require("shared")
+local initial_width = settings.startup["ppd-zone-half-width"].value
 
 local function packs(n)
   local list = { "automation-science-pack", "logistic-science-pack", "chemical-science-pack",
@@ -42,6 +43,10 @@ local list = {
   tech { name = S.TECH.load_bank, prereq = { S.TECH.t80, "electric-energy-accumulators" }, count = 100, packs = 2,
     icons = { { icon = "__base__/graphics/technology/electric-energy-acumulators.png", icon_size = 256, tint = { r = 1, g = 0.6, b = 0.4, a = 1 } } },
     effects = { { type = "unlock-recipe", recipe = S.LOAD_BANK } } },
+  tech { name = S.TECH.cascade, prereq = { S.TECH.t80 }, count = 150, packs = 2,
+    icons = { { icon = icon("80"), icon_size = 256 },
+      { icon = icon("40"), icon_size = 256, scale = 0.25, shift = { 40, 40 }, floating = true } },
+    note = { "ppd-tech.cascade" } },
   tech { name = S.TECH.automation, prereq = { S.TECH.t80, "circuit-network" }, count = 150, packs = 2,
     icons = overlay("equipment", "160"), note = { "ppd-tech.automation" } },
 }
@@ -57,9 +62,9 @@ for i = 1, S.EFFICIENCY_LEVELS do
     icons = overlay("productivity", "320"), note = { "ppd-tech.efficiency" }, upgrade = true }
 end
 list[#list + 1] = tech { name = S.TECH.regulation .. 1, prereq = { S.TECH.efficiency .. 2 }, count = 200, packs = 3,
-  icons = overlay("range", "160"), note = { "ppd-tech.regulation", "15" }, upgrade = true }
+  icons = overlay("range", "160"), note = { "ppd-tech.regulation", tostring(initial_width + 5) }, upgrade = true }
 list[#list + 1] = tech { name = S.TECH.regulation .. 2, prereq = { S.TECH.regulation .. 1, "utility-science-pack" }, count = 400, packs = 5,
-  icons = overlay("range", "320"), note = { "ppd-tech.regulation", "20" }, upgrade = true }
+  icons = overlay("range", "320"), note = { "ppd-tech.regulation", tostring(initial_width + 10) }, upgrade = true }
 
 -- 0.2.0: taps and the automatic tap changer, amorphous cores, short overload, power metering
 local function constant(file, key)

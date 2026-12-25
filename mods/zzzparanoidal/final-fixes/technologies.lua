@@ -131,8 +131,6 @@ paralib.bobmods.lib.tech.add_prerequisite("bob-steam-turbine-1", "nuclear-power"
 
 paralib.bobmods.lib.tech.add_prerequisite("bob-radar-2", "radar") --Добавим радар1 к радару2
 
-paralib.bobmods.lib.recipe.hide("bob-tungsten-carbide-2x")
-
 --фикс недоступности исследования артиллерии
 paralib.bobmods.lib.tech.remove_prerequisite("artillery", "radar")
 
@@ -235,7 +233,12 @@ paralib.bobmods.lib.tech.add_prerequisite("logistics-3", "angels-titanium-smelti
 paralib.bobmods.lib.tech.add_prerequisite("CW-air-filtering-4", "processing-unit") --фильтры 3 под электронику 3
 paralib.bobmods.lib.tech.add_prerequisite("CW-air-filtering-4", "angels-titanium-smelting-1") --фильтры 3 под титан
 paralib.bobmods.lib.tech.add_prerequisite("CW-air-filtering-4", "production-science-pack") --фильтры 3 под производственн пакеты
-paralib.bobmods.lib.tech.add_prerequisite("gunships", "angels-cobalt-steel-smelting-1") --самолёты под кобальт
+-- Aircraft выбирает источник сплава при замене материала. Не возвращать
+-- отключённую ветку Angels поверх запасной технологии Bob после OV.
+local cobalt_steel = data.raw.technology["angels-cobalt-steel-smelting-1"]
+if cobalt_steel and not cobalt_steel.hidden and cobalt_steel.enabled ~= false then
+	paralib.bobmods.lib.tech.add_prerequisite("gunships", cobalt_steel.name)
+end
 paralib.bobmods.lib.tech.add_prerequisite("CW-air-filter-cleaning-4", "production-science-pack") --фильтры 4 под производственн пакеты
 paralib.bobmods.lib.tech.add_prerequisite("afterburner", "utility-science-pack") --форсаж под утилити пакеты
 paralib.bobmods.lib.tech.add_prerequisite("angels-advanced-bio-processing", "production-science-pack") --водоросли 5 под производственн пакеты
@@ -368,9 +371,19 @@ paralib.bobmods.lib.recipe.set_ingredients("radar", {
 	{ type = "item", name = "stone-brick", amount = 20 },
 	{ type = "item", name = "iron-plate", amount = 20 },
 }) --фикс радара
-paralib.bobmods.lib.tech.add_prerequisite("bob-area-drills-2", "bob-drills-3") --фикс буров (нумерация Bob 2.0 +1, пачка 01)
-paralib.bobmods.lib.tech.add_prerequisite("bob-area-drills-3", "bob-drills-4") --фикс буров (нумерация Bob 2.0 +1, пачка 01)
-paralib.bobmods.lib.tech.add_prerequisite("rocket-silo", "bob-area-drills-3") --фикс буров
+-- Насадки MK3 и MK4 открывает обычная ветка Bob с нумерацией +1.
+-- При отключённых площадных бурах их исследований и предка шахты нет.
+do
+	local area = settings.startup["bobmods-mining-areadrills"]
+	if not area or area.value then
+		for _, pair in ipairs({{"bob-area-drills-2", "bob-drills-3"}, {"bob-area-drills-3", "bob-drills-4"},
+			{"rocket-silo", "bob-area-drills-3"}}) do
+			if data.raw.technology[pair[1]] and data.raw.technology[pair[2]] then
+				paralib.bobmods.lib.tech.add_prerequisite(pair[1], pair[2])
+			end
+		end
+	end
+end
 paralib.bobmods.lib.tech.add_prerequisite("bob-battery-3", "angels-powder-metallurgy-5") --Аккумулятор 3 поставить под Порошковая металлургия 4
 paralib.bobmods.lib.tech.remove_recipe_unlock("bob-advanced-processing-unit", "intelligent-io") -- Интеллектуальное арифметико-логическое устройство под Квантовые модули 1
 paralib.bobmods.lib.tech.add_recipe_unlock("bob-god-module", "intelligent-io") -- Интеллектуальное арифметико-логическое устройство под Квантовые модули 1
@@ -429,12 +442,27 @@ paralib.bobmods.lib.tech.add_prerequisite("bob-productivity-module-5", "bob-adva
 paralib.bobmods.lib.tech.add_prerequisite("bob-pollution-clean-module-5", "bob-advanced-processing-unit")
 paralib.bobmods.lib.tech.add_prerequisite("bob-pollution-create-module-5", "bob-advanced-processing-unit")
 
--- fix research trigger from bob-burner-lab -> burner-lab
-data.raw.technology["automation-science-pack"].research_trigger.item = "burner-lab"
--- bobtech (recipe-updates.lua:98) добавляет bob-burner-lab в ингредиенты рецепта lab,
--- но мы скрыли его теху → крафт невозможен. В рецепте lab уже есть burner-lab от
--- aai-industry — он и остаётся каноном. Убираем дубль.
-paralib.bobmods.lib.recipe.remove_ingredient("lab", "bob-burner-lab")
+-- AAI owns the burner lab. Bob's optional burner phase can add a second
+-- input and a different craft trigger. Do not rewrite unit research or a
+-- different mod's trigger, including quality filters on the item.
+do
+	local automation = data.raw.technology["automation-science-pack"]
+	local trigger = automation and automation.research_trigger
+	local item = trigger and trigger.item
+	if trigger and trigger.type == "craft-item" and data.raw.item["burner-lab"]
+		and (type(item) == "table" and item.name or item) == "bob-burner-lab" then
+		local copy = table.deepcopy(trigger)
+		if type(item) == "table" then copy.item.name = "burner-lab" else copy.item = "burner-lab" end
+		automation.research_trigger = copy
+	end
+	local lab = data.raw.recipe.lab
+	for _, input in ipairs(lab and lab.ingredients or {}) do
+		if (input.type or "item") == "item" and (input.name or input[1]) == "burner-lab" then
+			bobmods.lib.recipe.remove_ingredient("lab", "bob-burner-lab", "item")
+			break
+		end
+	end
+end
 
 -- add electric-motor recipe unlock to electricity tech
 paralib.bobmods.lib.tech.add_recipe_unlock("electricity", "electric-motor")

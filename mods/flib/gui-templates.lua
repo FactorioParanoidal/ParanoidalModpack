@@ -17,12 +17,14 @@ local flib_gui_templates = {}
 function flib_gui_templates.technology_slot(parent, technology, level, research_state, on_click, tags, index)
   local technology_prototype = technology.prototype
 
-  local is_multilevel = flib_technology.is_multilevel(technology)
+  local is_multilevel = flib_technology.is_multilevel(technology_prototype)
+  local show_level = technology.upgrade or is_multilevel or technology_prototype.level > 1
 
   local research_state_str = flib_table.find(flib_technology.research_state, research_state)
   local style = "flib_technology_slot_" .. research_state_str
-  if technology.upgrade or is_multilevel or technology_prototype.level > 1 then
-    style = style .. "_multilevel"
+  if show_level then style = style .. "_multilevel" end
+  if on_click then
+    tags = flib_gui.format_handlers({ [defines.events.on_gui_click] = on_click }, tags)
   end
 
   local base = parent.add({
@@ -32,9 +34,6 @@ function flib_gui_templates.technology_slot(parent, technology, level, research_
     tags = tags,
     index = index,
   })
-  if on_click then
-    base.tags = flib_gui.format_handlers({ [defines.events.on_gui_click] = on_click }, tags)
-  end
   base
     .add({ type = "flow", name = "icon_flow", style = "flib_technology_slot_sprite_flow", ignored_by_interaction = true })
     .add({
@@ -44,7 +43,7 @@ function flib_gui_templates.technology_slot(parent, technology, level, research_
       sprite = "technology/" .. technology.name,
     })
 
-  if technology.upgrade or is_multilevel or technology_prototype.level > 1 then
+  if show_level then
     base.add({
       type = "label",
       name = "level_label",
@@ -82,7 +81,9 @@ function flib_gui_templates.technology_slot(parent, technology, level, research_
       ignored_by_interaction = true,
     })
   end
-  ingredients_flow.style.horizontal_spacing = flib_math.clamp((68 - 16) / (ingredients_len - 1) - 16, -15, -5)
+  if ingredients_len > 1 then
+    ingredients_flow.style.horizontal_spacing = flib_math.clamp((68 - 16) / (ingredients_len - 1) - 16, -15, -5)
+  end
 
   local progress = flib_technology.get_research_progress(technology, level)
 

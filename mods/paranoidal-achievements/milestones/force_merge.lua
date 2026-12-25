@@ -1,6 +1,7 @@
 local flib_table = require("__flib__.table")
 local identity = require("milestones.identity")
 local sandbox = require("scripts.sandbox")
+local unavailable = require("milestones.unavailable")
 local M = {}
 
 local function key(milestone)
@@ -36,7 +37,7 @@ function M.merge(source_name, destination)
                 for _, milestone in ipairs(list) do
                     records[#records + 1] = milestone
                     local signature = key(milestone)
-                    by_key[signature] = by_key[signature] or {}
+                    by_key[signature] = by_key[signature] or {first=1}
                     table.insert(by_key[signature], milestone)
                 end
             end
@@ -44,13 +45,14 @@ function M.merge(source_name, destination)
                 for _, milestone in ipairs(list) do
                     local signature = key(milestone)
                     local matches = by_key[signature]
-                    if matches then
-                        for _, existing in ipairs(matches) do merge_time(existing, milestone) end
+                    local existing = matches and matches[matches.first]
+                    if existing then
+                        matches.first = matches.first + 1
+                        merge_time(existing, milestone)
                     else
                         local copy = flib_table.deep_copy(milestone)
                         copy.id = nil
                         records[#records + 1] = copy
-                        by_key[signature] = {copy}
                     end
                 end
             end
@@ -66,11 +68,13 @@ function M.merge(source_name, destination)
         end
         own.item_stats, own.fluid_stats, own.kill_stats = {}, {}, {}
         add_flow_statistics_to_storage_force(destination)
+        -- The new destination may have had no storage, and the source only a subset of this preset.
+        -- Seed missing roots without adding another root to a completed or repeated chain.
+        unavailable.reconcile(own)
         remove_invalid_milestones_for_force(own)
+        own.list_revision = (own.list_revision or 0) + 1
         identity.ensure(own)
-        backfill_completion_times(destination)
-        sort_milestones(own.complete_milestones)
-        for _, list in pairs(own.milestones_by_group) do sort_milestones(list) end
+        backfill_completion_times(destination) -- also orders the merged history and groups
     end
     clear_force(source_name)
     if not ignored then

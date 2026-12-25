@@ -6,26 +6,32 @@ local elements = { "poison-", "piercing-", "fire-", "explosive-", "electric-" }
 local enemyTypes = { "biter", "spitter" }
 local elementToColor = {
 	["poison-"] = { "-green" },
-	["piercing"] = { "", "-yellow" },
+	["piercing-"] = { "", "-yellow" },
 	["fire-"] = { "-red" },
 	["explosive-"] = { "-orange" },
 	["electric-"] = { "-blue", "-purple" },
 }
 
-if data.raw.item["bob-small-alien-artifact"] then
+local drops = settings.startup["bobmods-enemies-aliensdropartifacts"]
+if data.raw.item["bob-small-alien-artifact"] and (not drops or drops.value) then
 	-- bob enemies loot
 	for tier, tierName in ipairs(enemyTiers) do
 		for _, element in ipairs(elements) do
 			for _, enemyType in ipairs(enemyTypes) do
 				local enemyFullName = prefix .. tierName .. element .. enemyType
-				local probability = (tier * tier) / 100 -- smooth growth from 0.01 for 1 tier(small) to 0.5 to 7 tier(leviathan)
-				for _, color in ipairs(elementToColor) do
-					table.insert(data.raw.unit[enemyFullName].loot, {
-						type = "item", name = "bob-small-alien-artifact" .. color,
-						amount_min = 0,
-						amount_max = 3,
-						independent_probability = probability,
-					})
+				local unit = data.raw.unit[enemyFullName]
+				if unit then
+					local probability = (tier * tier) / 100
+					for _, color in ipairs(elementToColor[element]) do
+						local artifact = "bob-small-alien-artifact" .. color
+						if data.raw.item[artifact] then
+							unit.loot = unit.loot or {}
+							table.insert(unit.loot, {
+								type = "item", name = artifact, amount_min = 0, amount_max = 3,
+								independent_probability = probability,
+							})
+						end
+					end
 				end
 			end
 		end

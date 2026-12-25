@@ -1,695 +1,388 @@
+local preset_loader = require("milestones.presets_loader")
 local events = require("scripts.events")
 local flib_table = require("__flib__.table")
-require("milestones.presets.presets")
+local rows = require("milestones.editor_rows")
 require("milestones.milestones_util")
 
-local function refresh_arrow_buttons(gui_index, settings_flow)
-    local arrows_flow = settings_flow.children[gui_index].milestones_arrows_flow
-    arrows_flow.clear()
+-- Absolute row numbers in the draft; separators exist only in the current page's GUI.
+local PAGE = 80
+local function page_of(index) return math.floor((index - 1) / PAGE) + 1 end
+local function page_count(draft) return math.max(1, math.ceil(#draft.rows / PAGE)) end
+local function offset(draft) return (draft.page - 1) * PAGE end
+local function row_index(draft, flow) return offset(draft) + (flow.get_index_in_parent() + 1) / 2 end
+local function child_index(draft, index) return (index - offset(draft)) * 2 - 1 end
 
-    if gui_index == 1 then
-        arrows_flow.add{type="empty-widget", style="milestones_empty_button"}
-    else
-        arrows_flow.add{type="sprite-button", name="milestones_arrow_up", sprite="milestones_arrow_up", style="milestones_small_button",
-        tooltip={"milestones.settings_arrow_tooltip"}, tags={action="milestones_swap_setting", direction=-1}}
+local function outer(state) return state.settings_flow.parent.parent end
+local function dropdown(state) return outer(state).milestones_preset_flow.milestones_preset_dropdown end
+
+local function capture(state)
+    local draft = state.settings_draft
+    local children = state.settings_flow.children
+    if not draft then
+        -- Unpaged editors saved before this version used child indices for their selection.
+        local menu = dropdown(state)
+        local preset = menu.tags.imported and "Imported" or menu.selected_index > 0 and menu.get_item(menu.selected_index)
+        draft = {rows={}, page=1, selected={}, preset=preset or storage.current_preset_name,
+            original=state.editing_original_rows, revision=state.settings_revision or 0, legacy=true}
+        local old = state.settings_selection_indexes or {}
+        for i = 1, #children, 2 do
+            if old[i] then draft.selected[(i + 1) / 2] = true end
+        end
+        state.settings_draft = draft
     end
-    if gui_index == #settings_flow.children then
-        arrows_flow.add{type="empty-widget", style="milestones_empty_button"}
-    else
-        arrows_flow.add{type="sprite-button", name="milestones_arrow_down", sprite="milestones_arrow_down", style="milestones_small_button",
-        tooltip={"milestones.settings_arrow_tooltip"}, tags={action="milestones_swap_setting", direction=1}}
+    local first = offset(draft)
+    for i = 1, #children, 2 do
+        local index = first + (i + 1) / 2
+        draft.rows[index] = rows.capture(children[i], draft.rows[index])
     end
+    return draft
 end
 
-local function refresh_all_arrow_buttons(settings_flow)
-    for i, child in pairs(settings_flow.children) do
-        if child.type == "flow" then
-            refresh_arrow_buttons(i, settings_flow)
+function get_resulting_milestones_array(player_index, origins)
+    local draft = capture(storage.players[player_index])
+    local result = {}
+    for _, row in ipairs(draft.rows) do
+        -- An intentionally cleared picker is an omitted row. Keep empty group names for
+        -- the validator and keep unavailable targets that the editor never changed.
+        if row.name ~= nil then
+            result[#result + 1] = row
+            if origins and row.source_index then origins[#result] = row.source_index end
         end
     end
+    return result
 end
 
-local function add_group(settings_flow, default_name, gui_index)
-    local group_flow = settings_flow.add{type="flow", direction="horizontal", style="milestones_horizontal_flow_big_settings", index=gui_index}
-    group_flow.add{type="sprite", sprite="milestones_icon_group", tooltip={"milestones.type_group"}}
-    group_flow.add{type="label", name="milestones_settings_label", caption={"", {"milestones.type_group"}, ":"}}
-    group_flow.add{type="textfield", name="milestones_settings_group_name", text=default_name, clear_and_focus_on_right_click=true}
-
-    group_flow.add{type="empty-widget", style="flib_horizontal_pusher"}
-
-    group_flow.add{type="flow", name="milestones_arrows_flow", direction="vertical"}
-    group_flow.add{type="checkbox", name="milestones_settings_checkbox", state=false,
-        tooltip={"milestones.settings_checkbox_tooltip"}, tags={action="milestones_select_setting"}}
-    return group_flow
+local function update_buttons(state)
+    local draft = state.settings_draft
+    local selected = next(draft.selected) ~= nil
+    local panel = outer(state)
+    for _, button in ipairs(panel.milestones_button_flow.children) do
+        button.enabled = selected or #draft.rows == 0
+    end
+    panel.milestones_delete_settings_button.enabled = selected
 end
 
+local function navigation(panel)
+    local bar = panel.milestones_editor_pages
+    if bar then return bar end
+    bar = panel.add{type="flow", name="milestones_editor_pages", direction="horizontal", index=2, style="milestones_horizontal_flow_center"}
+    bar.add{type="button", name="previous", caption="<", tooltip={"milestones.previous_page"}, tags={action="milestones_editor_page", direction=-1}}
+    bar.add{type="label", name="page_label"}
+    bar.add{type="button", name="following", caption=">", tooltip={"milestones.next_page"}, tags={action="milestones_editor_page", direction=1}}
+    return bar
+end
 
-local function add_milestone_setting(milestone, settings_flow, gui_index)
-    local prototype
-    local elem_button
-
-    local common_type
-    if milestone.type == "item_consumption" then
-        common_type = "item"
-    elseif milestone.type == "fluid_consumption" then
-        common_type = "fluid"
-    else
-        common_type = milestone.type
+local function render(state, target)
+    local draft, list = state.settings_draft, state.settings_flow
+    draft.legacy = nil
+    local pages = page_count(draft)
+    draft.page = math.max(1, math.min(target and page_of(target) or draft.page, pages))
+    local first = offset(draft) + 1
+    local bar = navigation(outer(state))
+    bar.visible = pages > 1
+    bar.previous.enabled = draft.page > 1
+    bar.following.enabled = draft.page < pages
+    bar.page_label.caption = {"milestones.page", draft.page, pages}
+    list.clear()
+    local focus
+    for index = first, math.min(first + PAGE - 1, #draft.rows) do
+        if index ~= first then list.add{type="line"} end
+        local flow = rows.add(list, draft.rows[index], index, #draft.rows, draft.selected[index])
+        if index == target then focus = flow end
     end
+    update_buttons(state)
+    if focus then list.parent.scroll_to_element(focus) else list.parent.scroll_to_top() end
+    return focus
+end
 
-    local milestone_flow = settings_flow.add{type="flow", direction="horizontal", style="milestones_horizontal_flow_big_settings", index=gui_index}
-    milestone_flow.add{type="sprite", sprite="milestones_icon_"..common_type, tooltip={"milestones.type_"..common_type}}
+local function select_preset(state, preset, modified)
+    local menu = dropdown(state)
+    local index = table_get_index(storage.valid_preset_names, preset)
+    local imported = preset == "Imported"
+    menu.selected_index = index or 0
+    menu.tags = {action="milestones_change_preset", imported=imported}
+    if imported then menu.caption = {"milestones.settings_imported"}
+    elseif not index then menu.caption = {"milestones.settings_unavailable_preset", preset or ""}
+    elseif modified then menu.caption = {"", preset, " ", {"milestones.settings_preset_modified"}}
+    else menu.caption = preset end
+end
 
-    milestone_flow.tags = {hidden=milestone.hidden, tooltip=milestone.tooltip,
-        original_name=milestone.name, original_quality=milestone.quality}
-
-    -- Note: This works even with the quality mod disabled
-    local default_selection_quality = milestone.quality or "normal"
-    if prototypes.quality[default_selection_quality] == nil then
-        default_selection_quality = "normal"
-    end
-
-    if milestone.type == "item" or milestone.type == "item_consumption" then
-        prototype = prototypes.item[milestone.name]
-        local default_selection = nil
-        if prototype ~= nil then default_selection = milestone.name end
-        elem_button = {type="choose-elem-button", name="milestones_settings_item", elem_type="item-with-quality",
-            ["item-with-quality"]={name=default_selection, quality=default_selection_quality},
-            tags={action="milestones_change_setting", milestone_type=milestone.type}}
-    elseif milestone.type == "fluid" or milestone.type == "fluid_consumption" then
-        prototype = prototypes.fluid[milestone.name]
-        local default_selection = nil
-        if prototype ~= nil then default_selection = milestone.name end
-        elem_button = {type="choose-elem-button", name="milestones_settings_item", elem_type="fluid",
-            fluid=default_selection, tags={action="milestones_change_setting", milestone_type=milestone.type}}
-    elseif milestone.type == "technology" then
-        prototype = prototypes.technology[milestone.name]
-        local default_selection = nil
-        if prototype ~= nil then default_selection = milestone.name end
-        elem_button = {type="choose-elem-button", name="milestones_settings_item", elem_type="technology",
-            technology=default_selection, tags={action="milestones_change_setting", milestone_type="technology"}}
-    elseif milestone.type == "kill" then
-        prototype = prototypes.entity[milestone.name]
-        local default_selection = nil
-        if prototype ~= nil then default_selection = milestone.name end
-        elem_button = {type="choose-elem-button", name="milestones_settings_item", elem_type="entity-with-quality",
-            ["entity-with-quality"]={name=default_selection, quality=default_selection_quality},
-            tags={action="milestones_change_setting", milestone_type=milestone.type},
-            elem_filters={{filter="entity-with-health"}}}
-    end
-
-    local tags = milestone_flow.tags
-    tags.missing_name = milestone.name ~= nil and prototype == nil
-    tags.missing_quality = milestone.quality ~= nil and prototypes.quality[milestone.quality] == nil
-    milestone_flow.tags = tags
-    milestone_flow.add(elem_button)
-    milestone_flow.add{type="checkbox", name="milestones_settings_any_quality", state=milestone.quality == nil,
-        caption={"milestones.any_quality"}, tooltip={"milestones.any_quality_tooltip"},
-        visible=common_type == "item" or common_type == "kill", tags={action="milestones_quality_mode"}}
-    local caption
-    if milestone.name ~= nil and (prototype == nil or milestone.quality and prototypes.quality[milestone.quality] == nil) then
-        caption = {"", "[color=red]", {"milestones.invalid_entry"}, " " .. milestone.name .. " " .. (milestone.quality or ""), "[/color]"}
-    else
-        if prototype ~= nil then
-            if milestone.quality ~= nil then
-                caption = {"", prototype.localised_name, " (", {"quality-name."..milestone.quality}, ")"}
-            else
-                caption = prototype.localised_name
-            end
-        else
-            caption = ""
+local function start_draft(state, source, preset, original)
+    local list = original and flib_table.deep_copy(source) or source
+    if original then
+        for i, row in ipairs(list) do
+            if row.type ~= "alias" and row.type ~= "group" then row.source_index = i end
         end
     end
-    milestone_flow.add{type="label", name="milestones_settings_label", caption=caption}
-
-    milestone_flow.add{type="empty-widget", style="flib_horizontal_pusher"}
-
-    local unique_technology = milestone.type ~= "technology" or (prototype ~= nil and prototype.research_unit_count_formula ~= nil) -- No text field or infinity button for unique technologies
-
-    milestone_flow.add{type="textfield", name="milestones_settings_quantity", text=milestone.quantity, numeric=true, clear_and_focus_on_right_click=true,
-        tags={action="milestones_change_setting_quantity"}, style="short_number_textfield", visible=unique_technology, tooltip={"milestones.settings_quantity_tooltip"}}
-
-    local infinity_button = milestone_flow.add({type="sprite-button", sprite="milestones_infinity_icon", tags={action="milestones_settings_infinity_button"}, style="milestones_grey_button", visible=unique_technology,
-        tooltip={"milestones.settings_infinity_button_tooltip"}})
-    milestone_flow.add({type="textfield", name="milestones_settings_next_textfield", text=milestone.next, style="milestones_very_short_textfield", visible=false,
-        clear_and_focus_on_right_click=true, tooltip={"milestones.settings_next_textfield_tooltip"}})
-    milestone_flow.add{type="empty-widget", name="milestones_settings_next_spacer", style="milestones_very_short_spacer", visible=true}
-    if milestone.next ~= nil then
-        toggle_infinity_button(infinity_button)
+    local previous = state.settings_draft
+    state.settings_draft = {rows=list, page=1, selected={}, preset=preset, original=original,
+        revision=previous and previous.revision or state.settings_revision or storage.milestones_revision or 0}
+    local modified = false
+    if original and presets[preset] then
+        local current = validate_milestones(source)
+        local defaults = validate_milestones(preset_loader.defaults(preset))
+        modified = not current or not defaults or not flib_table.deep_compare(current, defaults)
     end
-
-    milestone_flow.add{type="flow", name="milestones_arrows_flow", direction="vertical"}
-    milestone_flow.add{type="checkbox", name="milestones_settings_checkbox", state=false,
-        tooltip={"milestones.settings_checkbox_tooltip"}, tags={action="milestones_select_setting"}}
-    return milestone_flow
+    select_preset(state, preset, modified)
+    render(state)
 end
 
-local function add_alias_setting(milestone, settings_flow, gui_index)
-    local milestone_flow = settings_flow.add({type="flow", direction="horizontal", style="milestones_horizontal_flow_big_settings", index=gui_index})
-    local caption = {"", {"milestones.settings_alias"}, ": ", milestone.name, " = ", milestone.quantity, "x ", milestone.equals}
-    milestone_flow.add({type="label", name="milestones_settings_alias_label", caption=caption, tags={name=milestone.name, equals=milestone.equals, quantity=milestone.quantity,
-        quality=milestone.quality, tooltip=milestone.tooltip, hidden=milestone.hidden}})
-
-    milestone_flow.add({type="empty-widget", style="flib_horizontal_pusher"})
-
-    milestone_flow.add({type="flow", name="milestones_arrows_flow", direction="vertical"})
-    milestone_flow.add{type="checkbox", name="milestones_settings_checkbox", state=false,
-        tooltip={"milestones.settings_checkbox_tooltip"}, tags={action="milestones_select_setting"}}
+function release_milestones_editor(state)
+    state.settings_draft, state.settings_flow, state.settings_revision = nil, nil, nil
+    state.settings_selection_indexes, state.editing_original_rows = nil, nil
 end
 
-local function add_settings_element_from_json_item(settings_element, settings_flow, gui_index)
-    if settings_element.type == "group" then
-        local flow = add_group(settings_flow, settings_element.name, gui_index)
-        flow.tags = {tooltip=settings_element.tooltip, hidden=settings_element.hidden}
-        return flow
-    elseif settings_element.type == "alias" then
-        return add_alias_setting(settings_element, settings_flow, gui_index)
-    else
-        return add_milestone_setting(settings_element, settings_flow, gui_index)
-    end
-end
-
-function toggle_infinity_button(button_element)
-    local textfield_element = button_element.parent.milestones_settings_next_textfield
-    local spacer_element = button_element.parent.milestones_settings_next_spacer
-    if button_element.style.name == "milestones_selected_grey_button" then
-        button_element.style = "milestones_grey_button"
-        textfield_element.visible = false
-        spacer_element.visible = true
-    else
-        button_element.style = "milestones_selected_grey_button"
-        textfield_element.visible = true
-        spacer_element.visible = false
-        if textfield_element.text == nil or textfield_element.text == "" then
-            textfield_element.text = "x10"
+function resize_milestones_editor(player)
+    local state = storage.players[player.index]
+    local list = state and state.settings_flow
+    if not (list and list.valid) then return end
+    local width = math.floor(player.display_resolution.width / player.display_scale)
+    local height = math.floor(player.display_resolution.height / player.display_scale)
+    local side = state.outer_frame.milestones_settings_import_export
+    local reserved = 80
+    if side.visible then
+        local scroll = side.milestones_settings_import_export_inside.milestones_import_export_scroll
+        if scroll then
+            local box = scroll.milestones_settings_import_export_textbox
+            local side_width = math.max(180, math.min(600, math.floor(width * 0.35)))
+            box.style.width = side_width
+            scroll.style.maximal_height = math.max(120, height - 220)
+            reserved = reserved + side_width + 48
         end
     end
-end
-
-local function get_milestones_array_element(flow, allow_empty, player_index)
-    if not allow_empty
-       and (flow.milestones_settings_item == nil or flow.milestones_settings_item.elem_value == nil)
-       and (flow.milestones_settings_group_name == nil or flow.milestones_settings_group_name.text == nil)
-       and flow.milestones_settings_alias_label == nil
-       and not (flow.tags.missing_name and not flow.tags.selection_changed) then
-        return nil
-    end
-    if flow.milestones_settings_group_name then
-        return {type="group", name=flow.milestones_settings_group_name.text,
-            hidden=flow.tags.hidden, tooltip=flow.tags.tooltip}
-    elseif flow.milestones_settings_alias_label then
-        local tags = flow.milestones_settings_alias_label.tags
-        return {type="alias", name=tags.name, equals=tags.equals, quantity=tags.quantity,
-            quality=tags.quality, tooltip=tags.tooltip, hidden=tags.hidden}
-    end
-
-    local quantity = tonumber(flow.milestones_settings_quantity.text)
-    local next_formula = flow.milestones_settings_next_textfield.text
-    if not flow.milestones_settings_next_textfield.visible or next_formula == "" then next_formula = nil end
-
-    local hidden = flow.tags.hidden
-    if not hidden or hidden == "" then hidden = nil end
-
-    local selector = flow.milestones_settings_item
-    local selected = selector.elem_value
-    local milestone_name, quality
-    if selector.elem_type == "item-with-quality" or selector.elem_type == "entity-with-quality" then
-        milestone_name = selected and selected.name
-        local any_quality = flow.milestones_settings_any_quality
-        if any_quality and not any_quality.state then
-            quality = selected and selected.quality
-            if flow.tags.missing_quality and not flow.tags.selection_changed and not flow.tags.quality_changed then
-                quality = flow.tags.original_quality
-            elseif not selected and flow.tags.missing_name and not flow.tags.selection_changed then
-                quality = flow.tags.original_quality
-            end
-        end
-    else
-        milestone_name = selected
-    end
-    if not milestone_name and flow.tags.missing_name and not flow.tags.selection_changed then
-        milestone_name = flow.tags.original_name
-    end
-
-    return {
-        type=flow.milestones_settings_item.tags.milestone_type,
-        name=milestone_name,
-        quantity=quantity,
-        quality=quality,
-        next=next_formula,
-        hidden=hidden,
-        tooltip=flow.tags.tooltip
-    }
-end
-
-function get_resulting_milestones_array(player_index)
-    local resulting_milestones = {}
-    local settings_flow = storage.players[player_index].settings_flow
-    for _, child in pairs(settings_flow.children) do
-        if child.type == "flow" then
-            local milestone = get_milestones_array_element(child, false, player_index)
-            if milestone then table.insert(resulting_milestones, milestone) end
-        end
-    end
-    return resulting_milestones
-end
-
-function fill_settings_flow(settings_flow, milestones)
-    for i, milestone in pairs(milestones) do
-        add_settings_element_from_json_item(milestone, settings_flow, nil)
-        if i < #milestones then
-            settings_flow.add{type="line"}
-        end
-    end
-    refresh_all_arrow_buttons(settings_flow)
-end
-
-local function is_preset_modified(current_milestones, preset_name)
-    return presets[preset_name] ~= nil
-        and not flib_table.deep_compare(current_milestones, presets[preset_name].milestones)
+    list.parent.style.maximal_height = math.max(120, height - 272)
+    list.parent.style.maximal_width = math.max(200, width - reserved)
 end
 
 function build_settings_page(player)
-    local main_frame = get_main_frame(player.index)
-    main_frame.milestones_titlebar.milestones_main_label.caption = {"milestones.settings_title"}
-    main_frame.milestones_titlebar.milestones_settings_button.visible = false
-    main_frame.milestones_titlebar.milestones_close_button.visible = false
-    main_frame.milestones_dialog_buttons.visible = true
-
-    local inner_frame = get_inner_frame(player.index)
-    local settings_outer_flow = inner_frame.add{type="flow", name="milestones_settings_outer_flow", direction="vertical", style="milestones_settings_outer_flow"}
-
-    local preset_flow = settings_outer_flow.add{type="flow", name="milestones_preset_flow", direction="horizontal", style="milestones_horizontal_flow_center"}
-
-    -- Preset dropdown
-    preset_flow.add{type="label", caption={"milestones.settings_preset"}, style="caption_label"}
-    local preset_dropdown = preset_flow.add{type="drop-down", name="milestones_preset_dropdown", items=storage.valid_preset_names}
-    if storage.current_preset_name == "Imported" then
-        preset_dropdown.caption = {"milestones.settings_imported"}
-        preset_dropdown.tags = {action="milestones_change_preset", imported=true}
-    else
-        local current_preset_index = table_get_index(storage.valid_preset_names, storage.current_preset_name) or 1
-        preset_dropdown.selected_index = current_preset_index
-        preset_dropdown.tags = {action="milestones_change_preset", imported=false}
-        if is_preset_modified(storage.loaded_milestones, storage.current_preset_name) then
-            preset_dropdown.caption = {"", storage.current_preset_name, " ", {"milestones.settings_preset_modified"}}
-        end
+    local state = storage.players[player.index]
+    release_milestones_editor(state)
+    local main = get_main_frame(player.index)
+    main.milestones_titlebar.milestones_main_label.caption = {"milestones.settings_title"}
+    main.milestones_titlebar.milestones_settings_button.visible = false
+    main.milestones_titlebar.milestones_close_button.visible = false
+    main.milestones_dialog_buttons.visible = true
+    local panel = get_inner_frame(player.index).add{type="flow", name="milestones_settings_outer_flow", direction="vertical", style="milestones_settings_outer_flow"}
+    local presets_bar = panel.add{type="flow", name="milestones_preset_flow", direction="horizontal", style="milestones_horizontal_flow_center"}
+    presets_bar.add{type="label", caption={"milestones.settings_preset"}, style="caption_label"}
+    presets_bar.add{type="drop-down", name="milestones_preset_dropdown", items=storage.valid_preset_names}
+    presets_bar.add{type="button", caption={"milestones.settings_reset_preset"}, tooltip={"milestones.settings_reset_preset_tooltip"},
+        style="milestones_stretchable_button", tags={action="milestones_reset_preset"}}
+    for _, kind in ipairs({"import", "export"}) do
+        presets_bar.add{type="sprite-button", name="milestones_" .. kind .. "_button", tooltip={"milestones.settings_" .. kind},
+            sprite="utility/" .. kind .. "_slot", style="tool_button", tags={action="milestones_open_" .. kind}}
     end
-
-    preset_flow.add{type="button", caption={"milestones.settings_reset_preset"}, tooltip={"milestones.settings_reset_preset_tooltip"}, style="milestones_stretchable_button",
-        tags={action="milestones_reset_preset"}}
-    preset_flow.add{type="sprite-button", name="milestones_import_button", tooltip={"milestones.settings_import"}, sprite="utility/import_slot", style="tool_button",
-        tags={action="milestones_open_import"}}
-    preset_flow.add{type="sprite-button", name="milestones_export_button", tooltip={"milestones.settings_export"}, sprite="utility/export_slot", style="tool_button",
-        tags={action="milestones_open_export"}}
-
-
-    local settings_scroll = settings_outer_flow.add{type="scroll-pane", name="milestones_settings_scroll", style="milestones_settings_scroll"}
-    local settings_flow = settings_scroll.add{type="frame", name="milestones_settings_inner_flow", direction="vertical", style="milestones_deep_frame_in_shallow_frame"}
-    storage.players[player.index].settings_flow = settings_flow
-    storage.players[player.index].settings_selection_indexes = {}
-    storage.players[player.index].settings_revision = storage.milestones_revision or 0
-    settings_scroll.style.maximal_height = math.max(120, math.floor(player.display_resolution.height / player.display_scale - 220))
-    settings_scroll.style.maximal_width = math.max(200, math.floor(player.display_resolution.width / player.display_scale - 80))
-    fill_settings_flow(settings_flow, storage.loaded_milestones)
-
-    local buttons_flow = settings_outer_flow.add{type="flow", name="milestones_button_flow", direction="horizontal"}
-    for _, type in pairs({"group", "item", "fluid", "technology", "kill"}) do
-        local tooltip = type == "group" and {"milestones.settings_add_group"} or {"milestones.settings_add_tooltip", {"milestones.type_"..type}}
-        buttons_flow.add{type="button", enabled=false, tooltip=tooltip,
-            caption={"", "[img=milestones_icon_"..type.."_black] ", {"milestones.settings_add_something", {"milestones.type_"..type}}},
-            tags={action="milestones_add_setting", type=type}}
+    navigation(panel)
+    local scroll = panel.add{type="scroll-pane", name="milestones_settings_scroll", style="milestones_settings_scroll"}
+    state.settings_flow = scroll.add{type="frame", name="milestones_settings_inner_flow", direction="vertical", style="milestones_deep_frame_in_shallow_frame"}
+    local buttons = panel.add{type="flow", name="milestones_button_flow", direction="horizontal"}
+    for _, kind in ipairs({"group", "item", "fluid", "technology", "kill"}) do
+        local label = {"milestones.type_" .. kind}
+        buttons.add{type="button", tooltip=kind == "group" and {"milestones.settings_add_group"} or {"milestones.settings_add_tooltip", label},
+            caption={"", "[img=milestones_icon_" .. kind .. "_black] ", {"milestones.settings_add_something", label}},
+            tags={action="milestones_add_setting", type=kind}}
     end
-    settings_outer_flow.add{type="button", name="milestones_delete_settings_button",
-        enabled=false, style="red_button", tooltip={"milestones.settings_delete_tooltip"},
-        caption={"", "[img=utility/trash] ", {"gui.delete"}},
-        tags={action="milestones_delete_settings"}}
-    get_outer_frame(player.index).force_auto_center()
-end
-
-local function update_checkbox_states(settings_flow, settings_selection_indexes)
-    local nb_children = #settings_flow.children
-    for i = 1, nb_children, 2 do -- 2, because we skip line separators
-        settings_flow.children[i].milestones_settings_checkbox.state = settings_selection_indexes[i] or false
-    end
-end
-
-local function update_buttons_enabled_state(settings_outer_flow, settings_selection_indexes)
-    local is_anything_selected = table_size(settings_selection_indexes) > 0
-    local add_enabled = is_anything_selected or #settings_outer_flow.milestones_settings_scroll.milestones_settings_inner_flow.children == 0
-    for _, button in pairs(settings_outer_flow.milestones_button_flow.children) do
-        button.enabled = add_enabled
-    end
-    settings_outer_flow.milestones_delete_settings_button.enabled = is_anything_selected
+    panel.add{type="button", name="milestones_delete_settings_button", style="red_button", tooltip={"milestones.settings_delete_tooltip"},
+        caption={"", "[img=utility/trash] ", {"gui.delete"}}, tags={action="milestones_delete_settings"}}
+    start_draft(state, storage.loaded_milestones, storage.current_preset_name, true)
+    resize_milestones_editor(player)
+    state.outer_frame.force_auto_center()
 end
 
 function select_setting(event)
-    local storage_player = storage.players[event.player_index]
-    local checkbox_element = event.element
-    local index = checkbox_element.parent.get_index_in_parent()
-
-    if checkbox_element.state then -- The element state was already flipped at this point
-        if event.shift and table_size(storage_player.settings_selection_indexes) > 0 then
-            -- Shift-selection, update the range, update selections
-            local first_selected
-            local last_selected
-            for i, checked in pairs(storage_player.settings_selection_indexes) do
-                if checked then
-                    first_selected = math.min(first_selected or i, i)
-                    last_selected = math.max(last_selected or i, i)
-                end
-            end
-            if index < first_selected then
-                for i = index, first_selected - 2, 2 do
-                    storage_player.settings_selection_indexes[i] = true
-                end
-            elseif index > last_selected then
-                for i = last_selected + 2, index, 2 do
-                    storage_player.settings_selection_indexes[i] = true
-                end
-            else
-                storage_player.settings_selection_indexes[index] = true
-            end
-        elseif event.control then
-            -- Additive selection
-            storage_player.settings_selection_indexes[index] = true
-        else
-            -- Normal selection, deselect all others
-            storage_player.settings_selection_indexes = {}
-            storage_player.settings_selection_indexes[index] = true
-        end
+    local state = storage.players[event.player_index]
+    local draft = state.settings_draft or capture(state)
+    local checkbox = event.element
+    local index = row_index(draft, checkbox.parent)
+    if not checkbox.state then
+        draft.selected[index] = nil
+    elseif event.shift and next(draft.selected) then
+        local first, last = math.huge, 0
+        for i in pairs(draft.selected) do first, last = math.min(i, first), math.max(i, last) end
+        if index < first then for i = index, first do draft.selected[i] = true end
+        elseif index > last then for i = last, index do draft.selected[i] = true end
+        else draft.selected[index] = true end
     else
-        storage_player.settings_selection_indexes[index] = nil
+        if not event.control then draft.selected = {} end
+        draft.selected[index] = true
     end
-    update_checkbox_states(storage_player.settings_flow, storage_player.settings_selection_indexes)
-    update_buttons_enabled_state(storage_player.settings_flow.parent.parent, storage_player.settings_selection_indexes)
+    local children = state.settings_flow.children
+    for i = 1, #children, 2 do
+        children[i].milestones_settings_checkbox.state = draft.selected[offset(draft) + (i + 1) / 2] or false
+    end
+    update_buttons(state)
 end
 
 function swap_settings(player_index, event)
-    local index_delta = event.element.tags.direction *2 -- *2 because of separation lines
-    if event.shift then
-        index_delta = index_delta * 5
-    end
-    local settings_flow = storage.players[player_index].settings_flow
-
-    local gui_index1 = event.element.parent.parent.get_index_in_parent()
-    local gui_index2 = gui_index1 + index_delta
-    gui_index1, gui_index2 = math.min(gui_index1, gui_index2), math.max(gui_index1, gui_index2) -- Now index1 is always the first element
-    gui_index1 = math.max(gui_index1, 1) -- Don't go beyond first element
-    gui_index2 = math.min(gui_index2, #settings_flow.children) -- Don't go beyond the last element
-
-    settings_flow.swap_children(gui_index1, gui_index2)
-
-    -- Swap selection
-    local storage_player = storage.players[event.player_index]
-    storage_player.settings_selection_indexes[gui_index1], storage_player.settings_selection_indexes[gui_index2] = storage_player.settings_selection_indexes[gui_index2], storage_player.settings_selection_indexes[gui_index1]
-
-    refresh_arrow_buttons(gui_index1, settings_flow)
-    refresh_arrow_buttons(gui_index2, settings_flow)
+    local state = storage.players[player_index]
+    local draft = state.settings_draft or capture(state)
+    local a = row_index(draft, event.element.parent.parent)
+    local b = math.max(1, math.min(#draft.rows, a + event.element.tags.direction * (event.shift and 5 or 1)))
+    if a == b then return end
+    local redraw = draft.legacy or page_of(b) ~= draft.page
+    if redraw then capture(state) end
+    draft.rows[a], draft.rows[b] = draft.rows[b], draft.rows[a]
+    draft.selected[a], draft.selected[b] = draft.selected[b], draft.selected[a]
+    if redraw then render(state, b); return end
+    local x, y = child_index(draft, a), child_index(draft, b)
+    state.settings_flow.swap_children(x, y)
+    local children = state.settings_flow.children
+    rows.arrows(children[x], a, #draft.rows)
+    rows.arrows(children[y], b, #draft.rows)
 end
 
 function delete_selected_settings(player_index)
-    local storage_player = storage.players[player_index]
-    local settings_flow = storage_player.settings_flow
-    local inverted_indexes = {}
-    for gui_index in pairs(storage_player.settings_selection_indexes) do
-        local child = settings_flow.children[gui_index]
-        if child and child.type == "flow" then table.insert(inverted_indexes, gui_index) end
-    end
-    table.sort(inverted_indexes, function(a, b) return a > b end)
-    for _, gui_index in ipairs(inverted_indexes) do
-        settings_flow.children[gui_index].destroy()
-        if #settings_flow.children > 0 then
-            -- If this is the first element, we have to delete the line AFTER the element
-            -- The line AFTER will be index 1 once the element is destroyed
-            local line_gui_index = (gui_index == 1) and 1 or gui_index - 1
-            settings_flow.children[line_gui_index].destroy()
+    local state = storage.players[player_index]
+    local draft = capture(state)
+    local kept = 0
+    for i, row in ipairs(draft.rows) do
+        if not draft.selected[i] then
+            kept = kept + 1
+            draft.rows[kept] = row
         end
     end
-    -- Update arrows of the potentially new first and last element
-    if #settings_flow.children >= 1 then
-        refresh_arrow_buttons(1, settings_flow)
-    end
-    if #settings_flow.children >= 2 then
-        refresh_arrow_buttons(#settings_flow.children, settings_flow)
-    end
-
-    storage_player.settings_selection_indexes = {}
-    update_buttons_enabled_state(storage_player.settings_flow.parent.parent, storage_player.settings_selection_indexes)
+    for i = #draft.rows, kept + 1, -1 do draft.rows[i] = nil end
+    draft.selected = {}
+    render(state)
 end
 
-function add_setting(player_index, button_element)
-    local storage_player = storage.players[player_index]
-    local settings_flow = storage_player.settings_flow
-    local milestone_type = button_element.tags.type
-
-    -- Find last selected element
-    local last_selected_element_index = 0
-    for i = #settings_flow.children, 1, -2 do
-        if storage_player.settings_selection_indexes[i] then
-            last_selected_element_index = i
-            break
-        end
-    end
-    local only_element = last_selected_element_index == 0
-    local insert_at_index = last_selected_element_index + 1
-
-    if not only_element then
-        settings_flow.add({type="line", index = insert_at_index})
-        insert_at_index = insert_at_index + 1
-    end
-
-    local new_flow
-    if milestone_type == "group" then
-        local group_name = "Group " -- Can't localize default textfield values
-        local group_digit = 1
-        for i = last_selected_element_index, 1, -1 do
-            local child = settings_flow.children[i]
-            if child.type == "flow" and child.milestones_settings_group_name then
-                local previous_group_name = child.milestones_settings_group_name.text
-                local previous_name_digit = string.match(previous_group_name, "(%d+)$")
-                if previous_name_digit then
-                    previous_name_digit = tonumber(previous_name_digit)
-                    group_digit = previous_name_digit + 1
-                end
+function add_setting(player_index, button)
+    local state = storage.players[player_index]
+    local draft = capture(state)
+    local last = 0
+    for i in pairs(draft.selected) do last = math.max(last, i) end
+    if last == 0 and #draft.rows > 0 then return end
+    local row = {type=button.tags.type}
+    if row.type == "group" then
+        local n = 1
+        for i = last, 1, -1 do
+            local previous = draft.rows[i]
+            if previous.type == "group" then
+                n = (tonumber(previous.name:match("(%d+)$")) or 0) + 1
                 break
             end
         end
-        group_name = group_name .. group_digit
-        new_flow = add_group(settings_flow, group_name, insert_at_index)
-        new_flow.milestones_settings_group_name.focus()
-        new_flow.milestones_settings_group_name.select_all()
+        row.name = "Group " .. n
     else
-        local milestone = {type=milestone_type, quantity=1}
-        new_flow = add_milestone_setting(milestone, settings_flow, insert_at_index)
+        row.quantity = 1
     end
-    refresh_arrow_buttons(insert_at_index, settings_flow)
-
-    if only_element then
-        update_buttons_enabled_state(settings_flow.parent.parent, storage_player.settings_selection_indexes)
-    else
-        refresh_arrow_buttons(last_selected_element_index, settings_flow)
+    table.insert(draft.rows, last + 1, row)
+    local flow = render(state, last + 1)
+    if row.type == "group" then
+        flow.milestones_settings_group_name.focus()
+        flow.milestones_settings_group_name.select_all()
     end
-
-    local inner_frame = get_inner_frame(player_index)
-    inner_frame.milestones_settings_outer_flow.milestones_settings_scroll.scroll_to_element(new_flow)
 end
 
 function cancel_settings_page(player_index)
-    get_inner_frame(player_index).clear()
-    local player = game.get_player(player_index)
-    build_display_page(player)
+    local state = storage.players[player_index]
+    close_import_export_page(player_index)
+    release_milestones_editor(state)
+    build_display_page(game.get_player(player_index))
+    state.outer_frame.force_auto_center()
+end
 
-    local outer_frame = get_outer_frame(player_index)
-    local import_export_frame = outer_frame.milestones_settings_import_export
-    local inside_frame = import_export_frame.milestones_settings_import_export_inside
-
-    outer_frame.force_auto_center()
-    inside_frame.clear()
-    import_export_frame.visible = false
+local function apply(player, draft, list, origins)
+    local preset = draft.preset
+    storage.current_preset_name = preset
+    storage.default_milestones_snapshot = presets[preset] and preset_loader.defaults(preset) or nil
+    storage.loaded_milestones = list -- fresh, schema-normalised copy without draft metadata
+    storage.milestones_revision = (storage.milestones_revision or 0) + 1
+    initialize_alias_table()
+    local backfilled = false
+    for name, force in pairs(game.forces) do
+        local own = storage.forces[name]
+        if own then
+            merge_new_milestones(name, list, origins)
+            remove_invalid_milestones_for_force(own)
+            backfilled = backfill_completion_times(force) or backfilled
+            refresh_gui_for_force(force)
+        end
+    end
+    local message = game.is_multiplayer() and player.name ~= "" and {"milestones.message_settings_changed_multiplayer", player.name}
+        or {"milestones.message_settings_changed"}
+    game.print(backfilled and {"", message, " ", {"milestones.message_settings_backfilled"}} or message)
 end
 
 function confirm_settings_page(player_index)
-    local player = game.players[player_index]
-    if not player.admin then
-        game.players[player_index].print{"milestones.message_settings_permission_denied"}
-        return
-    end
-
+    local player = game.get_player(player_index)
+    if not player.admin then player.print{"milestones.message_settings_permission_denied"}; return false end
     if not is_settings_page_visible(player_index) then return false end
-    if (storage.players[player_index].settings_revision or 0) ~= (storage.milestones_revision or 0) then
+    local state = storage.players[player_index]
+    local draft = state.settings_draft or capture(state)
+    if draft.revision ~= (storage.milestones_revision or 0) then
         player.print{"milestones.message_settings_conflict"}
         return false
     end
-    local new_loaded_milestones, err = validate_milestones(get_resulting_milestones_array(player_index))
-    if not new_loaded_milestones then player.print(err); return false end
-
-    if not flib_table.deep_compare(storage.loaded_milestones, new_loaded_milestones) then -- If something changed
-        local inner_frame = get_inner_frame(player_index)
-        local preset_dropdown = inner_frame.milestones_settings_outer_flow.milestones_preset_flow.milestones_preset_dropdown
-        if preset_dropdown.tags.imported then
-            storage.current_preset_name = "Imported"
-        else
-            storage.current_preset_name = preset_dropdown.get_item(preset_dropdown.selected_index)
-        end
-
-        storage.loaded_milestones = flib_table.deep_copy(new_loaded_milestones)
-        storage.milestones_revision = (storage.milestones_revision or 0) + 1
-        initialize_alias_table()
-        remove_invalid_aliases()
-
-        local backfilled_anything = false
-        for force_name, force in pairs(game.forces) do
-            local storage_force = storage.forces[force_name]
-            if storage_force ~= nil then
-                merge_new_milestones(force_name, new_loaded_milestones)
-                remove_invalid_milestones_for_force(storage_force)
-                backfilled_anything = backfill_completion_times(force) or backfilled_anything
-                refresh_gui_for_force(force)
-            end
-        end
-        local main_message = {"milestones.message_settings_changed"}
-        if game.is_multiplayer() then
-            main_message = {"milestones.message_settings_changed_multiplayer", player.name}
-        end
-        local full_message = {"", main_message}
-        if backfilled_anything then
-            table.insert(full_message, " ")
-            table.insert(full_message, {"milestones.message_settings_backfilled"})
-        end
-        game.print(full_message)
+    local origins = draft.original and {} or nil
+    local list, err = validate_milestones(get_resulting_milestones_array(player_index, origins))
+    if not list then player.print(err); return false end
+    if draft.preset ~= storage.current_preset_name or not flib_table.deep_compare(storage.loaded_milestones, list) then
+        apply(player, draft, list, origins)
     end
-
     cancel_settings_page(player_index)
     return true
 end
 
-local function refresh_setting_caption(flow)
-    local selector = flow.milestones_settings_item
-    local value = selector.elem_value
-    local prototype, quality
-    if value then
-        if selector.elem_type == "item-with-quality" or selector.elem_type == "entity-with-quality" then
-            prototype = (selector.elem_type == "item-with-quality" and prototypes.item or prototypes.entity)[value.name]
-            if flow.milestones_settings_any_quality and not flow.milestones_settings_any_quality.state then quality = value.quality end
-        else
-            prototype = (selector.elem_type == "fluid" and prototypes.fluid or prototypes.technology)[value]
-        end
-    end
-    local caption = prototype and prototype.localised_name or ""
-    if prototype and quality and prototypes.quality[quality] then
-        caption = {"", caption, " (", prototypes.quality[quality].localised_name, ")"}
-    end
-    flow.milestones_settings_label.caption = caption
+function switch_to_milestones_set(source, player_index, name)
+    local state = storage.players[player_index]
+    if not state.settings_draft then capture(state) end
+    start_draft(state, source, name or "Imported", false)
+    state.outer_frame.force_auto_center()
 end
 
-events.on(defines.events.on_gui_checked_state_changed, function(event)
-    if event.element and event.element.valid and event.element.tags.action == "milestones_quality_mode" then
-        local tags = event.element.parent.tags
-        tags.quality_changed = true
-        event.element.parent.tags = tags
-        refresh_setting_caption(event.element.parent)
-    end
-end)
-
-events.on(defines.events.on_gui_elem_changed, function(event)
-    if not (event.element and event.element.valid) then return end
-    if not event.element.tags then return end
-    if event.element.tags.action == "milestones_change_setting" then
-        if not storage.players[event.player_index] or storage.players[event.player_index].gui_version ~= 1 then
-            reinitialize_player(event.player_index)
-            return
-        end
-        local tags = event.element.parent.tags
-        tags.selection_changed = true
-        event.element.parent.tags = tags
-        local prototype
-        local quality
-        if event.element.elem_value then
-            if event.element.elem_type == "item-with-quality" then
-                prototype = prototypes.item[event.element.elem_value.name]
-                quality = event.element.elem_value.quality
-                if quality ~= "normal" then event.element.parent.milestones_settings_any_quality.state = false end
-            elseif event.element.elem_type == "fluid" then
-                prototype = prototypes.fluid[event.element.elem_value]
-            elseif event.element.elem_type == "technology" then
-                prototype = prototypes.technology[event.element.elem_value]
-                local visible_textfield = prototype ~= nil and prototype.research_unit_count_formula ~= nil -- No text field for unique technologies
-                event.element.parent.milestones_settings_quantity.visible = visible_textfield
-                if not visible_textfield then
-                    event.element.parent.milestones_settings_quantity.text = "1"
-                end
-            elseif event.element.elem_type == "entity-with-quality" then
-                prototype = prototypes.entity[event.element.elem_value.name]
-                quality = event.element.elem_value.quality
-                if quality ~= "normal" then event.element.parent.milestones_settings_any_quality.state = false end
-            end
-        end
-        refresh_setting_caption(event.element.parent)
-    end
-end)
-
--- Replaces 0s with 1s in quantity settings
-events.on(defines.events.on_gui_text_changed, function(event)
-    if not (event.element and event.element.valid) then return end
-    if not event.element.tags then return end
-    if event.element.tags.action == "milestones_change_setting_quantity" then
-        local new_quantity = tonumber(event.element.text)
-        if new_quantity ~= nil and new_quantity < 1 then
-            event.element.text = "1"
-        end
-    end
-end)
-
 function preset_dropdown_changed(event)
-    event.element.tags = {action="milestones_change_preset", imported=false}
-    local selected_preset_name = event.element.get_item(event.element.selected_index)
-    local preset_milestones = {}
-    if presets[selected_preset_name] then
-        preset_milestones = presets[selected_preset_name].milestones
+    local menu = event.element
+    if menu.selected_index == 0 then return end
+    local name = menu.get_item(menu.selected_index)
+    if name ~= "Empty" and not presets[name] then
+        game.get_player(event.player_index).print{"milestones.settings_unavailable_preset", name}
+        local state = storage.players[event.player_index]
+        select_preset(state, (state.settings_draft or capture(state)).preset, false)
+        return
     end
-    switch_to_milestones_set(preset_milestones, event.player_index)
+    switch_to_milestones_set(preset_loader.defaults(name), event.player_index, name)
 end
 
 function reset_preset(player_index)
-    -- Preset
-    local chosen_preset_name = get_auto_detected_preset_name()
-    local new_milestones = flib_table.deep_copy(presets[chosen_preset_name].milestones)
-
-    -- Preset addons
-    for _preset_addon_name, preset_addon in pairs(preset_addons) do
-        if is_preset_mods_enabled(preset_addon) then
-            for _, milestone in pairs(preset_addon.milestones) do
-                table.insert(new_milestones, milestone)
-            end
-        end
-    end
-
-    local preset_dropdown = get_inner_frame(player_index).milestones_settings_outer_flow.milestones_preset_flow.milestones_preset_dropdown
-    local current_preset_index = table_get_index(storage.valid_preset_names, chosen_preset_name) or 1
-    preset_dropdown.selected_index = current_preset_index
-    preset_dropdown.tags = {action="milestones_change_preset", imported=false}
-
-    switch_to_milestones_set(new_milestones, player_index)
-
-     -- Can be modified or not depending on addons
-    if is_preset_modified(new_milestones, chosen_preset_name) then
-        preset_dropdown.caption = {"", chosen_preset_name, " ", {"milestones.settings_preset_modified"}}
-    end
-end
-
-function switch_to_milestones_set(milestones_set, player_index)
-    local storage_player = storage.players[player_index]
-    local settings_flow = storage_player.settings_flow
-    settings_flow.clear()
-    if next(milestones_set) then
-        fill_settings_flow(settings_flow, milestones_set)
-        get_outer_frame(player_index).force_auto_center()
-    end
-    storage_player.settings_selection_indexes = {}
-    update_buttons_enabled_state(settings_flow.parent.parent, storage_player.settings_selection_indexes)
+    local name = get_auto_detected_preset_name() or "Empty"
+    switch_to_milestones_set(preset_loader.defaults(name), player_index, name)
 end
 
 function is_settings_page_visible(player_index)
-    return get_inner_frame(player_index).milestones_settings_outer_flow ~= nil
+    local state = storage.players[player_index]
+    return state and state.outer_frame and state.outer_frame.valid and state.outer_frame.visible
+        and state.settings_flow and state.settings_flow.valid or false
 end
+
+toggle_infinity_button = rows.toggle
+
+local function editor_action(event, action)
+    local element = event.element
+    if not (element and element.valid and element.tags.action == action) then return false end
+    local state = storage.players[event.player_index]
+    if not state or state.gui_version ~= 1 then reinitialize_player(event.player_index); return false end
+    return is_settings_page_visible(event.player_index)
+end
+
+events.on(defines.events.on_gui_click, function(event)
+    if not editor_action(event, "milestones_editor_page") then return end
+    local state = storage.players[event.player_index]
+    local draft = capture(state)
+    draft.page = draft.page + event.element.tags.direction
+    render(state)
+end)
+
+events.on(defines.events.on_gui_checked_state_changed, function(event)
+    if editor_action(event, "milestones_quality_mode") then rows.changed(event.element.parent, true) end
+end)
+
+events.on(defines.events.on_gui_elem_changed, function(event)
+    if editor_action(event, "milestones_change_setting") then rows.changed(event.element.parent, false) end
+end)
+
+events.on(defines.events.on_gui_text_changed, function(event)
+    if not editor_action(event, "milestones_change_setting_quantity") then return end
+    local quantity = tonumber(event.element.text)
+    if quantity and quantity < 1 then event.element.text = "1" end
+end)

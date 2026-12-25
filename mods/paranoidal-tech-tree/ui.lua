@@ -7,13 +7,18 @@ local Toolbar = require("toolbar")
 local Prefs = require("prefs")
 local Effects = require("effects")
 local Search = require("search")
+local Queue = require('queue')
+local View = require('view-context')
 local M = {}
+local wake = function() end
+function M.set_wake(callback) wake = callback end
+local update_view
 local ROOT = "ptt_native"
 local SETTINGS = "ptt_settings"
 local HELP = "ptt_help"
 M.ROOT = ROOT
 local SIZES = {48, 64, 80, 96}
-local QUEUE_SLOTS = 7 -- engine limit measured on 2.0.77: the 8th add_research is rejected
+local QUEUE_SLOTS = Goal.queue_slots
 local NAV_WIDTH = 210
 local MAX_WAVES = 5
 local CARD_EXTRA = 112 -- card width = icon size + this
@@ -114,7 +119,7 @@ local function path_evolution(p, plan)
   local ok, sum = pcall(remote.call, "research_evolution_factor", "path_increment", p.force.name, names)
   if not ok or type(sum) ~= "number" or sum <= 0 then return nil end
   local enemy = game.forces.enemy
-  local now = enemy and enemy.get_evolution_factor() or 0
+  local now = enemy and enemy.get_evolution_factor(p.surface) or 0
   local after = 1 - (1 - now) * math.exp(-sum)
   return after - now, after, now
 end
@@ -138,12 +143,17 @@ local function trigger_kind(name)
   return TRIGGERS[tr.type] and tr.type or "other", tr
 end
 local function thing(kind, id)
-  if type(id) == "table" then id = id.name end
-  if not id then return "" end
+  local filter = type(id) == 'table' and id
+  if filter then id = filter.name end
+  if not id then return '' end
   local proto = (kind == "item" and prototypes.item[id]) or (kind == "entity" and prototypes.entity[id])
     or (kind == "fluid" and prototypes.fluid[id])
   if not proto then return id end
-  return {"", "[" .. kind .. "=" .. id .. "] ", proto.localised_name}
+  local text = {'', '[' .. kind .. '=' .. id .. '] ', proto.localised_name}
+  if filter and filter.quality and prototypes.quality[filter.quality] then
+    text[#text+1] = {'', ' (', filter.comparator or '=', ' ', prototypes.quality[filter.quality].localised_name, ')'}
+  end
+  return text
 end
 -- Exact unlock condition of a trigger technology, e.g. "Craft 50 × [item] Steel plate".
 local function trigger_text(name)
@@ -158,8 +168,10 @@ local function trigger_text(name)
       if i > 1 then line[#line + 1] = ", " end
       line[#line + 1] = thing("entity", list[i])
     end
-    return {"ptt.trigger-mine-entity", line}
+    if #list > 5 then line[#line+1] = ' +' .. (#list-5) end
+    return {'ptt.trigger-mine-entity', line}
   end
+  if kind == 'capture-spawner' and tr.entity then return {'ptt.trigger-capture-entity', thing('entity', tr.entity)} end
   if kind == "build-entity" then return {"ptt.trigger-build-entity", thing("entity", tr.entity)} end
   if kind == "send-item-to-orbit" then return {"ptt.trigger-send-item-to-orbit", thing("item", tr.item)} end
   if kind == "scripted" and tr.trigger_description then return tr.trigger_description end
@@ -178,30 +190,16 @@ local function is_new(p, n, st)
   local set = storage.ptt_new and storage.ptt_new[p.force.index]
   if not (set and set[n]) then return false end
   local seen = Prefs.prefs(p.index).seen_new
-  return not (seen and seen[n])
+  return not (seen and seen[n] == set[n])
 end
 local function mark_seen(p, n)
   local pr = Prefs.prefs(p.index)
   pr.seen_new = pr.seen_new or {}
-  pr.seen_new[n] = true
+  local set = storage.ptt_new and storage.ptt_new[p.force.index]
+  pr.seen_new[n] = set and set[n] or nil
 end
 
--- Shared per-refresh context: researched snapshot, queue, goal and plan of the chain target.
-local function context(p)
-  local s, force = state(p), p.force
-  local g = graph(p)
-  local done = G.snapshot(force)
-  local queue, qi = G.queue(force)
-  local target = s.pinned or s.selected
-  local ctx = { g=g, done=done, queue=queue, qi=qi, goal=Goal.get(force), mark=G.marker() }
-  -- "N left" counters depend only on the researched set; reuse them for queue-only events.
-  local sig = 0
-  for _ in pairs(done) do sig = sig + 1 end
-  if not (s.rcache and s.rcache.sig == sig) then s.rcache = { sig = sig, map = {} } end
-  ctx.rcache = s.rcache.map
-  ctx.plan = target and G.plan(g, force, target, done) or nil
-  return ctx
-end
+local function context(p) return View.new(p, state(p)) end
 
 local function marker(p, n, st, ctx)
   if st == "done" then return {"ptt.mark-done"}, COLORS.done end
@@ -212,10 +210,8 @@ local function marker(p, n, st, ctx)
   if st == "available" then return {"ptt.mark-ready"}, COLORS.available end
   if st == "trigger" then return {"ptt.mark-trigger-" .. (trigger_kind(n) or "other")}, COLORS.trigger end
   if st == "disabled" then return {"ptt.mark-disabled"}, COLORS.disabled end
-  local left = ctx.rcache[n]
-  if not left then left = G.remaining(ctx.g, ctx.done, n, ctx.mark); ctx.rcache[n] = left end
-  -- Single accent: technologies on the path to the selected one.
-  local on_path = ctx.plan and ctx.plan.set[n]
+  local left = View.remaining(ctx, n)
+  local on_path = View.highlight(ctx, state(p), n)
   return {"ptt.mark-left", left}, on_path and COLORS.path or COLORS.locked
 end
 
@@ -226,12 +222,10 @@ local function badge(p, n, st, ctx)
 end
 
 -- Tooltip of a card or list row: name, status and the quick actions.
-local function card_tooltip(p, n, st, ctx)
-  local t = p.force.technologies[n]
+local function card_tooltip(t, n, st, ctx, cost)
   local node = ctx.g.nodes[n]
   local lines = {"", "[font=default-bold]", t.localised_name, "[/font]\n", {"ptt.status-" .. st}, "\n",
     {"ptt.card-stage", node and node.depth or "?"}}
-  local cost = Effects.cost_text(t)
   if cost then lines[#lines + 1] = {"", "\n", cost} end
   lines[#lines + 1] = {"", "\n", {"ptt.card-actions"}}
   return lines
@@ -242,11 +236,16 @@ local function update_card(p, n, ctx)
   local ref = s.refs and s.refs[n]
   if not (ref and ref.button.valid) then return end
   local st = G.status(p.force, n, ctx.qi, ctx)
-  if ref.status ~= st then
-    ref.button.style = STYLES[st]; ref.button.style.size = ref.size
-    ref.status = st
-    local tip = card_tooltip(p, n, st, ctx)
+  local t = p.force.technologies[n]
+  local units = not ctx.g.trigger[n] and t.research_unit_count or 0
+  local level = t.level
+  if ref.status ~= st or ref.units ~= units or ref.level ~= level then
+    if ref.status ~= st then ref.button.style = STYLES[st]; ref.button.style.size = ref.size end
+    ref.status, ref.units, ref.level = st, units, level
+    local cost = ctx.g.trigger[n] and trigger_text(n) or Effects.cost_text(t)
+    local tip = card_tooltip(t, n, st, ctx, cost)
     ref.tip.tooltip = tip
+    if ref.cost and ref.cost.valid then ref.cost.caption = cost or ''; ref.cost.tooltip = tip end
     if not ref.elem then ref.button.tooltip = tip end
   end
   ref.button.toggled = s.selected == n
@@ -310,14 +309,20 @@ local function list_row(tbl, p, n, ctx, name_width, prefix)
   local reason = s.reasons and s.reasons[n]
   local caption = reason and {"", t.localised_name, "   [color=0.6,0.6,0.6]", {"ptt.found-in", reason}, "[/color]"}
     or t.localised_name
-  local row = tbl.add{type="button", style="list_box_item", caption=caption, tags=tags}
+  local compact = s.tree_width < LIST_FIXED + 160
+  local middle, right = tbl, tbl
+  if compact then
+    middle = tbl.add{type='flow', direction='vertical'}; middle.style.vertical_spacing = 0
+    right = tbl.add{type='flow', direction='vertical'}; right.style.vertical_spacing = 0
+    name_width = math.max(90, s.tree_width - 32 - 120 - 16 - 4 - 24)
+  end
+  local row = middle.add{type='button', style='list_box_item', caption=caption, tags=tags}
   row.style.width = name_width; row.style.height = 32
-  local m = tbl.add{type="label", tags=tags}; m.style.width = 120; m.style.font = "default-small-semibold"
-  local cost = t.prototype.research_trigger and "" or (Effects.cost_text(t) or "")
-  local cl = tbl.add{type="label", caption=cost, tags=tags}; cl.style.width = 240
-  local bl = tbl.add{type="label", tags=tags}; bl.style.font = "default-small-semibold"; bl.style.width = 60
+  local m = right.add{type='label', tags=tags}; m.style.width = 120; m.style.font = 'default-small-semibold'
+  local cl = middle.add{type='label', tags=tags}; cl.style.width = compact and name_width or 240
+  local bl = right.add{type='label', tags=tags}; bl.style.font = 'default-small-semibold'; bl.style.width = 60
   s.cards[n] = row
-  s.refs[n] = { button=b, row=row, marker=m, badge=bl, tip=row, elem=elem ~= nil, size=32, prefix=prefix }
+  s.refs[n] = {button=b, row=row, marker=m, cost=cl, badge=bl, tip=row, elem=elem ~= nil, size=32, prefix=prefix, scroll_anchor=b}
   update_card(p, n, ctx)
 end
 
@@ -361,11 +366,11 @@ end
 
 -- Selected technology when the window opens: by the player's setting, then the last one, the force goal,
 -- the current research, anything available.
-local function choose(p, on_open)
-  local s, g = state(p), graph(p)
-  local goal = Goal.get(p.force)
-  local q = p.force.research_queue
-  local current = q and q[1] and q[1].name
+local function choose(p, on_open, ctx)
+  ctx = ctx or context(p)
+  local s, g = state(p), ctx.g
+  local goal, current = ctx.goal, ctx.queue[1]
+  if s.pinned and not g.nodes[s.pinned] then s.pinned = nil end
   if on_open then
     local mode = opt(p, "open_with")
     if mode == "goal" and goal and g.nodes[goal.tech] then s.selected = goal.tech; return end
@@ -376,7 +381,7 @@ local function choose(p, on_open)
   if current and g.nodes[current] then s.selected = current; return end
   for d = 1, g.max_depth do
     for _, n in ipairs(g.layers[d] or {}) do
-      if G.status(p.force, n) == "available" then s.selected = n; return end
+      if G.status(p.force, n, ctx.qi, ctx) == 'available' then s.selected = n; return end
     end
   end
   s.selected = g.names[1]
@@ -384,10 +389,7 @@ end
 
 -- Era navigator ---------------------------------------------------------------------------------------
 
-local function era_by_key(g, key)
-  for _, e in ipairs(g.eras) do if e.key == key then return e end end
-  return nil
-end
+local function era_by_key(g, key) return g.by_key[key] end
 
 local function nav(p, ctx, shown)
   local s = state(p)
@@ -467,7 +469,7 @@ local function fill_era(p, block, era, names, ctx)
   if not open then return end
   local all_done = done == #names
   if opt(p, "view") == "list" then
-    local tbl = block.add{type="table", column_count=5}
+    local tbl = block.add{type='table', column_count=s.tree_width < LIST_FIXED + 160 and 3 or 5}
     tbl.style.horizontal_spacing = 8; tbl.style.vertical_spacing = 2; tbl.style.left_margin = 4
     local name_width = math.max(160, s.tree_width - LIST_FIXED)
     for _, n in ipairs(names) do
@@ -490,7 +492,7 @@ local function fill_flat(p, block, eras, shown, ctx)
   local list = opt(p, "view") == "list"
   local parent
   if list then
-    parent = block.add{type="table", column_count=5}
+    parent = block.add{type='table', column_count=s.tree_width < LIST_FIXED + 160 and 3 or 5}
     parent.style.horizontal_spacing = 8; parent.style.vertical_spacing = 2; parent.style.left_margin = 4
   else
     parent = block.add{type="table", column_count=columns(p, s)}
@@ -505,17 +507,37 @@ local function fill_flat(p, block, eras, shown, ctx)
       for _, n in ipairs(names) do
         if list then list_row(parent, p, n, ctx, name_width, prefix) else card(parent, p, n, ctx, size, prefix) end
       end
-      s.headers[era.key] = s.cards[names[1]]
+      s.headers[era.key] = list and s.refs[names[1]].scroll_anchor or s.cards[names[1]]
     end
   end
 end
 
-function M.tree(p, focus)
-  local s, g = state(p), graph(p)
+local function sync_packs(p, s, g)
+  local flt = Prefs.filters(p.index)
+  local items, keys, selected = {{'ptt.filter-pack-all'}}, {false}, 1
+  for _,era in ipairs(g.eras) do
+    items[#items+1] = pack_caption(era.item); keys[#keys+1] = era.key
+    if flt.pack == era.key then selected = #keys end
+  end
+  if selected == 1 then flt.pack = nil end
+  s.pack_keys = keys
+  s.pack_dd.items = items; s.pack_dd.selected_index = selected
+end
+
+function M.tree(p, focus, ctx)
+  local s = state(p)
   if not (root(p) and s.scroll and s.scroll.valid) then return end
+  ctx = ctx or context(p)
+  local g = ctx.g
+  if s.tree_serial ~= g.serial then
+    choose(p, false, ctx)
+    if s.pack_dd and s.pack_dd.valid then sync_packs(p, s, g) end
+    M.search_status(p, s, g); update_view(p)
+  end
+  s.tree_serial = g.serial
+  View.record(s, ctx)
   s.scroll.clear(); s.cards = {}; s.refs = {}; s.headers = {}; s.era_labels = {}; s.open_now = {}; s.blocks = {}
-  s.reasons = {}; s.first_shown = nil
-  local ctx = context(p)
+  s.reasons = {}; s.first_shown = nil; s.search_due = nil
   local stack = s.scroll.add{type="flow", direction="vertical"}
   stack.style.vertical_spacing = 12; stack.style.padding = 12
   local flt = Prefs.filters(p.index)
@@ -587,14 +609,14 @@ function M.tree(p, focus)
 end
 
 -- Rebuild one era after its toggle; the rest of the tree, refs and scroll position stay.
-local function refill_era(p, key)
+local function refill_era(p, key, ctx)
   local s = state(p)
   local block = s.blocks and s.blocks[key]
   local names = s.shown_eras and s.shown_eras[key]
   local era = era_by_key(graph(p), key)
   if not (block and block.valid and names and era) then M.tree(p, true); return end
   for _, n in ipairs(names) do s.refs[n] = nil; s.cards[n] = nil end
-  fill_era(p, block, era, names, context(p))
+  fill_era(p, block, era, names, ctx or context(p))
 end
 
 -- Goal and queue -----------------------------------------------------------------------------------------
@@ -612,9 +634,9 @@ function M.goal_line(p, ctx)
   end
   local t = p.force.technologies[goal.tech]
   if not t then return end
-  local plan = G.plan(ctx.g, p.force, goal.tech, ctx.done)
-  local by = (goal.by and goal.by ~= "") and goal.by or "?"
-  local b = button(s.goal_flow, "select", {"ptt.goal-line", t.localised_name, plan and plan.count or 0},
+  local left = View.remaining(ctx, goal.tech)
+  local by = (goal.by and goal.by ~= '') and goal.by or '?'
+  local b = button(s.goal_flow, 'select', {'ptt.goal-line', t.localised_name, left},
     {tech=goal.tech, jump=true})
   b.style.font_color = COLORS.goal; b.style.height = 28
   b.tooltip = {"ptt.goal-line-hint", by}
@@ -622,9 +644,9 @@ function M.goal_line(p, ctx)
     local pt = p.force.technologies[goal.paused]
     local l = s.goal_flow.add{type="label", caption={"ptt.goal-paused-line", pt and pt.localised_name or goal.paused}}
     l.style.font_color = COLORS.warn
-    local r = button(s.goal_flow, "goal_resume", {"ptt.goal-resume"}); r.style.height = 28
+    local r = button(s.goal_flow, 'goal_resume', {'ptt.goal-resume'}, {serial=goal.serial}); r.style.height = 28
   end
-  mini(s.goal_flow, "goal_clear", "×", {"ptt.goal-clear"})
+  mini(s.goal_flow, 'goal_clear', '×', {'ptt.goal-clear'}, {serial=goal.serial})
 end
 
 -- Research queue: icons only. Click selects, Shift+click moves up, right click or × removes.
@@ -646,7 +668,7 @@ function M.queue_bar(p, ctx)
       local ours = goal and goal.ours and goal.ours[n]
       local style = i == 1 and "slot_sized_button_blue" or (ours and "yellow_slot_button" or "slot_sized_button")
       local b = slot.add{type="sprite-button", sprite="technology/" .. n, style=style,
-        tags={ptt=true, action="q_slot", tech=n, index=i},
+        tags={ptt=true, action='q_slot', tech=n, index=i, previous=ctx.queue[i-1]},
         tooltip={"", t.localised_name, "\n", {"ptt.status-" .. (i == 1 and "current" or "queued")},
           ours and {"", "\n", {"ptt.queue-goal"}} or "", "\n", {"ptt.queue-hint"}}}
       b.style.size = 40
@@ -654,7 +676,7 @@ function M.queue_bar(p, ctx)
         b.number = math.floor(force.research_progress * 100)
         s.progress = b
       end
-      mini(slot, "q_remove", "×", {"ptt.queue-remove"}, {index=i})
+      mini(slot, 'q_remove', '×', {'ptt.queue-remove'}, {index=i, tech=n})
     else
       local e = slot.add{type="sprite-button", style="slot_sized_button", enabled=false}
       e.style.size = 40
@@ -663,19 +685,7 @@ function M.queue_bar(p, ctx)
   end
 end
 
--- Does `n` (transitively) require `p`?
-function M.depends(g, n, p)
-  if not p then return false end
-  local seen, stack = {[n]=true}, {n}
-  while #stack > 0 do
-    local c = table.remove(stack)
-    for _, x in ipairs(g.pre[c] or {}) do
-      if x == p then return true end
-      if not seen[x] then seen[x] = true; stack[#stack + 1] = x end
-    end
-  end
-  return false
-end
+M.depends = Queue.depends
 
 -- Selected technology panel --------------------------------------------------------------------------------
 
@@ -703,6 +713,28 @@ local function tech_table(parent, p, names, ctx)
   return tbl
 end
 
+local function show_links(group, expanded)
+  group.table.visible = expanded
+  group.button.caption = expanded and {"ptt.fold-links"} or {"ptt.more-links", group.count}
+end
+
+local function link_section(body, p, ctx, direction, names)
+  local s = state(p)
+  section(body, {"ptt." .. direction})
+  if #names == 0 then
+    text(body, {"ptt." .. direction .. "-none"}, s.panel_width - 36).style.font_color = COLORS.dim
+    return
+  end
+  local direct, folded = G.split_links(ctx.g, p.force.technologies, ctx.done, names, direction)
+  tech_table(body, p, direct, ctx)
+  if #folded == 0 then return end
+  local toggle = button(body, "toggle_links", "", {direction=direction})
+  toggle.tooltip = {"ptt.fold-links-hint"}
+  local group = {button=toggle, table=tech_table(body, p, folded, ctx), count=#folded}
+  s.link_groups[direction] = group
+  show_links(group, s.expanded_links[direction] == s.selected)
+end
+
 local function slots(parent, s, list)
   local tbl = parent.add{type="table", column_count=panel_columns(s, 40)}
   for _, x in ipairs(list) do
@@ -711,11 +743,20 @@ local function slots(parent, s, list)
   return tbl
 end
 
-function M.panel(p, queue_only)
+-- A technology may be available while the force queue has no free slot.
+-- Use the same snapshot for the initial panel and queue-only refreshes.
+local function queue_button(button, status, queue, tech)
+  local full = status == "available" and #queue >= QUEUE_SLOTS
+  button.enabled = status == "available" and not full
+  button.tooltip = full and {"ptt.queue-full"} or (tech and {"ptt.queue-one", tech.localised_name} or {"ptt.research-hint"})
+end
+
+function M.panel(p, queue_only, ctx)
   local s = state(p)
   if not root(p) or not (s.panel and s.panel.valid) then return end
-  if queue_only and s.panel_buttons then
-    local ctx = context(p)
+  ctx = ctx or context(p)
+  local goal_serial = ctx.goal and ctx.goal.serial or 0
+  if queue_only and s.panel_buttons and s.panel_goal == goal_serial and s.panel_graph == ctx.g.serial then
     for _, ref in ipairs(s.panel_buttons) do
       if ref.button.valid then
         local status = G.status(p.force, ref.tech, ctx.qi, ctx)
@@ -724,10 +765,10 @@ function M.panel(p, queue_only)
       end
     end
     for name, add in pairs(s.panel_add or {}) do
-      if add.valid then add.enabled = G.status(p.force, name, ctx.qi, ctx) == "available" end
+      if add.valid then queue_button(add, G.status(p.force, name, ctx.qi, ctx), ctx.queue, p.force.technologies[name]) end
     end
     local status = s.selected and G.status(p.force, s.selected, ctx.qi, ctx)
-    if s.panel_research and s.panel_research.valid then s.panel_research.enabled = status == "available" end
+    if s.panel_research and s.panel_research.valid then queue_button(s.panel_research, status, ctx.queue) end
     if s.panel_status and s.panel_status.valid and status then
       s.panel_status.caption = {"ptt.status-" .. status}; s.panel_status.style.font_color = COLORS[status]
     end
@@ -737,20 +778,21 @@ function M.panel(p, queue_only)
     return
   end
   local body = s.panel; body.clear()
+  s.panel_goal, s.panel_graph = goal_serial, ctx.g.serial
+  s.link_groups = {}; s.expanded_links = s.expanded_links or {}
   s.panel_buttons = {}; s.panel_add = {}; s.collect_panel_buttons = true
   local t = s.selected and p.force.technologies[s.selected]
   if s.panel_title and s.panel_title.valid then s.panel_title.caption = t and t.localised_name or {"ptt.selected"} end
   if not t then s.collect_panel_buttons = nil; text(body, {"ptt.select-hint"}); return end
-  local ctx = context(p)
   local width = s.panel_width - 36
   local force = p.force
   -- Head: icon, status, description.
   local head = body.add{type="flow", direction="horizontal"}
   head.style.horizontal_spacing = 12
-  techbutton(head, p, t.name, 64)
-  local hv = head.add{type="flow", direction="vertical"}
+  local st = G.status(force, t.name, ctx.qi, ctx)
+  techbutton(head, p, t.name, 64, st)
+  local hv = head.add{type='flow', direction='vertical'}
   hv.style.vertical_spacing = 4
-  local st = G.status(force, t.name)
   local l = text(hv, {"ptt.status-" .. st}, width - 76); l.style.font = "default-semibold"
   l.style.font_color = COLORS[st]
   s.panel_status = l
@@ -776,16 +818,16 @@ function M.panel(p, queue_only)
   local actions = body.add{type="flow", direction="horizontal"}
   actions.style.horizontal_spacing = 8; actions.style.top_margin = 4
   local half = math.floor((width - 8) / 2)
-  local b = button(actions, "research", {"ptt.research"})
-  b.style.width = half; b.tooltip = {"ptt.research-hint"}
-  b.enabled = st == "available"
+  local b = button(actions, 'research', {'ptt.research'}, {tech=t.name})
+  b.style.width = half
+  queue_button(b, st, ctx.queue)
   s.panel_research = b
   local goal = ctx.goal
   local gb
   if goal and goal.tech == t.name then
-    gb = button(actions, "goal_clear", {"ptt.goal-clear"})
+    gb = button(actions, 'goal_clear', {'ptt.goal-clear'}, {serial=goal_serial})
   else
-    gb = button(actions, "goal_set", {"ptt.goal-set-button"}); gb.tooltip = {"ptt.goal-hint"}
+    gb = button(actions, 'goal_set', {'ptt.goal-set-button'}, {tech=t.name, serial=goal_serial}); gb.tooltip = {'ptt.goal-hint'}
     gb.enabled = st ~= "done"
   end
   gb.style.width = half
@@ -811,12 +853,13 @@ function M.panel(p, queue_only)
   end
   if #recipes == 0 and #bonuses == 0 then text(body, {"ptt.unlocks-none"}, width).style.font_color = COLORS.dim end
   -- Path to the selected technology.
-  local plan = st ~= "done" and G.plan(ctx.g, force, t.name, ctx.done) or nil
+  local plan = st ~= "done" and G.plan(ctx.g, force, t.name, ctx.done, false, Effects.path_units) or nil
   if plan then
     section(body, {"ptt.path"})
     local seconds = 0
-    for n in pairs(plan.set) do seconds = seconds + Effects.seconds(force, force.technologies[n]) end
+    for _,n in ipairs(plan.order) do seconds = seconds + Effects.seconds(force, force.technologies[n], plan.units[n]) end
     text(body, {"ptt.path-count", plan.count, Effects.duration(seconds)}, width)
+    if plan.partial_cost then text(body, {"ptt.path-incomplete"}, width).style.font_color = COLORS.warn end
     local list = {}
     for _, c in ipairs(plan.cost) do
       list[#list + 1] = {sprite="item/" .. c.name, number=c.amount, elem={type="item", name=c.name}}
@@ -826,7 +869,7 @@ function M.panel(p, queue_only)
     if opt(p, "evolution") then gain, after, now = path_evolution(p, plan) end
     if gain then
       costs = costs or body.add{type="table", column_count=5}
-      local tip = {"ptt.path-evolution-tip", percent(gain), percent(now), percent(after)}
+      local tip = {"ptt.path-evolution-tip", percent(gain), percent(now), percent(after), p.surface.localised_name or p.surface.name}
       local cell = costs.add{type="flow", direction="horizontal"}
       cell.style.vertical_align = "center"; cell.style.height = 40; cell.style.horizontal_spacing = 2
       cell.add{type="label", caption="+", style="heading_2_label", tooltip=tip}
@@ -846,8 +889,8 @@ function M.panel(p, queue_only)
         cell.style.vertical_align = "center"
         local status = G.status(force, name, ctx.qi, ctx)
         techbutton(cell, p, name, 48, status)
-        local add = mini(cell, "queue_one", "+", {"ptt.queue-one", force.technologies[name].localised_name}, {tech=name})
-        add.enabled = status == "available"
+        local add = mini(cell, "queue_one", "+", nil, {tech=name})
+        queue_button(add, status, ctx.queue, force.technologies[name])
         s.panel_add[name] = add
       end
     end
@@ -860,26 +903,24 @@ function M.panel(p, queue_only)
       tech_table(body, p, plan.blocked, ctx)
     end
     local rest = 0
-    for k = 2, #plan.waves do
-      if k <= MAX_WAVES then
-        section(body, {"ptt.path-wave", k, #plan.waves[k]})
-        tech_table(body, p, plan.waves[k], ctx)
-      else rest = rest + #plan.waves[k] end
+    local later = 0
+    for k = 2, plan.max_wave or 0 do
+      local wave = plan.waves[k]
+      if wave and k <= MAX_WAVES then
+        section(body, {'ptt.path-wave', k, #wave})
+        tech_table(body, p, wave, ctx)
+      elseif wave then rest = rest + #wave; later = later + 1 end
     end
-    if rest > 0 then text(body, {"ptt.path-more", rest, #plan.waves - MAX_WAVES}, width) end
+    if rest > 0 then text(body, {'ptt.path-more', rest, later}, width) end
   end
-  local parents = sorted_keys(t.prerequisites)
-  section(body, {"ptt.parents"})
-  if #parents > 0 then tech_table(body, p, parents, ctx) else text(body, {"ptt.parents-none"}, width).style.font_color = COLORS.dim end
   local node = ctx.g.nodes[t.name]
-  local children = node and node.children or {}
-  section(body, {"ptt.children"})
-  if #children > 0 then tech_table(body, p, children, ctx) else text(body, {"ptt.children-none"}, width).style.font_color = COLORS.dim end
+  link_section(body, p, ctx, "parents", sorted_keys(t.prerequisites))
+  link_section(body, p, ctx, 'children', node and node.children or ctx.g.post[t.name] or {})
   s.collect_panel_buttons = nil
 end
 
 -- Toolbar state: view switch, pin, grid/list, filters button, search status.
-local function update_view(p)
+update_view = function(p)
   local s = state(p)
   if s.view_all and s.view_all.valid then
     s.view_all.toggled = not s.chain
@@ -966,7 +1007,7 @@ local HELP_LINES = 8
 local function help_window(p)
   local f, c = popup(p, HELP, {"ptt.help-title"})
   local width = 440
-  local step, color = next_step(p, context(p))
+  local step, color = next_step(p, {goal=Goal.get(p.force)})
   local l = text(c, step, width); l.style.font = "default-semibold"; l.style.font_color = color
   for k = 1, HELP_LINES do text(c, {"ptt.help-" .. k}, width) end
   f.force_auto_center()
@@ -989,13 +1030,17 @@ end
 
 -- Window --------------------------------------------------------------------------------------------------
 
-function M.search_status(p)
-  local s = state(p)
+function M.search_status(p, s, stepped_graph)
+  s = s or state(p)
   local l = s.search_status
   if not (l and l.valid) then return end
-  local pct = Search.percent(p, s)
-  l.visible = pct < 100
-  if pct < 100 then l.caption = {"ptt.search-preparing", pct} end
+  local pct, failures = Search.percent(p, s, stepped_graph)
+  failures = failures or 0
+  if s.search_pct == pct and s.search_failed == failures then return end
+  s.search_pct, s.search_failed = pct, failures
+  l.visible = pct < 100 or failures > 0
+  if pct < 100 then l.caption = {'ptt.search-preparing', pct}
+  elseif failures > 0 then l.caption = {'ptt.search-partial', failures} end
 end
 
 function M.close(p, keep_popups)
@@ -1009,6 +1054,14 @@ function M.close(p, keep_popups)
   s.view_all = nil; s.view_chain = nil; s.pin_button = nil; s.grid_button = nil; s.list_button = nil
   s.search_status = nil; s.search_field = nil; s.summary = nil; s.panel_title = nil
   s.filters_button = nil; s.filter_row = nil; s.status_dd = nil; s.pack_dd = nil
+  -- Rebuilt from the filters, expansion choices and translations on every open.
+  s.era_labels = nil; s.shown_eras = nil; s.open_now = nil; s.reasons = nil; s.pack_keys = nil
+  s.nav_buttons = nil; s.nav_bars = nil; s.panel_buttons = nil; s.panel_add = nil
+  s.link_groups = nil
+  s.panel_research = nil; s.panel_status = nil; s.panel_notice = nil
+  s.tree_inputs, s.rcache, s.tree_serial, s.panel_graph, s.panel_goal = nil, nil, nil, nil, nil
+  s.search_pct, s.search_failed, s.focus_due, s.search_due = nil, nil, nil, nil
+  s.refresh_due, s.full_panel_refresh = nil, nil
 end
 
 local function filter_row(p, parent, g)
@@ -1023,12 +1076,7 @@ local function filter_row(p, parent, g)
     tags=tags_of("filter_status")}
   s.status_dd.style.width = 220
   local pl = fr.add{type="label", caption={"ptt.filter-pack"}}; pl.style.left_margin = 12
-  local packs, keys = {{"ptt.filter-pack-all"}}, {false}
-  for _, era in ipairs(g.eras) do packs[#packs + 1] = pack_caption(era.item); keys[#keys + 1] = era.key end
-  s.pack_keys = keys
-  local sel = 1
-  for i, k in ipairs(keys) do if k == flt.pack then sel = i end end
-  s.pack_dd = fr.add{type="drop-down", items=packs, selected_index=sel, tags=tags_of("filter_pack")}
+  s.pack_dd = fr.add{type='drop-down', items={{'ptt.filter-pack-all'}}, selected_index=1, tags=tags_of('filter_pack')}
   s.pack_dd.style.width = 320
   local reset = button(fr, "filters_reset", {"ptt.filters-reset"}); reset.style.left_margin = 12
   s.filter_row = fr
@@ -1036,13 +1084,11 @@ end
 
 function M.open(p)
   if root(p) then return end
-  -- Scripts may enable/disable technologies during play; rebuild the cached graph if needed.
-  local graphs = storage.native_graphs
-  if graphs and graphs[p.force.index] and G.stale(graphs[p.force.index], p.force.technologies) then
-    graphs[p.force.index] = nil
-  end
-  local s = state(p); choose(p, true)
-  local g = graph(p)
+  wake()
+  local s, ctx = state(p), context(p)
+  choose(p, true, ctx)
+  local g = ctx.g
+  s.tree_serial = nil
   local scale = p.display_scale
   local sw = math.floor(p.display_resolution.width / scale)
   local sh = math.floor(p.display_resolution.height / scale)
@@ -1077,7 +1123,7 @@ function M.open(p)
   tool(flow, "search_focus", "utility/search_icon", {"ptt.search-hint"})
   local field = flow.add{type="textfield", name="ptt_query", text=s.query, tags=tags_of("search"),
     tooltip={"ptt.search-hint"}}
-  field.style.width = 240; field.lose_focus_on_confirm = true
+  field.style.width = math.max(120, math.min(240, w - 850)); field.lose_focus_on_confirm = true
   s.search_field = field
   tool(flow, "clear", "utility/close_black", {"ptt.clear"})
   s.filters_button = button(flow, "filters", {"ptt.filters"})
@@ -1144,8 +1190,7 @@ function M.open(p)
   update_view(p)
   local goal = Goal.get(p.force)
   if s.selected and (s.user_selected or (goal and goal.tech == s.selected)) then reveal(p, s.selected) end
-  M.tree(p, true); M.panel(p)
-  local ctx = context(p)
+  M.tree(p, true, ctx); M.panel(p, false, ctx)
   M.goal_line(p, ctx); M.queue_bar(p, ctx)
   M.search_status(p)
   if opt(p, "focus_search") then field.focus(); field.select_all() end
@@ -1183,21 +1228,19 @@ function M.select(p, name, jump)
   s.selected = name; s.user_selected = true; s.notice = nil; s.focus_key = nil
   mark_seen(p, name)
   if not root(p) then return end
-  if s.chain and not s.pinned and not s.searching then
+  local ctx = context(p)
+  if s.tree_serial ~= ctx.g.serial or (not s.searching and ((s.chain and not s.pinned)
+      or (jump and ctx.g.nodes[name] and not (s.cards and s.cards[name] and s.cards[name].valid)))) then
     reveal(p, name)
-    M.tree(p, true)
-  elseif jump and not (s.cards and s.cards[name] and s.cards[name].valid) and not s.searching then
-    reveal(p, name)
-    M.tree(p, true)
+    M.tree(p, true, ctx)
   else
-    local ctx = context(p)
     for n in pairs(s.refs or {}) do update_card(p, n, ctx) end
     M.nav_captions(p, ctx, s.shown_eras or {})
     if jump and s.cards and s.cards[name] and s.cards[name].valid then
       s.scroll.scroll_to_element(s.cards[name], "top-third")
     end
   end
-  M.panel(p)
+  M.panel(p, false, ctx)
 end
 
 -- Mark open windows of every player in the force for a deferred refresh.
@@ -1211,62 +1254,13 @@ function M.refresh_force(force, queue_only)
   end
 end
 
-local function rewrite_queue(force, list)
-  storage.ptt_filling = true
-  force.research_queue = list
-  storage.ptt_filling = nil
-end
-
-local function queue_remove(p, i)
-  local force = p.force
-  local list = G.queue(force)
-  local n = list[i]
-  if not n then return end
-  local goal = Goal.get(force)
-  if goal and not goal.paused and Goal.needed(force, n) then Goal.pause(force, n) end
-  local new = {}
-  for k, x in ipairs(list) do if k ~= i then new[#new + 1] = x end end
-  rewrite_queue(force, new)
-  if goal and goal.ours then goal.ours[n] = nil end
-  Goal.fill(force)
-end
-
-local function queue_up(p, i)
-  local force, s = p.force, state(p)
-  local list = G.queue(force)
-  local n = list[i]
-  if not n or i < 2 then return end
-  if M.depends(graph(p), n, list[i - 1]) then s.notice = {"ptt.queue-move-rejected"}; return end
-  local new = {}
-  for k, x in ipairs(list) do new[k] = x end
-  new[i], new[i - 1] = new[i - 1], new[i]
-  rewrite_queue(force, new)
-  local after = G.queue(force)
-  if #after ~= #list then rewrite_queue(force, list); s.notice = {"ptt.queue-move-rejected"} end
-end
-M.queue_up = queue_up
-
 local function flying(p, message)
   p.create_local_flying_text{text=message, create_at_cursor=true}
 end
 
 -- Shift+click on a card: add to the end of the queue. Returns the message shown.
 local function quick_queue(p, name)
-  local force = p.force
-  local status = G.status(force, name)
-  local message
-  if status == "available" then
-    if #G.queue(force) >= QUEUE_SLOTS then
-      message = {"ptt.queue-full"}
-    else
-      local ok = force.add_research(name)
-      message = {ok and "ptt.added" or "ptt.rejected"}
-    end
-  elseif status == "locked" then
-    message = {"ptt.quick-locked"}
-  else
-    message = {"ptt.status-" .. status}
-  end
+  local message = {Queue.add(p, name, true)}
   state(p).notice = message
   flying(p, message)
 end
@@ -1274,6 +1268,7 @@ end
 -- Ctrl+click on a card: make it the force goal.
 local function quick_goal(p, name)
   local t = p.force.technologies[name]
+  if not Goal.permitted(p, 'start_research') then flying(p, {'ptt.permission'}); return end
   if t and not t.researched and Goal.set(p.force, name, p) then
     state(p).notice = {"ptt.goal-accepted"}
     flying(p, {"ptt.goal-accepted"})
@@ -1284,8 +1279,7 @@ end
 
 local function after_change(p, queue_only)
   M.refresh_force(p.force, queue_only)
-  M.refresh(p)
-  M.panel(p, queue_only)
+  M.flush(p)
 end
 
 function M.click(e)
@@ -1295,6 +1289,17 @@ function M.click(e)
   local p = game.get_player(e.player_index); if not p then return end
   local s = state(p); local a = tag.action
   local force = p.force
+  local shortcut_goal = a == 'select' and e.control and not e.shift and not tag.jump
+  if shortcut_goal or a == 'goal_set' or a == 'goal_clear' or a == 'goal_resume' then
+    local goal = Goal.get(force)
+    local shown = shortcut_goal and s.panel_goal or tag.serial
+    if shown ~= (goal and goal.serial or 0) then
+      s.notice = {'ptt.stale'}; s.full_panel_refresh = true; M.flush(p); return
+    end
+    if not Goal.permitted(p, a == 'goal_clear' and 'cancel_research' or 'start_research') then
+      flying(p, {'ptt.permission'}); return
+    end
+  end
   if a == "toolbar_toggle" then
     if root(p) then M.close(p) else M.open(p) end
   elseif a == "close" then M.close(p)
@@ -1305,6 +1310,13 @@ function M.click(e)
     if e.shift and not tag.jump then quick_queue(p, tag.tech); after_change(p, true)
     elseif e.control and not tag.jump then quick_goal(p, tag.tech); after_change(p)
     else M.select(p, tag.tech, tag.jump) end
+  elseif a == "toggle_links" then
+    local group = s.link_groups and s.link_groups[tag.direction]
+    if group and group.button == e.element and group.table.valid then
+      local expanded = not group.table.visible
+      s.expanded_links[tag.direction] = expanded and s.selected or nil
+      show_links(group, expanded)
+    end
   elseif a == "settings" then toggle_popup(p, SETTINGS)
   elseif a == "help" then toggle_popup(p, HELP)
   elseif a == "settings_reset" then
@@ -1350,56 +1362,34 @@ function M.click(e)
   elseif a == "nav" then
     local h = s.headers and s.headers[tag.key]
     if h and h.valid then s.scroll.scroll_to_element(h, "top-third") end
-  elseif a == "queue_one" then
-    -- Do not select the prerequisite, rebuild the tree or create an automatic goal.
-    local status = G.status(force, tag.tech)
-    if status == "available" then
-      if #G.queue(force) >= QUEUE_SLOTS then
-        s.notice = {"ptt.queue-full"}
-      else
-        local ok = force.add_research(tag.tech)
-        s.notice = {ok and "ptt.added" or "ptt.rejected"}
-      end
-    else
-      s.notice = {"ptt.status-" .. status}
-    end
+  elseif a == 'queue_one' or a == 'research' then
+    if not tag.tech or a == 'research' and tag.tech ~= s.selected then s.notice = {'ptt.stale'}
+    else s.notice = {Queue.add(p, tag.tech)} end
     after_change(p, true)
-  elseif a == "research" then
-    if s.selected and G.status(force, s.selected) == "available" then
-      if #G.queue(force) >= QUEUE_SLOTS then
-        s.notice = {"ptt.queue-full"}
-      else
-        local ok = force.add_research(s.selected)
-        s.notice = {ok and "ptt.added" or "ptt.rejected"}
-      end
-    else s.notice = {"ptt.rejected"} end
-    M.panel(p); M.refresh(p)
-  elseif a == "goal_set" then
-    if s.selected and Goal.set(force, s.selected, p) then s.notice = {"ptt.goal-accepted"} end
-    M.refresh_force(force); M.panel(p); M.refresh(p)
+  elseif a == 'goal_set' then
+    if tag.tech and tag.tech == s.selected and Goal.set(force, tag.tech, p) then s.notice = {'ptt.goal-accepted'}
+    else s.notice = {'ptt.stale'} end
+    after_change(p)
   elseif a == "goal_clear" then
     local goal = Goal.get(force)
     if goal then
       local t = force.technologies[goal.tech]
-      Goal.announce(force, {"ptt.goal-cleared", p.name, t and t.localised_name or goal.tech})
+      local tech, name = t and t.localised_name or goal.tech, p.name
+      Goal.announce(force, name ~= "" and {"ptt.goal-cleared", name, tech} or {"ptt.goal-cleared-anonymous", tech})
       Goal.clear(force)
     end
-    M.refresh_force(force); M.panel(p); M.refresh(p)
-  elseif a == "goal_resume" then
+    s.notice = nil; after_change(p)
+  elseif a == 'goal_resume' then
     Goal.resume(force)
-    M.refresh_force(force); M.panel(p); M.refresh(p)
-  elseif a == "q_slot" then
-    if e.button == defines.mouse_button_type.right then
-      queue_remove(p, tag.index)
-    elseif e.shift then
-      queue_up(p, tag.index); M.panel(p)
-    else
-      M.select(p, tag.tech, true); return
-    end
-    M.refresh_force(force); M.refresh(p)
-  elseif a == "q_remove" then
-    queue_remove(p, tag.index)
-    M.refresh_force(force); M.refresh(p)
+    s.notice = nil; after_change(p)
+  elseif a == 'q_slot' or a == 'q_remove' then
+    local message
+    if a == 'q_remove' or e.button == defines.mouse_button_type.right then
+      message = Queue.remove(p, tag.index, tag.tech)
+    elseif e.shift then message = Queue.up(p, tag.index, tag.tech, tag.previous)
+    else M.select(p, tag.tech, true); return end
+    s.notice = message and {message} or nil
+    after_change(p, true)
   end
 end
 
@@ -1464,39 +1454,81 @@ function M.location(e)
   end
 end
 
--- In-place refresh: statuses, markers, counters, navigator, queue and goal line. No tree rebuild,
--- so the scroll position is preserved.
+-- Keep scroll and controls when changes only affect status. A filtered set
+-- can gain rows that were not present at all, so refreshing old refs is not enough.
 function M.refresh(p)
   local s = state(p)
   if not s.open or not root(p) then return end
   local ctx = context(p)
-  for n in pairs(s.refs or {}) do update_card(p, n, ctx) end
-  for key, ref in pairs(s.era_labels or {}) do
-    local names = s.shown_eras and s.shown_eras[key]
-    if ref.count.valid and names then
-      local done = count_done(names, ctx.done)
-      ref.count.caption = {"ptt.era-count", done, #names}
-      ref.count.style.font_color = done == #names and COLORS.done or COLORS.name
-      ref.bar.value = #names > 0 and done / #names or 0
+  if View.membership_changed(s, ctx, Prefs.filters(p.index).status, opt(p, 'show_disabled')) then
+    M.tree(p, false, ctx)
+  else
+    local function actionable(n) return ACTIONABLE[G.status(p.force, n, ctx.qi, ctx)] == true end
+    local rebuilt = {}
+    for key,names in pairs(s.shown_eras or {}) do
+      if View.era_changed(s, key, names, ctx, actionable) then
+        refill_era(p, key, ctx); rebuilt[key] = true
+      end
     end
+    for n in pairs(s.refs or {}) do
+      if not rebuilt[ctx.g.era_of[n]] then update_card(p, n, ctx) end
+    end
+    if s.filtered then
+      for key,ref in pairs(s.era_labels or {}) do
+        local names = s.shown_eras[key]
+        if names and ref.count.valid then
+          local done = count_done(names, ctx.done)
+          ref.count.caption = {'ptt.era-count', done, #names}
+          ref.count.style.font_color = done == #names and COLORS.done or COLORS.name
+          ref.bar.value = done / #names
+        end
+      end
+    end
+    M.nav_captions(p, ctx, s.shown_eras or {})
+    View.record(s, ctx)
   end
-  M.nav_captions(p, ctx, s.shown_eras or {})
   M.goal_line(p, ctx); M.queue_bar(p, ctx)
+  return ctx
+end
+
+function M.flush(p)
+  local s = state(p)
+  local queue_only = not s.full_panel_refresh
+  s.refresh_due, s.full_panel_refresh = nil, nil
+  local ctx = M.refresh(p)
+  if ctx then M.panel(p, queue_only, ctx) end
 end
 
 function M.tick()
-  for _, p in pairs(game.connected_players) do
+  local active, due = false, nil
+  for _,p in pairs(game.connected_players) do
     local s = state(p)
-    Search.step(p, s)
+    local g, more = Search.step(p, s)
+    if more then active = true end
     if s.open and root(p) then
-      if s.search_due and game.tick >= s.search_due then s.search_due = nil; M.tree(p, false) end
+      active = true
+      if s.tree_serial ~= g.serial or not s.tree_inputs then
+        s.refresh_due, s.full_panel_refresh = true, true
+      elseif s.search_due and game.tick >= s.search_due then M.tree(p, false) end
       if s.focus_due and game.tick >= s.focus_due then s.focus_due = nil; M.focus(p); s.focus_key = nil end
       if s.progress and s.progress.valid then
-        s.progress.number = math.floor(p.force.research_progress * 100)
+        local progress = math.floor(p.force.research_progress * 100)
+        if s.progress.number ~= progress then
+          s.progress.number = progress
+          local current = p.force.current_research
+          local ref = current and s.refs and s.refs[current.name]
+          if ref and ref.status == 'current' and ref.marker.valid then
+            local caption = {'ptt.mark-current', progress}
+            ref.marker.caption = ref.prefix and {'', ref.prefix, caption} or caption
+          end
+        end
       end
-      M.search_status(p)
+      M.search_status(p, s, g)
+      if s.refresh_due then due = due or {}; due[#due+1] = p end
     end
   end
+  if due then for _,p in ipairs(due) do M.flush(p) end end
+  return active
 end
 
 -- A new translation only adds search text: rebuild the results when it matches the current query.
@@ -1505,14 +1537,19 @@ end
 function M.translated(e)
   local s = storage.native_players and storage.native_players[e.player_index]
   if not s then return end
-  local found = Search.translated(s, e)
-  if not found or s.query == "" or s.search_due or not s.open then return end
+  local skip_match = not s.open or s.query == "" or s.search_due
+  local found, retry = Search.translated(s, e, skip_match)
+  if retry then wake() end
+  if skip_match or not found then return end
   if string.find(found, G.lower(s.query), 1, true) then s.search_due = game.tick + 30 end
 end
 
 function M.locale_changed(e)
   local s = storage.native_players and storage.native_players[e.player_index]
-  if s then Search.reset(s) end
+  if s then
+    Search.reset(s); wake()
+    if s.open and s.query ~= '' then s.search_due = game.tick end
+  end
 end
 
 -- Technologies whose last prerequisite was just researched are marked "new".
@@ -1526,7 +1563,10 @@ function M.research_finished(tech)
     if t and g.nodes[child] and not t.researched and t.enabled then
       local ready = true
       for _, pre in pairs(t.prerequisites) do if not pre.researched then ready = false; break end end
-      if ready then set[child] = true end
+      if ready then
+        storage.ptt_new_serial = (storage.ptt_new_serial or 0) + 1
+        set[child] = storage.ptt_new_serial
+      end
     end
   end
 end
@@ -1569,9 +1609,9 @@ M.remote = {
   -- Set the search text and rebuild the results now.
   search = function(player_index, query)
     local p = game.get_player(player_index)
-    if not (p and root(p)) then return false end
+    if not (p and root(p)) or query ~= nil and type(query) ~= 'string' then return false end
     local s = state(p)
-    s.query = query or ""
+    s.query = query or ''
     if s.search_field and s.search_field.valid then s.search_field.text = s.query end
     M.tree(p, true)
     return s.shown or 0
@@ -1579,8 +1619,7 @@ M.remote = {
   -- Change one window setting (keys of prefs.lua DEFAULTS, same value type) and rebuild the open window.
   set_option = function(player_index, key, value)
     local p = game.get_player(player_index)
-    if not p or Prefs.DEFAULTS[key] == nil or type(value) ~= type(Prefs.DEFAULTS[key]) then return false end
-    Prefs.set(p.index, key, value)
+    if not p or not Prefs.set(p.index, key, value) then return false end
     if root(p) then M.reopen(p) end
     return true
   end,

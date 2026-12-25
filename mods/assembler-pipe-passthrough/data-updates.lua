@@ -12,7 +12,7 @@ local function skip_when_disabled(setting, names)
   end
 end
 
-skip_when_disabled('app_assembling_machines', { 'assembling-machine', 'assembling-machine-2', 'assembling-machine-3' })
+skip_when_disabled('app_assembling_machines', { 'assembling-machine-1', 'assembling-machine-2', 'assembling-machine-3' })
 skip_when_disabled('app_oil_refineries', { 'oil-refinery' })
 skip_when_disabled('app_chemical_plants', { 'chemical-plant' })
 

@@ -44,7 +44,7 @@ local function player_rect(player)
   local zoom = player.zoom
   if not zoom or zoom < 0.08 then return nil end
   local resolution = player.display_resolution
-  if resolution.height <= 0 then return nil end
+  if resolution.height <= 0 or resolution.width <= 0 then return nil end
   local aspect = resolution.width / resolution.height
   local half_h = resolution.height / (2 * player.display_scale * 32 * zoom * player.display_density_scale) + (12 + 3 / zoom)
   local half_w = half_h * aspect
@@ -159,7 +159,8 @@ local function grid_of(surface, rect)
   local tick = game.tick
   local cw, ch = rect.w / GRID_COLS, rect.h / GRID_ROWS
   if g and g.surface == surface.index and tick < g.next and math.abs(g.x - rect.x) < g.cw
-      and math.abs(g.y - rect.y) < g.ch and math.abs(g.cw - cw) < g.cw * 0.25 then
+      and math.abs(g.y - rect.y) < g.ch and math.abs(g.cw - cw) < g.cw * 0.25
+      and math.abs(g.ch - ch) < g.ch * 0.25 then
     return g
   end
   g = { surface = surface.index, x = rect.x, y = rect.y, cw = cw, ch = ch, next = tick + GRID_REFRESH, cells = {} }
@@ -202,28 +203,55 @@ function M.forget_player(player_index)
   if storage.splash_grid then storage.splash_grid[player_index] = nil end
 end
 
--- Budget shared by all surfaces within one tick.
-local budget_tick, budget_left = -1, 0
-local function take_budget(want)
+function M.forget_surface(index)
+  if storage.wind then storage.wind[index] = nil end
+  for player, grid in pairs(storage.splash_grid or {}) do
+    if grid.surface == index then storage.splash_grid[player] = nil end
+  end
+end
+
+-- Reserve a share for the other visible rain surfaces. Charge integer attempts, not
+-- fractional density: overlapping views can reject particles, but still cost work.
+local budget_tick, budget_left, groups_left, quota
+local function begin_surface()
   local tick = game.tick
-  if budget_tick ~= tick then budget_tick, budget_left = tick, storage.cfg.max_drops end
-  local got = min(want, budget_left)
-  budget_left = budget_left - got
+  if budget_tick ~= tick then
+    budget_tick, budget_left = tick, storage.cfg.max_drops
+    local indices = R.surfaces.rain_indices()
+    groups_left = 1
+    if #indices > 1 then
+      groups_left = 0
+      for _, index in ipairs(indices) do
+        local w = storage.weather[index]
+        if w and #R.players.on_surface(index) > 0 and (R.weather.ramp(index) > 0
+            or (storage.cfg.post_rain and (w.post_left or 0) > 0)) then
+          groups_left = groups_left + 1
+        end
+      end
+    end
+  end
+  local n = max(1, groups_left)
+  groups_left = n - 1
+  quota = floor((budget_left + tick % n) / n)
+  return quota
+end
+
+local function take_budget(want)
+  local got = min(want, quota)
+  quota, budget_left = quota - got, budget_left - got
   return got
 end
 
 function M.rain(index, surface, players, strength)
-  if budget_tick == game.tick and budget_left <= 0 then return end
+  local available = begin_surface()
+  if available <= 0 then return end
   local rects, total = rects_of(players, true)
   if total <= 0 then return end
   local c = storage.cfg
   local raining = R.weather.is_raining(index)
   local k = c.intensity * R.cfg.DROPS_PER_TILE * R.weather.visual_factor(index) * strength
-  local demanded = k * total
-  if demanded <= 0 then return end
-  local allowed = take_budget(demanded)
-  if allowed <= 0 then return end
-  k = k * allowed / demanded
+  if k <= 0 then return end
+  k = min(k, available / total)
 
   local wind = wind_bucket(index, raining)
   local drop_names = DROP_NAMES[wind]
@@ -237,8 +265,8 @@ function M.rain(index, surface, players, strength)
     else
       count = floor(count)
     end
-    local grid = splash_chance > 0 and count > 0 and grid_of(surface, r) or nil
-    for _ = 1, count do
+    local grid
+    for _ = 1, take_budget(count) do
       local x = r.x + random() * r.w
       local y = r.y + random() * r.h
       if keep(rects, i, x, y) then
@@ -247,7 +275,8 @@ function M.rain(index, surface, players, strength)
         local roll = random()
         local layer = roll < 0.38 and 1 or (roll < 0.82 and 2 or 3)
         surface.create_entity { name = drop_names[frame][layer], position = { x, y } }
-        if grid and random() < splash_chance then
+        if splash_chance > 0 and random() < splash_chance then
+          grid = grid or grid_of(surface, r)
           splash(surface, grid, x + random() * 1.4 - 0.7, y + random() * 1.4 - 0.7, frame)
         end
       end
@@ -259,8 +288,8 @@ function M.rain(index, surface, players, strength)
 end
 
 function M.post_rain(index, surface, players, factor)
-  if not storage.cfg.post_rain or factor <= 0 then return end
-  local rects, total = rects_of(players)
+  if not storage.cfg.post_rain or factor <= 0 or begin_surface() <= 0 then return end
+  local rects, total = rects_of(players, true)
   if total <= 0 then return end
   local k = POST_DENSITY * factor
   local n = storage.drop_index or 0
@@ -273,9 +302,11 @@ function M.post_rain(index, surface, players, factor)
       count = min(3, floor(count))
     end
     for _ = 1, take_budget(count) do
-      n = n + 1
-      surface.create_entity { name = PUDDLE_NAMES[n % 4 + 1],
-        position = { r.x + random() * r.w, r.y + random() * r.h } }
+      local x, y = r.x + random() * r.w, r.y + random() * r.h
+      if keep(rects, i, x, y) then
+        n = n + 1
+        surface.create_entity { name = PUDDLE_NAMES[n % 4 + 1], position = { x, y } }
+      end
     end
   end
   storage.drop_index = n % 1000000

@@ -22,13 +22,14 @@ end
 
 function KIND.layout(plan, site)
   local rng, d = plan.rng, site.data
-  plan:fill(function() return rng.pick({ "dirt-5", "dirt-6", "red-desert-1" }) end, -64, -64, 63, 63)
+  local dirt = { "dirt-5", "dirt-6", "red-desert-1" }
+  plan:fill(function() return rng.pick(dirt) end, -64, -64, 63, 63)
   plan:fill(function(x, y) return ((x + y) % 2 == 0) and "lab-dark-1" or "lab-dark-2" end, -59, -29, 58, 28)
   -- hull with a breach in the stern (west, lower deck)
   plan:wall_ring(-60, -30, 59, 29, { { -60, 12 }, { -60, 13 }, { -60, 14 } })
-  for _, x in ipairs(BULK_X) do plan:wall_line(x, -29, x, 28) end
-  plan:wall_line(-59, 0, 58, 0)
-  -- doors: open doors are holes, coloured doors are wall segments in lists
+  -- Lay out openings first. Each bulkhead tile is planned once, and an
+  -- open passage is kept free of wrecks without creating a wall there.
+  local holes = {}
   d.doors = {}
   local function door_tiles(c1, r1, c2, r2)
     local tiles = {}
@@ -44,29 +45,20 @@ function KIND.layout(plan, site)
   end
   for _, door in ipairs(DOORS) do
     local tiles = door_tiles(door[1], door[2], door[3], door[4])
-    for _, t in ipairs(tiles) do
-      -- remove the bulkhead wall here: walls were placed already, so rebuild the plan entry list
-      plan.walls[t[1] .. "," .. t[2]] = nil
-    end
-    d.doors[#d.doors + 1] = { tiles = tiles, color = door[5] }
-  end
-  -- drop wall entries that are door tiles, then add coloured doors
-  local holes = {}
-  for _, door in ipairs(d.doors) do for _, t in ipairs(door.tiles) do holes[t[1] .. "," .. t[2]] = true end end
-  local kept = {}
-  for _, e in ipairs(plan.entities) do
-    local tx, ty = math.floor(e.x), math.floor(e.y)
-    if not (e.name == C.WALL and holes[tx .. "," .. ty]) then kept[#kept + 1] = e end
-  end
-  plan.entities = kept
-  for i, door in ipairs(d.doors) do
-    if door.color ~= "open" then
-      for _, t in ipairs(door.tiles) do
-        plan:put(C.WALL, t[1], t[2], { force = "legend", invincible = true, locked = true, list = "door-" .. door.color, loose = true })
-      end
-      plan:fill(door.color .. "-refined-concrete", door.tiles[1][1], door.tiles[1][2], door.tiles[#door.tiles][1], door.tiles[#door.tiles][2])
+    local color = door[5]
+    for _, t in ipairs(tiles) do holes[t[1] .. "," .. t[2]] = color end
+    if color ~= "open" then
+      d.doors[#d.doors + 1] = { tiles = tiles, color = color }
+      plan:fill(color .. "-refined-concrete", tiles[1][1], tiles[1][2], tiles[3][1], tiles[3][2])
     end
   end
+  local function bulkhead(x, y)
+    local color = holes[x .. "," .. y]
+    if color == "open" then plan:reserve(x, y, x, y)
+    else plan:wall(x, y, C.WALL, color and "door-" .. color) end
+  end
+  for _, x in ipairs(BULK_X) do for y = -29, 28 do bulkhead(x, y) end end
+  for x = -59, 58 do if not plan:occupied(x, 0) then bulkhead(x, 0) end end
   -- terminals: red before the red door, blue after red and before blue, yellow after blue
   local spots = {
     red = { { 0, 0 } },
@@ -123,16 +115,20 @@ function KIND.tick(site, ctx, K)
   if ctx.tick % 600 < 6 then
     for _, f in ipairs(d.fires) do K.flame(site, K.abs(site, f[1] + 0.5, f[2] + 0.5)) end
   end
-  for _, s in ipairs(d.sparks) do
-    if ctx.tick % 90 < 6 then K.effect(site, "spark-explosion", K.abs(site, s[1] + 0.5, s[2] + 0.5)) end
-    for _, p in ipairs(ctx.players) do
-      if (p.rx - s[1]) ^ 2 + (p.ry - s[2]) ^ 2 < 6 and ctx.tick % 90 < 6 then
-        K.damage(p.char, 35, "electric")
-        K.stick(site, p.char, "electric-mini-stun")
+  if ctx.tick % 90 < C.TICK_INTERVAL then
+    for _, s in ipairs(d.sparks) do
+      local x, y = s[1] + 0.5, s[2] + 0.5
+      K.effect(site, "spark-explosion", K.abs(site, x, y))
+      for _, p in ipairs(ctx.players) do
+        if (p.rx - x) ^ 2 + (p.ry - y) ^ 2 < 6 then
+          K.damage(p.char, 35, "electric")
+          K.stick(site, p.char, "electric-mini-stun")
+        end
       end
     end
   end
-  for color, at in pairs(d.opening or {}) do
+  if not d.opening then return end
+  for color, at in pairs(d.opening) do
     if ctx.tick >= at then
       d.opening[color] = nil
       K.destroy_list(site, "door-" .. color)

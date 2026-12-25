@@ -26,7 +26,9 @@ if mods["AircraftRealism"] then
       data:extend({
         {
           type = "double-setting", name = "transition-speed-" .. name, setting_type = "runtime-global",
-          default_value = speed, minimum_value = 1, maximum_value = 1000, order = "c-" .. name
+          default_value = speed, minimum_value = 1, maximum_value = 1000, order = "c-" .. name,
+          hidden = carbon and not mods["space-age"],
+          localised_description = carbon and {"aircraft-settings.carbon-takeoff-requires-variant"} or nil
         },
         {
           type = "double-setting", name = "shadow-end-animation-speed-" .. name, setting_type = "startup",

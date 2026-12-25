@@ -3,6 +3,10 @@
 local F = require("legendary.feats")
 
 local R = {}
+local GATE = "pd-relic-forerunner-gate"
+-- Membership only: current force, position and surface are read at traversal.
+-- Rebuilt lazily on load; never persist an extra index of LuaObjects.
+local gate_ring
 
 R.PREFIX = "pd-relic-"
 local RESCUE_EVERY = 60 * 60 * 30 -- rescue beacon: one supply pod per 30 minutes
@@ -37,16 +41,33 @@ local function state()
   return L
 end
 
-function R.on_built(entity)
-  if not (entity and entity.valid and R.SCRIPTED[entity.name]) then return end
+-- A destruction registration is stable for the body's lifetime. False marks a handled
+-- body with no ticking relic (including a refused body still waiting for a robot).
+function R.claim_build(entity)
   local L = state()
+  local reg = script.register_on_object_destroyed(entity)
+  if L.relic_reg[reg] ~= nil then return end
+  -- A repeated notification can also repair the reverse link of a live
+  -- record. Never restart its timer or report the same construction again.
   local id = entity.unit_number
-  L.relics[id] = { entity = entity, name = entity.name, force = entity.force.index, born = game.tick }
+  if id and L.relics[id] and L.relics[id].entity == entity then
+    L.relic_reg[reg] = id
+    return
+  end
+  L.relic_reg[reg] = false
+  return reg
+end
+
+function R.on_built(entity, reg, cloned)
+  if not R.SCRIPTED[entity.name] then return end
+  local L = storage.legend
+  local id = entity.unit_number
+  L.relics[id] = { entity = entity, name = entity.name, born = game.tick }
+  if entity.name == GATE then gate_ring = nil end
   -- the first supply pod 30 minutes after placing too: rebuilding the beacon gives no early pod
   if entity.name == "pd-relic-rescue-beacon" then L.relics[id].next_drop = game.tick + RESCUE_EVERY end
-  local reg = script.register_on_object_destroyed(entity)
   L.relic_reg[reg] = id
-  if entity.name == "pd-relic-star-telescope" then R.telescope(entity, true) end
+  if not cloned and entity.name == "pd-relic-star-telescope" then R.telescope(entity, true) end
 end
 
 -- Any relic built (scripted or not) is reported to other mods.
@@ -63,23 +84,38 @@ end
 function R.on_object_destroyed(event)
   local L = storage.legend
   local id = L and L.relic_reg and L.relic_reg[event.registration_number]
-  if not id then return false end
+  if id == nil then return end
   L.relic_reg[event.registration_number] = nil
-  L.relics[id] = nil
-  return true
+  if id then
+    if L.relics[id] and L.relics[id].name == GATE then gate_ring = nil end
+    L.relics[id] = nil
+  end
 end
+
+local function by_number(a, b) return a.unit_number < b.unit_number end
 
 local function of_force(name, force_index, surface_index)
   local out = {}
   local L = storage.legend
   for _, r in pairs(L and L.relics or {}) do
-    if r.name == name and r.force == force_index and r.entity.valid
+    if r.name == name and r.entity.valid and r.entity.force.index == force_index
       and (surface_index == nil or r.entity.surface_index == surface_index) then
       out[#out + 1] = r.entity
     end
   end
-  table.sort(out, function(a, b) return a.unit_number < b.unit_number end)
+  table.sort(out, by_number)
   return out
+end
+
+function R.on_forces_merged(event)
+  local L = storage.legend
+  local ready = L and L.anchor_ready
+  local deadline = ready and ready[event.source_index]
+  if deadline then
+    local dest = event.destination.index
+    ready[dest] = math.max(ready[dest] or 0, deadline)
+    ready[event.source_index] = nil
+  end
 end
 
 -- Minelayer: plants land mines from its inventory around itself, and makes one itself every minute.
@@ -87,50 +123,141 @@ local MINES = { "land-mine", "bob-poison-mine", "bob-slowdown-mine", "bob-distra
 local function minelayer(r)
   local e = r.entity
   local surface = e.surface
-  local count = surface.count_entities_filtered({ position = e.position, radius = 14, type = "land-mine", force = e.force })
+  local count = surface.count_entities_filtered({ position = e.position, radius = 14, type = "land-mine", force = e.force, limit = 24 })
   if count >= 24 then return end
   local inv = e.get_inventory(defines.inventory.chest)
-  local name, quality = nil, nil
+  local names = {}
+  for _, content in ipairs(inv.get_contents()) do
+    if not names[content.name] then names[content.name] = content end
+  end
+  local stock
   for _, mine in ipairs(MINES) do
-    if prototypes.item[mine] and inv.get_item_count(mine) > 0 then
-      for _, content in pairs(inv.get_contents()) do
-        if content.name == mine then quality = content.quality break end
-      end
-      inv.remove({ name = mine, count = 1, quality = quality })
-      name = mine
-      break
-    end
+    stock = names[mine]
+    if stock then break end
   end
   r.cycles = (r.cycles or 0) + 1
-  if not name and r.cycles % 6 == 0 then name, quality = "land-mine", nil end
-  if not name then return end
+  if not stock and r.cycles % 6 ~= 0 then return end
+  local name, quality = stock and stock.name or "land-mine", stock and stock.quality
   for _ = 1, 12 do
     local a, d = math.random() * 2 * math.pi, 5 + math.random() * 9
     local pos = { x = e.position.x + math.cos(a) * d, y = e.position.y + math.sin(a) * d }
     if surface.can_place_entity({ name = name, position = pos, force = e.force }) then
-      surface.create_entity({ name = name, position = pos, force = e.force, quality = quality, raise_built = true })
-      return
+      local mine = surface.create_entity({ name = name, position = pos, force = e.force, quality = quality })
+      if mine then
+        -- Publish the build only after pairing it with the paid grade (or the free cycle).
+        if stock and inv.remove({ name = name, count = 1, quality = quality }) ~= 1 then
+          mine.destroy()
+        else
+          script.raise_script_built({ entity = mine })
+        end
+        return
+      end
     end
   end
+end
+
+local function matches(stack, content)
+  return stack.valid_for_read and stack.name == content.name and stack.quality.name == content.quality
+end
+
+local function spend(inv, content, count, last)
+  -- The synchronous exchange has counted these exact inputs, and a standard output
+  -- cannot merge into them. Do not copy or reconstruct a partially retained stack.
+  for i = 1, last do
+    if count == 0 then break end
+    local stack = inv[i]
+    if matches(stack, content) then
+      local take = math.min(count, stack.count)
+      if take == stack.count then stack.clear() else stack.count = stack.count - take end
+      count = count - take
+    end
+  end
+end
+
+-- A stack setter alone does not establish that the slot filter admits a new
+-- normal output. Have the engine evaluate its ItemFilter, including equal-level
+-- defect qualities; never empty an actual input just to probe the destination.
+local function accepts(inv, i, trial)
+  local filter = inv.supports_filters() and inv.get_filter(i)
+  return not filter or trial.get_item_count_filtered(filter) > 0
+end
+
+local function offer_normal(inv, last, name, wanted)
+  if wanted <= 0 then return 0 end
+  if last == #inv and not (inv.supports_filters() and inv.is_filtered()) then
+    return inv.insert({name = name, quality = "normal", count = wanted})
+  end
+  local trial = game.create_inventory(1)
+  local cap, made = prototypes.item[name].stack_size, 0
+  -- First compatible existing piles, then empty accessible slots only.
+  for pass = 1, 2 do
+    for i = 1, last do
+      if made == wanted then break end
+      local dst = inv[i]
+      if (pass == 2 and not dst.valid_for_read) or (pass == 1 and dst.valid_for_read and
+          dst.name == name and dst.quality.name == "normal" and dst.count < cap) then
+        local n = math.min(cap, wanted - made)
+        if trial[1].set_stack({name = name, quality = "normal", count = n}) and accepts(inv, i, trial) then
+          dst.transfer_stack(trial[1], n)
+          made = made + n - (trial[1].valid_for_read and trial[1].count or 0)
+        end
+      end
+    end
+  end
+  trial.destroy()
+  return made
+end
+
+local function replace_with_normal(inv, i, output)
+  local slot = inv[i]
+  if not slot.can_set_stack(output) then return false end
+  if inv.supports_filters() and inv.get_filter(i) then
+    local probe = game.create_inventory(1)
+    local ok = probe[1].set_stack({name = output.name, quality = "normal", count = 1}) and accepts(inv, i, probe)
+    probe.destroy()
+    if not ok then return false end
+  end
+  return slot.set_stack(output)
 end
 
 -- Scales of Themis: k+1 items of defect grade -k become one standard item.
 local function scales(r)
   local inv = r.entity.get_inventory(defines.inventory.chest)
-  for _, content in pairs(inv.get_contents()) do
+  for _, content in ipairs(inv.get_contents()) do
+    if not inv.valid then return end
     local grade = tonumber((content.quality or ""):match("^ic%-defect%-([1-5])$"))
     if grade then
       local need = grade + 1
-      local batches = math.floor(content.count / need)
-      if batches > 0 and inv.can_insert({ name = content.name, count = 1 }) then
-        local removed = inv.remove({ name = content.name, count = batches * need, quality = content.quality })
-        local made = math.floor(removed / need)
-        local rest = removed - made * need
-        if made > 0 then
-          inv.insert({ name = content.name, count = made })
-          F.force(r.entity.force, "themis", { member = r.name, amount = made * need })
+      local last = inv.supports_bar() and inv.get_bar() - 1 or #inv
+      local count = 0
+      for i = 1, last do if matches(inv[i], content) then count = count + inv[i].count end end
+      local batches = math.floor(count / need)
+      local made = offer_normal(inv, last, content.name, batches)
+      if batches > 0 then
+        spend(inv, content, made * need, last)
+        local left = batches - made
+        -- A complete exchange can also make room by consuming an entire input slot.
+        -- Replace that slot atomically; never debit a partial stack speculatively.
+        for i = 1, last do
+          if left == 0 then break end
+          local stack = inv[i]
+          if matches(stack, content) then
+            local count = stack.count
+            local trade = math.ceil(count / need)
+            local output = { name = content.name, quality = "normal", count = trade }
+            if trade <= left and replace_with_normal(inv, i, output) then
+              spend(inv, content, trade * need - count, last)
+              made, left = made + trade, left - trade
+            end
+          end
         end
-        if rest > 0 then inv.insert({ name = content.name, count = rest, quality = content.quality }) end
+        -- A debit can also have opened ordinary room in another slot.
+        if left > 0 then
+          local extra = offer_normal(inv, last, content.name, left)
+          spend(inv, content, extra * need, last)
+          made = made + extra
+        end
+        if made > 0 then F.force(r.entity.force, "themis", { member = r.name, amount = made * need }) end
       end
     end
   end
@@ -157,7 +284,7 @@ end
 
 local function hammer(r)
   local e = r.entity
-  if e.get_item_count("artillery-shell") < 5 and prototypes.item["artillery-shell"] then
+  if prototypes.item["artillery-shell"] and e.get_item_count("artillery-shell") < 5 then
     e.insert({ name = "artillery-shell", count = 1 })
   end
 end
@@ -196,22 +323,25 @@ end
 function R.telescope(entity, announce)
   local L = storage.legend
   local count, new = 0, 0
+  local force, surface = entity.force, entity.surface
+  local index = surface.index
   for _, site in pairs(L.sites) do
-    if site.surface == entity.surface_index and site.state ~= "waiting" and site.state ~= "lost" then
+    if site.surface == index and site.state ~= "waiting" and site.state ~= "lost" then
       count = count + 1
-      local force = entity.force
       local tag = site.tags[force.index]
       local known = (tag and tag.valid) or (site.tag_wait and site.tag_wait[force.index])
       if not site.found[force.index] and not known then
         new = new + 1
         site.tag_wait = site.tag_wait or {}
-        site.tag_wait[force.index] = site.state == "dormant" and "signal-lock" or "signal-unlock"
-        force.chart(entity.surface, {
+        site.tag_wait[force.index] = site.state == "ruined" and "signal-skull"
+          or site.state == "solved" and "signal-unlock" or "signal-lock"
+        L.tags_pending = true
+        force.chart(surface, {
           { site.x - site.half - 32, site.y - site.half - 32 }, { site.x + site.half + 32, site.y + site.half + 32 } })
       end
     end
   end
-  if announce or new > 0 then entity.force.print({ "pd-legendary-relic.telescope", count }) end
+  if announce or new > 0 then force.print({ "pd-legendary-relic.telescope", count }) end
 end
 
 local HANDLERS = {
@@ -230,6 +360,7 @@ function R.on_tick(tick)
   if not (L and L.relics) or tick % 60 ~= 0 then return end
   for id, r in pairs(L.relics) do
     if not r.entity.valid then
+      if r.name == GATE then gate_ring = nil end
       L.relics[id] = nil
     else
       local interval = R.SCRIPTED[r.name]
@@ -240,31 +371,72 @@ function R.on_tick(tick)
 end
 
 -- Forerunner gates: stepping on one sends the player to the next gate of the force (ring order).
+local gate_moving, moving_vehicles = {}, {}
+
+local function other_rider(vehicle, player, char)
+  if vehicle.type ~= "car" and vehicle.type ~= "spider-vehicle" then return end
+  local rider = vehicle.get_driver()
+  if rider == player or rider == char then rider = vehicle.get_passenger() end
+  if not (rider and rider.valid) then return end
+  if rider.object_name == "LuaEntity" then
+    if rider.type ~= "character" then return end
+    rider = rider.player
+  end
+  if rider and rider.valid and rider ~= player and rider.physical_vehicle == vehicle then return rider end
+end
+
 function R.on_player_changed_position(player)
   local L = storage.legend
-  if not (L and L.relics) or not next(L.relics) then return end
+  if not (L and L.relics) or not next(L.relics) or gate_moving[player.index] then return end
   local char = player.character
   if not (char and char.valid) then return end
-  local gates = of_force("pd-relic-forerunner-gate", player.force.index, player.surface_index)
-  if #gates < 2 then return end
-  L.gate_cooldown = L.gate_cooldown or {}
-  local pos = char.position
-  for i, gate in ipairs(gates) do
-    local gp = gate.position
-    if math.abs(gp.x - pos.x) < 0.9 and math.abs(gp.y - pos.y) < 0.9 then
-      local last = L.gate_cooldown[player.index]
-      if last and game.tick - last < 120 then return end
-      local target = gates[i % #gates + 1]
-      local dest = { x = target.position.x, y = target.position.y + 1.6 }
-      local mover = player.vehicle or char
-      dest = target.surface.find_non_colliding_position(mover.name, dest, 4, 0.5) or dest
-      L.gate_cooldown[player.index] = game.tick
-      mover.teleport(dest)
-      target.surface.create_entity({ name = "spark-explosion", position = dest })
-      F.player(player, "gate", { member = "pd-relic-forerunner-gate" })
-      return
+  local last = L.gate_cooldown and L.gate_cooldown[player.index]
+  if last and game.tick - last < 120 then return end
+  if not gate_ring then
+    gate_ring = {}
+    for _, r in pairs(L.relics) do
+      if r.name == GATE and r.entity.valid then gate_ring[#gate_ring + 1] = r.entity end
+    end
+    table.sort(gate_ring, by_number)
+  end
+  if #gate_ring < 2 then return end
+  local pos, surface, force = char.position, char.surface_index, player.force
+  local source, first, target
+  for _, gate in ipairs(gate_ring) do
+    if gate.valid and gate.surface_index == surface and gate.force == force then
+      if source then target = gate; break end
+      first = first or gate
+      local gp = gate.position
+      if math.abs(gp.x - pos.x) < 0.9 and math.abs(gp.y - pos.y) < 0.9 then source = gate end
     end
   end
+  if not source then return end
+  target = target or first
+  if source == target then return end
+  local at = target.position
+  local mover = player.physical_vehicle or char
+  local dest = target.surface.find_non_colliding_position(mover.name, { x = at.x, y = at.y + 1.6 }, 4, 0.5)
+  if not dest then return end
+  -- A vehicle move may report a second passenger before the pilot returns.
+  local body = mover ~= char and mover.unit_number
+  if body and moving_vehicles[body] then return end
+  local companion = body and other_rider(mover, player, char)
+  local id = player.index
+  gate_moving[id] = true
+  if body then moving_vehicles[body] = true end
+  local moved = mover.teleport(dest)
+  if body then moving_vehicles[body] = nil end
+  gate_moving[id] = nil
+  if not moved then return end
+  L.gate_cooldown = L.gate_cooldown or {}
+  L.gate_cooldown[id] = game.tick
+  -- The vehicle guard ends with teleport(). A subsequent position event
+  -- from the other seat must not send both riders through the next gate.
+  if companion and companion.valid and mover.valid and companion.physical_vehicle == mover then
+    L.gate_cooldown[companion.index] = game.tick
+  end
+  if target.valid then target.surface.create_entity({ name = "spark-explosion", position = dest }) end
+  F.player(player, "gate", { member = "pd-relic-forerunner-gate" })
 end
 
 -- Time anchor: on death the character's belongings are pulled into the force's anchor.
@@ -294,9 +466,9 @@ function R.on_pre_player_died(player)
       for i = 1, #inv do
         local stack = inv[i]
         if stack.valid_for_read then
-          local slot = store.find_empty_stack()
-          if not slot then break end
-          if slot.transfer_stack(stack) then moved = moved + 1 end
+          -- Existing stacks and compatible filtered slots can accept items even
+          -- when no unfiltered empty slot remains. Charge for actual transfers.
+          moved = moved + store.transfer_from_stack(stack)
         end
       end
     end
@@ -304,20 +476,21 @@ function R.on_pre_player_died(player)
   if moved > 0 then
     L.anchor_ready[player.force.index] = game.tick + 60 * 60 * 20
     F.player(player, "anchor", { member = "pd-relic-time-anchor" })
-    player.force.print({ "pd-legendary-relic.anchor-saved", player.name,
-      string.format("[gps=%d,%d,%s]", math.floor(anchor.position.x), math.floor(anchor.position.y), anchor.surface.name) })
+    local gps = string.format("[gps=%d,%d,%s]", math.floor(anchor.position.x), math.floor(anchor.position.y), anchor.surface.name)
+    local name = player.name
+    player.force.print(name ~= "" and { "pd-legendary-relic.anchor-saved", name, gps }
+      or { "pd-legendary-relic.anchor-saved-anonymous", gps })
   end
 end
 
 -- Funeral bell: a respawned player appears next to the force's bell on the same surface.
 function R.on_player_respawned(player)
-  local bells = of_force("pd-relic-funeral-bell", player.force.index, player.surface_index)
-  local bell = bells[1]
   local char = player.character
-  if not (bell and char and char.valid) then return end
+  if not (char and char.valid) then return end
+  local bell = of_force("pd-relic-funeral-bell", player.force.index, char.surface_index)[1]
+  if not bell then return end
   local dest = bell.surface.find_non_colliding_position(char.name, { x = bell.position.x, y = bell.position.y + 2 }, 8, 0.5)
-  if dest then
-    player.teleport(dest, bell.surface)
+  if dest and char.teleport(dest, bell.surface) then
     player.print({ "pd-legendary-relic.bell" })
     F.player(player, "bell", { member = "pd-relic-funeral-bell" })
   end

@@ -67,7 +67,7 @@ local SPECIES_TARGET = {
   scarecrow = "oaktapus",
   pear = "ash",              -- sparse foliage on a visible trunk
 }
-local GRAPHICS_FIELDS = {"trunk", "leaves", "normal", "shadow", "overlay", "underwater",
+local GRAPHICS_FIELDS = {"trunk", "leaves", "shadow", "overlay", "underwater",
                          "water_reflection", "disable_shadow_distortion_beginning_at_frame"}
 local TRUNK_PATTERN = "^__Paranoidal%-Alien%-biomes__/graphics/entity/tree/([^/]+)/tree%-.+%-(%a)%-trunk%.png$"
 
@@ -87,17 +87,23 @@ for _, name in ipairs(tree_names) do
     if species then
       canonical[species] = canonical[species] or {}
       if not canonical[species][letter] then
-        canonical[species][letter] = table.deepcopy(v)
+        -- The remap below replaces whole fields; source subtrees are read-only.
+        -- No need to clone the entire source, especially discarded normal maps.
+        local graphic = {}
+        for _, field in ipairs(GRAPHICS_FIELDS) do graphic[field] = v[field] end
+        canonical[species][letter] = graphic
         letters[species] = letters[species] or {}
         table.insert(letters[species], letter)
       end
     end
   end
 end
-for _, list in pairs(letters) do table.sort(list) end
-
-local function index_of(list, value)
-  for i, v in ipairs(list) do if v == value then return i end end
+local positions = {}
+for species, list in pairs(letters) do
+  table.sort(list)
+  local index = {}
+  for i, letter in ipairs(list) do index[letter] = i end
+  positions[species] = index
 end
 
 for _, name in ipairs(tree_names) do
@@ -107,7 +113,7 @@ for _, name in ipairs(tree_names) do
       local target = SPECIES_TARGET[species]
       if not (target and letters[target]) then target = species end
       local keep = math.ceil(#letters[target] / 2)
-      local idx = index_of(letters[species], letter)
+      local idx = positions[species][letter]
       local source_letter = letters[target][(idx - 1) % keep + 1]
       if target ~= species or source_letter ~= letter then
         local src = canonical[target][source_letter]

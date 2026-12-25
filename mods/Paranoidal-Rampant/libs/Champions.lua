@@ -38,11 +38,13 @@ local champions = {}
 
 local constants = require("Constants")
 local aiBrain = require("AIBrain")
+local roles = require("FrontRoles")
+local operations = require("FrontOperations")
 local engineGroupHelpers = require("EngineGroupHelpers")
 local superHives = require("SuperHives")
 
 local CHUNK_SIZE = constants.CHUNK_SIZE
-local AI_STATE_PEACEFUL = constants.AI_STATE_PEACEFUL
+local attackAllowed = require("AIPredicates").attackAllowed
 
 local turretsAround = aiBrain.turretsAround
 local chunkIsLive = aiBrain.chunkIsLive
@@ -193,14 +195,8 @@ local function weightAt(points, evo)
     return points[n].weight
 end
 
-local function unitKind(name)
-    if sFind(name, "flyer", 1, true) then
-        return "flyer"
-    elseif sFind(name, "spitter", 1, true) then
-        return "spitter"
-    end
-    return "biter"
-end
+local ladder = require("ChampionLadder")
+local strongerUnit = ladder.runtime()
 
 -- Big Monsters / mferrari spawners (libs/ForeignEnemies.lua)
 local excludedSpawner = require("ForeignEnemies").isForeign
@@ -240,6 +236,8 @@ end
 -- boss unit and the ordinary unit it is compared with, or nil if the nest has no unit of that kind.
 -- tierUp: tiers above the units the nest spawns now (vanilla / Bob nests: steps up the health ladder of the nest)
 local function resolveBoss(spawnerPrototype, desiredType, evo, tierUp)
+    -- Also used by forced spawns: check raw surface evolution, not AI scaling.
+    if desiredType == "flyer" and evo < 0.1 then return nil end
     local units = spawnerPrototype.result_units
     if (not units) or (#units == 0) then
         return nil
@@ -270,31 +268,10 @@ local function resolveBoss(spawnerPrototype, desiredType, evo, tierUp)
         end
         return nil
     end
-    if sFind(best, "rampant", 1, true) or (unitKind(best) ~= desiredType) or (not entityPrototypes[best]) then
+    if sFind(best, "rampant", 1, true) or ladder.kind(best) ~= desiredType or not entityPrototypes[best] then
         return nil
     end
-    -- vanilla / Bob nests: tierUp steps to the next stronger unit of the same kind among the nest's units
-    local bossName = best
-    local bossHealth = entityPrototypes[best].get_max_health()
-    for _ = 1, tierUp do
-        local stronger, strongerHealth
-        for _, definition in pairs(units) do
-            local name = definition.unit
-            local prototype = entityPrototypes[name]
-            if prototype and (unitKind(name) == desiredType) then
-                local health = prototype.get_max_health()
-                if (health > bossHealth) and ((not strongerHealth) or (health < strongerHealth)) then
-                    stronger = name
-                    strongerHealth = health
-                end
-            end
-        end
-        if not stronger then
-            break
-        end
-        bossName = stronger
-        bossHealth = strongerHealth
-    end
+    local bossName = strongerUnit(spawnerPrototype.name, units, entityPrototypes, best, tierUp)
     if selfDestructs(bossName) then
         return nil
     end
@@ -707,7 +684,7 @@ end
 local function attackAgain(map, record, tick)
     record.state = "attack"
     record.stateTick = tick
-    record.target = pickTarget(map) or record.target
+    record.target = operations.rally(map,record,tick) or pickTarget(map) or record.target
     orderAttack(record)
 end
 
@@ -929,8 +906,8 @@ local function pickMap(universe)
         if not seen[index] then
             seen[index] = true
             local map = universe.maps[index]
-            if map and (not map.suspended) and map.surface and map.surface.valid and (not surface.peaceful_mode)
-                and (map.state ~= AI_STATE_PEACEFUL) and next(map.chunkToNests)
+            if map and not map.suspended and map.surface and map.surface.valid and attackAllowed(map, game.tick)
+                and next(map.chunkToNests)
                 and (next(map.chunkToPlayerTurrets) or next(map.chunkToPlayerBase)) then
                 candidates[#candidates + 1] = map
             end
@@ -986,14 +963,38 @@ end
 ----------------------------------------------------------------------------------------------------------------------
 -- life cycle
 
+-- A disabled surface stops new orders, not champion health/loot tracking.
+-- Preserve the global cap on living champions, including paused ones.
+function champions.pauseSurface(universe, index)
+    local data = universe.champions
+    if not data then return end
+    for _, record in pairs(data.units) do
+        local entity = record.entity
+        if record.surfaceIndex == index and entity and entity.valid and not record.died then
+            if record.group and record.group.valid then record.group.destroy() end
+            record.group = nil
+            local cmd = entity.commandable
+            if cmd and not cmd.parent_group then
+                cmd.set_command{type = defines.command.stop, ticks_to_wait = 1, distraction = defines.distraction.none}
+            end
+            if record.state == "retreat" then removeShield(record) end
+            record.paused = true
+        end
+    end
+end
+
 local function stepRecord(universe, data, record, tick)
     local map = universe.maps[record.surfaceIndex]
-    if not map then
-        return
-    end
     local entity = record.entity
+    if not map or map.surface ~= entity.surface then return end
+    if record.paused then
+        if map.indexing then return end
+        record.paused = nil
+        if record.state == "retreat" then startRetreat(universe, record, tick); return end
+    end
     local state = record.state
     if state == "attack" then
+        if universe.colonyOrders then roles.beacon(map,record) end
         local group, regrouped = ensureGroup(record)
         if regrouped or not group.has_command then
             attackAgain(map, record, tick)
@@ -1098,7 +1099,7 @@ end
 function champions.onDamaged(universe, event, record)
     local entity = event.entity
     local damage = mMax(0, event.final_damage_amount)
-    if record.state == "retreat" then
+    if record.state == "retreat" and not record.paused then
         damage = damage * RETREAT_DAMAGE_K
     end
     record.pool = record.pool - damage

@@ -18,22 +18,34 @@ local _util = {}
 local function generate_formatted_product(product)
     local base_amount, proddable_amount = 0, 0  ---@type number, number
     local catalyst_amount = product.ignored_by_productivity or 0
+    local extra = product.extra_count_fraction or 0
 
-    if product.amount_min ~= nil and product.amount_max ~= nil then
+    if product.type == "item" then
+        local min = product.amount or product.amount_min--[[@as number]]
+        local max = product.amount or product.amount_max--[[@as number]]
+        local count = max - min + 1
+        base_amount = (min + max) / 2 + extra
+
+        -- Average the eligible part of each integer outcome, including the extra-item roll.
+        local first = math.max(min, catalyst_amount + 1)
+        if first <= max then
+            proddable_amount = (first + max - 2 * catalyst_amount) / 2 * (max - first + 1) / count
+        end
+        proddable_amount = proddable_amount + extra * math.max(0, max - math.max(min, catalyst_amount) + 1) / count
+    elseif product.amount_min ~= nil and product.amount_max ~= nil then
         local min, max = product.amount_min, product.amount_max
-        base_amount = (min + max) / 2 + (product.extra_count_fraction or 0)
+        base_amount = (min + max) / 2 + extra
 
-        -- When a recipe has a random output affected by prod and with a catalyst specified,
-        -- prod only applies when the output rolls above the catalyst amount
-        local cat_min = math.max(min - catalyst_amount, 0)
-        local cat_max = math.max(max - catalyst_amount, 0)
-        proddable_amount = (cat_min + cat_max) / 2
-
-        -- If the catalyst is at least the minimum amount, the prod part must be multiplied by
-        -- the probability that it rolls at least the catalyst amount
-        if cat_min == 0 then proddable_amount = proddable_amount * (cat_max + 1) / (max - min + 1) end
+        -- Fluid amounts span a continuous interval, not a count of integer rolls.
+        -- Average max(0, yield - exclusion) over the part above the cutoff.
+        if catalyst_amount <= min then
+            proddable_amount = base_amount - catalyst_amount
+        elseif catalyst_amount < max then
+            local span = max - catalyst_amount
+            proddable_amount = span / 2 * (span / (max - min))
+        end
     else  ---@cast product.amount -nil
-        base_amount = product.amount + (product.extra_count_fraction or 0)
+        base_amount = product.amount + extra
         proddable_amount = math.max(base_amount - catalyst_amount, 0)
     end
 
@@ -126,16 +138,25 @@ function _util.format_recipe(recipe_proto, products, main_product, ingredients)
 
         if formatted_product.amount > 0 then
             table.insert(formatted_products, formatted_product)
-
-            -- Update the main product as well, if present
-            if main_product ~= nil
-                    and formatted_product.type == main_product.type
-                    and formatted_product.name == main_product.name then
-                recipe_proto.main_product = formatted_product
-            end
         end
     end
     combine_identical_products(formatted_products)
+
+    -- Match the surviving, temperature-qualified entry rather than comparing
+    -- a formatted fluid key with the unqualified prototype name.
+    if main_product then
+        local main_name = main_product.name
+        if main_product.type == "fluid" then
+            local temperature = main_product.temperature or prototypes.fluid[main_name].default_temperature
+            main_name = lib.temperature.name_with(main_name, temperature)
+        end
+        for _, product in ipairs(formatted_products) do
+            if product.type == main_product.type and product.name == main_name then
+                recipe_proto.main_product = product
+                break
+            end
+        end
+    end
 
 
     -- Items that are both an ingredient and a product are reduced by the solver, since a fluid
@@ -298,14 +319,14 @@ end
 ---@return boolean
 function _util.is_any_effect_viable(proto)
     local allowed_categories = proto.allowed_module_categories
-    if allowed_categories ~= nil and table_size(allowed_categories) == 0 then
+    if allowed_categories ~= nil and next(allowed_categories) == nil then
         return false
     end
 
     local allowed_effects = proto.allowed_effects
     if allowed_effects == nil then return false end
 
-    for _, effect in pairs(allowed_effects or {}) do
+    for _, effect in pairs(allowed_effects) do
         if effect == true then return true end
     end
 

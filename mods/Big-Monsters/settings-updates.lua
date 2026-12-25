@@ -1,13 +1,9 @@
--- forced_value exists only for bool settings; int/double settings are just hidden
-function maf_disable_setting(raw,forced_value)
-if raw then
-	raw.hidden = true
-	if raw.type == "bool-setting" then raw.forced_value = forced_value end
-end	
+-- Leave saved numbers intact. Only bool settings support forced_value.
+if not mods['space-age'] then
+  for _, event in ipairs({'gleba-invaders', 'demolisher'}) do
+    data.raw['double-setting']['bm-' .. event .. '-min_evo'].hidden = true
+    data.raw['int-setting']['bm-' .. event .. '-chance'].hidden = true
+  end
+  local planets = data.raw['bool-setting']['bm-spawn_on_sa_planets']
+  planets.hidden, planets.forced_value = true, false
 end
-
-if not mods["space-age"] then 
-	maf_disable_setting(data.raw["double-setting"]["bm-gleba-invaders-min_evo"])
-	maf_disable_setting(data.raw["int-setting"]["bm-gleba-invaders-chance"])
-	maf_disable_setting(data.raw["bool-setting"]["bm-spawn_on_sa_planets"],false)
-	end

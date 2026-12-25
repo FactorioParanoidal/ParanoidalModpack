@@ -67,24 +67,6 @@ return {
           volume = 0.8
         }
   },
-  sand = {
-        {
-          filename = "__base__/sound/walking/sand-1.ogg",
-          volume = 0.8
-        },
-        {
-          filename = "__base__/sound/walking/sand-2.ogg",
-          volume = 0.8
-        },
-        {
-          filename = "__base__/sound/walking/sand-3.ogg",
-          volume = 0.8
-        },
-        {
-          filename = "__base__/sound/walking/sand-4.ogg",
-          volume = 0.8
-        }
-  },
   snow = {
     { filename = "__Paranoidal-Alien-biomes__/sound/walking/snow-01.ogg", volume = 0.75 },
     { filename = "__Paranoidal-Alien-biomes__/sound/walking/snow-02.ogg", volume = 0.75 },

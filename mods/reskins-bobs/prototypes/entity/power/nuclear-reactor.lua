@@ -37,7 +37,7 @@ local function skin_reactor_entity(name, tint, material)
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/nuclear-reactor/reactor.png",
+				filename = "__reskins-bobs__/graphics/entity/power/nuclear-reactor/reactor-baked.png",
 				width = 302,
 				height = 318,
 				scale = 0.5,
@@ -51,15 +51,7 @@ local function skin_reactor_entity(name, tint, material)
 				scale = 0.5,
 				shift = util.by_pixel(-5, -7),
 				tint = tint,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/nuclear-reactor/reactor-highlights.png",
-				width = 302,
-				height = 318,
-				scale = 0.5,
-				shift = util.by_pixel(-5, -7),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive"
+				blend_mode = "additive",
 			},
 			-- Pipes
 			{
@@ -123,7 +115,7 @@ local function skin_reactor_remnants(name, tint, material)
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/nuclear-reactor/remnants/nuclear-reactor-remnants.png",
+				filename = "__reskins-bobs__/graphics/entity/power/nuclear-reactor/remnants/nuclear-reactor-remnants-baked.png",
 				width = 410,
 				height = 396,
 				direction_count = 1,
@@ -133,21 +125,12 @@ local function skin_reactor_remnants(name, tint, material)
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/power/nuclear-reactor/remnants/nuclear-reactor-remnants-mask.png",
+				blend_mode = "additive",
 				width = 410,
 				height = 396,
 				direction_count = 1,
 				shift = util.by_pixel(7, 4),
 				tint = tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/nuclear-reactor/remnants/nuclear-reactor-remnants-highlights.png",
-				width = 410,
-				height = 396,
-				direction_count = 1,
-				shift = util.by_pixel(7, 4),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 			-- Pipes

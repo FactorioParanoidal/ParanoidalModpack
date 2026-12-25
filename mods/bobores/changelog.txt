@@ -4,13 +4,21 @@ Version: 2.1.2
     - Russian hardcoded player-facing text: 1 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 09. 06. 2026
   Changes:
+    - Paranoidal: preserve existing bonus rolls, distinguish dormant ore hosts from available cobalt sources and skip the Space Age tungsten deposit in Regenerate.
+    - Remove migrations for saves from before the Factorio 2.1 port.
     - Paranoidal: vanilla resource stack-size overrides moved to paranoidal-stack-sizes; resource generation and weights are unchanged.
+    - Do not enable a cobalt by-product path with a zero chance or a rejected lead-to-nickel roll. Leave Vulcanus tungsten prototypes to Space Age.
+    - Share gem identifiers and independent probabilities across sorting, direct mining and bonus ores. Retain the distinct recipe and deposit roll orders.
+    - Group placement switches without changing registration order. Do not treat the settings table as an ore definition.
+    - Share bonus product rules with Angel's cores. Use lead as the optional cobalt source if the nickel deposit is missing, and distinguish an available by-product from a new deposit.
   Bugfixes:
+    - Paranoidal: notify all players which resources were requested for regeneration, or that none were eligible.
     - Fixed tungsten ore localization #598
   Compatibility:
-    - Paranoidal Space Age branch: the 2.1.0 migration keeps tungsten ore on the home planet when paranoidal-space-age-filter is active (the filter hides Space Age from bobores, which then places that ore at home). Without the filter nothing changes.
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
     - Paranoidal port to Factorio 2.1: product probability renamed to independent_probability (recipe results, minable results, generated products).
+  Graphics:
+    - Removed unused replacement icons for coal, copper ore, iron ore and stone. Ore generation and item pictures are unchanged.
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.1
 Date: 04. 06. 2026

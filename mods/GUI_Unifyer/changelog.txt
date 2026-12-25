@@ -1,4 +1,23 @@
 ---------------------------------------------------------------------------------------------------
+Version: 9.1.0
+Date: 2026-11-22
+  Changes:
+    - Coalesce repeated whole-toolbar queue scans between six-tick refreshes. Invalidate the snapshot before callbacks and on join, removal or reconfiguration.
+    - Remove the retired SpaceX button registry and labels.
+    - Paranoidal: style and highlight the owner-created Droid Menu button; the mod owns all clicks.
+    - Paranoidal: park integrations absent from both builds and stop registering their dedicated GUI sprites and styles. Keep the source blocks and assets for restoration, with Space Age and Space Exploration compatibility intact.
+  Bugfixes:
+    - Style the Droid Menu button without overriding its owner's research and droid visibility checks.
+    - Paranoidal: update Factory Planner and ModuleInserterEx selection on window changes without waiting for a tick, including paused and pinned windows.
+    - Reapply frame styles to live elements and place a recreated EvoUi root next to the toolbar without rebuilding it.
+    - Log the first occurrence of a recent GUI error even with verbose logging disabled.
+    - Fix English and Russian labels for the Todo-List button mode and distinguish the transparent skin's selected state.
+    - Paranoidal: finish the toolbar on player join, even during the BnL profession pause. Apply the existing refresh once without waiting for a game tick.
+    - Put the existing EvoUi root after the toolbar without destroying it. Only the Inserter Throughput mod creates its toggle, so its per-player visibility is respected.
+    - Removed the unused window-state cache and the name-based click debugger.
+  Optimizations:
+    - Update the Inserter Throughput owner's toggle directly instead of queuing an additional toolbar scan. Precision changes affect only the estimate; other clicks still reconcile the live toolbar.
+---------------------------------------------------------------------------------------------------
 Version: 9.0.5
   Compatibility:
     - Paranoidal: the Factorissimo dispatcher button is styled for Paranoidal-factorissimo-4 (renamed from factorissimo-2-notnotmelon).
@@ -7,8 +26,13 @@ Version: 9.0.5
     - Russian hardcoded player-facing text: 3 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-10-14
   Bugfixes:
+    - Refresh the Factorissimo dispatcher button when a player changes forces, even on the same surface.
+    - Track Factory Planner's main window by name and role without renaming frames; ignore modal dialogs and preserve support for correctly renamed frames in older saves.
+    - Opening a tracked window with any of the eight custom panel skins now uses that skin's selected artwork instead of requesting a missing style.
+    - The NAN-E and Paranoidal Atlas buttons use the shared panel style; the Atlas bookmark uses a light grey 128 × 128 sprite for sharpness at higher display scales.
     - TimedSpawnControl-reforged creates and handles its own buttons; only decorate them and keep its action tooltips, including right-click point management. Dependency and icon entries follow its new internal name.
   Changes:
+    - The six-tick panel worker sleeps until needed. On refresh, reuse the player's live toolbar and settings, skip satisfied frame searches, and reorder only a disordered panel without recreating buttons. Cursor updates still run immediately.
     - Paranoidal packaging: moved the editable button SVG source to the local source-assets collection; game graphics are unchanged.
   Changes:
     - Local Paranoidal patch: one fixed order of the top panel buttons for every player (spawn, unstuck, Todo-List, Inserter Throughput, Autofill, WideChests, tech tree, Blueprint Sandboxes, RPG, Module Inserter, Factory Planner, Helmod, SpaceX, Factorissimo dispatcher, BnL journal, Creative Mod). Buttons that appear later take their place on the next panel update; other buttons follow at the end. Buttons are swapped in place, not recreated.

@@ -8,6 +8,8 @@ if not (reskins.angels and reskins.angels.triggers.refining.entities) then
 	return
 end
 
+local sheets = require("__reskins-angels__/prototypes/functions/split-entity-animation")
+
 -- Set input parameters
 local inputs = {
 	type = "assembling-machine",
@@ -47,8 +49,7 @@ for name, map in pairs(tier_map) do
 	entity.graphics_set.animation = {
 		layers = {
 			-- Base
-			{
-				filename = "__angelsrefininggraphics__/graphics/entity/ore-sorting-facility/ore-sorting-facility-base.png",
+			sheets.split("ore_sorting", {
 				priority = "extra-high",
 				width = 449,
 				height = 458,
@@ -57,7 +58,7 @@ for name, map in pairs(tier_map) do
 				shift = util.by_pixel(0, -2.5),
 				animation_speed = 0.5,
 				scale = 0.5,
-			},
+			}),
 			-- Mask
 			{
 				filename = "__reskins-angels__/graphics/entity/refining/ore-sorting-facility/ore-sorting-facility-mask.png",
@@ -69,19 +70,7 @@ for name, map in pairs(tier_map) do
 				shift = util.by_pixel(0, -2.5),
 				animation_speed = 0.5,
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-angels__/graphics/entity/refining/ore-sorting-facility/ore-sorting-facility-highlights.png",
-				priority = "extra-high",
-				width = 449,
-				height = 458,
-				frame_count = 40,
-				line_length = 10,
-				shift = util.by_pixel(0, -2.5),
-				animation_speed = 0.5,
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Shadow

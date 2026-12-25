@@ -12,6 +12,18 @@ local EMPTY = "__core__/graphics/empty.png" -- 64x64, полностью про�
 local ROLLING_STOCK = { "locomotive", "cargo-wagon", "fluid-wagon", "artillery-wagon", "infinity-cargo-wagon" }
 local stats = {}
 
+-- Factorio 2.1.24 uses two stripes here and still declares an obsolete single sheet.
+local artillery = data.raw.explosion and data.raw.explosion["big-artillery-explosion"]
+for _, animation in ipairs(artillery and artillery.animations or {}) do
+	local stripes = animation.stripes
+	if animation.filename == "__base__/graphics/entity/bigass-explosion/hr-bigass-explosion-36f.png"
+		and stripes and #stripes == 2
+		and stripes[1].filename == "__base__/graphics/entity/bigass-explosion/bigass-explosion-36f-1.png"
+		and stripes[2].filename == "__base__/graphics/entity/bigass-explosion/bigass-explosion-36f-2.png" then
+		animation.filename = nil
+	end
+end
+
 local function inc(key, n)
 	stats[key] = (stats[key] or 0) + (n or 1)
 end
@@ -157,6 +169,18 @@ for old, target in pairs(pipe_graphics.icon_remap) do
 	if mods[target[2]] then remap[old] = target[1] end
 end
 
+-- Shared item artwork precedes file deduplication and downscaling. Compose
+-- the maps once instead of traversing all prototypes a second time.
+for old, target in pairs(require("tweaks.custom.reskins-library-icons")) do
+	remap[old] = remap[target] or target
+end
+
+-- Apply the Beta 8 path before normal deduplication, exactly as the former
+-- separate traversal did. Fluid colours are assigned by the same module.
+for old, target in pairs(require("tweaks.custom.molten-tin-chrome-beta8")) do
+	remap[old] = remap[target] or target
+end
+
 local function fix_icon(t, key, size_key)
 	local size = t[size_key] or 64
 	local entry = D.icons[t[key] .. "|" .. size]
@@ -169,23 +193,37 @@ local function fix_icon(t, key, size_key)
 	inc("icons_downscaled")
 end
 
+-- Treat retained prototypes as roots. A shared death effect keeps its own
+-- redirected explosions and particles, even across a chain of references.
+local pending = require("removals.retired-skins").candidates()
+local animations = require("tweaks.custom.graphics-static-animation")
+local index = animations.begin_index(data.raw)
+local sources = animations.sources
 local visited = {}
 local function walk(t)
 	if visited[t] then return end
 	visited[t] = true
-	local icon_keys
+	local first_icon, more_icons
 	for key, value in pairs(t) do
 		local kind = type(value)
 		if kind == "string" then
+			local effect = pending[value]
+			if effect then
+				pending[value] = nil
+				walk(effect)
+			end
 			local target = remap[value]
 			if target then
 				t[key] = target
 				value = target
 				inc("files_remapped")
 			end
-			if type(key) == "string" and (key == "icon" or key:sub(-5) == "_icon") and is_image(value) then
-				icon_keys = icon_keys or {}
-				icon_keys[#icon_keys + 1] = key
+			if (key == "icon" or (type(key) == "string" and key:sub(-5) == "_icon")) and is_image(value) then
+				if not first_icon then first_icon = key
+				else
+					more_icons = more_icons or {}
+					more_icons[#more_icons + 1] = key
+				end
 			elseif artwork[value] then
 				t[key] = artwork[value]
 			end
@@ -193,24 +231,33 @@ local function walk(t)
 			walk(value)
 		end
 	end
-	if icon_keys then
-		for _, key in ipairs(icon_keys) do
-			fix_icon(t, key, key == "icon" and "icon_size" or key .. "_size")
-			-- Preserve remap -> downscale/scale -> own artwork, once per shared table.
-			-- Neither pass reads another node's strings; stubs/compaction ran above.
+	if first_icon then
+		-- Do not add size keys until traversal of this table has finished.
+		for i = 0, more_icons and #more_icons or 0 do
+			local key = i == 0 and first_icon or more_icons[i]
+			local size_key = key == "icon" and "icon_size" or key .. "_size"
+			fix_icon(t, key, size_key)
 			if artwork[t[key]] then t[key] = artwork[t[key]] end
-			if reductions.icon(t, key, key == "icon" and "icon_size" or key .. "_size") then
-				inc("icons_reduced")
-			end
+			if reductions.icon(t, key, size_key) then inc("icons_reduced") end
 		end
 	end
-	if reductions.sprite(t) then inc("sprites_reduced") end
+	if t.filename or t.filenames then
+		if reductions.sprite(t) then inc("sprites_reduced") end
+		if sources[t.filename] then index.sheets[#index.sheets + 1] = t end
+	end
 end
 
 for _, prototypes in pairs(data.raw) do
-	for _, prototype in pairs(prototypes) do
-		walk(prototype)
+	for name, prototype in pairs(prototypes) do
+		if pending[name] ~= prototype then
+			walk(prototype)
+			index.roots[prototype] = true
+		end
 	end
+end
+for name, effect in pairs(pending) do
+	data.raw[effect.type][name] = nil
+	inc("retired_" .. effect.type)
 end
 
 local parts = {}

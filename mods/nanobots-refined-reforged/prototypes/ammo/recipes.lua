@@ -30,7 +30,7 @@ if recipe_version == "legacy" then
         {type = 'item', name = 'iron-stick', amount = 1},
         {type = 'item', name = 'electronic-circuit', amount = 1}
     }
-    if not mods['aai-industry'] then
+    if not mods['aai-industry'] and data.raw.recipe['iron-stick'] then
         table.insert(effects, {type = 'unlock-recipe', recipe = 'iron-stick'})
         --AAI already unlocks the iron stick before this
     end
@@ -50,7 +50,7 @@ elseif recipe_version == "standard" then
     constructors.results[1].amount = 2
     levelers.results[1].amount = 3
     
-elseif recipe_version == "basic" then
+else -- basic and any unrecognised value supplied by an integration
     constructors.ingredients = {
         {type = 'item', name = 'electronic-circuit', amount = 1},
         {type = 'item', name = 'repair-pack', amount = 1}
@@ -59,8 +59,6 @@ elseif recipe_version == "basic" then
         {type = 'item', name = 'electronic-circuit', amount = 1},
         {type = 'item', name = 'iron-gear-wheel', amount = 1}
     }
-else
-    --i would throw an error but idk how to do that
 end
 
 data:extend({constructors, levelers})

@@ -1,3 +1,10 @@
+-- The two current sintering tiers share the same side pillar and socket position.
+local function sintering_circuit_connectors()
+  local connector = circuit_connector_definitions.create_single(universal_connector_template,
+    {variation = 18, main_offset = util.by_pixel(52, 54), shadow_offset = util.by_pixel(56, 58)})
+  return {connector, connector, connector, connector}
+end
+
 data:extend({
   {
     type = "item",
@@ -323,6 +330,8 @@ data:extend({
   {
     type = "assembling-machine",
     name = "angels-sintering-oven-4",
+    circuit_connector = sintering_circuit_connectors(),
+    circuit_wire_max_distance = default_circuit_wire_max_distance,
     icons = angelsmods.functions.add_number_icon_layer({
       {
         icon = "__angelssmeltinggraphics__/graphics/icons/sintering-oven.png",
@@ -425,6 +434,8 @@ data:extend({
   {
     type = "assembling-machine",
     name = "angels-sintering-oven-5",
+    circuit_connector = sintering_circuit_connectors(),
+    circuit_wire_max_distance = default_circuit_wire_max_distance,
     icons = angelsmods.functions.add_number_icon_layer({
       {
         icon = "__angelssmeltinggraphics__/graphics/icons/sintering-oven.png",

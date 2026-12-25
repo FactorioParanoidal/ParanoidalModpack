@@ -132,7 +132,6 @@ if mods["gvv"] then
     }
 end
 
-local list = {}
 for name, setting in pairs(setting_list) do
     data:extend({ setting })
 end

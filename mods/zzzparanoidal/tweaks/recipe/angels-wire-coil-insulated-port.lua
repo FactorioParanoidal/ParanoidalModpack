@@ -26,8 +26,8 @@ data:extend({
 	},
 })
 
--- RITEG sanitizes recipes before this late port creates the coil. Restore only the
--- two Yuoki inputs lost at that stage; keep every other ingredient and the batch sizes.
+-- Add the two Yuoki inputs here, after the coil exists. Both technologies already
+-- depend on angels-rubber; Yuoki derives its other prerequisites before this port runs.
 for _, name in ipairs({"y-conductive-coil-1", "yi_magnetron"}) do
 	local recipe = data.raw.recipe[name]
 	if recipe then
@@ -100,7 +100,7 @@ data:extend({
 			{ type = "item", name = "angels-wire-coil-insulated", amount = 4 },
 		},
 		results = {
-			{ type = "item", name = "bob-insulated-cable", amount = 20 },
+			{ type = "item", name = "bob-insulated-cable", amount = 12 },
 		},
 		main_product = "bob-insulated-cable",
 	},

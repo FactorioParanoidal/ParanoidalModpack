@@ -80,9 +80,6 @@ end
 
 local function update_surface_render_parameters(planet, factory_floor)
     if not feature_flags.expansion_shaders then return end
-    -- Paranoidal (Space Age branch): Space Age hidden from this mod (paranoidal-space-age-filter) - the home factory
-    -- floor keeps the look of Nauvis as without Space Age; the floors of the planets get the fog.
-    if planet.name == "nauvis" and not mods["space-age"] then return end
 
     local color1, color2 = fog_color(planet.name)
 
@@ -183,8 +180,6 @@ for _, technology in pairs(data.raw.technology) do
         local new_effects = {}
         for _, effect in pairs(technology.effects) do
             table.insert(new_effects, effect)
-            local planet, factory_floor
-
             if type(effect) ~= "table" then goto continue end
             if effect.type ~= "unlock-space-location" then goto continue end
             if not effect.space_location then goto continue end

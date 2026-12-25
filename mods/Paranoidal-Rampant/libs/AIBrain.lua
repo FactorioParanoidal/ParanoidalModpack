@@ -27,6 +27,16 @@ local aiBrain = {}
 
 local constants = require("Constants")
 local mapUtils = require("MapUtils")
+local chunkQueue = require("ChunkQueue")
+local field = require("FieldTactics")
+local fronts = require("FrontTargets")
+aiBrain.field = field
+aiBrain.colony = field.colony
+aiBrain.life = require('ColonyLife')
+aiBrain.intel = require('FrontIntel')
+aiBrain.operations = require('FrontOperations')
+local strategy = require('FrontStrategy')
+aiBrain.ordinaryOpportunity = require("MovementUtils").ordinaryOpportunity
 local chunkPropertyUtils = require("ChunkPropertyUtils")
 
 local BASE_DETECTION_PHEROMONE = constants.BASE_DETECTION_PHEROMONE
@@ -50,7 +60,7 @@ local mFloor = math.floor
 local mAbs = math.abs
 local mSqrt = math.sqrt
 
-aiBrain.BEHAVIOR_VERSION = 1
+aiBrain.BEHAVIOR_VERSION = 5
 
 -- optional modules register themselves here (HeavyTactics, FlyerAI)
 aiBrain.heavy = nil
@@ -68,9 +78,37 @@ local function globalSetting(name, default)
     return setting.value
 end
 
+function aiBrain.refreshColonySettings(universe)
+    field.colony.configure(universe, globalSetting(field.colony.SETTING, true), globalSetting(field.colony.COMMAND, true))
+end
+
 function aiBrain.refreshSettings(universe)
+    local oldClassic = universe.classicAI == true
+    local oldHeavy = not oldClassic and universe.heavyAI ~= false
     universe.classicAI = globalSetting("rampantFixed--classicBehavior", false)
     universe.heavyAI = globalSetting("rampantFixed--heavyBehavior", true)
+    local classic = universe.classicAI
+    local heavy = not classic and universe.heavyAI
+    aiBrain.refreshColonySettings(universe)
+    if oldClassic ~= classic then
+        universe.doctrineEpoch = (universe.doctrineEpoch or 0) + 1
+        universe.frontRevision = (universe.frontRevision or 0) + 1
+    end
+    if oldHeavy ~= heavy then universe.heavyEpoch = (universe.heavyEpoch or 0) + 1 end
+    if oldClassic ~= classic or oldHeavy ~= heavy then
+        -- Settings events only. Do not scan a map or carry pending sorties
+        -- across an interval when the doctrine was inactive.
+        for _, map in pairs(universe.maps or {}) do
+            if oldClassic ~= classic then
+                if map.objectiveRaid then map.objectiveRaid.done = true end
+                map.objectiveRaid, map.fieldBreach = nil, nil
+                if map.ai then map.ai.followUps, map.ai.waves = {}, {} end
+            elseif oldHeavy and map.ai then
+                map.ai.waves = {}
+            end
+            if oldHeavy ~= heavy then map.trainHeatIndex = nil end
+        end
+    end
     -- runtime settings read on hot paths elsewhere
     universe.settlementsProbability = settings.global["rampantFixed--settlementsProbability"].value
     universe.allowDaytimePlayerHunting = settings.global["rampantFixed--allowDaytimePlayerHunting"].value
@@ -191,6 +229,7 @@ aiBrain.distance = distance
 local function turretsAround(map, chunk)
     local x = chunk.x
     local y = chunk.y
+    local counts = map.chunkToPlayerTurrets
     local total = 0
     for dx = -CHUNK_SIZE, CHUNK_SIZE, CHUNK_SIZE do
         local xChunks = map[x + dx]
@@ -198,7 +237,7 @@ local function turretsAround(map, chunk)
             for dy = -CHUNK_SIZE, CHUNK_SIZE, CHUNK_SIZE do
                 local c = xChunks[y + dy]
                 if c then
-                    total = total + getPlayerTurretCount(map, c)
+                    total = total + (counts[c] or 0)
                 end
             end
         end
@@ -207,6 +246,22 @@ local function turretsAround(map, chunk)
 end
 aiBrain.turretsAround = turretsAround
 
+-- Counts from setPlayerTurretCount are positive or absent. Boolean users can
+-- stop at the first defended chunk without totalling the remaining counts.
+function aiBrain.hasTurretsAround(map, chunk)
+    local x, y = chunk.x, chunk.y
+    local counts = map.chunkToPlayerTurrets
+    for dx = -CHUNK_SIZE, CHUNK_SIZE, CHUNK_SIZE do
+        local column = map[x + dx]
+        if column then
+            for dy = -CHUNK_SIZE, CHUNK_SIZE, CHUNK_SIZE do
+                if (counts[column[y + dy]] or 0) > 0 then return true end
+            end
+        end
+    end
+    return false
+end
+
 ----------------------------------------------------------------------------------------------------------------------
 -- running values
 
@@ -214,22 +269,67 @@ aiBrain.turretsAround = turretsAround
 -- little: old verdicts fade towards neutral, so a tactic dropped long ago is tried again once the defence changes.
 local FORGET_RATE = 0.03
 local NEUTRAL_VALUE = 0.45
-local function updateValue(records, key, reward, tick)
+
+-- Use the same prior both to choose and to learn. Keep the actual battle
+-- count for reports; an old sample must not regain its weight on the next hit.
+local function estimate(record, tick)
+    local age = tick - (record.t or 0)
+    local weight = record.weight or mMin(8,record.n)
+    if age <= 72000 then return record.v, weight end
+    local confidence = mMax(0, (216000-age)/144000)
+    return 0.5 + confidence*(record.v-0.5), weight*confidence
+end
+
+-- Groups in one engagement can finish interleaved with other fronts. Keep
+-- only the last four independent votes (the strategy threshold). A vote's
+-- remaining share lets us correct its mean without replaying later fights.
+local function discountVotes(record,factor)
+    local votes=record.votes
+    if not votes then return end
+    for i=1,#votes do votes[i].share=votes[i].share*factor end
+end
+
+local function updateValue(records, key, reward, tick, fight, origin)
     local record = records[key]
     if not record then
         record = {v = 0.5, n = 0, t = tick}
         records[key] = record
     end
-    local alpha = mMax(0.25, 1 / (record.n + 1))
-    record.v = record.v + alpha * (reward - record.v)
-    record.n = record.n + 1
-    record.t = tick
+    local votes=record.votes
+    if fight and votes then
+        for i=#votes,1,-1 do
+            local vote=votes[i]
+            if tick-vote.tick>=1800 then break end
+            if vote.epoch==fight.epoch and vote.order==fight.order
+                and (fight.x-vote.x)^2+(fight.y-vote.y)^2<=96^2 then
+                local correction=(reward-vote.mean)/(vote.count+1)
+                vote.mean,vote.count=vote.mean+correction,vote.count+1
+                record.v,record.n=record.v+vote.share*correction,record.n+1
+                return record,false
+            end
+        end
+    end
+    local prior, weight = estimate(record,tick)
+    local alpha = mMax(0.25, 1 / (weight + 1))
+    record.v = prior + alpha * (reward - prior)
+    record.weight, record.n = mMin(8,weight+1), record.n+1
+    record.t,record.origin=tick,origin
+    if fight then
+        votes=votes or {}
+        if #votes==4 then table.remove(votes,1) end
+        discountVotes(record,1-alpha)
+        votes[#votes+1]={x=fight.x,y=fight.y,epoch=fight.epoch,order=fight.order,tick=tick,share=alpha,mean=reward,count=1}
+        record.votes=votes
+    else
+        record.votes=nil
+    end
     for otherKey, other in pairs(records) do
         if otherKey ~= key then
             other.v = other.v + FORGET_RATE * (NEUTRAL_VALUE - other.v)
+            discountVotes(other,1-FORGET_RATE)
         end
     end
-    return record
+    return record,true
 end
 aiBrain.updateValue = updateValue
 
@@ -238,12 +338,7 @@ local function valueOf(records, key, tick)
     if not record then
         return 0.5, 0
     end
-    local v = record.v
-    -- not used for an hour: worth another try
-    if (tick - (record.t or 0)) > 216000 then
-        v = v + 0.1
-    end
-    return v, record.n
+    return estimate(record,tick)
 end
 aiBrain.valueOf = valueOf
 
@@ -281,30 +376,62 @@ local function softmaxPick(names, scores, count, temperature, epsilon)
 end
 aiBrain.softmaxPick = softmaxPick
 
--- squad outcome 0..1: kills against the squad size, survival
-local function squadReward(kills, losses, size)
+-- A cheap proxy for damage, not a claim about a factory's actual downtime.
+-- Raw kills still drive bridgeheads, reports, etc. An attributed mission
+-- success earns full yield, but always pays the same casualty cost.
+local killCredits = {
+    container = 0.25, ["transport-belt"] = 0.25, ["underground-belt"] = 0.25,
+    lamp = 0.25, pipe = 0.25, ["pipe-to-ground"] = 0.25, ["electric-pole"] = 0.25,
+    ["assembling-machine"] = 2, ["mining-drill"] = 2, ["train-stop"] = 2,
+    lab = 3, roboport = 3, generator = 3, reactor = 5, ["rocket-silo"] = 6
+}
+local function squadReward(kills, losses, size, credit, objective, assigned)
     local lossRatio = mMin(1, losses / mMax(1, size))
     if kills > 0 then
-        return 0.55 * mMin(1, kills / (3 + size * 0.1)) + 0.45 * (1 - lossRatio), lossRatio
+        local yield = objective and 1 or mMin(assigned and 0.5 or 1, (credit or kills) / (3 + size * 0.1))
+        return 0.55 * yield + 0.45 * (1 - lossRatio), lossRatio, yield
     end
-    return 0.25 * (1 - lossRatio), lossRatio
+    return 0.25 * (1 - lossRatio), lossRatio, 0
 end
 aiBrain.squadReward = squadReward
 
 ----------------------------------------------------------------------------------------------------------------------
 -- approach memory per 8x8 chunk region of nests
 
-local REGION_SIZE = 256
+local REGION_SIZE, REGION_LIMIT = 256, 256
+local FRESH, FORGET = 7200, 36000
+local EMPTY_REGION = {n={0,0,0,0,0,0,0,0}}
 
 local function regionKey(x, y)
     return (mFloor(x / REGION_SIZE) + 50000) * 100000 + (mFloor(y / REGION_SIZE) + 50000)
 end
 
-local function getRegion(ai, x, y)
+-- Bounded history. Import old, unindexed saves on demand, never enumerate
+-- the map at load. Empty approach searches need no permanent entry.
+local function getRegion(ai, x, y, readOnly)
     local key = regionKey(x, y)
-    local region = ai.regions[key]
+    if not ai.regionSlots then
+        if next(ai.regions) then
+            ai.oldRegions,ai.oldUntil,ai.regions=ai.regions,game.tick+FORGET,{}
+        end
+        ai.regionSlots,ai.regionNext={},1
+    end
+    if ai.oldRegions and game.tick>=ai.oldUntil then ai.oldRegions,ai.oldUntil=nil,nil end
+    local region=ai.regions[key]
+    if region then return region,key end
+    if ai.oldRegions then
+        region=ai.oldRegions[key]
+        ai.oldRegions[key]=nil
+        if region then region.legacyUntil=ai.oldUntil end
+    end
+    if readOnly and not region then return EMPTY_REGION,key end
+    local slot=ai.regionNext
+    local old=ai.regionSlots[slot]
+    if old then ai.regions[old]=nil end
+    ai.regionSlots[slot],ai.regionNext=key,slot%REGION_LIMIT+1
     if not region then
         region = {
+            launchFrame = true,
             cx = mFloor(x / REGION_SIZE) * REGION_SIZE + REGION_SIZE * 0.5,
             cy = mFloor(y / REGION_SIZE) * REGION_SIZE + REGION_SIZE * 0.5,
             l = {0, 0, 0, 0, 0, 0, 0, 0},   -- lethality: share of the squad lost
@@ -312,39 +439,153 @@ local function getRegion(ai, x, y)
             n = {0, 0, 0, 0, 0, 0, 0, 0},   -- samples
             dist = nil                      -- typical distance from the nests to the fighting
         }
-        ai.regions[key] = region
+    elseif not region.launchFrame then
+        -- Old samples have a known regional reference point but no individual
+        -- launch points. Use them only in that frame, as a weak prior.
+        region.regionalPrior = {l = region.l, y = region.y, n = region.n, untilTick=ai.oldUntil}
+        region.l, region.y, region.n = {0,0,0,0,0,0,0,0}, {0,0,0,0,0,0,0,0}, {0,0,0,0,0,0,0,0}
+        region.launchFrame = true
     end
+    ai.regions[key]=region
     return region, key
 end
 aiBrain.getRegion = getRegion
 
-local function sectorScore(region, sector)
-    if region.n[sector] == 0 then
-        return 0.15     -- optimistic: untested approaches are worth a look
-    end
-    return region.y[sector] - region.l[sector]
+-- Time, not the number of fights on the other side of the map, erodes a
+-- bearing. Keep old undated samples as a weak prior, not a permanent ban.
+local function confidence(region, sector, tick, epoch)
+    local t = region.seen and region.seen[sector]
+    if not t then return tick<(region.legacyUntil or 0) and 0.25 or 0 end
+    if region.epoch ~= epoch then return 0 end
+    return mMin(1, mMax(0, (FORGET-(tick-t))/(FORGET-FRESH)))
 end
 
-local function updateRegion(region, squad, lossRatio, kills, size)
-    local sector = sectorOf(squad.engageX - region.cx, squad.engageY - region.cy)
-    local n = region.n[sector]
+local function stalled(region, tick, epoch)
+    local w = region and region.wall
+    if w and w.repeated and region.epoch == epoch and tick-w.tick < FRESH then return w end
+end
+
+local function sectorScore(region, sector, chunk, tick, epoch)
+    if region.n[sector] == 0 then
+        local prior = region.regionalPrior
+        if prior and tick<(prior.untilTick or 0) then
+            local dx, dy = chunk.x + 16 - region.cx, chunk.y + 16 - region.cy
+            if dx ~= 0 or dy ~= 0 then
+                local old = sectorOf(dx, dy)
+                if prior.n[old] > 0 then return 0.15 + 0.25 * (prior.y[old] - prior.l[old]) end
+            end
+        end
+        return 0.15     -- optimistic: untested approaches are worth a look
+    end
+    return 0.15 + confidence(region, sector, tick, epoch) * (region.y[sector] - region.l[sector] - 0.15)
+end
+
+-- Only the first fight away from home describes this approach. A later
+-- regroup, distant factory kill or retreat still affects the overall reward,
+-- not the direction that led into the first fight. No entity is retained.
+local emplacement={['ammo-turret']=true, ['electric-turret']=true, ['fluid-turret']=true, turret=true}
+local function contact(squad, p, tick, credit, cause)
+    if not squad.learn or not squad.originX or not squad.onTheWay or squad.flight or squad.retreated or squad.undergoundAttack then return end
+    local a = squad.firstFight
+    if not a then
+        if (credit and credit<1) or (p.x-squad.originX)^2+(p.y-squad.originY)^2 <= 64^2 then return end
+        a = {x=p.x, y=p.y, epoch=squad.map.universe.frontRevision, order=squad.map.orderEpoch,
+            size=mMax(1,squad.startSize or 1), lost=0, credit=0}
+        squad.firstFight = a
+    elseif (p.x-a.x)^2+(p.y-a.y)^2 > 96^2 then return end
+    a.tick = tick
+    if credit then a.credit = a.credit + credit; return end
+    a.lost = a.lost + 1
+    -- Attrition is a route cost. It is not by itself evidence for a wall:
+    -- artillery, a passing player or an unattributed death cannot certify one.
+    if cause and cause.valid and emplacement[cause.type] and cause.surface==squad.map.surface
+        and squad.map.universe.activePlayerForceSet[cause.force.name] then
+        local q=cause.position
+        if (q.x-p.x)^2+(q.y-p.y)^2<=64^2 then a.fixed=(a.fixed or 0)+1 end
+    end
+end
+
+local function updateRegion(region, squad, a, tick)
+    local epoch = a.epoch
+    if epoch ~= squad.map.universe.frontRevision or tick-a.tick >= FORGET then return end
+    if region.epoch ~= epoch then
+        region.epoch, region.wall, region.seen, region.regionalPrior = epoch, nil, nil, nil
+        region.dist,region.last=nil,nil
+        for i=1,8 do region.n[i] = 0 end
+    end
+    local sector = sectorOf(a.x-squad.originX, a.y-squad.originY)
+    local seen = region.seen or {}
+    if seen[sector] and seen[sector] > a.tick then return end
+    local lossRatio, yield = mMin(1,a.lost/a.size), mMin(1,a.credit/(3+a.size*0.1))
+    local n = mMin(8,region.n[sector])*confidence(region,sector,a.tick,epoch)
     local alpha = mMax(0.25, 1 / (n + 1))
     region.l[sector] = region.l[sector] + alpha * (lossRatio - region.l[sector])
-    region.y[sector] = region.y[sector] + alpha * (mMin(1, kills / (3 + size * 0.1)) - region.y[sector])
-    region.n[sector] = n + 1
-    if squad.originX then
-        local d = distance(squad.originX, squad.originY, squad.engageX, squad.engageY)
-        if (d > 64) and (d < 1600) then
-            region.dist = (region.dist and (region.dist * 0.7 + d * 0.3)) or d
-        end
+    region.y[sector] = region.y[sector] + alpha * (yield - region.y[sector])
+    region.n[sector] = mMin(8, n + 1)
+    seen[sector], region.seen = a.tick, seen
+    local d = distance(squad.originX, squad.originY, a.x, a.y)
+    if d < 1600 and (not region.last or region.last <= a.tick) then
+        region.dist = region.last and a.tick-region.last < FORGET and region.dist*0.7+d*0.3 or d
+        region.last = a.tick
     end
-    return sector
+    -- One local deadlock per launch region. Only two independently paid
+    -- attacks against the same position justify changing the next doctrine.
+    local w = region.wall
+    if w and a.tick < w.tick then return end
+    local same = w and a.tick-w.tick < FRESH and (a.x-w.x)^2+(a.y-w.y)^2 <= 96^2
+    if same and yield >= 0.5 and lossRatio < 0.45 then
+        region.wall = nil
+    elseif not squad.support and a.size >= 6 and lossRatio >= 0.45 and yield < 0.2 and (a.fixed or 0)*3>=a.size then
+        region.wall = {x=a.x, y=a.y, tick=a.tick, group=squad.groupNumber,
+            repeated=same and (w.repeated or w.group ~= squad.groupNumber)}
+    end
+end
+
+-- Keep one failed ground approach per launch region, separate from combat.
+-- Two independent groups must stall near the same obstacle. Neither an
+-- unregistered tile nor a changed pass scan can veto a future assignment.
+local function obstruction(map,region,c,tick)
+    local e=region and region.obstruction
+    if e and e.target==c and tick<e.retry and e.epoch==map.universe.frontRevision and e.order==map.orderEpoch
+        and e.revision==c.passRevision and e.viaRevision==e.via.passRevision and chunkIsLive(map,e.via) then return e end
+end
+
+function aiBrain.failedApproach(map,sq,goal,via,tick)
+    if not sq.learn or not sq.originX or sq.flight or sq.retreated or sq.external or not (sq.onTheWay or sq.gathered)
+        or goal.operation or goal.colonyRecord or goal.courier or goal.relief or goal.receipt
+        or via==-1 or not chunkIsLive(map,via) then return end
+    local c=goal.targetChunk or goal.weakSite or goal.strongSite or goal.rearSite or goal.approachSite
+        or (goal.probeRoute and goal.probeRoute.tile)
+    if not c or not chunkIsLive(map,c) then return end
+    local region=getRegion(getMapAI(map),sq.originX,sq.originY)
+    local old=obstruction(map,region,c,tick)
+    if old and (old.group==sq.groupNumber or old.repeated) then return end
+    local repeatFailure=old and (via.x-old.via.x)^2+(via.y-old.via.y)^2<=64^2
+    region.obstruction={target=c,revision=c.passRevision,via=via,viaRevision=via.passRevision,
+        group=sq.groupNumber,epoch=map.universe.frontRevision,order=map.orderEpoch,
+        repeated=repeatFailure,retry=tick+(repeatFailure and 5400 or 3600)}
+end
+
+local function blocked(map,region,c,tick)
+    local e=obstruction(map,region,c,tick)
+    return e and e.repeated
+end
+
+-- A later ground witness from the same origin can disprove a blockage.
+-- No extra spatial search on the common path without a recorded refusal.
+local function passed(map,sq,p,tick)
+    local ai=map.ai
+    local region=ai and sq.originX and ai.regions[regionKey(sq.originX,sq.originY)]
+    local e=region and region.obstruction
+    if e and tick<e.retry and (e.target.x+16-p.x)^2+(e.target.y+16-p.y)^2<=24^2 then
+        region.obstruction=nil
+    end
 end
 
 -- Waypoint in front of the player defence seen from the chunk. mode:
 --  "best"      least lethal / least defended sector (learned), unknown sectors are tried
 --  "explore"   least tested sector
---  "strongest" most defended sector (feints)
+--  "strongest" most defended sector with a credible opposite approach (feints)
 --  "opposite"  away from refSector
 -- Returns goal position {x, y} and its sector, or nil.
 local APPROACH_RADII = {0.75, 1.0, 1.3}
@@ -355,40 +596,45 @@ function aiBrain.pickApproach(map, chunk, mode, refSector, excludeSector)
     local ai = getMapAI(map)
     local ox = chunk.x + 16
     local oy = chunk.y + 16
-    local region = getRegion(ai, ox, oy)
-    local baseDistance = mMin(mMax(region.dist or 256, 128), 640)
+    local region = getRegion(ai, ox, oy, true)
+    local tick, epoch = game.tick, map.universe.frontRevision
+    local fresh = region.epoch == epoch and ((region.last and tick-region.last < FORGET) or tick<(region.legacyUntil or 0))
+    local baseDistance = mMin(mMax(fresh and region.dist or 256, 128), 640)
+    local open = mode=='strongest' and {}
     local count = 0
     for r = 1, #APPROACH_RADII do
         local d = baseDistance * APPROACH_RADII[r]
         for s = 1, 8 do
-            if s ~= excludeSector then
+            if s ~= excludeSector and (mode ~= "opposite" or (refSector and sectorDistance(s,refSector)>=3)) then
                 local vector = SECTOR_VECTORS[s]
                 local x = mFloor((ox + vector[1] * d) / CHUNK_SIZE) * CHUNK_SIZE
                 local y = mFloor((oy + vector[2] * d) / CHUNK_SIZE) * CHUNK_SIZE
                 local c = getChunkByXY(map, x, y)
-                if c ~= -1 then
+                if c ~= -1 and c.terrainPass~=constants.CHUNK_IMPASSABLE and not blocked(map,region,c,tick) then
                     local detection = c[BASE_DETECTION_PHEROMONE]
                     if (detection > 0) and (detection < MAX_DETECTION * 0.97) then
                         local danger = turretsAround(map, c)
                         local score
                         if mode == "explore" then
-                            score = -region.n[s] * 0.2 - danger * 0.05 + mRandom() * 0.2
+                            score = -mMin(8,region.n[s]) * confidence(region,s,tick,epoch) * 0.2 - danger * 0.05 + mRandom() * 0.2
                         elseif mode == "strongest" then
+                            if danger<=2 then open[s]=true end
                             score = danger * 0.1 + mRandom() * 0.05
                         elseif mode == "opposite" then
                             score = -sectorDistance(s, ((refSector or 1) + 3) % 8 + 1) * 0.3
-                                + sectorScore(region, s) * 0.5 - danger * 0.05 + mRandom() * 0.1
+                                + sectorScore(region, s, c, tick, epoch) * 0.5 - danger * 0.05 + mRandom() * 0.1
                         else
-                            score = sectorScore(region, s) - danger * 0.08 + mRandom() * 0.1
+                            score = sectorScore(region, s, c, tick, epoch) - danger * 0.08 + mRandom() * 0.1
                         end
-                        -- prefer the belt 2-5 chunks in front of the turrets
-                        if (detection >= MAX_DETECTION * 0.55) and (detection <= MAX_DETECTION * 0.92) then
-                            score = score + 0.1
+                        -- A mobile response on one side says nothing about
+                        -- fixed guns on the other. Do not follow into a bastion.
+                        if mode ~= 'opposite' or danger <= 2 then
+                            if detection >= MAX_DETECTION*0.55 and detection <= MAX_DETECTION*0.92 then
+                                score=score+0.1
+                            end
+                            count = count + 1
+                            candidateChunks[count],candidateSectors[count],candidateScores[count]=c,s,score
                         end
-                        count = count + 1
-                        candidateChunks[count] = c
-                        candidateSectors[count] = s
-                        candidateScores[count] = score
                     end
                 end
             end
@@ -397,14 +643,17 @@ function aiBrain.pickApproach(map, chunk, mode, refSector, excludeSector)
     if count == 0 then
         return nil
     end
-    local bestIndex = 1
-    for i = 2, count do
-        if candidateScores[i] > candidateScores[bestIndex] then
-            bestIndex = i
-        end
+    -- The same 24 samples must offer a possible payoff *before* paying for
+    -- a diversion. Don't promise the lane: it is reselected on a real reply.
+    local bestIndex
+    for i=1,count do
+        local s=candidateSectors[i]
+        if (not open or open[(s+2)%8+1] or open[(s+3)%8+1] or open[(s+4)%8+1])
+            and (not bestIndex or candidateScores[i]>candidateScores[bestIndex]) then bestIndex=i end
     end
+    if not bestIndex then return end
     local c = candidateChunks[bestIndex]
-    return {x = c.x + 16, y = c.y + 16}, candidateSectors[bestIndex]
+    return {x = c.x + 16, y = c.y + 16, approachSite=c, approachRevision=c.passRevision, epoch=epoch}, candidateSectors[bestIndex]
 end
 
 ----------------------------------------------------------------------------------------------------------------------
@@ -476,7 +725,7 @@ local function isShore(map, chunk)
 end
 aiBrain.isShore = isShore
 
-function aiBrain.onPlayerChunkScored(map, chunk, baseValue, turretCount)
+function aiBrain.onPlayerChunkScored(map, chunk, baseValue, turretCount, empty)
     local universe = map.universe
     if not brainActive(universe) then
         return
@@ -484,12 +733,16 @@ function aiBrain.onPlayerChunkScored(map, chunk, baseValue, turretCount)
     local ai = getMapAI(map)
     local tick = game.tick
     local turrets = turretsAround(map, chunk)
+    fronts.defence(chunk, turrets)
     -- weak spots: valuable and barely defended
     if (baseValue >= WEAK_MIN_VALUE) and (turrets <= 2) then
         local shore = isShore(map, chunk)
         -- shore spots score a bit higher so that flights keep some targets reachable over water
-        reservoirOffer(ai.weak, WEAK_SIZE, chunk, baseValue / (1 + 2 * turrets) * (shore and 1.15 or 1), tick, turrets, shore)
+        local score = baseValue / (1 + 2 * turrets) * (shore and 1.15 or 1)
+        reservoirOffer(ai.weak, WEAK_SIZE, chunk, score, tick, turrets, shore)
+        fronts.observe(map, chunk, score, shore, tick)
     else
+        fronts.observe(map, chunk, nil, nil, tick)
         local i = reservoirFind(ai.weak, chunk)
         if i then
             reservoirRemove(ai.weak, i)
@@ -498,63 +751,67 @@ function aiBrain.onPlayerChunkScored(map, chunk, baseValue, turretCount)
     -- strongpoints: turret clusters
     if turretCount >= 2 and turrets >= 4 then
         reservoirOffer(ai.strong, STRONG_SIZE, chunk, turrets, tick, turrets, false)
-    elseif turretCount == 0 then
+    else
         local i = reservoirFind(ai.strong, chunk)
         if i then
             reservoirRemove(ai.strong, i)
         end
     end
     if aiBrain.heavy and heavyActive(universe) then
-        aiBrain.heavy.onPlayerChunkScored(map, ai, chunk, turrets, tick)
+        aiBrain.heavy.onPlayerChunkScored(map, ai, chunk, turrets, tick, empty)
     end
 end
 
--- Fills the reservoirs from the player chunks Rampant already knows (saves from before this version, where the
--- reservoirs would otherwise wait for the slow background rescan). Once per map, SEED_PER_CALL chunks per call.
-local SEED_PER_CALL = 100     -- one engine count per uncovered chunk with heavy models: keep the tick short
+-- Fill the reservoirs from the live queue, without a snapshot or an
+-- unbounded iterator over every surface. New/scanned chunks score themselves.
 function aiBrain.seedTargets(universe)
-    if not brainActive(universe) then
-        return
-    end
-    for _, map in pairs(universe.maps) do
-        local ai = map and (not map.suspended) and map.ai
-        if ai and not ai.seeded then
-            local list = ai.seedList
-            if not list then
-                list = {}
-                for chunk in pairs(map.chunkToPlayerBase) do
-                    list[#list + 1] = chunk
+    if not brainActive(universe) then return end
+    local maps = universe.maps
+    local id = universe.seedMapCursor
+    if id and not maps[id] then id = nil end
+    local budget = 100
+    local first
+    for _ = 1, 8 do
+        local map
+        id, map = next(maps, id)
+        if not id then id, map = next(maps) end
+        if not id or id == first then break end
+        first = first or id
+        universe.seedMapCursor = id
+        if not map.suspended and not map.indexing then
+            local ai = map.ai or (next(map.chunkToPlayerBase) and getMapAI(map))
+            if ai and (not ai.seeded or not ai.frontSeeded) then
+                if not ai.frontSeeded then
+                    ai.frontSeeded = true
+                    ai.seeded = nil
+                    map.seedTargetIndex = 1
                 end
-                ai.seedList = list
-                ai.seedIndex = 1
-            end
-            local area = universe.area
-            local last = mMin(#list, ai.seedIndex + SEED_PER_CALL - 1)
-            for i = ai.seedIndex, last do
-                local chunk = list[i]
-                local baseValue = map.chunkToPlayerBase[chunk]
-                if baseValue and chunkIsLive(map, chunk) then
-                    area[1][1] = chunk.x
-                    area[1][2] = chunk.y
-                    area[2][1] = chunk.x + CHUNK_SIZE
-                    area[2][2] = chunk.y + CHUNK_SIZE
-                    aiBrain.onPlayerChunkScored(map, chunk, baseValue, getPlayerTurretCount(map, chunk))
+                ai.seedList, ai.seedIndex = nil, nil -- legacy temporary snapshot only
+                local index = map.seedTargetIndex or 1
+                local n = #map.processQueue
+                local count = mMin(25, budget, n - index + 1)
+                local area = universe.area
+                for i = index, index + count - 1 do
+                    local chunk = chunkQueue.get(map, i)
+                    local value = chunk and map.chunkToPlayerBase[chunk]
+                    if value then
+                        area[1][1], area[1][2] = chunk.x, chunk.y
+                        area[2][1], area[2][2] = chunk.x + CHUNK_SIZE, chunk.y + CHUNK_SIZE
+                        aiBrain.onPlayerChunkScored(map, chunk, value, getPlayerTurretCount(map, chunk))
+                    end
                 end
+                map.seedTargetIndex = index + count
+                ai.seeded = map.seedTargetIndex > n
+                budget = budget - count
+                if budget <= 0 then break end
             end
-            ai.seedIndex = last + 1
-            if ai.seedIndex > #list then
-                ai.seedList = nil
-                ai.seedIndex = nil
-                ai.seeded = true
-            end
-        elseif map and (not map.suspended) and (not ai) and next(map.chunkToPlayerBase) then
-            getMapAI(map)   -- seeding starts on the next call
         end
     end
 end
 
 -- best reservoir entry for a squad at x, y within maxDistance; scorer(entry, distance, map) -> score or nil
 local function pickFromReservoir(map, list, x, y, maxDistance, scorer)
+    local region = map.ai and map.ai.regions[regionKey(x,y)]
     local bestEntry
     local bestScore
     local i = 1
@@ -565,7 +822,7 @@ local function pickFromReservoir(map, list, x, y, maxDistance, scorer)
             reservoirRemove(list, i)
         else
             local d = distance(x, y, chunk.x + 16, chunk.y + 16)
-            if d <= maxDistance then
+            if d <= maxDistance and not blocked(map, region, chunk, game.tick) then
                 local score = scorer(entry, d, map)
                 if score and ((not bestScore) or (score > bestScore)) then
                     bestScore = score
@@ -579,31 +836,29 @@ local function pickFromReservoir(map, list, x, y, maxDistance, scorer)
 end
 aiBrain.pickFromReservoir = pickFromReservoir
 
--- live check: turrets built around a weak spot since it was recorded make it no longer weak
+-- Coordinates alone do not preserve an opportunity. Use the same threshold
+-- at selection and on a delayed approach, including a dismantled decoy.
+function aiBrain.exposed(map, chunk, epoch)
+    if epoch ~= map.universe.frontRevision or not chunk or not chunkIsLive(map, chunk) then return end
+    local value = map.chunkToPlayerBase[chunk]
+    if not value or value < WEAK_MIN_VALUE then return end
+    local turrets = turretsAround(map, chunk)
+    fronts.defence(chunk, turrets)
+    if turrets <= 2 then return value, turrets end
+end
+
 local function liveWeakScore(entry, map)
-    local baseValue = map.chunkToPlayerBase[entry.chunk]
-    if not baseValue then
-        return nil
-    end
-    local turrets = turretsAround(map, entry.chunk)
-    if turrets > 2 then
-        return nil
-    end
+    local baseValue, turrets = aiBrain.exposed(map, entry.chunk, map.universe.frontRevision)
+    if not baseValue then return nil end
     entry.turrets = turrets
     return baseValue / (1 + 2 * turrets) * (entry.shore and 1.15 or 1)
 end
 aiBrain.liveWeakScore = liveWeakScore
 
-local function weakScorer(entry, d, map)
-    local score = liveWeakScore(entry, map)
-    return score and (score / (1 + d / 320) * (0.75 + mRandom() * 0.5))
-end
-
 local function strongScorer(entry, d, map)
+    if getPlayerTurretCount(map, entry.chunk) < 2 then return nil end
     local turrets = turretsAround(map, entry.chunk)
-    if turrets < 4 then
-        return nil
-    end
+    if turrets < 4 then return nil end
     return turrets / (1 + d / 480) * (0.8 + mRandom() * 0.4)
 end
 
@@ -612,8 +867,66 @@ local SAPPER_RANGE = 22 * CHUNK_SIZE
 local COUNTER_BATTERY_RANGE = 45 * CHUNK_SIZE
 local ARTILLERY_MEMORY = 15 * 3600
 
+function aiBrain.weakCandidates(map, x, y, range, excluded, flight, tick)
+    local picks = fronts.candidates(map, x, y, range, excluded)
+    local region = not flight and map.ai and map.ai.regions[regionKey(x,y)]
+    local wall=stalled(region,tick,map.universe.frontRevision)
+    local kept = 0
+    for i = 1, #picks do
+        local pick = picks[i]
+        local value = not blocked(map,region,pick.chunk,tick) and liveWeakScore(pick.entry, map)
+        if value then
+            -- Compare actual alternatives. A distant, nearly worthless lure
+            -- must not erase every other site after two failed approaches.
+            local penalty = field.frontPenalty(map, x, y, pick.chunk, flight, pick.entry.turrets, tick)
+            -- An apparently exposed factory can be just behind the killing
+            -- zone. Use the worse of the two observations, not both costs.
+            if wall and (pick.chunk.x+16-wall.x)^2+(pick.chunk.y+16-wall.y)^2<=96^2 then
+                penalty=mMin(penalty,0.4)
+            end
+            if not flight and field.incoming(map,pick.chunk,false,tick) then penalty=penalty*0.3 end
+            pick.value = value * penalty
+            kept = kept + 1
+            picks[kept] = pick
+        end
+    end
+    for i = kept + 1, #picks do picks[i] = nil end
+    return picks
+end
+
 function aiBrain.pickWeakTarget(map, x, y, maxDistance)
-    return pickFromReservoir(map, getMapAI(map).weak, x, y, maxDistance or RAID_RANGE, weakScorer)
+    local best, top
+    for _, pick in ipairs(aiBrain.weakCandidates(map, x, y, maxDistance or RAID_RANGE, nil, false, game.tick)) do
+        local score = pick.value / (1 + pick.distance / 320) * (0.75 + mRandom() * 0.5)
+        if not top or score > top then best, top = pick.entry, score end
+    end
+    return best
+end
+
+function aiBrain.raidGoal(map, entry, tick, exact)
+    fronts.used(map, entry)
+    local chunk = entry.chunk
+    local goal = exact and field.objective(map, chunk, tick)
+        or {x = chunk.x + 16, y = chunk.y + 16, kind = "strike", reach = 40}
+    goal.targetChunk, goal.epoch = chunk, map.universe.frontRevision
+    goal.revision, goal.defence = chunk.passRevision, entry.turrets
+    return goal
+end
+
+-- One final check per local assignment. The shortlist reserved this slot.
+function aiBrain.recheckRaid(map, goal)
+    local c = goal.targetChunk
+    if not c then return true end
+    if goal.epoch ~= map.universe.frontRevision or not chunkIsLive(map, c) or not map.chunkToPlayerBase[c]
+            or (not goal.colonyRecord and map.chunkToPlayerBase[c] < WEAK_MIN_VALUE)
+            or (goal.kind == "objective" and not field.targetLive(map,goal)) then return false end
+    if goal.checked then return true end
+    local defence = turretsAround(map, c)
+    fronts.defence(c, defence)
+    if defence > 2 then return false end
+    goal.checked, goal.defence, goal.revision = true, defence, c.passRevision
+    goal.defenceRevision = c.frontDefenceRevision
+    return true
 end
 
 function aiBrain.pickStrongTarget(map, x, y, maxDistance)
@@ -623,18 +936,28 @@ end
 ----------------------------------------------------------------------------------------------------------------------
 -- artillery memory (counter-battery)
 
+local fixedBattery = {['artillery-turret']=true, ['electric-turret']=true, ['ammo-turret']=true,
+    ['fluid-turret']=true, turret=true}
+
 function aiBrain.recordArtillery(map, cause, tick)
-    if not (cause and cause.valid) then
-        return
-    end
-    local ai = getMapAI(map)
+    local u = map.universe
+    if not (cause and cause.valid and cause.surface==map.surface and u.activePlayerForceSet
+        and u.activePlayerForceSet[cause.force.name]) then return end
     local position = cause.position
-    local list = ai.artillery
+    local list = getMapAI(map).artillery
+    local fixed, force = fixedBattery[cause.type] and cause or nil, cause.force.name
     for i = 1, #list do
         local entry = list[i]
-        if (mAbs(entry.x - position.x) < 24) and (mAbs(entry.y - position.y) < 24) then
-            entry.tick = tick
-            entry.shots = entry.shots + 1
+        if entry.epoch==u.frontRevision and entry.force==force and entry.fixed==fixed
+            and mAbs(entry.x-position.x)<24 and mAbs(entry.y-position.y)<24 then
+            -- A single shell can kill dozens. Count salvos, not casualties,
+            -- and never track a moving gun between observed firing positions.
+            if tick-entry.tick >= (fixed and 7200 or 1800) then
+                entry.shots,entry.salvo=1,tick
+            elseif tick-entry.salvo >= 60 then
+                entry.shots,entry.salvo=mMin(8,entry.shots+1),tick
+            end
+            entry.tick=tick
             return
         end
     end
@@ -647,18 +970,28 @@ function aiBrain.recordArtillery(map, cause, tick)
         end
         reservoirRemove(list, oldest)
     end
-    list[#list + 1] = {x = position.x, y = position.y, tick = tick, shots = 1}
+    list[#list + 1] = {x=position.x, y=position.y, tick=tick, salvo=tick, shots=1,
+        fixed=fixed, force=force, epoch=u.frontRevision}
 end
 
-local function pickArtillery(ai, x, y, tick)
+local function batteryLive(map, entry, tick)
+    local u,e = map.universe,entry.fixed
+    if entry.epoch~=u.frontRevision or not entry.force or not u.activePlayerForceSet
+        or not u.activePlayerForceSet[entry.force] then return false end
+    if not e then return entry.shots>=2 and tick-entry.tick<3600 end
+    return tick-entry.tick<ARTILLERY_MEMORY and field.validObjective(map,e) and e.force.name==entry.force
+        and e.position.x==entry.x and e.position.y==entry.y
+end
+
+local function pickArtillery(map, ai, x, y, tick)
     local best
     local bestScore
     for i = 1, #ai.artillery do
         local entry = ai.artillery[i]
-        if (tick - entry.tick) < ARTILLERY_MEMORY then
+        if batteryLive(map,entry,tick) then
             local d = distance(x, y, entry.x, entry.y)
             if d <= COUNTER_BATTERY_RANGE then
-                local score = entry.shots / (1 + d / 320)
+                local score = entry.shots / ((1 + d / 320)*(1 + (tick-entry.tick)/3600))
                 if (not bestScore) or (score > bestScore) then
                     bestScore = score
                     best = entry
@@ -672,28 +1005,69 @@ end
 ----------------------------------------------------------------------------------------------------------------------
 -- damage adaptation of mutations
 
-function aiBrain.recordUnitDamage(map, damageName)
-    local ai = getMapAI(map)
-    ai.dmg[damageName] = (ai.dmg[damageName] or 0) + 1
-    ai.dmgTotal = ai.dmgTotal + 1
-    if ai.dmgTotal > 4000 then
-        local total = 0
-        for name, count in pairs(ai.dmg) do
-            local half = mFloor(count * 0.5)
-            ai.dmg[name] = (half > 0) and half or nil
-            total = total + half
-        end
-        ai.dmgTotal = total
-    end
+-- A remote front's thousands of casualties must not drown out repeated
+-- attacks on the actual nest. Keep the existing two histograms; no new
+-- search for a base. Age on use, never on a map-wide timer.
+local DAMAGE_PERIOD = 36000
+local function damageFactor(owner,tick,epoch)
+    if not owner.damageAt then return 0.25 end -- undated legacy sample
+    if owner.damageEpoch~=epoch then return 0 end
+    local periods=mFloor((tick-owner.damageAt)/DAMAGE_PERIOD)
+    if periods>=4 then return 0 end
+    return 0.5^periods
 end
 
-function aiBrain.recordStructureDamage(base, damageName)
-    local damagedBy = base.damagedBy
-    if not damagedBy then
-        damagedBy = {}
-        base.damagedBy = damagedBy
+local function pressure(owner,histogram,name,amount,limit,tick,epoch)
+    local total=owner.dmgTotal or 0
+    if not owner.damageAt or owner.damageEpoch~=epoch or tick-owner.damageAt>=DAMAGE_PERIOD or total>=limit then
+        local factor=damageFactor(owner,tick,epoch)
+        if not owner.damageAt and owner.damagedBy then factor=factor*5 end
+        if total>=limit then factor=factor*0.5 end
+        total=0
+        for kind,n in pairs(histogram) do
+            n=mFloor(n*factor)
+            histogram[kind]=n>0 and n or nil
+            total=total+n
+        end
+        owner.damageAt,owner.damageEpoch=tick,epoch
     end
-    damagedBy[damageName] = (damagedBy[damageName] or 0) + 1
+    histogram[name]=(histogram[name] or 0)+amount
+    owner.dmgTotal=total+amount
+end
+
+function aiBrain.recordUnitDamage(map, damageName, tick, squad)
+    -- Apply the same per-sortie cap to the fallback prior. Otherwise a
+    -- single wipe could prescribe the mutation even at a distant nest.
+    if squad and squad.learn then
+        if (squad.damageReports or 0)>=10 then return end
+        squad.damageReports=(squad.damageReports or 0)+1
+    end
+    local ai = getMapAI(map)
+    pressure(ai,ai.dmg,damageName,1,4000,tick,map.universe.frontRevision)
+end
+
+local function localDamage(base, name, amount, tick, epoch)
+    base.damagedBy=base.damagedBy or {}
+    pressure(base,base.damagedBy,name,amount,120,tick,epoch)
+end
+
+function aiBrain.recordStructureDamage(map, base, damageName, tick)
+    localDamage(base,damageName,5,tick,map.universe.frontRevision)
+end
+
+-- At most ten reports from one paid group. A single wiped wave, however
+-- large, is insufficient to dictate the next mutation. No inheritance after
+-- a territory transfer or a diplomatic change while the group is out.
+local function homeDamage(map,sq,name,tick)
+    local c=sq.mutationSource
+    if not c or not sq.onTheWay or sq.retreated or sq.undergoundAttack or sq.support or sq.merged
+        or sq.sourceEpoch~=c.ownerEpoch or sq.sourceDiplomacy~=map.universe.frontRevision
+        or (sq.orderEpoch or 0)~=(map.orderEpoch or 0) or not chunkIsLive(map,c) then return end
+    local base=chunkPropertyUtils.getChunkBase(map,c)
+    if not base or base.id~=sq.sourceBase then return end
+    localDamage(base,name,1,tick,map.universe.frontRevision)
+    sq.homeReports=(sq.homeReports or 0)+1
+    if sq.homeReports>=10 then sq.mutationSource=nil end
 end
 
 -- resistance points per faction and damage type from the faction definitions (same on every peer)
@@ -729,7 +1103,12 @@ local function getFactionResistance()
                 if unit.resitancePercent then
                     for _, entry in pairs(unit.resitancePercent) do
                         if (type(entry) == "table") and entry[2] then
-                            sum[entry[1]] = (sum[entry[1]] or 0) + ((entry[2] > 100) and 1 or -1)
+                            -- SwarmUtils writes this as a percentage, not a
+                            -- multiplier. The explicit 150% entries are at
+                            -- least as protective as a declared immunity.
+                            local percent=entry[2]
+                            local points=percent>=100 and 4 or percent>=80 and 2 or percent>0 and 1 or percent<0 and -1 or 0
+                            sum[entry[1]] = (sum[entry[1]] or 0) + points
                         end
                     end
                 end
@@ -745,42 +1124,75 @@ local function getFactionResistance()
     return factionResistance
 end
 
--- dominant damage type against this base (structure kills count more), or nil
-local function dominantDamage(map, base)
-    local ai = map.ai
-    if not ai then
-        return nil
+-- Use the surface as a prior only while local evidence is sparse. Never
+-- count the same unit twice or break a local tie by iteration order.
+local function dominantDamage(map, base, localOnly)
+    local owner=base
+    local tick,epoch=game.tick,map.universe.frontRevision
+    if not owner or not owner.damageAt or (owner.dmgTotal or 0)*damageFactor(owner,tick,epoch)<40 then
+        if localOnly then return end
+        owner=map.ai
     end
-    local bestName
-    local bestScore = 0
-    local total = 0
-    local damagedBy = base and base.damagedBy
-    for name, count in pairs(ai.dmg) do
-        local score = count + 5 * ((damagedBy and damagedBy[name]) or 0)
-        total = total + score
-        if score > bestScore then
-            bestScore = score
-            bestName = name
-        end
+    if not owner or (owner.dmgTotal or 0)*damageFactor(owner,tick,epoch)<40 then return end
+    local best,first,second=nil,0,0
+    for name,n in pairs(owner.damagedBy or owner.dmg) do
+        if n>first then best,second,first=name,first,n
+        elseif n>second then second=n end
     end
-    if damagedBy then
-        for name, count in pairs(damagedBy) do
-            if not ai.dmg[name] then
-                local score = 5 * count
-                total = total + score
-                if score > bestScore then
-                    bestScore = score
-                    bestName = name
-                end
-            end
-        end
-    end
-    if (total >= 40) and (bestScore >= total * 0.35) then
-        return bestName, bestScore / total
-    end
-    return nil
+    if first>=owner.dmgTotal*0.35 and first>second then return best,first/owner.dmgTotal end
 end
 aiBrain.dominantDamage = dominantDamage
+
+-- Only a possible improvement can compete for the existing mutation slot.
+-- A louder but ambiguous attack or an already resistant nest must not hide
+-- another front. Inspect the tier only for contenders, not every base.
+function aiBrain.mutationPressure(map,base,tick,minimum)
+    if not map or map.suspended or map.indexing or base.mapGeneration~=map.baseGeneration
+        or base.responsePeriod==base.damageAt or base.changingEntities or base.newAlignmentAndSteps
+        or tick<=(base.nextMutationTick or 0) or not next(base.chunks) then return 0 end
+    local u=map.universe
+    local strength=(base.dmgTotal or 0)*damageFactor(base,tick,u.frontRevision)
+    if strength<40 or strength<=minimum or map.state==constants.AI_STATE_PEACEFUL then return 0 end
+    local damage=dominantDamage(map,base,true)
+    local allowed=damage and u.evolutionTableAlignment and u.evolutionTableAlignment[base.tier]
+    if not allowed then return 0 end
+    local resist,best=getFactionResistance(),0
+    for _,row in ipairs(allowed) do
+        local r=resist[row[2]]
+        if r and row[1]>0 then best=mMax(best,r[damage] or 0) end
+    end
+    if best>=1.5 then
+        for name,share in pairs(base.alignment) do
+            if share>0 and (resist[name] and resist[name][damage] or 0)<best then return strength end
+        end
+    end
+    return 0
+end
+
+-- A change of proportions is the common mutation. Use only a local signal
+-- and a faction actually allowed at this tier. Swap two existing rolls; do
+-- not mint a trait, change the random stream, duration or total population.
+function aiBrain.adaptRates(map,base,rates)
+    if not brainActive(map.universe) or not base.damageAt then return end
+    local damage=dominantDamage(map,base,true)
+    if not damage then return end
+    local tiers=map.universe.evolutionTableAlignment
+    local allowed=tiers and tiers[base.tier]
+    if not allowed then return end
+    local resist=getFactionResistance()
+    local best,largest,protection=nil,nil,0
+    for _,row in ipairs(allowed) do
+        local name=row[2]
+        if row[1]>0 and rates[name] then
+            local points=resist[name] and resist[name][damage] or 0
+            if points>=1.5 and (points>protection or (points==protection and rates[name]>rates[best])) then
+                best,protection=name,points
+            end
+            if not largest or rates[name]>rates[largest] then largest=name end
+        end
+    end
+    if best and rates[best]<rates[largest] then rates[best],rates[largest]=rates[largest],rates[best] end
+end
 
 -- faction for a mutation of the base, biased towards resisting the dominant damage; nil = keep the normal roll
 function aiBrain.mutationBias(map, base, tier)
@@ -801,7 +1213,7 @@ function aiBrain.mutationBias(map, base, tier)
     for i = 1, #alignments do
         local alignment = alignments[i]
         local points = (resist[alignment[2]] or {})[damageName] or 0
-        if points >= 1.5 then
+        if alignment[1]>0 and points>=1.5 then
             total = total + alignment[1] * points * points
         end
     end
@@ -812,7 +1224,7 @@ function aiBrain.mutationBias(map, base, tier)
     for i = 1, #alignments do
         local alignment = alignments[i]
         local points = (resist[alignment[2]] or {})[damageName] or 0
-        if points >= 1.5 then
+        if alignment[1]>0 and points>=1.5 then
             roll = roll - alignment[1] * points * points
             if roll <= 0 then
                 debugPrint(map, "Гнёзда адаптируются к урону " .. damageName .. " (" .. mFloor(share * 100) .. "% потерь): мутация во фракцию "
@@ -851,6 +1263,15 @@ local TACTICS = {
     sabotage = {heavy = true, sizeK = 0.45, costK = 0.45, noise = 0.3, retreatAt = 0.4, target = "infra"}
 }
 aiBrain.TACTICS = TACTICS
+
+-- Recruitment has already happened at the original cost. No reroll, refill
+-- or refund when an arm cannot perform the job it was gathered for.
+function aiBrain.fitTactic(tactic, spec, found, followUp)
+    if spec and found < (spec.minSize or (followUp and spec.minWave) or 1) then
+        return "assault", TACTICS.assault, true
+    end
+    return tactic, spec, false
+end
 
 -- faction leanings (multiplied by the faction share of the base)
 local FACTION_TACTIC_BONUS = {
@@ -901,15 +1322,34 @@ function aiBrain.chooseTactic(map, chunk, tick, expectedWave)
     local alignment = base and base.alignment
     local bigEnough = expectedWave or 0
     local count = 0
-    count = addCandidate(count, "assault", 0)
-    count = addCandidate(count, "flank", 0)
+    local key = regionKey(ox, oy)
+    local wall = stalled(ai.regions[key], tick, universe.frontRevision)
+    count = addCandidate(count, "assault", wall and -0.3 or 0)
+    count = addCandidate(count, "flank", wall and 0.2 or 0)
     local reserve = map.points >= (map.finalSquadCost * 1.5)
     if reserve and bigEnough >= TACTICS.probe.minWave then
-        count = addCandidate(count, "probe", 0)
-        count = addCandidate(count, "feint", 0)
+        -- A colony patrol can still bring back independent observations
+        -- without a queue slot. A feint or a local probe cannot.
+        local slot=#ai.followUps<6
+        local district=universe.colonyOrders and aiBrain.life.source(map,chunk)
+        local probing, feigning
+        for _, plan in ipairs(ai.followUps) do
+            if tick < plan.expires and regionKey(plan.chunk.x, plan.chunk.y) == key then
+                if plan.tactic == 'probe' then probing = true else feigning = true end
+            end
+        end
+        if not probing and (slot or district) and (not district or tick>=(district.patrolAfter or 0)) then
+            -- Revisit an unresolved front only with the normal patrol's
+            -- budget, two-stage queue slot, regional limit and cooldown.
+            if slot and district and strategy.inquiry(map,aiBrain.life.board(map),district,tick) then return 'probe' end
+            count = addCandidate(count, 'probe', wall and 0.18 or 0)
+        end
+        if slot and not feigning then count = addCandidate(count, 'feint', 0) end
     end
-    if #ai.weak > 0 and aiBrain.pickWeakTarget(map, ox, oy) then
-        count = addCandidate(count, "raider", 0)
+    local weak = aiBrain.pickWeakTarget(map, ox, oy)
+    if weak then
+        local away = wall and (weak.chunk.x+16-wall.x)^2+(weak.chunk.y+16-wall.y)^2 > 128^2
+        count = addCandidate(count, "raider", away and 0.25 or 0)
     end
     if alignment then
         local sapperShare = 0
@@ -922,17 +1362,21 @@ function aiBrain.chooseTactic(map, chunk, tick, expectedWave)
             count = addCandidate(count, "sapper", 0)
         end
     end
-    if pickArtillery(ai, ox, oy, tick) then
+    if pickArtillery(map, ai, ox, oy, tick) then
         count = addCandidate(count, "counterBattery", 0.25)
     end
     if aiBrain.heavy and heavyActive(universe) then
-        count = aiBrain.heavy.addTacticCandidates(map, ai, chunk, tick, bigEnough, reserve, addCandidate, count)
+        count = aiBrain.heavy.addTacticCandidates(map, ai, chunk, tick, bigEnough, reserve, addCandidate, count, weak)
     end
     -- scores: learned value + leanings + optimism for the untried
     local stateBonus = STATE_TACTIC_BONUS[map.state]
     for i = 1, count do
         local name = tacticNames[i]
         local value, samples = valueOf(ai.tactics, name, tick)
+        local last=ai.tactics[name]
+        if samples<3 and last and last.origin~=key then
+            value=0.5+(value-0.5)*samples/3
+        end
         local score = value + tacticScores[i]
         if samples < 2 then
             score = score + 0.15
@@ -951,11 +1395,11 @@ function aiBrain.chooseTactic(map, chunk, tick, expectedWave)
         tacticScores[i] = score
     end
     local exploring = ai.exploreUntil > tick
-    return softmaxPick(tacticNames, tacticScores, count, exploring and 0.3 or 0.15, exploring and 0.15 or 0.06)
+    return softmaxPick(tacticNames, tacticScores, count, exploring and 0.3 or 0.15, exploring and 0.15 or 0.06), weak
 end
 
 -- goal for a squad: approach waypoint or target, nil when nothing suits
-local function makeGoal(map, squad, chunk, spec, plan, tick)
+local function makeGoal(map, squad, chunk, spec, plan, tick, weak)
     local ai = getMapAI(map)
     local ox = chunk.x + 16
     local oy = chunk.y + 16
@@ -975,19 +1419,23 @@ local function makeGoal(map, squad, chunk, spec, plan, tick)
     end
     local target = spec.target
     if target == "weak" then
-        local entry = aiBrain.pickWeakTarget(map, ox, oy)
-        if entry then
-            return {x = entry.chunk.x + 16, y = entry.chunk.y + 16, kind = "strike", reach = 40}
+        if weak then
+            local row, slot = field.note(map, "ground-selected", tick)
+            local goal = aiBrain.raidGoal(map, weak, tick, true)
+            goal.origin={x=ox,y=oy} -- same region used at selection, even at a chunk boundary
+            if row then field.identifyRaid(map,squad,goal,row,slot) end
+            return goal
         end
     elseif target == "strong" then
         local entry = aiBrain.pickStrongTarget(map, ox, oy)
         if entry then
-            return {x = entry.chunk.x + 16, y = entry.chunk.y + 16, kind = "strike", reach = 48}
+            return {x = entry.chunk.x + 16, y = entry.chunk.y + 16, kind = "strike", reach = 48,
+                strongSite=entry.chunk,epoch=map.universe.frontRevision}
         end
     elseif target == "artillery" then
-        local entry = pickArtillery(ai, ox, oy, tick)
+        local entry = pickArtillery(map, ai, ox, oy, tick)
         if entry then
-            return {x = entry.x, y = entry.y, kind = "strike", reach = 32}
+            return {x = entry.x, y = entry.y, kind = "strike", reach = 32, battery=entry}
         end
     elseif aiBrain.heavy and heavyActive(map.universe) then
         return aiBrain.heavy.makeGoal(map, ai, squad, chunk, target, tick)
@@ -995,11 +1443,39 @@ local function makeGoal(map, squad, chunk, spec, plan, tick)
     return nil
 end
 
+-- Re-evaluate only the assigned site, on the ordinary dispatch boundary.
+-- No additional entity searches, rerolls or target substitutions.
+function aiBrain.usefulGoal(map, goal, tick)
+    if goal.approachSite then
+        local c=goal.approachSite
+        return goal.epoch==map.universe.frontRevision and chunkIsLive(map,c)
+            and c.terrainPass~=constants.CHUNK_IMPASSABLE and c.passRevision==goal.approachRevision
+            and (not goal.opposite or turretsAround(map,c)<=2)
+    end
+    if goal.targetChunk and not goal.colonyRecord and not goal.issued then
+        local c=goal.targetChunk
+        return goal.epoch==map.universe.frontRevision and chunkIsLive(map,c)
+            and (map.chunkToPlayerBase[c] or 0)>=WEAK_MIN_VALUE
+    end
+    if goal.battery then return batteryLive(map,goal.battery,tick) end
+    if goal.weakSite then return aiBrain.exposed(map,goal.weakSite,goal.epoch) end
+    if goal.strongSite then
+        local c=goal.strongSite
+        return goal.epoch==map.universe.frontRevision and chunkIsLive(map,c)
+            and getPlayerTurretCount(map,c)>=2 and turretsAround(map,c)>=4
+    end
+    if goal.rearSite then return aiBrain.heavy and aiBrain.heavy.rearLive(map,goal,tick) end
+    if goal.probeRoute then return aiBrain.routeOpen(map,goal,tick) end
+    return true
+end
+
 -- Sets the doctrine of a freshly formed attack squad. spec = TACTICS[tactic] or its stage1.
 -- plan: follow-up data (approach mode, reference sector). Returns false if the tactic found no goal.
-function aiBrain.prepareSquad(map, squad, chunk, tactic, spec, plan, tick)
-    local ai = getMapAI(map)
+function aiBrain.prepareSquad(map, squad, chunk, tactic, spec, plan, tick, weak)
     squad.learn = true
+    squad.doctrineEpoch = map.universe.doctrineEpoch
+    squad.heavyEpoch = map.universe.heavyEpoch
+    squad.orderEpoch = map.orderEpoch
     squad.tactic = tactic
     squad.support = spec.support
     squad.noise = spec.noise
@@ -1007,14 +1483,28 @@ function aiBrain.prepareSquad(map, squad, chunk, tactic, spec, plan, tick)
     squad.aiState = map.state
     squad.originX = chunk.x + 16
     squad.originY = chunk.y + 16
+    if map.universe.NEW_ENEMIES and not spec.support and not squad.undergoundAttack then
+        local base=chunkPropertyUtils.getChunkBase(map,chunk)
+        if base and base.thisIsRampantEnemy then
+            squad.mutationSource,squad.sourceEpoch,squad.sourceBase=chunk,chunk.ownerEpoch,base.id
+            squad.sourceDiplomacy=map.universe.frontRevision
+        end
+    end
     squad.losses = squad.losses or 0
-    local goal = makeGoal(map, squad, chunk, spec, plan, tick)
+    local goal
+    if plan and plan.waypoint then
+        goal=plan.waypoint
+        goal.kind,goal.reach,squad.goalSector="approach",48,plan.sector
+        if plan.tactic=='feint' then goal.opposite=true end
+    elseif not (plan and plan.patrol) then
+        goal=makeGoal(map,squad,chunk,spec,plan,tick,weak)
+    end
     if goal then
-        goal.untilTick = tick + 5 * 3600
+        goal.untilTick = goal.untilTick or tick + 5 * 3600
         goal.dash = spec.dash
         squad.goal = goal
+        if goal.targetChunk then field.commitTarget(squad,goal.targetChunk) end
     end
-    ai.lastTactic = tactic
     local needsGoal = spec.target or (spec.approach and (spec.approach ~= "pincer"))
     if needsGoal and not goal then
         if not spec.support then
@@ -1058,13 +1548,118 @@ function aiBrain.scheduleFollowUp(map, chunk, tactic, tick, plan)
     end
     plan = plan or {}
     plan.chunk = chunk
+    plan.ownerEpoch, plan.diplomacy, plan.order = chunk.ownerEpoch, map.universe.frontRevision, map.orderEpoch
     plan.tactic = tactic
     plan.tick = tick + followUp.delayMin + mFloor(mRandom() * (followUp.delayMax - followUp.delayMin))
     plan.expires = plan.tick + 4 * 3600
     ai.followUps[#ai.followUps + 1] = plan
+    return plan
 end
 
--- removes and returns the first due follow-up (drops expired or dead ones)
+local predicates = require("AIPredicates")
+local roles = require('FrontRoles')
+
+-- Local scouts without a colony courier can vouch for a waypoint, never
+-- for an unseen building. One record per paid arm; no new search or queue.
+function aiBrain.trackProbes(plan, squads)
+    if not plan or plan.board then return end
+    plan.routes = {}
+    for _, sq in ipairs(squads) do
+        if sq.support and sq.tactic == 'probe' and sq.goal and sq.goal.kind == 'approach' then
+            local leg = {sector = sq.goalSector, size = sq.startSize, losses = 0, expires = plan.expires}
+            sq.scoutRoute = leg
+            plan.routes[#plan.routes+1] = leg
+        end
+    end
+end
+
+function aiBrain.reachedProbe(map, squad, goal, tick)
+    local leg = squad.scoutRoute
+    if not leg or leg.tile or leg.ended or tick >= leg.expires or squad.retreated or squad.flight or squad.merged
+        or not squad.support or squad.tactic ~= 'probe' or goal ~= squad.goal or not squad.onTheWay then return end
+    local members = squad.group.members
+    for i = 1, mMin(8, #members) do
+        local e = members[i]
+        if roles.member(squad, e, false) then
+            local p = e.position
+            if (p.x-goal.x)^2+(p.y-goal.y)^2 <= goal.reach^2 then
+                local c = mapUtils.getChunkByPosition(map, p)
+                if c ~= -1 and c.terrainPass ~= constants.CHUNK_IMPASSABLE then
+                    passed(map,squad,p,tick)
+                    leg.tile, leg.revision, leg.seen = c, c.passRevision, tick
+                    leg.x, leg.y, leg.cover = p.x, p.y, turretsAround(map, c)
+                    return
+                end
+            end
+        end
+    end
+end
+
+-- A scout carried away by the fight cannot condemn the route it used
+-- earlier. Nor does an air kill or an unrelated lost unit clear a lane.
+local function probeContact(map, squad, unit, position, credit)
+    local leg = squad.scoutRoute
+    if not leg or leg.ended or game.tick >= leg.expires or squad.flight or squad.retreated
+        or not squad.onTheWay or not roles.member(squad, unit, false) then return end
+    if not leg.tile then
+        -- An isolated survivor can certify arrival, not a cheap passage.
+        -- Casualties before reaching the waypoint are route cost, not guns
+        -- at the destination. An abandoned patrol cannot later vouch for it.
+        if not credit and squad.goal then leg.losses=leg.losses+1 end
+        return
+    end
+    if (position.x-leg.x)^2+(position.y-leg.y)^2 > 96^2 then return end
+    if credit then
+        if credit >= 2 then leg.gain = true end
+    else
+        leg.losses = leg.losses + 1
+    end
+end
+
+local function routeValue(map, leg, tick)
+    local c = leg.tile
+    if not c or tick >= leg.expires or tick-leg.seen >= 10800 or not chunkIsLive(map, c)
+        or leg.revision ~= c.passRevision or leg.losses*2 >= leg.size then return end
+    local cover = turretsAround(map, c)
+    if cover > 2 or cover > leg.cover or (leg.losses*3 >= leg.size and not leg.gain) then return end
+    return (leg.gain and 3 or 0) - cover - 4*leg.losses/leg.size
+end
+
+function aiBrain.routeOpen(map, goal, tick)
+    return goal.epoch == map.universe.frontRevision and routeValue(map, goal.probeRoute, tick) ~= nil
+end
+
+local function probeFollow(map, plan, tick)
+    local best, score
+    local pending = false
+    for _, leg in ipairs(plan.routes) do
+        if not leg.tile and not leg.ended then pending = true end
+        local v = routeValue(map, leg, tick)
+        if v and (not best or v > score or (v == score and leg.seen > best.seen)) then
+            best, score = leg, v
+        end
+    end
+    if best then
+        plan.waypoint = {x=best.x, y=best.y, probeRoute=best, epoch=plan.diplomacy}
+        plan.sector = best.sector
+        return true
+    end
+    if not pending then return false end
+end
+
+function aiBrain.feintContact(map,squad,p,cause,force,tick,unit)
+    local plan = squad.feintPlan
+    if not plan or plan.ended or plan.source ~= squad.groupNumber or squad.flight or not squad.support or squad.tactic ~= "feint"
+        or squad.retreated or not squad.onTheWay or not roles.member(squad,unit,false)
+        or plan.expires <= tick or plan.diplomacy ~= map.universe.frontRevision or (squad.orderEpoch or 0) ~= (map.orderEpoch or 0)
+        or not field.modeCurrent(map,squad) or not cause or not cause.valid or cause.surface ~= map.surface or cause.force.name ~= force
+        or not (cause.type == "character" or cause.type == "car" or cause.type == "spider-vehicle") then return end
+    local q = cause.position
+    if (p.x-plan.x)^2+(p.y-plan.y)^2 <= 64^2 and (q.x-plan.x)^2+(q.y-plan.y)^2 <= 64^2
+        and (p.x-q.x)^2+(p.y-q.y)^2 <= 64^2 and predicates.attackAllowed(map,tick) then plan.response=tick end
+end
+
+-- Finds a due follow-up (drops expired or dead ones); caller confirms execution.
 function aiBrain.popDueFollowUp(map, tick)
     local ai = map.ai
     if not ai then
@@ -1074,11 +1669,22 @@ function aiBrain.popDueFollowUp(map, tick)
     local i = 1
     while i <= #list do
         local plan = list[i]
-        if (plan.expires < tick) or (not chunkIsLive(map, plan.chunk)) then
-            table.remove(list, i)
+        local feint = plan.tactic == "feint"
+        local ready = true
+        if tick >= plan.expires or not chunkIsLive(map, plan.chunk)
+            or (feint and (not plan.source or (plan.ended and (not plan.response or tick-plan.response>3600))))
+            or (plan.tactic=='probe' and not (plan.routes or plan.board))
+            or plan.diplomacy ~= map.universe.frontRevision or plan.ownerEpoch ~= plan.chunk.ownerEpoch
+            or plan.order ~= map.orderEpoch then
+            ready = false
         elseif plan.tick <= tick then
+            if plan.board then ready = aiBrain.intel.follow(map,plan,tick)
+            elseif plan.routes then ready = probeFollow(map,plan,tick) end
+        end
+        if ready == false then
             table.remove(list, i)
-            return plan
+        elseif ready and plan.tick <= tick and (not feint or (plan.response and tick-plan.response <= 3600)) then
+            return plan, i
         else
             i = i + 1
         end
@@ -1090,10 +1696,20 @@ end
 -- squad events
 
 -- a unit of the squad was killed by the player; returns true if the squad should retreat now
-function aiBrain.onSquadUnitLost(map, squad, entity)
+function aiBrain.onSquadUnitLost(map, squad, entity, groundLoss, position, cause, damageName)
     squad.losses = (squad.losses or 0) + 1
-    if not squad.engageX then
-        local position = entity.position
+    if squad.interrupted then groundLoss=false end
+    if groundLoss and squad.learn and squad.onTheWay then
+        squad.lastHostile=game.tick
+        contact(squad, position, game.tick, nil, cause)
+        if damageName and squad.mutationSource then homeDamage(map,squad,damageName,game.tick) end
+        if squad.scoutRoute then probeContact(map, squad, entity, position) end
+    elseif squad.learn then
+        -- Still a physical loss for withdrawal, not training data about the enemy.
+        squad.otherLosses=(squad.otherLosses or 0)+1
+    end
+    if groundLoss and squad.onTheWay and not squad.engageX then
+        position = position or entity.position
         squad.engageX = position.x
         squad.engageY = position.y
     end
@@ -1107,16 +1723,51 @@ function aiBrain.onSquadUnitLost(map, squad, entity)
 end
 
 -- the squad destroyed a player entity (kills are counted by the caller)
-function aiBrain.onSquadKill(squad, entity)
+function aiBrain.onSquadKill(squad, entity, unit)
+    if squad.learn and not squad.flight then
+        if squad.interrupted or not squad.onTheWay or (unit and predicates.isRampantFlyer(unit.name)) then
+            squad.otherKills=(squad.otherKills or 0)+1
+            return
+        end
+        squad.lastHostile=game.tick
+    end
     if not squad.engageX then
         local position = entity.position
         squad.engageX = position.x
         squad.engageY = position.y
     end
+    if squad.learn or squad.flight then
+        local value = killCredits[entity.type] or 1
+        if value < 1 and not (squad.flight and squad.flightResults) then
+            -- Raw kills still drive bridgeheads. Flights account per local leg.
+            local paid=squad.minorCredit or 0
+            value=mMin(value,1-paid)
+            squad.minorCredit=paid+value
+        end
+        if squad.learn and not squad.flight and unit then
+            if not squad.retreated and value>=1 then passed(squad.map,squad,unit.position,game.tick) end
+            contact(squad, entity.position, game.tick, value)
+            if squad.scoutRoute then probeContact(squad.map, squad, unit, entity.position, value) end
+        end
+        -- A squad saved mid-battle has a raw count, not historical type data.
+        squad.killCredit = (squad.killCredit or ((squad.kills or 1) - 1 - (squad.otherKills or 0))) + value
+        return value
+    end
 end
 
 -- learning from a finished squad (disbanded, wiped out or merged)
 function aiBrain.onSquadEnd(map, squad, tick)
+    if squad.scoutRoute then squad.scoutRoute.ended = true end
+    if squad.feintPlan then squad.feintPlan.ended = true end
+    field.releaseTarget(squad)
+    if squad.watch then aiBrain.intel.finish(map,squad) end
+    if squad.goal and squad.goal.journalRaid and not squad.goal.issued then field.raidPhase(map,squad,squad.goal,tick,'ended') end
+    field.finishRaid(map, squad, "unconfirmed", tick)
+    if squad.goal and squad.goal.kind == "objective" then
+        field.closeObjective(map, squad.goal, squad.goal.confirmed, tick)
+    end
+    if squad.waveId and aiBrain.heavy and map.ai then aiBrain.heavy.onWaveSquadEnd(map, map.ai, squad) end
+    if not field.modeCurrent(map, squad) then return end
     if squad.flight then
         if aiBrain.flyers then
             aiBrain.flyers.onFlightEnd(map, squad, tick)
@@ -1127,39 +1778,55 @@ function aiBrain.onSquadEnd(map, squad, tick)
         return
     end
     squad.learn = nil
-    local kills = squad.kills or 0
-    local losses = squad.losses or 0
+    if squad.interrupted then return end -- the final result belongs to another order
+    local kills = (squad.kills or 0) - (squad.otherKills or 0)
+    local losses = (squad.losses or 0) - (squad.otherLosses or 0)
     if (kills == 0) and (losses == 0) and (not squad.engageX) then
         return      -- never met the player: nothing learned
     end
     local size = mMax(1, squad.startSize or 1)
-    local reward, lossRatio = squadReward(kills, losses, size)
+    local reward = squadReward(kills, losses, size, squad.killCredit, squad.objectiveAchieved, squad.objectiveIssued)
     local ai = getMapAI(map)
-    if squad.engageX and squad.originX then
-        updateRegion(getRegion(ai, squad.originX, squad.originY), squad, lossRatio, kills, size)
-    end
-    if squad.waveId and aiBrain.heavy then
-        aiBrain.heavy.onWaveSquadEnd(map, ai, squad)
+    local fight=squad.firstFight
+    if (squad.orderEpoch or 0)~=(map.orderEpoch or 0) or (fight and fight.epoch~=map.universe.frontRevision) then return end
+    local origin
+    if fight then
+        local region,key=getRegion(ai,squad.originX,squad.originY)
+        origin=key
+        updateRegion(region,squad,fight,tick)
     end
     ai.outcomes = ai.outcomes + 1
-    if squad.support then
-        return      -- probes and feints only teach the approach memory
+    if squad.lastHostile and tick-squad.lastHostile>=FORGET then return end
+    if squad.support or squad.colonyMission or squad.campaignAssigned or squad.fieldBreach then
+        return      -- a redirected mission is not evidence for the ordinary assault tactic
+    end
+    if not fight and squad.engageX then
+        fight={x=squad.engageX,y=squad.engageY,epoch=map.universe.frontRevision,order=map.orderEpoch}
     end
     if squad.tactic then
-        updateValue(ai.tactics, squad.tactic, reward, tick)
+        updateValue(ai.tactics, squad.tactic, reward, tick, fight, origin)
     end
     if squad.aiState then
-        updateValue(ai.states, squad.aiState, reward, tick)
+        local _,independent=updateValue(ai.states,squad.aiState,reward,tick,fight,origin)
+        if not independent then
+            if reward>=0.2 then ai.failStreak=0 end
+            if reward<=0.6 then ai.winStreak=0 end
+            return
+        end
     end
     debugPrint(map, string.format("Тактика «%s»: бой завершён, уничтожено %d, потеряно %d/%d, результат %.2f, оценка тактики «%s» %.2f",
         chatNames.name(squad.tactic), kills, losses, size, reward, chatNames.name(squad.tactic),
         (squad.tactic and ai.tactics[squad.tactic] and ai.tactics[squad.tactic].v) or 0))
+    if squad.lastHostile and tick-squad.lastHostile>FRESH then return end
+    if not ai.lastBattle or tick-ai.lastBattle>FRESH or ai.battleEpoch~=map.universe.frontRevision
+        or ai.battleOrder~=map.orderEpoch then ai.failStreak,ai.winStreak=0,0 end
+    ai.lastBattle,ai.battleEpoch,ai.battleOrder=tick,map.universe.frontRevision,map.orderEpoch
     if reward < 0.2 then
         ai.failStreak = ai.failStreak + 1
         ai.winStreak = 0
         if ai.failStreak >= 4 then
             ai.failStreak = 0
-            ai.exploreUntil = tick + 20 * 3600
+            ai.exploreUntil,ai.pressUntil = tick + 20 * 3600,0
             -- rethink: change the AI state soon and try other tactics
             if map.stateTick and (map.stateTick > tick + 3600) then
                 map.stateTick = tick + 3600
@@ -1171,9 +1838,11 @@ function aiBrain.onSquadEnd(map, squad, tick)
         ai.failStreak = 0
         if ai.winStreak >= 4 then
             ai.winStreak = 0
-            ai.pressUntil = tick + 15 * 3600
+            ai.pressUntil,ai.exploreUntil = tick + 15 * 3600,0
             debugPrint(map, "Серия побед: ИИ усиливает атаку")
         end
+    else
+        ai.failStreak,ai.winStreak=0,0
     end
 end
 
@@ -1190,8 +1859,8 @@ function aiBrain.adjustPlannedState(map, state, ctx, tick)
     if (ai.pressUntil > tick) and (state == AI_STATE_AGGRESSIVE) and (mRandom() < 0.35) then
         state = AI_STATE_ONSLAUGHT  -- the planner demotes it if there are too few active nests
     end
-    local record = ai.states[state]
-    if not record or (record.n < 3) or (record.v >= 0.3) then
+    local current, samples = valueOf(ai.states,state,tick)
+    if samples < 3 or current >= 0.3 then
         return state
     end
     local count = 0
@@ -1211,7 +1880,7 @@ function aiBrain.adjustPlannedState(map, state, ctx, tick)
         stateCandidates[count] = AI_STATE_ONSLAUGHT
     end
     local best
-    local bestValue = record.v + 0.15
+    local bestValue = current + 0.15
     for i = 1, count do
         local candidate = stateCandidates[i]
         if candidate ~= state then
@@ -1223,7 +1892,7 @@ function aiBrain.adjustPlannedState(map, state, ctx, tick)
         end
     end
     if best and (mRandom() < 0.5) then
-        debugPrint(map, "Состояние «" .. chatNames.state(state) .. "» приводит к поражениям (" .. string.format("%.2f", record.v)
+        debugPrint(map, "Состояние «" .. chatNames.state(state) .. "» приводит к поражениям (" .. string.format("%.2f", current)
             .. "); переключение на «" .. chatNames.state(best) .. "»")
         return best
     end
@@ -1237,13 +1906,16 @@ function aiBrain.report(map)
     local ai = map.ai
     local tick = game.tick
     if not ai then
-        return {"Данных об обучении пока нет"}
+        local lines = {"Данных об обучении пока нет"}
+        field.colony.report(map, lines, tick)
+        aiBrain.operations.report(map,lines,tick)
+        return lines
     end
     local lines = {}
     local function records(title, list, names)
         local parts = {}
         for key, record in pairs(list) do
-            parts[#parts + 1] = string.format("%s %.2f/%d", (names and names[key]) or tostring(key), record.v, record.n)
+            parts[#parts + 1] = string.format("%s %.2f/%d", (names and names[key]) or tostring(key), estimate(record,tick), record.n)
         end
         table.sort(parts)
         lines[#lines + 1] = title .. ": " .. ((#parts > 0) and table.concat(parts, ", ") or "-")
@@ -1263,6 +1935,9 @@ function aiBrain.report(map)
         regions = regions + 1
     end
     lines[#lines + 1] = "Областей памяти о подходах: " .. regions
+    if brainActive(map.universe) then field.report(map, lines) end
+    field.colony.report(map, lines, tick)
+    aiBrain.operations.report(map,lines,tick)
     return lines
 end
 
@@ -1274,11 +1949,12 @@ function aiBrain.learningData(map)
     local function copy(list)
         local result = {}
         for key, record in pairs(list) do
-            result[key] = {value = record.v, samples = record.n}
+            result[key] = {value = estimate(record,game.tick), samples = record.n}
         end
         return result
     end
     return {
+        campaign = aiBrain.operations.snapshot(map,game.tick),
         tactics = copy(ai.tactics),
         states = copy(ai.states),
         flights = copy(ai.flight),

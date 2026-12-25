@@ -30,6 +30,22 @@ local TRIPLE_CHUNK_SIZE = constants.TRIPLE_CHUNK_SIZE
 -- module code
 
 local function addCommandSet(queriesAndCommands)
+    local enemy = game.forces.enemy
+    local active, ignored, activeSet = {}, {}, {}
+    for _, force in pairs(game.forces) do
+        local name = force.name
+        if name == "enemy" or name == "neutral" or enemy.is_friend(force) or enemy.get_cease_fire(force) then
+            ignored[#ignored + 1] = name
+        else
+            active[#active + 1] = name
+            activeSet[name] = true
+        end
+    end
+    queriesAndCommands.activePlayerForces = active
+    queriesAndCommands.activePlayerForceSet = activeSet
+    queriesAndCommands.nonPlayerForces = ignored
+    queriesAndCommands.paranoidalDiplomacyCache = true
+
     -- preallocating memory to be used in code, making it fast by reducing garbage generated.
     queriesAndCommands.neighbors = {
             -1,
@@ -67,16 +83,10 @@ local function addCommandSet(queriesAndCommands)
             -1
     }
 
-    queriesAndCommands.position2Top = {0, 0}
-    queriesAndCommands.position2Bottom = {0, 0}
     --this is shared between two different queries
     queriesAndCommands.area = {
         {0, 0},
         {0, 0}
-    }
-    queriesAndCommands.area2 = {
-        queriesAndCommands.position2Top,
-        queriesAndCommands.position2Bottom
     }
     queriesAndCommands.buildPositionTop = {0, 0}
     queriesAndCommands.buildPositionBottom = {0, 0}
@@ -138,26 +148,8 @@ local function addCommandSet(queriesAndCommands)
 	
 -- - !КДА 
 
-	 -- Factorissimo. Yes, this is a "storage-tank" enities
-    -- Only Factorissimo factory buildings (storage tanks named "factory-*", see constants.FACTORISSIMO_ENTITY),
-    -- instead of every storage tank in the chunk. nil when there are none.
-    local factorissimoNames = {}
-    for name in pairs(prototypes.get_entity_filtered({{filter = "type", type = "storage-tank"}})) do
-        if string.sub(name, 1, 8) == "factory-" then
-            factorissimoNames[#factorissimoNames+1] = name
-        end
-    end
-    if #factorissimoNames > 0 then
-        queriesAndCommands.filteredEntitiesPlayerQueryFactorissimo = {
-            area=queriesAndCommands.area,
-            force=queriesAndCommands.activePlayerForces,
-            collision_mask = "player",
-            type={"storage-tank"},
-            name=factorissimoNames
-        }
-    else
-        queriesAndCommands.filteredEntitiesPlayerQueryFactorissimo = nil
-    end
+    -- ChunkUtils builds this filter locally from the current prototype registry.
+    queriesAndCommands.filteredEntitiesPlayerQueryFactorissimo = nil
 	
 	
     queriesAndCommands.filteredEntitiesUnitQuery = {
@@ -192,28 +184,6 @@ local function addCommandSet(queriesAndCommands)
         position = queriesAndCommands.position
     }
 
-    queriesAndCommands.activePlayerForces = {"player"}
-    queriesAndCommands.nonPlayerForces = {"neutral", "enemy"}
-
-    for _,force in pairs(game.forces) do
-        local add = true
-
-        if (force.name ~= "neutral") and (force.name ~= "enemy") then
-            for i=1,#queriesAndCommands.activePlayerForces do
-                if (queriesAndCommands.activePlayerForces[i] == force.name) then
-                    add = false
-                    break
-                end
-            end
-
-            if add then
-                queriesAndCommands.activePlayerForces[#queriesAndCommands.activePlayerForces+1] = force.name
-			else
-                queriesAndCommands.nonPlayerForces[#queriesAndCommands.nonPlayerForces+1] = force.name			
-            end
-        end
-    end
-
     queriesAndCommands.filteredEntitiesChunkNeutral = {
         area=queriesAndCommands.area,
         collision_mask = "player",
@@ -236,10 +206,6 @@ local function addCommandSet(queriesAndCommands)
         area=sharedArea,
         collision_mask="player",
         limit = 1
-    }
-    queriesAndCommands.cliffQuery = {
-        area=queriesAndCommands.area2,
-        type="cliff"
     }
     queriesAndCommands.canPlaceQuery = {
         name="",
@@ -316,15 +282,6 @@ local function addCommandSet(queriesAndCommands)
         type = DEFINES_COMMAND_STOP
     }
 
-    queriesAndCommands.compoundSettleCommand = {
-        type = DEFINES_COMMMAD_COMPOUND,
-        structure_type = DEFINES_COMPOUND_COMMAND_RETURN_LAST,
-        commands = {
-            queriesAndCommands.wonder2Command,
-            queriesAndCommands.settleCommand
-        }
-    }
-
     queriesAndCommands.retreatCommand = {
         type = DEFINES_COMMAND_GROUP,
         group = nil,
@@ -369,26 +326,22 @@ local function addCommandSet(queriesAndCommands)
 end
 
 function upgrade.rebuildActivePlayerForces(universe)
-	universe.activePlayerForces = {}
-	universe.nonPlayerForces = {}
-	local forceIgnored
-	for _,force in pairs(game.forces) do
-		forceIgnored = false
-		if (force.name == "neutral") or (force.name == "enemy") then
-			forceIgnored = true
-		elseif game.forces["enemy"].is_friend(force) then
-			forceIgnored = true
-		end	
-		if game.forces["enemy"].get_cease_fire(force) then
-			forceIgnored = true
-		end	
-		if forceIgnored then
-			universe.nonPlayerForces[#universe.nonPlayerForces+1] = force.name			
-		else
-			universe.activePlayerForces[#universe.activePlayerForces+1] = force.name	
-		end	
-	end
-	addCommandSet(universe)
+    addCommandSet(universe)
+end
+
+-- v121 and v124 discard ignored surfaces. Count each squad once, even if its group is gone.
+local function clearIgnoredSquads(universe, squads)
+    local cleared = 0
+    for _, squad in pairs(squads) do
+        if squad.settlers then
+            universe.builderCount = universe.builderCount - 1
+        else
+            universe.squadCount = universe.squadCount - 1
+        end
+        if squad.group and squad.group.valid then squad.group.destroy() end
+        cleared = cleared + 1
+    end
+    return cleared
 end
 
 function upgrade.attempt(universe)
@@ -400,7 +353,10 @@ function upgrade.attempt(universe)
             universe = {}
             storage.universe = universe
         end
-        game.forces.enemy.kill_all_units()
+        -- Only an old Rampant state needs the v114 reset, not a clean installation.
+        if starting ~= nil then
+            game.forces.enemy.kill_all_units()
+        end
 
         universe.safeEntities = {}
 
@@ -593,24 +549,7 @@ function upgrade.attempt(universe)
 			for i = 1,#mapsToDelete do
 				local surfaceIndex = mapsToDelete[i]
 				local map = universe.maps[surfaceIndex]	
-				--- squads check
-				local squads = map.groupNumberToSquad			-- im sure, no nests, bases, squads in factory floor! But just in case, we'll check the squads..
-				local builderCount = 0
-				local squadCount = 0
-				for groupNumber, squad in pairs(squads) do
-					if squad.settlers then
-						builderCount = builderCount + 1
-					else 
-						squadCount = squadCount + 1
-					end	
-                    if squad.group and squad.group.valid then
-                        squad.group.destroy()
-                    end
-					universe.builderCount = universe.builderCount - builderCount
-					universe.squadCount = universe.squadCount - squadCount
-					squadsCleared = squadsCleared + 1					
-				end	
-				-----
+				squadsCleared = squadsCleared + clearIgnoredSquads(universe, map.groupNumberToSquad)
 				if universe.mapIterator == surfaceIndex then
 					universe.mapIterator = nil
 				end	
@@ -661,24 +600,7 @@ function upgrade.attempt(universe)
 			for i = 1,#mapsToDelete do
 				local surfaceIndex = mapsToDelete[i]
 				local map = universe.maps[surfaceIndex]	
-				--- squads check
-				local squads = map.groupNumberToSquad			
-				local builderCount = 0
-				local squadCount = 0
-				for groupNumber, squad in pairs(squads) do
-					if squad.settlers then
-						builderCount = builderCount + 1
-					else 
-						squadCount = squadCount + 1
-					end	
-                    if squad.group and squad.group.valid then
-                        squad.group.destroy()
-                    end
-					universe.builderCount = universe.builderCount - builderCount
-					universe.squadCount = universe.squadCount - squadCount
-					squadsCleared = squadsCleared + 1					
-				end	
-				-----
+				squadsCleared = squadsCleared + clearIgnoredSquads(universe, map.groupNumberToSquad)
 				if universe.mapIterator == surfaceIndex then
 					universe.mapIterator = nil
 				end	
@@ -867,7 +789,7 @@ function upgrade.attempt(universe)
 							base.id = newId
 							base.mapIndex = map.surface.index
 							base.chunks = {}
-							base.state = BASE_AI_STATE_ACTIVE
+							base.state = constants.BASE_AI_STATE_ACTIVE
 							if universe.NEW_ENEMIES and (not universe.ALLOW_OTHER_ENEMIES) then
 								if not base.thisIsRampantEnemy then
 									base.tier = math.max(evoTier - base.tierHandicap, 0)
@@ -909,7 +831,7 @@ function upgrade.attempt(universe)
 		local compressedUnits = universe.compressedUnits
 		for groupNumber, squad in pairs(universe.groupNumberToSquad) do
 			local group = squad.group
-			if group and squad.compressedMembers then
+			if group and group.valid and squad.compressedMembers then
 				if squad.smoothCompressed then
 					local unitNumber
 					for _, entity in pairs(group.members) do
@@ -956,18 +878,19 @@ function upgrade.attempt(universe)
 	
 	if storage.version < 161  then	-- Version 1.6.1
 		storage.version = 161
-		for chunkIndex,_ in pairs(universe.chunkToPassScan) do
-			if chunkIndex and (type(attribute) == "table") then
-				local chunkIndexNew = "x"..chunkIndex[1].."y"..chunkIndex[2].."m"..chunkIndex[3]
-				local chunkData = {}
-				for i = 1, 3 do
-					chunkData[i] = chunkIndex[i]
-				end	
-				universe.chunkToPassScan[chunkIndexNew] = chunkData
-				universe.chunkToPassScan[chunkIndex] = nil
-				
-			end	
-		end	
+		local pending = universe.chunkToPassScan
+		local converted = {}
+		for key in pairs(pending) do
+			if type(key) == "table" then
+				local x, y, surfaceIndex = key[1], key[2], key[3]
+				converted["x"..x.."y"..y.."m"..surfaceIndex] = {x, y, surfaceIndex}
+				pending[key] = nil
+			end
+		end
+		-- A newer entry may already carry the live chunk reference; keep it.
+		for key, data in pairs(converted) do
+			if pending[key] == nil then pending[key] = data end
+		end
 		
 		universe.pendingMutations = {
 		["chunks"] = {},			-- {"x"..x.."y"..y.."m"..surface.index}
@@ -1076,7 +999,7 @@ function upgrade.attempt(universe)
 		--	  = 3 - enabled if any nests or demolisher	
 		universe.planetAISettings = {}
 		universe.planetAISettings.nauvis = 		{changed = true, AI = 2, minEvo = 2, peacePeriod = 60, description = {"space-location-name.nauvis"}}
-		if script.active_mods["space-age"] and not script.active_mods["paranoidal-space-age-filter"] then -- Paranoidal: filter, see control.lua
+		if script.active_mods["space-age"] and not script.active_mods["paranoidal-space-age-filter"] then
 			universe.planetAISettings.vulcanus = 	{changed = true, AI = 3, minEvo = 25, peacePeriod = 120, description = {"space-location-name.vulcanus"}}	
 			universe.planetAISettings.gleba = 		{changed = true, AI = 2, minEvo = 20, peacePeriod = 120, description = {"space-location-name.gleba"}}	
 			universe.planetAISettings.fulgora = 	{changed = true, AI = 2, minEvo = 20, peacePeriod = 120, description = {"space-location-name.fulgora"}}	
@@ -1157,7 +1080,7 @@ function upgrade.attempt(universe)
 				map.resourceSettleTick = 0
 				
 				for chunk, base in pairs(map.chunkToBase) do
-					base.geneRandomizer = game.create_random_generator(game.default_map_gen_settings.seed + base.id * 5500)
+					base.geneRandomizer = game.create_random_generator((game.default_map_gen_settings.seed + base.id * 5500) % 4294967295)
 				end
 			end
 		end		
@@ -1177,9 +1100,9 @@ function upgrade.attempt(universe)
 	if storage.version < 20204  then
 		storage.version = 20204
 		
-		-- reset vucanus evolution due bag at 2.02.03
+		-- Reset Vulcanus evolution after the 2.02.03 bug.
 		if universe.maps then
-			local aquilloSilo = 0
+			local aquiloSilo = 0
 			local glebaSilo = 0
 			local fulgoraSilo = 0
 			local vulcanusSilo = 0
@@ -1187,8 +1110,8 @@ function upgrade.attempt(universe)
 			local vulcanusIndex
 			
 			for _,surface in pairs(game.surfaces) do
-				if surface.planet and (surface.planet.name == "aquillo") then
-					aquilloSilo = surface.count_entities_filtered({force = "player", type = "rocket-silo"})
+				if surface.planet and (surface.planet.name == "aquilo") then
+					aquiloSilo = surface.count_entities_filtered({force = "player", type = "rocket-silo"})
 				elseif surface.planet and (surface.planet.name == "gleba") then
 					glebaSilo = surface.count_entities_filtered({force = "player", type = "rocket-silo"})
 				elseif surface.planet and (surface.planet.name == "fulgora") then
@@ -1205,9 +1128,9 @@ function upgrade.attempt(universe)
 			
 			if vulcanusIndex and (vulcanusEvo == 1) then
 				local surface = game.surfaces[vulcanusIndex]
-				if (aquilloSilo > 0) and (vulcanusSilo > 2) then
+				if (aquiloSilo > 0) and (vulcanusSilo > 2) then
 					game.forces.enemy.set_evolution_factor(0.8, surface)
-				elseif (aquilloSilo > 0) then 
+				elseif (aquiloSilo > 0) then
 					game.forces.enemy.set_evolution_factor(0.7, surface)
 				elseif (glebaSilo > 1) and (fulgoraSilo > 1) and (vulcanusSilo > 5) then
 					game.forces.enemy.set_evolution_factor(0.7, surface)

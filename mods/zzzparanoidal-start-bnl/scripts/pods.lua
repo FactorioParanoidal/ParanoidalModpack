@@ -15,6 +15,7 @@ local cfg = config.pods
 
 local WARNING = 8 * 60
 local CHEST = "iron-chest"
+local wait_for_biofarm_site
 
 local function state()
     return storage.bnl and storage.bnl.pods
@@ -42,45 +43,94 @@ local function target_near(surface, center, range)
     return nil
 end
 
+-- The severance roll belongs to the map, not to an arbitrary player. Use only
+-- the original landing site or the surviving starliner, never stale coordinates
+-- in a cleared world. Keep a separate copy of the exact unpaid balance.
+local function pay(surface, position, stacks, chest)
+    local s = state()
+    if not s then return end
+    if not (surface and surface.valid and position and generated(surface, position)) then
+        local ship = storage.shipwreck and storage.shipwreck.ship
+        if ship and ship.valid then
+            surface, position = ship.surface, ship.position
+        else
+            surface, position = nil, nil
+        end
+    end
+    local rest = {}
+    for _, stack in ipairs(stacks) do
+        local left = util.deliver(surface, position, stack.name, stack.count, stack.quality, chest)
+        if left > 0 then rest[#rest + 1] = {name=stack.name, count=left, quality=stack.quality} end
+    end
+    s.owed = rest[1] and {stacks=rest, surface=surface and surface.index, position=position} or nil
+end
+
+function M.recover()
+    local s = state()
+    local debt = s and s.owed
+    if debt then pay(debt.surface and game.get_surface(debt.surface), debt.position, debt.stacks) end
+end
+
+-- Only promised one-off deliveries have a fallback. Insurance drops still
+-- consume their scheduled slot; a biofarm waits for its original recipient.
+local function undelivered(surface, position, data)
+    local recipient = data and data.recipient
+    if recipient then
+        if recipient.valid then wait_for_biofarm_site(recipient) end
+        return
+    end
+    local stacks = data and data.items and data.items.stacks
+    if stacks then pay(surface, position, stacks) end
+end
+falling.lost.pod = undelivered
+
 -- Announces a pod and launches it after the warning; items = {name, min, max}, {list = {entries}}
 -- or {stacks = {{name, count, quality}}} (a reward rolled in advance, scripts/loot.lua).
-function M.drop(surface, center, items, range, message)
+function M.drop(surface, center, items, range, message, recipient)
+    if not (surface and surface.valid and center) then
+        if items.stacks then pay(nil, nil, items.stacks) end
+        return false
+    end
     local target = target_near(surface, center, range or cfg.distance) or target_near(surface, center, {8, 30})
-    if not target then return end
-    falling.warn(surface, target, "pod", WARNING + 150)
-    falling.shadow(surface, target, "pod", game.tick + WARNING + config.falling.flight)
+    if not target then
+        if items.stacks then undelivered(surface, center, {items = items}) end
+        return false
+    end
+    local launch = scheduler.due(game.tick + WARNING)
+    falling.warn(surface, target, "pod", launch - game.tick + config.falling.flight + 30)
+    falling.shadow(surface, target, "pod", launch + config.falling.flight)
     util.say({message or "bnl.pod-incoming", util.gps(target, surface)})
-    scheduler.after(WARNING, "pod-launch", {surface = surface.index, target = target, items = items})
-    falling.sound_before(surface, target, game.tick + WARNING)
+    scheduler.after(WARNING, "pod-launch", {surface = surface.index, target = target, items = items,
+        recipient = recipient, player = recipient and recipient.index})
+    falling.sound_before(surface, target, launch)
+    return true
 end
 
 scheduler.handler("pod-launch", function(job)
+    local recipient = job.recipient
+    if recipient and not recipient.valid then return end
     local surface = game.get_surface(job.surface)
-    if surface then falling.launch(surface, job.target, "pod", {items = job.items}) end
+    local launched = surface and land_ok(surface, job.target)
+        and falling.launch(surface, job.target, "pod", {items = job.items, recipient = recipient})
+    if not launched then undelivered(surface, job.target, job) end
 end)
 
 falling.landers.pod = function(surface, position, data)
+    local recipient = data and data.recipient
+    if recipient and not recipient.valid then return end
     local spot = surface.find_non_colliding_position(CHEST, position, 6, 0.5)
-    if not spot then return end
+    if not spot then return undelivered(surface, position, data) end
     util.clear(surface, util.area(spot, 1))
-    local chest = surface.create_entity({name = CHEST, position = spot, force = "player", create_build_effect_smoke = false})
-    if not chest then return end
+    local chest = surface.create_entity({name = CHEST, position = spot, force = recipient and recipient.force or "player",
+        create_build_effect_smoke = false})
+    if not chest then return undelivered(surface, position, data) end
     local items = data and data.items
     if items and items.stacks then
-        for _, stack in ipairs(items.stacks) do
-            if util.item_exists(stack.name) then
-                local q = prototypes.quality[stack.quality or "normal"] and stack.quality or "normal"
-                local n = chest.insert({name = stack.name, count = stack.count, quality = q})
-                if n < stack.count then
-                    surface.spill_item_stack({position = spot, stack = {name = stack.name, count = stack.count - n, quality = q},
-                        enable_looted = true, allow_belts = false})
-                end
-            end
-        end
+        pay(surface, spot, items.stacks, chest)
         items = nil
     end
     for _, entry in ipairs(items and (items.list or {items}) or {}) do
-        if util.item_exists(entry[1]) then chest.insert({name = entry[1], count = util.int({entry[2], entry[3]})}) end
+        if util.item_exists(entry[1]) then util.supply(chest, entry[1], util.int({entry[2], entry[3]})) end
     end
     if items and items[1] == "bnl-advertising-flyer" then
         util.say({"bnl.flyer-pod", {"bnl.flyer-" .. math.random(4)}, util.gps(spot, surface)})
@@ -105,16 +155,26 @@ local function finish(key)
     local s = state()
     if s.ended then return end
     s.ended = true
+    s.pause_left = nil
     scheduler.cancel("pod")
     events.refresh()
     if s.started then journal.add(key) end
 end
 
+local function cancelled()
+    local force = util.player_force()
+    local tech = force and force.technologies[cfg.end_technology]
+    if not (tech and tech.researched) then return false end
+    finish("insurance-cancelled")
+    return true
+end
+
 scheduler.handler("pod", function()
     local s = state()
-    if not s or s.ended then return end
+    if not s or s.ended or cancelled() then return end
+    if not util.enabled("bnl-start-supply-pods") then s.pause_left = 1; return end
     local surface = game.get_surface(s.surface)
-    if not surface then return end
+    if not surface then finish("insurance-end"); return end
     s.index = s.index + 1
     local contents = pick_contents()
     if contents then
@@ -131,6 +191,7 @@ end)
 
 -- The insurance starts: pods fall around `position` (the first radar or the distress beacon).
 local function start(surface, position, key)
+    if cancelled() then return end
     local s = state()
     s.started = true
     s.radar = util.pos(position)
@@ -156,9 +217,35 @@ local function on_scanned(event)
 end
 
 events.dynamic(defines.events.on_sector_scanned, on_scanned, function()
-    local s = storage.bnl and storage.bnl.pods
-    return s ~= nil and not s.started and not s.ended
+    local s = state()
+    return s ~= nil and not s.started and not s.ended and util.enabled("bnl-start-supply-pods")
 end)
+
+-- Do not revoke an announced flight or stop the other kinds of pod.
+events.on(defines.events.on_runtime_mod_setting_changed, function(event)
+    local s = state()
+    if event.setting ~= "bnl-start-supply-pods" or not s or s.ended then return end
+    if s.started then
+        if not util.enabled(event.setting) then
+            local due = scheduler.cancel("pod")
+            if due then s.pause_left = math.max(1, due - game.tick) end
+        elseif s.pause_left and not cancelled() then
+            scheduler.after(s.pause_left, "pod")
+            s.pause_left = nil
+        end
+    end
+    events.refresh()
+end)
+
+local function forget_surface(event)
+    local s = state()
+    if not s then return end
+    if s.owed and s.owed.surface == event.surface_index then s.owed.surface, s.owed.position = nil, nil end
+    if s.surface == event.surface_index and s.started then finish("insurance-end") end
+end
+
+events.on(defines.events.on_surface_cleared, forget_surface)
+events.on(defines.events.on_surface_deleted, forget_surface)
 
 -- The SOS reached BnL (scripts/distress.lua): the crash becomes an insurance case without a radar,
 -- or an insurance already running owes `bonus` more pods. Nothing once the insurance has ended.
@@ -176,21 +263,85 @@ end
 
 events.on(defines.events.on_research_finished, function(event)
     local s = state()
-    if s and event.research.name == cfg.end_technology and not s.ended then finish("insurance-cancelled") end
+    if s and not s.ended and event.research.name == cfg.end_technology
+        and event.research.force == util.player_force() then finish("insurance-cancelled") end
 end)
 
 -- The biologist's big bio farm, delivered near the player at config.pods.biofarm_tick.
-function M.schedule_biofarm(player_index)
+function M.schedule_biofarm(player)
     if not util.item_exists(cfg.biofarm[1]) then return end
-    scheduler.at(math.max(game.tick + 3600, util.landing_tick() + cfg.biofarm_tick), "pod-biofarm", {player = player_index})
+    scheduler.at(math.max(game.tick + 3600, util.landing_tick() + cfg.biofarm_tick), "pod-biofarm",
+        {player = player.index, player_ref = player})
+end
+
+local function delivery_location(player)
+    local body = util.body(player)
+    if body and body.valid then return body.surface, body.position end
+    -- A remote camera is never a delivery location, even when the underlying
+    -- controller temporarily has no character (death or disconnection).
+    return player.physical_surface, player.physical_position
+end
+
+wait_for_biofarm_site = function(player)
+    local s = state()
+    if not (s and player.valid) then return end
+    local surface, center = delivery_location(player)
+    s.biofarm_wait = s.biofarm_wait or {}
+    s.biofarm_wait[player.index] = {player = player, surface = surface, position = util.pos(center)}
+    events.refresh()
+end
+
+local function try_biofarm(player)
+    local surface, center = delivery_location(player)
+    if not M.drop(surface, util.pos(center), cfg.biofarm, {15, 35}, "bnl.pod-biofarm", player) then
+        wait_for_biofarm_site(player)
+    end
 end
 
 scheduler.handler("pod-biofarm", function(job)
     local player = game.get_player(job.player)
-    if not (player and player.valid) then return end
-    local center = player.character and player.character.position or player.position
-    M.drop(player.surface, util.pos(center), cfg.biofarm, {15, 35}, "bnl.pod-biofarm")
+    if not (player and player.valid) or (job.player_ref and job.player_ref ~= player) then return end
+    try_biofarm(player)
 end)
+
+-- A refused one-off drop waits for a new physical position/rejoin, without a
+-- polling job or a second outstanding delivery.
+local function retry_biofarm(event, joined)
+    local s = state()
+    local waiting = s and s.biofarm_wait
+    local request = waiting and waiting[event.player_index]
+    if not request then return end
+    local player = game.get_player(event.player_index)
+    if player and player.valid and player == request.player then
+        local surface, center = delivery_location(player)
+        if not joined and surface == request.surface and util.distance(center, request.position) < 8 then return end
+        waiting[event.player_index] = nil
+        try_biofarm(player)
+    else
+        waiting[event.player_index] = nil
+    end
+    events.refresh()
+end
+
+events.dynamic(defines.events.on_player_changed_position, retry_biofarm, function()
+    local s = state()
+    return s and s.biofarm_wait and next(s.biofarm_wait) ~= nil
+end)
+events.on(defines.events.on_player_joined_game, function(event)
+    M.recover()
+    retry_biofarm(event, true)
+end)
+events.on(defines.events.on_player_changed_surface, function(event) retry_biofarm(event, false) end)
+events.on(defines.events.on_player_respawned, function(event) retry_biofarm(event, true) end)
+
+function M.retire_biofarm(index)
+    scheduler.cancel("pod-launch", function(job) return job and job.player == index end)
+    local s = state()
+    if s and s.biofarm_wait then
+        s.biofarm_wait[index] = nil
+        events.refresh()
+    end
+end
 
 function M.on_destroyed(registration)
     local s = state()

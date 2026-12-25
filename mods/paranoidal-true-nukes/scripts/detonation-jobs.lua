@@ -62,6 +62,7 @@ function M.create(job, corpseMap)
   storage.detonationJobs = storage.detonationJobs or {}
   storage.detonationJobNext = (storage.detonationJobNext or 0) + 1
   storage.detonationJobs[storage.detonationJobNext] = job
+  return storage.detonationJobNext
 end
 
 local function fire_name(tile)
@@ -83,8 +84,12 @@ function M.run(job, corpseMap, budget)
       local cells, n = job.cells, 0
       local spent = 0
       while job.i <= #cells and spent < math.min(budget, DEATHS_PER_TICK) and n < CELLS_PER_TICK do
-        spent = spent + fireball_system.fireball_cell(surface, area_of(cells[job.i]), position.x, position.y, job.fireball_r,
-          job.crater_external_r * 1.1 + 4, stage, job.force, job.cause, corpseMap, trees, other)
+        local cell = cells[job.i]
+        if not crater_system.retired_at(job.retired, cell[1], cell[2])
+            and surface.is_chunk_generated({cell[1]/32, cell[2]/32}) then
+          spent = spent + fireball_system.fireball_cell(surface, area_of(cell), position.x, position.y, job.fireball_r,
+            job.crater_external_r * 1.1 + 4, stage, job.force, job.cause, corpseMap, trees, other)
+        end
         job.i, n = job.i + 1, n + 1
       end
       budget = budget - math.max(spent, n * 16)
@@ -96,11 +101,11 @@ function M.run(job, corpseMap, budget)
     elseif stage == "crater" then
       if settings.global["actually-generate-crater"].value then
         if job.crater_external_r > 150 then
-          crater_system.nukeTileChangesHeightAwareHuge(position, true, job.surface_index, job.crater_internal_r, job.crater_external_r, job.fireball_r)
+          crater_system.nukeTileChangesHeightAwareHuge(position, true, job.surface_index, job.crater_internal_r, job.crater_external_r, job.fireball_r, job.retired)
           job.stage = "fires"
         else
           job.plan = crater_system.plan(position, job.surface_index, job.crater_internal_r, job.crater_external_r, job.fireball_r)
-          surface.set_tiles(job.plan.first)
+          crater_system.apply_tiles(surface, job.plan.first, job.retired)
           budget = budget - #job.plan.first
           job.plan.first = nil
           job.y = math.floor(position.y - job.fireball_r - 1)
@@ -115,14 +120,14 @@ function M.run(job, corpseMap, budget)
       while job.y < job.y_end and budget > 0 do
         local n = math.max(2, math.floor(math.min(budget, TILES_PER_TICK) / width))
         local tiles = crater_system.rows(job.plan, job.y, math.min(job.y + n, job.y_end))
-        surface.set_tiles(tiles)
+        crater_system.apply_tiles(surface, tiles, job.retired)
         job.y = job.y + n
         budget = budget - math.max(#tiles, width * n)
         if budget ~= math.huge then break end
       end
       if job.y >= job.y_end then
-        surface.set_tiles(crater_system.ground_noise(job.plan))
-        crater_system.finalize(position, job.surface_index, job.fireball_r)
+        crater_system.apply_tiles(surface, crater_system.ground_noise(job.plan), job.retired)
+        crater_system.finalize(position, job.surface_index, job.fireball_r, job.retired)
         job.plan = nil
         job.stage = "fires"
       elseif budget ~= math.huge then
@@ -141,7 +146,8 @@ function M.run(job, corpseMap, budget)
             local d2 = dx * dx + dy * dy
             if d2 <= r * r then
               local rand = math.random(0, math.floor(r))
-              if math.random(0, 1) + job.flame_proportion / 8 > 1 and rand * rand > d2 and math.random() < FIRE_SHARE then
+              if math.random(0, 1) + job.flame_proportion / 8 > 1 and rand * rand > d2 and math.random() < FIRE_SHARE
+                  and crater_system.retired_at(job.retired, v.position.x, v.position.y) ~= true then
                 surface.create_entity{name = fire_name(v), position = v.position}
                 created = created + 1
               end
@@ -170,7 +176,10 @@ function M.run(job, corpseMap, budget)
         local outer, small = math.floor(job.fire_outer_r), math.floor(job.small_fire_max_r)
         local dist = math.random(outer, math.random(outer, small))
         local angle = math.random() * 3.1416 * 2
-        surface.create_entity{name = "thermobaric-wave-fire", position = {position.x + dist * math.cos(angle), position.y + dist * math.sin(angle)}}
+        local x, y = position.x + dist * math.cos(angle), position.y + dist * math.sin(angle)
+        if crater_system.retired_at(job.retired, x, y) ~= true then
+          surface.create_entity{name = "thermobaric-wave-fire", position = {x, y}}
+        end
         job.scattered, n = job.scattered - 1, n + 1
       end
       budget = budget - math.max(n, 1)
@@ -182,7 +191,7 @@ function M.run(job, corpseMap, budget)
     else
       local force = job.force
       if type(force) ~= "string" and force.valid and job.building_count >= 200
-        and surface.count_entities_filtered{force = force, type = {"furnace", "assembling-machine"}} < 20 then
+        and surface.count_entities_filtered{force = force, type = {"furnace", "assembling-machine"}, limit = 20} < 20 then
         achievement_system.nukedEverything(force)
       end
       return budget, true

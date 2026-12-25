@@ -1,335 +1,215 @@
--- This generates bottle items and fill/empty recipes for gasses.
+-- Both kinds of container replace Base barrels in place. Fluids added after
+-- Base's pass use Bob's historical fill-<fluid>-barrel recipe ID instead.
+local gas = {
+  container = "bob-gas-canister",
+  category = "bob-air-pump",
+  subgroup = "bob-gas-bottle",
+  empty_subgroup = "bob-empty-gas-bottle",
+  technology = "bob-gas-canisters",
+  label = "gas-canister",
+  base = "gas-canister",
+  top = "cylinder-top",
+  bottom = "cylinder-mid",
+}
+local liquid = {
+  container = "bob-empty-canister",
+  category = "barrelling",
+  subgroup = "bob-canister",
+  empty_subgroup = "bob-empty-canister",
+  technology = "bob-fluid-canister-processing",
+  label = "canister",
+  base = "empty-canister",
+  top = "canister-top",
+  bottom = "canister-bottom",
+}
 
-local function get_item(name)
-  local items = data.raw["item"]
-  if items then
-    return items[name]
+local function layer(name, tint)
+  return { icon = "__boblibrary__/graphics/icons/cylinder/" .. name .. ".png", icon_size = 32, tint = table.deepcopy(tint) }
+end
+
+local function icons(spec, fluid, shift)
+  local layers = { layer(spec.base), layer(spec.top, fluid.flow_color), layer(spec.bottom, fluid.base_color) }
+  if not shift then return layers end
+  local size = fluid.icon_size or defines.constant.default_icon_size
+  if fluid.icons then
+    return util.combine_icons(layers, table.deepcopy(fluid.icons), { scale = 0.5, shift = shift }, size)
+  elseif fluid.icon then
+    layers[#layers + 1] = { icon = fluid.icon, icon_size = size, scale = 16 / size, shift = shift }
   end
-  return nil
+  return layers
 end
 
-local function get_recipes_for_barrel(name)
-  local recipes = data.raw["recipe"]
-  if recipes then
-    return recipes[name], recipes["empty-" .. name]
+local function label(prefix, spec, fluid)
+  return { prefix .. spec.label, fluid.localised_name and table.deepcopy(fluid.localised_name) or { "fluid-name." .. fluid.name } }
+end
+
+local function update_item(spec, fluid, name)
+  local item = data.raw.item[name]
+  if not item then
+    item = { type = "item", name = name, order = "b[" .. name .. "]", stack_size = 10 }
+    data:extend({ item })
   end
-  return nil
+  item.icon = nil
+  item.icons = icons(spec, fluid)
+  item.localised_name = label("item-name.filled-", spec, fluid)
+  item.subgroup = spec.subgroup
 end
 
--- Generates the icons definition for a barrel item with the provided name and fluid definition using the provided empty barrel base icon
-local function generate_gas_bottle_item_icons(fluid)
-  return {
-    { icon = "__boblibrary__/graphics/icons/cylinder/gas-canister.png", icon_size = 32 },
-    { icon = "__boblibrary__/graphics/icons/cylinder/cylinder-top.png", icon_size = 32, tint = fluid.flow_color },
-    { icon = "__boblibrary__/graphics/icons/cylinder/cylinder-mid.png", icon_size = 32, tint = fluid.base_color },
-  }
-end
-
-local function generate_fluid_canister_item_icons(fluid)
-  return {
-    { icon = "__boblibrary__/graphics/icons/cylinder/empty-canister.png", icon_size = 32 },
-    { icon = "__boblibrary__/graphics/icons/cylinder/canister-top.png", icon_size = 32, tint = fluid.flow_color },
-    { icon = "__boblibrary__/graphics/icons/cylinder/canister-bottom.png", icon_size = 32, tint = fluid.base_color },
-  }
-end
-
--- Generates the icons definition for a fill-barrel recipe with the provided fluid definition and icon
-local function generate_fill_recipe_icons(fluid, icon)
-  if fluid.icon then
-    local iconsize = fluid.icon_size or 64
-    table.insert(icon, { icon = fluid.icon, icon_size = iconsize, scale = 16.0 / iconsize, shift = { 4, -8 } })
-  elseif fluid.icons and util.combine_icons then
-    icon = util.combine_icons(icon, fluid.icons, { scale = 0.5, shift = { 4, -8 } })
+-- Replace only the container; keep the quantity, statistics exclusions,
+-- temperature constraints, other products and position of every entry.
+local function with_container(entries, container)
+  local index
+  for i, entry in ipairs(entries or {}) do
+    local name = entry.name or entry[1]
+    if entry.type ~= "fluid" and (name == "barrel" or name == gas.container or name == liquid.container) then
+      if index then return nil end -- ambiguous: do not convert only one side of the pair
+      index = i
+    end
   end
-  return icon
+  if not index then return nil end
+  local list = table.deepcopy(entries)
+  local row = list[index]
+  local original = row.name or row[1]
+  row.type, row.name, row.amount = "item", container, row.amount or row[2]
+  row[1], row[2] = nil, nil
+  return list, row, original
 end
 
-local function generate_fill_gas_bottle_icons(fluid)
-  local icon = generate_gas_bottle_item_icons(fluid)
-  return generate_fill_recipe_icons(fluid, icon)
+local function fixed_amount(row)
+  if not row or row.amount_min or row.amount_max or (row.independent_probability or 1) ~= 1
+      or (row.probability or 1) ~= 1 or row.shared_probability or (row.extra_count_fraction or 0) ~= 0 then return end
+  local amount = row.amount or row[2]
+  if type(amount) == "number" and amount > 0 then return amount end
 end
 
-local function generate_fill_fluid_canister_icons(fluid)
-  local icon = generate_fluid_canister_item_icons(fluid)
-  return generate_fill_recipe_icons(fluid, icon)
-end
-
--- Generates the icons definition for a empty-barrel recipe with the provided fluid definition and icon
-local function generate_empty_recipe_icons(fluid, icon)
-  if fluid.icon then
-    local iconsize = fluid.icon_size or 64
-    table.insert(icon, { icon = fluid.icon, icon_size = iconsize, scale = 16.0 / iconsize, shift = { 7, 8 } })
-  elseif fluid.icons and util.combine_icons then
-    icon = util.combine_icons(icon, fluid.icons, { scale = 0.5, shift = { 7, 8 } })
+local function unique(rows, kind, name)
+  local found
+  for _, row in ipairs(rows or {}) do
+    if (row.type or "item") == kind and (row.name or row[1]) == name then
+      if found then return end
+      found = row
+    end
   end
-  return icon
+  return found
 end
 
-local function generate_empty_gas_bottle_icons(fluid)
-  local icon = generate_gas_bottle_item_icons(fluid)
-  return generate_empty_recipe_icons(fluid, icon)
+-- A late fluid can have just one half of a pair, possibly filling several
+-- containers per craft. The batch volume isn't a per-container capacity.
+local function describe(contents, packages, spec, fluid, name, missing_other)
+  local rows, tank, previous = with_container(contents, spec.container)
+  if not (rows and packages) then return end
+  if missing_other and (#rows ~= 2 or #packages ~= 1) then return end
+  local liquid = unique(rows, "fluid", fluid.name)
+  local amount, count = fixed_amount(liquid), fixed_amount(unique(packages, "item", name))
+  if not amount or not count or count ~= fixed_amount(tank) then return end
+  local temperature = liquid.temperature
+  if not temperature and (liquid.minimum_temperature or liquid.maximum_temperature) then
+    temperature = math.max(fluid.default_temperature, liquid.minimum_temperature or fluid.default_temperature)
+    if liquid.maximum_temperature then temperature = math.min(temperature, liquid.maximum_temperature) end
+    if liquid.minimum_temperature and temperature < liquid.minimum_temperature then return end
+  end
+  return {rows = rows, amount = amount, count = count, temperature = temperature, previous = previous}
 end
 
-local function generate_empty_fluid_canister_icons(fluid)
-  local icon = generate_fluid_canister_item_icons(fluid)
-  return generate_empty_recipe_icons(fluid, icon)
-end
-
--- Generates a gas bottle item with the provided name and fluid definition
-local function create_gas_bottle_item(fluid)
-  local result = {
-    type = "item",
-    name = fluid.name .. "-barrel",
-    localised_name = { "item-name.filled-gas-canister", fluid.localised_name or { "fluid-name." .. fluid.name } },
-    icons = generate_gas_bottle_item_icons(fluid),
-    subgroup = "bob-gas-bottle",
-    order = "b[" .. fluid.name .. "-barrel" .. "]",
-    stack_size = 10,
+local function new_recipe(name, filled, spec, fluid, batch, empty)
+  local count, amount = batch.count, batch.amount
+  local contents = {
+    { type = "fluid", name = fluid.name, amount = amount, ignored_by_stats = amount, temperature = batch.temperature },
+    { type = "item", name = spec.container, amount = count, ignored_by_stats = count },
   }
-
-  data:extend({ result })
-  return result
-end
-
--- Generates a fluid canister item with the provided name and fluid definition
-local function create_fluid_canister_item(fluid)
-  local result = {
-    type = "item",
-    name = fluid.name .. "-barrel",
-    localised_name = { "item-name.filled-canister", fluid.localised_name or { "fluid-name." .. fluid.name } },
-    icons = generate_gas_bottle_item_icons(fluid),
-    subgroup = "bob-canister",
-    order = "b[" .. fluid.name .. "-barrel" .. "]",
-    stack_size = 10,
-  }
-
-  data:extend({ result })
-  return result
-end
-
--- Creates a recipe to fill the provided barrel item with the provided fluid
-local function create_fill_gas_bottle_recipe(fluid)
+  local package = { { type = "item", name = filled, amount = count, ignored_by_stats = count } }
   local recipe = {
     type = "recipe",
-    name = "fill-" .. fluid.name .. "-barrel",
-    localised_name = { "recipe-name.fill-gas-canister", fluid.localised_name or { "fluid-name." .. fluid.name } },
-    categories = {"bob-air-pump"},
-    subgroup = "bob-gas-bottle",
+    name = name,
+    categories = { spec.category },
     energy_required = 0.2,
-    order = "b[fill-" .. fluid.name .. "-barrel" .. "]",
+    order = (empty and "c[" or "b[") .. name .. "]",
     enabled = false,
     auto_recycle = false,
-    icons = generate_fill_gas_bottle_icons(fluid),
-    ingredients = {
-      { type = "fluid", name = fluid.name, amount = 50, ignored_by_stats = 50 },
-      { type = "item", name = "bob-gas-canister", amount = 1, ignored_by_stats = 1 },
-    },
-    results = {
-      { type = "item", name = fluid.name .. "-barrel", amount = 1 },
-    },
+    allow_quality = false,
     allow_decomposition = false,
+    ingredients = empty and package or contents,
+    results = empty and contents or package,
   }
-
+  if empty then recipe.unlock_results = false end
   data:extend({ recipe })
   return recipe
 end
 
--- Creates a recipe to fill the provided barrel item with the provided fluid
-local function create_fill_fluid_canister_recipe(fluid)
-  local recipe = {
-    type = "recipe",
-    name = "fill-" .. fluid.name .. "-barrel",
-    localised_name = { "recipe-name.fill-canister", fluid.localised_name or { "fluid-name." .. fluid.name } },
-    categories = {"bob-air-pump"},
-    subgroup = "bob-canister",
-    energy_required = 0.2,
-    order = "b[fill-" .. fluid.name .. "-barrel" .. "]",
-    enabled = false,
-    auto_recycle = false,
-    icons = generate_fill_fluid_canister_icons(fluid),
-    ingredients = {
-      { type = "fluid", name = fluid.name, amount = 50, ignored_by_stats = 50 },
-      { type = "item", name = "bob-gas-canister", amount = 1, ignored_by_stats = 1 },
-    },
-    results = {
-      { type = "item", name = fluid.name .. "-barrel", amount = 1 },
-    },
-    allow_decomposition = false,
-  }
-
-  data:extend({ recipe })
-  return recipe
+local function configure(recipe, spec, fluid, empty)
+  bobmods.lib.recipe.set_main_category(recipe, spec.category)
+  recipe.subgroup = empty and spec.empty_subgroup or spec.subgroup
+  recipe.localised_name = label(empty and "recipe-name.empty-filled-" or "recipe-name.fill-", spec, fluid)
+  recipe.icon = nil
+  recipe.icons = icons(spec, fluid, empty and { 7, 8 } or { 4, -8 })
 end
 
--- Creates a recipe to empty the provided full barrel item producing the provided fluid
-local function create_empty_gas_bottle_recipe(fluid)
-  local recipe = {
-    type = "recipe",
-    name = "empty-" .. fluid.name .. "-barrel",
-    localised_name = {
-      "recipe-name.empty-filled-gas-canister",
-      fluid.localised_name or { "fluid-name." .. fluid.name },
-    },
-    categories = {"bob-air-pump"},
-    subgroup = "bob-empty-gas-bottle",
-    energy_required = 0.2,
-    order = "c[empty-" .. fluid.name .. "-barrel" .. "]",
-    enabled = false,
-    auto_recycle = false,
-    icons = generate_empty_gas_bottle_icons(fluid),
-    ingredients = {
-      { type = "item", name = fluid.name .. "-barrel", amount = 1 },
-    },
-    results = {
-      { type = "fluid", name = fluid.name, amount = 50, ignored_by_stats = 50 },
-      { type = "item", name = "bob-gas-canister", amount = 1, ignored_by_stats = 1 },
-    },
-    allow_decomposition = false,
-  }
-
-  data:extend({ recipe })
-  return recipe
+local function assign_unlocks(spec, names)
+  local tech = bobmods.lib.tech
+  local other = spec == gas and liquid or gas
+  for _, former in ipairs({"fluid-handling", "bob-fluid-barrel-processing", other.technology}) do
+    if data.raw.technology[former] then tech.transfer_recipe_unlocks(former, spec.technology, names) end
+  end
+  -- A newly generated half has no previous owner.
+  tech.add_recipe_unlocks(spec.technology, names, true)
 end
 
--- Creates a recipe to empty the provided full barrel item producing the provided fluid
-local function create_empty_fluid_canister_recipe(fluid)
-  local recipe = {
-    type = "recipe",
-    name = "empty-" .. fluid.name .. "-barrel",
-    localised_name = { "recipe-name.empty-filled-canister", fluid.localised_name or { "fluid-name." .. fluid.name } },
-    categories = {"bob-air-pump"},
-    subgroup = "bob-empty-canister",
-    energy_required = 0.2,
-    order = "c[empty-" .. fluid.name .. "-barrel" .. "]",
-    enabled = false,
-    auto_recycle = false,
-    icons = generate_empty_fluid_canister_icons(fluid),
-    ingredients = {
-      { type = "item", name = fluid.name .. "-barrel", amount = 1 },
-    },
-    results = {
-      { type = "fluid", name = fluid.name, amount = 50, ignored_by_stats = 50 },
-      { type = "item", name = "bob-gas-canister", amount = 1, ignored_by_stats = 1 },
-    },
-    allow_decomposition = false,
-  }
+local function bottle(fluid, spec)
+  local groups, owner = data.raw["item-subgroup"], data.raw.technology[spec.technology]
+  if not fluid or not groups[spec.subgroup] or not groups[spec.empty_subgroup]
+    or not owner or owner.hidden or owner.enabled == false or owner.max_level == "infinite"
+    or not data.raw["recipe-category"][spec.category]
+    or not data.raw.item[spec.container] then return end
 
-  data:extend({ recipe })
-  return recipe
+  local name = fluid.name .. "-barrel"
+  local recipes = data.raw.recipe
+  local empty = recipes["empty-" .. name]
+  local fills, batch = {}, nil
+  -- Base and an earlier Bob pass can both have registered a filling route.
+  -- One filled item cannot have two capacities or return two kinds of tank.
+  for _, id in ipairs({name, "fill-" .. name}) do
+    local fill = recipes[id]
+    if fill then
+      local input = describe(fill.ingredients, fill.results, spec, fluid, name, not empty)
+      if not input or (batch and (input.previous ~= batch.previous
+          or input.amount * batch.count ~= batch.amount * input.count)) then return end
+      if not empty and batch and input.temperature ~= batch.temperature then return end
+      fills[#fills + 1], batch = {recipe = fill, rows = input.rows}, batch or input
+    end
+  end
+  local outputs = empty and describe(empty.results, empty.ingredients, spec, fluid, name, not batch)
+  if empty and not outputs then return end
+  if batch and outputs and (batch.previous ~= outputs.previous
+      or batch.amount * outputs.count ~= outputs.amount * batch.count) then return end
+  batch = batch or outputs or {amount = 50, count = 1}
+  update_item(spec, fluid, name)
+  if not fills[1] then
+    fills[1] = {recipe = new_recipe("fill-" .. name, name, spec, fluid, batch, false)}
+  end
+  if empty then
+    empty.results = outputs.rows
+    if empty.main_product == outputs.previous then empty.main_product = spec.container end
+  else
+    empty = new_recipe("empty-" .. name, name, spec, fluid, batch, true)
+  end
+  local unlocks = {}
+  for i, fill in ipairs(fills) do
+    if fill.rows then fill.recipe.ingredients = fill.rows end
+    configure(fill.recipe, spec, fluid, false)
+    unlocks[i] = fill.recipe.name
+  end
+  configure(empty, spec, fluid, true)
+  unlocks[#unlocks + 1] = empty.name
+  assign_unlocks(spec, unlocks)
+  if mods["recycler"] and recipes[name .. "-recycling"] then
+    bobmods.lib.recipe.update_recycling_recipe_from_recipe(name .. "-recycling", unlocks[1], true)
+  end
 end
 
 function bobmods.lib.create_gas_bottle(fluid)
-  if
-    fluid
-    and data.raw["item-subgroup"]["bob-empty-gas-bottle"]
-    and data.raw["recipe-category"]["bob-air-pump"]
-    and data.raw["item-subgroup"]["bob-gas-bottle"]
-  then
-    -- check if a barrel already exists for this fluid if not - create one
-    local barrel_item = get_item(fluid.name .. "-barrel")
-    if barrel_item then
-      barrel_item.icons = generate_gas_bottle_item_icons(fluid)
-      barrel_item.localised_name =
-        { "item-name.filled-gas-canister", fluid.localised_name or { "fluid-name." .. fluid.name } }
-      barrel_item.subgroup = "bob-gas-bottle"
-    else
-      barrel_item = create_gas_bottle_item(fluid)
-    end
-
-    -- check if the barrel has a recipe if not - create one
-    local fill_recipe, empty_recipe = get_recipes_for_barrel(fluid.name .. "-barrel")
-
-    if fill_recipe then
-      fill_recipe.localised_name =
-        { "recipe-name.fill-gas-canister", fluid.localised_name or { "fluid-name." .. fluid.name } }
-      bobmods.lib.recipe.set_main_category(fill_recipe, "bob-air-pump")
-      fill_recipe.subgroup = "bob-gas-bottle"
-      fill_recipe.icons = generate_fill_gas_bottle_icons(fluid)
-
-      bobmods.lib.recipe.replace_ingredient(fill_recipe.name, "barrel", "bob-gas-canister")
-      bobmods.lib.tech.remove_recipe_unlock("fluid-handling", fill_recipe.name)
-      bobmods.lib.tech.remove_recipe_unlock("bob-fluid-barrel-processing", fill_recipe.name)
-    else
-      fill_recipe = create_fill_gas_bottle_recipe(fluid)
-    end
-
-    if empty_recipe then
-      empty_recipe.localised_name =
-        { "recipe-name.empty-filled-gas-canister", fluid.localised_name or { "fluid-name." .. fluid.name } }
-      bobmods.lib.recipe.set_main_category(empty_recipe, "bob-air-pump")
-      empty_recipe.subgroup = "bob-empty-gas-bottle"
-      empty_recipe.icons = generate_empty_gas_bottle_icons(fluid)
-
-      bobmods.lib.recipe.remove_result(empty_recipe.name, "barrel")
-      bobmods.lib.recipe.set_result(empty_recipe.name, { type = "item", name = "bob-gas-canister", amount = 1 })
-      bobmods.lib.tech.remove_recipe_unlock("fluid-handling", empty_recipe.name)
-      bobmods.lib.tech.remove_recipe_unlock("bob-fluid-barrel-processing", empty_recipe.name)
-      if mods["quality"] then
-        bobmods.lib.recipe.update_recycling_recipe(barrel_item.name)
-      end
-    else
-      empty_recipe = create_empty_gas_bottle_recipe(fluid)
-    end
-
-    -- add barrel recipe to the unlock list of the technology
-    bobmods.lib.tech.add_recipe_unlock("bob-gas-canisters", fill_recipe.name)
-    bobmods.lib.tech.add_recipe_unlock("bob-gas-canisters", empty_recipe.name)
-  end
+  bottle(fluid, gas)
 end
 
 function bobmods.lib.create_fluid_canister(fluid)
-  if
-    fluid
-    and data.raw["item-subgroup"]["bob-empty-canister"]
-    and data.raw["recipe-category"]["barrelling"]
-    and data.raw["item-subgroup"]["bob-canister"]
-  then
-    -- check if a barrel already exists for this fluid if not - create one
-    local barrel_item = get_item(fluid.name .. "-barrel")
-    if barrel_item then
-      barrel_item.icons = generate_fluid_canister_item_icons(fluid)
-      barrel_item.localised_name =
-        { "item-name.filled-gas-canister", fluid.localised_name or { "fluid-name." .. fluid.name } }
-      barrel_item.subgroup = "bob-canister"
-    else
-      barrel_item = create_fluid_canister_item(fluid)
-    end
-
-    -- check if the barrel has a recipe if not - create one
-    local fill_recipe, empty_recipe = get_recipes_for_barrel(fluid.name .. "-barrel")
-
-    if fill_recipe then
-      fill_recipe.localised_name =
-        { "recipe-name.fill-canister", fluid.localised_name or { "fluid-name." .. fluid.name } }
-      fill_recipe.subgroup = "bob-canister"
-      fill_recipe.icons = generate_fill_fluid_canister_icons(fluid)
-
-      bobmods.lib.recipe.replace_ingredient(fill_recipe.name, "barrel", "bob-empty-canister")
-      bobmods.lib.tech.remove_recipe_unlock("fluid-handling", fill_recipe.name)
-      bobmods.lib.tech.remove_recipe_unlock("bob-fluid-barrel-processing", fill_recipe.name)
-      if mods["quality"] then
-        bobmods.lib.recipe.update_recycling_recipe(barrel_item.name)
-      end
-    else
-      fill_recipe = create_fill_fluid_canister_recipe(fluid)
-    end
-
-    if empty_recipe then
-      empty_recipe.localised_name =
-        { "recipe-name.empty-filled-canister", fluid.localised_name or { "fluid-name." .. fluid.name } }
-      empty_recipe.subgroup = "bob-empty-canister"
-      empty_recipe.icons = generate_empty_fluid_canister_icons(fluid)
-
-      bobmods.lib.recipe.remove_result(empty_recipe.name, "barrel")
-      bobmods.lib.recipe.set_result(empty_recipe.name, { type = "item", name = "bob-empty-canister", amount = 1 })
-      bobmods.lib.tech.remove_recipe_unlock("fluid-handling", empty_recipe.name)
-      bobmods.lib.tech.remove_recipe_unlock("bob-fluid-barrel-processing", empty_recipe.name)
-    else
-      empty_recipe = create_empty_fluid_canister_recipe(fluid)
-    end
-
-    -- add barrel recipe to the unlock list of the technology
-    bobmods.lib.tech.add_recipe_unlock("bob-fluid-canister-processing", fill_recipe.name)
-    bobmods.lib.tech.add_recipe_unlock("bob-fluid-canister-processing", empty_recipe.name)
-  end
+  bottle(fluid, liquid)
 end

@@ -1,212 +1,119 @@
-local aailoaderssize = false
-if mods["aai-loaders"] and settings.startup["aai-loaders-fit-assemblers"].value == true then
-  aailoaderssize = true
+local K = require("prototypes.upgrade-kit")
+local raw, machines, api = data.raw, K.machines, bobmods.lib.recipe
+local function machine(tier)
+  return (tier < 4 and "assembling-machine-" or "bob-assembling-machine-") .. tier
 end
-
-if not mods["aai-industry"] and settings.startup["bobmods-assembly-burner"].value == true then
+if not mods["aai-industry"] and K.option("burner") and raw.recipe["bob-steam-assembling-machine"]
+    and raw.technology["steam-power"] then
   bobmods.lib.tech.add_recipe_unlock("steam-power", "bob-steam-assembling-machine")
 end
 
-data.raw.technology["automation-2"].prerequisites = { "automation", "electronics" }
-bobmods.lib.tech.add_prerequisite("automation-2", "steel-processing")
-bobmods.lib.tech.add_prerequisite("automation-2", "logistic-science-pack")
-
-data.raw.technology["automation-3"].prerequisites = {
-  "automation-2",
-  "advanced-circuit",
-  "chemical-science-pack",
-}
-bobmods.lib.tech.set_science_pack_count("automation-3", 60)
-data.raw.technology["automation-3"].unit.ingredients = {
-  { "automation-science-pack", 1 },
-  { "logistic-science-pack", 1 },
-  { "chemical-science-pack", 1 },
-}
-data.raw.technology["automation-3"].unit.time = 30
-
-bobmods.lib.item.set_subgroup("assembling-machine-1", "bob-assembly-machine")
-bobmods.lib.item.set_subgroup("assembling-machine-2", "bob-assembly-machine")
-bobmods.lib.item.set_subgroup("assembling-machine-3", "bob-assembly-machine")
-
-data.raw["assembling-machine"]["assembling-machine-1"].energy_usage = "100kW"
-data.raw["assembling-machine"]["assembling-machine-2"].energy_usage = "135kW"
-data.raw["assembling-machine"]["assembling-machine-3"].energy_usage = "210kW"
-
-data.raw.recipe["assembling-machine-3"].ingredients = {
-  { type = "item", name = "assembling-machine-2", amount = 1 },
-  { type = "item", name = "steel-plate", amount = 9 },
-  { type = "item", name = "advanced-circuit", amount = 3 },
-}
-
-if data.raw.item["bob-bronze-pipe"] then
-  bobmods.lib.recipe.add_ingredient("assembling-machine-2", { type = "item", name = "bob-bronze-pipe", amount = 5 })
-  bobmods.lib.tech.add_prerequisite("automation-2", "bob-alloy-processing")
-end
-
-if data.raw.item["bob-steel-gear-wheel"] then
-  bobmods.lib.recipe.replace_ingredient("assembling-machine-2", "iron-gear-wheel", "bob-steel-gear-wheel")
-else
-  bobmods.lib.recipe.add_ingredient("assembling-machine-2", { type = "item", name = "iron-gear-wheel", amount = 5 })
-end
-
-if data.raw.item["bob-bronze-alloy"] then
-  bobmods.lib.recipe.replace_ingredient("assembling-machine-2", "steel-plate", "bob-bronze-alloy")
-  bobmods.lib.tech.add_prerequisite("automation-2", "bob-alloy-processing")
-end
-
-if data.raw.item["bob-cobalt-steel-gear-wheel"] then
-  bobmods.lib.recipe.add_ingredient(
-    "assembling-machine-3",
-    { type = "item", name = "bob-cobalt-steel-gear-wheel", amount = 5 }
-  )
-  bobmods.lib.recipe.replace_ingredient("assembling-machine-3", "steel-plate", "bob-cobalt-steel-alloy")
-  bobmods.lib.tech.add_prerequisite("automation-3", "bob-cobalt-processing")
-end
-
-if data.raw.item["bob-aluminium-pipe"] then
-  bobmods.lib.recipe.add_ingredient("assembling-machine-3", { type = "item", name = "bob-aluminium-pipe", amount = 5 })
-end
-
-if data.raw.item["bob-aluminium-plate"] then
-  bobmods.lib.recipe.replace_ingredient("assembling-machine-3", "steel-plate", "bob-aluminium-plate")
-  bobmods.lib.tech.add_prerequisite("automation-3", "bob-aluminium-processing")
-end
-
-data.raw["assembling-machine"]["assembling-machine-3"].module_slots = 3
-data.raw["assembling-machine"]["assembling-machine-3"].next_upgrade = "bob-assembling-machine-4"
-data.raw["assembling-machine"]["assembling-machine-3"].drawing_box_vertical_extension = nil
-
-if data.raw.item["bob-titanium-bearing"] then
-  bobmods.lib.recipe.add_ingredient(
-    "bob-assembling-machine-4",
-    { type = "item", name = "bob-titanium-bearing", amount = 5 }
-  )
-else
-  bobmods.lib.recipe.add_ingredient("bob-assembling-machine-4", { type = "item", name = "iron-gear-wheel", amount = 3 })
-end
-
-if data.raw.item["bob-brass-gear-wheel"] then
-  bobmods.lib.recipe.replace_ingredient("bob-assembling-machine-4", "iron-gear-wheel", "bob-brass-gear-wheel")
-  bobmods.lib.tech.add_prerequisite("automation-4", "bob-brass-processing")
-end
-
-if data.raw.item["bob-brass-pipe"] then
-  bobmods.lib.recipe.add_ingredient("bob-assembling-machine-4", { type = "item", name = "bob-brass-pipe", amount = 5 })
-end
-
-if data.raw.item["bob-titanium-plate"] then
-  bobmods.lib.recipe.replace_ingredient("bob-assembling-machine-4", "steel-plate", "bob-titanium-plate")
-  bobmods.lib.tech.add_prerequisite("automation-4", "bob-titanium-processing")
-end
-
-if data.raw.item["bob-nitinol-bearing"] then
-  bobmods.lib.recipe.add_ingredient(
-    "bob-assembling-machine-5",
-    { type = "item", name = "bob-nitinol-bearing", amount = 5 }
-  )
-else
-  bobmods.lib.recipe.add_ingredient("bob-assembling-machine-5", { type = "item", name = "iron-gear-wheel", amount = 3 })
-end
-
-if data.raw.item["bob-nitinol-alloy"] then
-  bobmods.lib.recipe.replace_ingredient("bob-assembling-machine-5", "steel-plate", "bob-nitinol-alloy")
-  bobmods.lib.tech.add_prerequisite("automation-5", "bob-nitinol-processing")
-end
-
-if data.raw.item["bob-tungsten-gear-wheel"] then
-  bobmods.lib.recipe.replace_ingredient("bob-assembling-machine-5", "iron-gear-wheel", "bob-tungsten-gear-wheel")
-  bobmods.lib.tech.add_prerequisite("automation-5", "bob-tungsten-processing")
-end
-
-if data.raw.item["bob-tungsten-pipe"] then
-  bobmods.lib.recipe.add_ingredient(
-    "bob-assembling-machine-5",
-    { type = "item", name = "bob-tungsten-pipe", amount = 5 }
-  )
-end
-
-if data.raw.item["tungsten-carbide"] then
-  bobmods.lib.recipe.replace_ingredient("bob-assembling-machine-6", "iron-plate", "tungsten-carbide")
-  bobmods.lib.recipe.replace_ingredient("bob-assembling-machine-6", "steel-plate", "tungsten-carbide")
-  bobmods.lib.tech.add_prerequisite("automation-6", "bob-tungsten-processing")
-end
-
-if data.raw.item["bob-nitinol-bearing"] then
-  bobmods.lib.recipe.add_ingredient(
-    "bob-assembling-machine-6",
-    { type = "item", name = "bob-nitinol-bearing", amount = 5 }
-  )
-else
-  bobmods.lib.recipe.add_ingredient("bob-assembling-machine-6", { type = "item", name = "iron-gear-wheel", amount = 3 })
-end
-
-if data.raw.item["bob-nitinol-gear-wheel"] then
-  bobmods.lib.recipe.replace_ingredient("bob-assembling-machine-6", "iron-gear-wheel", "bob-nitinol-gear-wheel")
-  bobmods.lib.tech.add_prerequisite("automation-6", "bob-nitinol-processing")
-end
-
-if data.raw.item["bob-copper-tungsten-pipe"] then
-  bobmods.lib.recipe.add_ingredient(
-    "bob-assembling-machine-6",
-    { type = "item", name = "bob-copper-tungsten-pipe", amount = 5 }
-  )
-end
-
-if data.raw.item["bob-advanced-processing-unit"] then
-  bobmods.lib.recipe.replace_ingredient("bob-assembling-machine-5", "processing-unit", "bob-advanced-processing-unit")
-  bobmods.lib.tech.add_prerequisite("automation-5", "bob-advanced-processing-unit")
-end
-
-if mods["bobmodules"] then
-  bobmods.lib.recipe.remove_ingredient("bob-assembling-machine-6", "processing-unit")
-  bobmods.lib.recipe.add_ingredient(
-    "bob-assembling-machine-6",
-    { type = "item", name = "bob-speed-module-4", amount = 1 }
-  )
-  bobmods.lib.tech.add_prerequisite("automation-6", "bob-speed-module-4")
-else
-  bobmods.lib.recipe.replace_ingredient("bob-assembling-machine-6", "processing-unit", "speed-module-3")
-  bobmods.lib.tech.add_prerequisite("automation-6", "speed-module-3")
-end
-
-if settings.startup["bobmods-assembly-limits"].value == true then
-  data.raw["assembling-machine"]["assembling-machine-1"].ingredient_count = 3
-  data.raw["assembling-machine"]["assembling-machine-2"].ingredient_count = 5
-  data.raw["assembling-machine"]["assembling-machine-3"].ingredient_count = 6
-  data.raw["assembling-machine"]["bob-assembling-machine-4"].ingredient_count = 8
-  data.raw["assembling-machine"]["bob-assembling-machine-5"].ingredient_count = 10
-  data.raw["assembling-machine"]["bob-assembling-machine-6"].ingredient_count = 12
-end
-
-if aailoaderssize == true then
-  for new_scale, machines in pairs({
-    [0.58] = {
-      "bob-steam-assembling-machine",
-      "assembling-machine-1",
-      "assembling-machine-2",
-      "assembling-machine-3",
-      "bob-assembling-machine-4",
-      "bob-assembling-machine-5",
-      "bob-assembling-machine-6",
-    },
-    [0.38] = {
-      "bob-burner-assembling-machine",
-      "bob-electronics-machine-1",
-      "bob-electronics-machine-2",
-      "bob-electronics-machine-3",
-    },
-  }) do
-    for _, machine_name in pairs(machines) do
-      local machine = data.raw["assembling-machine"][machine_name]
-      if machine then
-        local layers = machine.graphics_set.animation.layers
-        for _, layer in pairs(layers) do
-          layer.scale = new_scale
-        end
-        if feature_flags["freezing"] and mods["space-age"] and machine.graphics_set.frozen_patch then
-          machine.graphics_set.frozen_patch.scale = new_scale
-        end
-      end
+-- These two base technologies are repriced by Bob. The later Paranoidal
+-- infrastructure pass owns its individual research bill and prerequisites.
+local function research(name, parents, resize)
+  local tech = raw.technology[name]
+  if not tech or tech.research_trigger or (resize and (not tech.unit or tech.unit.count_formula)) then return end
+  for _, parent in ipairs(parents) do if not raw.technology[parent] then return end end
+  if resize then
+    local packs = {}
+    for _, pack in ipairs({"automation-science-pack", "logistic-science-pack", "chemical-science-pack"}) do
+      if not bobmods.lib.item.exists("item", pack) then return end
+      packs[#packs + 1] = {pack, 1}
     end
+    local unit = table.deepcopy(tech.unit)
+    unit.count, unit.time, unit.ingredients = 60, 30, packs
+    tech.unit = unit
+  end
+  tech.prerequisites = parents
+end
+research("automation-2", {"automation", "electronics", "steel-processing", "logistic-science-pack"})
+research("automation-3", {"automation-2", "advanced-circuit", "chemical-science-pack"}, true)
+for i, load in ipairs({"100kW", "135kW", "210kW"}) do
+  local name = machine(i)
+  if raw.item[name] then bobmods.lib.item.set_subgroup(name, "bob-assembly-machine") end
+  if machines[name] then machines[name].energy_usage = load end
+end
+
+K.apply(machine(2), "automation-2", {
+  {5, "bob-bronze-pipe", "bob-alloy-processing"},
+  raw.item["bob-steel-gear-wheel"] and {"iron-gear-wheel", "bob-steel-gear-wheel"} or {5, "iron-gear-wheel"},
+  {"steel-plate", "bob-bronze-alloy", "bob-alloy-processing"},
+})
+local third = machine(3)
+if raw.recipe[third] and api.set_ingredients(third, {
+  {type = "item", name = machine(2), amount = 1},
+  {type = "item", name = "steel-plate", amount = 9},
+  {type = "item", name = "advanced-circuit", amount = 3},
+}) then
+  -- A cobalt frame wins over aluminium. Do not require aluminium unless
+  -- it is used for either the frame or the five pipes.
+  if raw.item["bob-cobalt-steel-gear-wheel"] then
+    K.apply(third, "automation-3", {
+      {5, "bob-cobalt-steel-gear-wheel", "bob-cobalt-processing"},
+      {"steel-plate", "bob-cobalt-steel-alloy", "bob-cobalt-processing"},
+    })
+  end
+  K.apply(third, "automation-3", {
+    {5, "bob-aluminium-pipe", "bob-aluminium-processing"},
+    {"steel-plate", "bob-aluminium-plate", "bob-aluminium-processing"},
+  })
+end
+if machines[third] then
+  machines[third].module_slots, machines[third].drawing_box_vertical_extension = 3, nil
+  K.link("assembling-machine", third, machine(4))
+end
+K.apply(machine(4), "automation-4", {
+  K.bearing("bob-titanium-bearing", "bob-titanium-processing"),
+  {"iron-gear-wheel", "bob-brass-gear-wheel", "bob-brass-processing"},
+  {5, "bob-brass-pipe", "bob-brass-processing"}, {"steel-plate", "bob-titanium-plate", "bob-titanium-processing"},
+})
+K.apply(machine(5), "automation-5", {
+  K.bearing("bob-nitinol-bearing", "bob-nitinol-processing"),
+  {"steel-plate", "bob-nitinol-alloy", "bob-nitinol-processing"},
+  {"iron-gear-wheel", "bob-tungsten-gear-wheel", "bob-tungsten-processing"},
+  {5, "bob-tungsten-pipe", "bob-tungsten-processing"}, K.processor,
+})
+local sixth = machine(6)
+K.apply(sixth, "automation-6", {
+  {"iron-plate", "tungsten-carbide", "bob-tungsten-processing"},
+  {"steel-plate", "tungsten-carbide", "bob-tungsten-processing"},
+  K.bearing("bob-nitinol-bearing", "bob-nitinol-processing"),
+  {"iron-gear-wheel", "bob-nitinol-gear-wheel", "bob-nitinol-processing"},
+  {5, "bob-copper-tungsten-pipe", "bob-tungsten-processing"},
+})
+-- Modules are not in data.raw.item. A missing Bob module must not consume
+-- the processor slot. The vanilla alternative inherits its original amount.
+local bill = raw.recipe[sixth]
+if bill and K.contains(bill, "processing-unit") then
+  local module = "bob-speed-module-4"
+  local gate = raw.technology[module]
+  local bob = mods.bobmodules and gate and not gate.hidden and gate.enabled ~= false and raw.module and raw.module[module]
+  if not bob then module = "speed-module-3"; gate = raw.technology[module] end
+  if gate and not gate.hidden and gate.enabled ~= false and raw.module and raw.module[module] then
+    local list = api.prepare_changes(bill, bob and {
+      {"remove", "processing-unit"}, {"add", {type = "item", name = module, amount = 1}},
+    } or {{"replace", "processing-unit", module}})
+    if list then bill.ingredients = list; K.gate("automation-6", module) end
   end
 end
+for tier, count in ipairs({3, 5, 6, 8, 10, 12}) do K.limit(machine(tier), count) end
+
+local fit = settings.startup["aai-loaders-fit-assemblers"]
+if not (mods["aai-loaders"] and fit and fit.value) then return end
+local function fit_layers(name, scale)
+  local proto = machines[name]
+  local graphics = proto and proto.graphics_set
+  local layers = graphics and graphics.animation and graphics.animation.layers
+  if not layers then return end
+  -- Some reskins share the complete graphics set, others just a layer.
+  local own = table.deepcopy(graphics)
+  for _, layer in pairs(own.animation.layers) do layer.scale = scale end
+  if feature_flags.freezing and mods["space-age"] and own.frozen_patch then own.frozen_patch.scale = scale end
+  proto.graphics_set = own
+end
+if not mods["aai-industry"] and K.option("burner") then
+  fit_layers("bob-steam-assembling-machine", 0.58)
+  fit_layers("bob-burner-assembling-machine", 0.38)
+end
+for tier = 1, 6 do fit_layers(machine(tier), 0.58) end
+for tier = 1, 3 do fit_layers("bob-electronics-machine-" .. tier, 0.38) end

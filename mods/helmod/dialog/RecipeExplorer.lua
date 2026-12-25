@@ -3,8 +3,6 @@
 ---@class RecipeExplorer
 RecipeExplorer = newclass(Form)
 
-local display_panel = nil
-
 -------------------------------------------------------------------------------
 ---Initialization
 function RecipeExplorer:onInit()
@@ -49,7 +47,7 @@ end
 -------------------------------------------------------------------------------
 ---Get or create info panel
 function RecipeExplorer:getInfoPanel()
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local _, content_panel = self:getPanel()
   if content_panel["info-panel"] ~= nil and content_panel["info-panel"].valid then
     return content_panel["info-panel"]["scroll-panel"]
   end
@@ -251,7 +249,7 @@ function RecipeExplorer:addCell(parent, recipe, index)
       cell_table.style.horizontal_spacing=5
       ---products
       local cell_products = GuiElement.add(cell_table, GuiFlowV("cell-products"))
-      local lua_products = recipe_prototype:getProducts(default_factory)
+      local lua_products = recipe_prototype:getProducts()
       for index, lua_product in pairs(lua_products) do
         local product_prototype = Product(lua_product)
         local product = product_prototype:clone()
@@ -269,7 +267,7 @@ function RecipeExplorer:addCell(parent, recipe, index)
       end
       ---ingredients
       local cell_ingredients = GuiElement.add(cell_table, GuiFlowV("cell-ingredients"))
-      local lua_ingredients = recipe_prototype:getIngredients(default_factory)
+      local lua_ingredients = recipe_prototype:getIngredients()
       for index, lua_ingredient in pairs(lua_ingredients) do
         local ingredient_prototype = Product(lua_ingredient)
         local ingredient = ingredient_prototype:clone()

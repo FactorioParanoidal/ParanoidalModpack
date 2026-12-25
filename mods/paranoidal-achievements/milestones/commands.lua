@@ -1,4 +1,5 @@
 local schema = require("milestones.schema")
+local completion = require("milestones.completion")
 
 local function reply(command, message)
     local player = command.player_index and game.get_player(command.player_index)
@@ -53,17 +54,14 @@ commands.add_command("milestones-set-milestone-time",
             return
         end
         name = name:match("^%s*(.-)%s*$")
-        for i, milestone in ipairs(own.incomplete_milestones) do
-            if milestone.name == name then
-                mark_milestone_reached(own, milestone, upper, i, lower)
-                sort_milestones(own.complete_milestones)
-                reset_milestones_tracker()
-                refresh_gui_for_force(force)
-                reply(command, "Веха установлена.")
-                return
-            end
-        end
-        reply(command, "Веха не найдена.")
+        local changed = completion.run(force, own, function(row)
+            if row.name == name then return upper, lower end
+        end, nil, 1)
+        if not changed then return reply(command, {"milestones.command_not_found"}) end
+        sort_milestones(own.complete_milestones)
+        reset_milestones_tracker()
+        refresh_gui_for_force(force)
+        reply(command, {"milestones.command_set"})
     end)
 
 commands.add_command("milestones-reset-milestone",
@@ -71,15 +69,16 @@ commands.add_command("milestones-reset-milestone",
         if not command.parameter then return end
         local own, force = player_force(command)
         if not own then return end
+        local name = command.parameter:match("^%s*(.-)%s*$")
         for i, milestone in ipairs(own.complete_milestones) do
-            if milestone.name == command.parameter then
+            if milestone.name == name then
                 mark_milestone_unreached(own, milestone, i)
                 refresh_gui_for_force(force)
-                reply(command, "Веха сброшена.")
+                reply(command, {"milestones.command_reset"})
                 return
             end
         end
-        reply(command, "Веха не найдена.")
+        reply(command, {"milestones.command_not_found"})
     end)
 
 commands.add_command("milestones-reinitialize-gui",

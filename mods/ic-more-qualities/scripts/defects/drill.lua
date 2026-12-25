@@ -41,6 +41,7 @@ local function read_energy(prototype) return prototype.energy_usage end
 local function read_drain(prototype) return prototype.resource_drain_rate_percent or 100 end
 local function read_emissions(prototype)
     local source = prototype.electric_energy_source_prototype or prototype.burner_prototype
+        or prototype.fluid_energy_source_prototype
     return source and source.emissions_per_joule
 end
 
@@ -53,7 +54,9 @@ function M.pollute(entity, working_ticks, multiplier, name)
     local pollutant = surface.pollutant_type
     local rate = pollutant and per_joule[pollutant.name]
     if not rate or rate <= 0 then return 0 end
-    local energy = per_name(energy_usages, name, entity, read_energy) * (1 + entity.consumption_bonus)
+    local base_energy = per_name(energy_usages, name, entity, read_energy)
+    if not base_energy or base_energy <= 0 then return 0 end
+    local energy = base_energy * (1 + entity.consumption_bonus)
     local amount = (1 / multiplier - 1) * working_ticks * energy * rate * (1 + entity.pollution_bonus)
     if amount > 0 then surface.pollute(entity.position, amount, name) end
     return amount
@@ -71,6 +74,10 @@ function M.remove(target, units, ctx, keep_last)
     local amount = target.amount
     if prototype.infinite_resource then
         local minimum = prototype.minimum_resource_amount or 0
+        local initial, normal = target.initial_amount, prototype.normal_resource_amount
+        if not (initial and normal and normal > 0) then return "not-drained" end
+        -- Keep at least the existing lower bound and the individual minimum yield.
+        minimum = math.max(minimum, math.ceil(initial * minimum / normal))
         if amount <= minimum then return "not-drained" end
         target.amount = math.max(minimum, amount - whole * (prototype.infinite_depletion_resource_amount or 1))
         return "drained"
@@ -92,6 +99,25 @@ end
 function M.extra(entity, target, drain, ctx)
     if drain <= 1 or not (target and target.valid) then return "not-drained" end
     return M.remove(target, per_name(drain_percents, entity.name, entity, read_drain) / 100 * (drain - 1), ctx, true)
+end
+
+-- A clone may copy a drill while the engine bar is held at zero. Retain the
+-- slowed fraction only for an observable continuation on the same resource
+-- type. Neither the old target nor its pre-paid extra drain belongs to the clone.
+function M.clone_cycle(previous, entity)
+    local cycle, source = previous.cycle, previous.entity
+    if not (cycle and cycle.engine and cycle.virtual and source and source.valid and cycle.source
+        and cycle.source.valid and source.mining_target == cycle.source) then return nil end
+    local target = entity.mining_target
+    if not (target and target.valid and target.name == cycle.source.name
+        and entity.quality.name == source.quality.name) then return nil end
+    local progress = entity.mining_progress
+    if math.abs(progress - source.mining_progress) > 1e-6 or progress + 1e-6 < cycle.engine then return nil end
+    local time = per_name(mining_times, target.name, target, read_time)
+    if not time or time ~= cycle.time then return nil end
+    local gained = math.max(0, progress - cycle.engine)
+    local virtual = math.min(time, cycle.virtual + gained * model.quality_multiplier(entity.quality.name))
+    return {source = target, time = time, engine = progress, virtual = virtual, bonus = entity.bonus_mining_progress}
 end
 
 -- Returns the delay in ticks until the next look (false: stop tracking) and an optional warning code.

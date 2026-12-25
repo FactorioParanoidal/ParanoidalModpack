@@ -18,114 +18,6 @@ local makeColor = colorUtils.makeColor
 
 -- module code
 
-function fireUtils.makeSpreadEffect(attributes)
-    local name = attributes.name .. "-spread-rampant"
-    local smokeName = "the-glow-smoke-rampant"
-    data:extend({
-            {
-                type = "fire",
-                name = name,
-                flags = {"placeable-off-grid", "not-on-map"},
-
- --               damage_per_tick = { amount = attributes.fireDamagePerTick or 45/60, type = attributes.fireDamagePerTickType or "fire"  },
-                damage_per_tick = { amount = 0, type = attributes.fireDamagePerTickType or "fire"  },
-
-                spawn_entity = name,
-                maximum_spread_count = 100,
-
-                spread_delay = 300,
-                spread_delay_deviation = 180,
-                flame_alpha = 0.35,
-                flame_alpha_deviation = 0.05,
-
-                tree_dying_factor = 0.8,
-                emissions_per_second = {pollution = 0.005},
-
-                fade_in_duration = 120,
-                fade_out_duration = 100,
-                smoke_fade_in_duration = 100,
-                smoke_fade_out_duration = 130,
-                delay_between_initial_flames = 20,
-
-				on_damage_tick_effect =
-					{
-						type = "area",
-						radius = attributes.radius or 2.5,
-						force = "not-same",
-						ignore_collision_condition = true,
-						-- filter_enabled = true,
-						action_delivery =
-							{
-								type = "instant",
-								target_effects =
-									{
-										{
-											type = "damage",
-											damage = { amount = attributes.fireDamagePerTick or 45/10, type = attributes.fireDamagePerTickType or "fire" }
-										}
-									}
-							}
-					},
-
-                small_tree_fire_pictures = create_small_tree_flame_animations({ blend_mode = "additive", animation_speed = 0.5, scale = 0.7 * 0.75, tint2 = attributes.tint2 }),
-
-                pictures = create_fire_pictures({ blend_mode = "additive", tint2 = attributes.tint2}),
-
-                smoke_source_pictures =
-                    {
-                        {
-                            filename = "__base__/graphics/entity/fire-flame/fire-smoke-source-1.png",
-                            line_length = 8,
-                            width = 101,
-                            height = 138,
-                            frame_count = 31,
-                            axially_symmetrical = false,
-                            direction_count = 1,
-                            scale = 0.6,
-                            shift = {-0.109375 * 0.6, -1.1875 * 0.6},
-                            animation_speed = 0.5,
-                            tint = makeColor(0,1,0, 0.75),
-                        },
-                        {
-                            filename = "__base__/graphics/entity/fire-flame/fire-smoke-source-2.png",
-                            line_length = 8,
-                            width = 99,
-                            height = 138,
-                            frame_count = 31,
-                            axially_symmetrical = false,
-                            direction_count = 1,
-                            scale = 0.6,
-                            shift = {-0.203125 * 0.6, -1.21875 * 0.6},
-                            animation_speed = 0.5,
-                            tint = makeColor(0,1,0, 0.75),
-                        },
-                    },
-
-                trivial_smoke =
-                    {
-                        {
-                            name = smokeName,
-                            deviation = {0.5, 0.5},
-                            frequency = 0.25 / 2,
-                            position = {0.0, -0.8},
-                            starting_vertical_speed = 0.008,
-                            starting_vertical_speed_deviation = 0.05,
-                            starting_frame_deviation = 60,
-                            height = -0.5,
-                        }
-                    },
-
-                light = {intensity = 1, size = 20},
-
-                working_sound =
-                    {
-                        sound = { filename = "__base__/sound/furnace.ogg" },
-                        max_sounds_per_type = 3
-                    },
-    }})
-    return name
-end
-
 function fireUtils.makeSpreadOnceEffect(attributes)
     local name = attributes.name .. "-spreadOnce-rampant"
     local smokeName = "the-glow-smoke-rampant"
@@ -249,8 +141,8 @@ function fireUtils.makeFire(attributes)
 				damage_per_tick = {amount = 0, type = "fire"},
 
                 maximum_damage_multiplier = attributes.damageMaxMultipler or 6,
-                damage_multiplier_increase_per_added_fuel = attributes.mutliplerIncrease or 1,
-                damage_multiplier_decrease_per_tick = attributes.mutliplerDecrease or 0.005,
+                damage_multiplier_increase_per_added_fuel = attributes.multiplerIncrease or attributes.mutliplerIncrease or 1,
+                damage_multiplier_decrease_per_tick = attributes.multiplerDecrease or attributes.mutliplerDecrease or 0.005,
 
                 spawn_entity = spawnEntityName,
 

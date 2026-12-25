@@ -1,333 +1,253 @@
-local flib_position = require("__flib__.position")
-
---- Utilities for manipulating bounding boxes. All functions support both the shorthand and explicit syntaxes for boxes
---- and positions, and will preserve the syntax that was passed in. Boxes are considered immutable; all functions will
---- return new boxes.
+--- Utilities for manipulating bounding boxes. Both a box and each of its
+--- positions may use named or numbered coordinates. Transformations return
+--- independent corners in the syntax of the first box.
 --- ```lua
 --- local flib_bounding_box = require("__flib__.bounding-box")
 --- ```
 --- @class flib_bounding_box
 local flib_bounding_box = {}
 
---- Return a new box expanded to the nearest tile edges.
+local function bounds(box)
+  local a, b = box.left_top or box[1], box.right_bottom or box[2]
+  return a.x or a[1], a.y or a[2], b.x or b[1], b.y or b[2]
+end
+
+local function point(template, x, y)
+  if template.x then return { x = x, y = y } end
+  return { x, y }
+end
+
+local function like(box, l, t, r, b)
+  if box.left_top then
+    return {
+      left_top = point(box.left_top, l, t),
+      right_bottom = point(box.right_bottom, r, b),
+      orientation = box.orientation,
+    }
+  end
+  return { point(box[1], l, t), point(box[2], r, b) }
+end
+
+local function at_position(pos, l, t, r, b)
+  if pos.x then return { left_top = { x = l, y = t }, right_bottom = { x = r, y = b } } end
+  return { { l, t }, { r, b } }
+end
+
+-- Only oriented boxes need projections. Keep quarter turns exact so that
+-- touching edges are not mistaken for overlapping boxes.
+local function axes(orientation)
+  local turns = orientation % 1
+  if turns == 0 then return 1, 0 end
+  if turns == 0.25 then return 0, 1 end
+  if turns == 0.5 then return -1, 0 end
+  if turns == 0.75 then return 0, -1 end
+  local angle = turns * (2 * math.pi)
+  return math.cos(angle), math.sin(angle)
+end
+
+local function local_point(box, l, t, r, b, x, y)
+  if not box.orientation or box.orientation == 0 then return x, y end
+  local cx, cy = (l + r) / 2, (t + b) / 2
+  local c, s = axes(box.orientation)
+  local dx, dy = x - cx, y - cy
+  return cx + dx * c + dy * s, cy - dx * s + dy * c
+end
+
+-- Project the second box onto the first box's two axes. The center is
+-- expressed relative to the first center; the radii use the relative angle.
+local function projected(box, l, t, r, b, other)
+  local a, d, x, y = bounds(other)
+  if not box.orientation and not other.orientation then return a, d, x, y end
+  local cx, cy = local_point(box, l, t, r, b, (a + x) / 2, (d + y) / 2)
+  local c, s = axes((other.orientation or 0) - (box.orientation or 0))
+  local w, h = (x - a) / 2, (y - d) / 2
+  local rx, ry = math.abs(c) * w + math.abs(s) * h, math.abs(s) * w + math.abs(c) * h
+  return cx - rx, cy - ry, cx + rx, cy + ry
+end
+
+local function expand(box, l, t, r, b, x1, y1, x2, y2)
+  local left, top = math.min(l, x1), math.min(t, y1)
+  local right, bottom = math.max(r, x2), math.max(b, y2)
+  if box.orientation and box.orientation ~= 0 then
+    -- Move the new center along the rotated axes, not along the world axes.
+    local dx, dy = (left + right - l - r) / 2, (top + bottom - t - b) / 2
+    local c, s = axes(box.orientation)
+    local ox, oy = dx * (c - 1) - dy * s, dx * s + dy * (c - 1)
+    return like(box, left + ox, top + oy, right + ox, bottom + oy)
+  end
+  return like(box, left, top, right, bottom)
+end
+
+--- Expand to tile boundaries along the box axes.
 --- @param box BoundingBox
 --- @return BoundingBox
 function flib_bounding_box.ceil(box)
-  if box.left_top then
-    return {
-      left_top = { x = math.floor(box.left_top.x), y = math.floor(box.left_top.y) },
-      right_bottom = { x = math.ceil(box.right_bottom.x), y = math.ceil(box.right_bottom.y) },
-    }
-  else
-    return {
-      { math.floor(box[1][1]), math.floor(box[1][2]) },
-      { math.ceil(box[2][1]), math.ceil(box[2][2]) },
-    }
-  end
+  local l, t, r, b = bounds(box)
+  return like(box, math.floor(l), math.floor(t), math.ceil(r), math.ceil(b))
 end
 
---- Calculate the centerpoint of the box.
 --- @param box BoundingBox
 --- @return MapPosition
 function flib_bounding_box.center(box)
-  if box.left_top then
-    return {
-      x = (box.left_top.x + box.right_bottom.x) / 2,
-      y = (box.left_top.y + box.right_bottom.y) / 2,
-    }
-  else
-    return {
-      (box[1][1] + box[2][1]) / 2,
-      (box[1][2] + box[2][2]) / 2,
-    }
-  end
+  local l, t, r, b = bounds(box)
+  return point(box.left_top or box[1], (l + r) / 2, (t + b) / 2)
 end
 
---- Check if the first box contains the second box.
 --- @param box1 BoundingBox
 --- @param box2 BoundingBox
 --- @return boolean
 function flib_bounding_box.contains_box(box1, box2)
-  local box1 = flib_bounding_box.ensure_explicit(box1)
-  local box2 = flib_bounding_box.ensure_explicit(box2)
-
-  return box1.left_top.x <= box2.left_top.x
-    and box1.left_top.y <= box2.left_top.y
-    and box1.right_bottom.x >= box2.right_bottom.x
-    and box1.right_bottom.y >= box2.right_bottom.y
+  local l, t, r, b = bounds(box1)
+  local x1, y1, x2, y2 = projected(box1, l, t, r, b, box2)
+  return l <= x1 and t <= y1 and r >= x2 and b >= y2
 end
 
---- Check if the given box contains the given position.
 --- @param box BoundingBox
 --- @param pos MapPosition
 --- @return boolean
 function flib_bounding_box.contains_position(box, pos)
-  local box = flib_bounding_box.ensure_explicit(box)
-  local pos = flib_position.ensure_explicit(pos)
-  return box.left_top.x <= pos.x
-    and box.left_top.y <= pos.y
-    and box.right_bottom.x >= pos.x
-    and box.right_bottom.y >= pos.y
+  local l, t, r, b = bounds(box)
+  local x, y = local_point(box, l, t, r, b, pos.x or pos[1], pos.y or pos[2])
+  return l <= x and t <= y and r >= x and b >= y
 end
 
---- Return the box in explicit form.
 --- @param box BoundingBox
 --- @return BoundingBox
 function flib_bounding_box.ensure_explicit(box)
-  return {
-    left_top = flib_position.ensure_explicit(box.left_top or box[1]),
-    right_bottom = flib_position.ensure_explicit(box.right_bottom or box[2]),
-  }
+  local l, t, r, b = bounds(box)
+  return { left_top = { x = l, y = t }, right_bottom = { x = r, y = b }, orientation = box.orientation }
 end
 
---- Return the box in shorthand form.
+--- Return the two local corners. Factorio's shorthand does not encode orientation.
 --- @param box BoundingBox
 --- @return BoundingBox
 function flib_bounding_box.ensure_short(box)
-  return {
-    flib_position.ensure_short(box.left_top or box[1]),
-    flib_position.ensure_short(box.right_bottom or box[2]),
-  }
+  local l, t, r, b = bounds(box)
+  return { { l, t }, { r, b } }
 end
 
---- Return a new box with initial dimensions box1, expanded to contain box2.
 --- @param box1 BoundingBox
 --- @param box2 BoundingBox
 --- @return BoundingBox
 function flib_bounding_box.expand_to_contain_box(box1, box2)
-  local box2 = flib_bounding_box.ensure_explicit(box2)
-
-  if box1.left_top then
-    return {
-      left_top = {
-        x = math.min(box1.left_top.x, box2.left_top.x),
-        y = math.min(box1.left_top.y, box2.left_top.y),
-      },
-      right_bottom = {
-        x = math.max(box1.right_bottom.x, box2.right_bottom.x),
-        y = math.max(box1.right_bottom.y, box2.right_bottom.y),
-      },
-    }
-  else
-    return {
-      {
-        math.min(box1[1][1], box2.left_top.x),
-        math.min(box1[1][2], box2.left_top.y),
-      },
-      {
-        math.max(box1[2][1], box2.right_bottom.x),
-        math.max(box1[2][2], box2.right_bottom.y),
-      },
-    }
-  end
+  local l, t, r, b = bounds(box1)
+  return expand(box1, l, t, r, b, projected(box1, l, t, r, b, box2))
 end
 
---- Return a new box expanded to contain the given position.
 --- @param box BoundingBox
 --- @param pos MapPosition
 --- @return BoundingBox
 function flib_bounding_box.expand_to_contain_position(box, pos)
-  pos = flib_position.ensure_explicit(pos)
-
-  if box.left_top then
-    return {
-      left_top = { x = math.min(box.left_top.x, pos.x), y = math.min(box.left_top.y, pos.y) },
-      right_bottom = { x = math.max(box.right_bottom.x, pos.x), y = math.max(box.right_bottom.y, pos.y) },
-    }
-  else
-    return {
-      { math.min(box[1][1], pos.x), math.min(box[1][2], pos.y) },
-      { math.max(box[2][1], pos.x), math.max(box[2][2], pos.y) },
-    }
-  end
+  local l, t, r, b = bounds(box)
+  local x, y = local_point(box, l, t, r, b, pos.x or pos[1], pos.y or pos[2])
+  return expand(box, l, t, r, b, x, y, x, y)
 end
 
---- Return a new box shrunk to the nearest tile edges.
+--- Shrink to tile boundaries along the box axes.
 --- @param box BoundingBox
 --- @return BoundingBox
 function flib_bounding_box.floor(box)
-  if box.left_top then
-    return {
-      left_top = { x = math.ceil(box.left_top.x), y = math.ceil(box.left_top.y) },
-      right_bottom = { x = math.floor(box.right_bottom.x), y = math.floor(box.right_bottom.y) },
-    }
-  else
-    return {
-      { math.ceil(box[1][1]), math.ceil(box[1][2]) },
-      { math.floor(box[2][1]), math.floor(box[2][2]) },
-    }
-  end
+  local l, t, r, b = bounds(box)
+  return like(box, math.ceil(l), math.ceil(t), math.floor(r), math.floor(b))
 end
 
---- Create a new box from a centerpoint and dimensions.
 --- @param center MapPosition
 --- @param width number
 --- @param height number
 --- @return BoundingBox
 function flib_bounding_box.from_dimensions(center, width, height)
-  if center.x then
-    return {
-      left_top = { x = center.x - width / 2, y = center.y - height / 2 },
-      right_bottom = { x = center.x + width / 2, y = center.y + height / 2 },
-    }
-  else
-    return {
-      { center[1] - width / 2, center[2] - height / 2 },
-      { center[1] + width / 2, center[2] + height / 2 },
-    }
-  end
+  local x, y = center.x or center[1], center.y or center[2]
+  return at_position(center, x - width / 2, y - height / 2, x + width / 2, y + height / 2)
 end
 
---- Create a 1x1 box from the given position, optionally snapped to the containing tile edges.
+--- Create a 1x1 box, optionally snapped to the containing tile.
 --- @param pos MapPosition
 --- @param snap boolean?
 --- @return BoundingBox
 function flib_bounding_box.from_position(pos, snap)
+  local x, y = pos.x or pos[1], pos.y or pos[2]
   if snap then
-    pos = flib_position.floor(pos)
+    x, y = math.floor(x), math.floor(y)
   else
-    pos = flib_position.sub(pos, { 0.5, 0.5 })
+    x, y = x - 0.5, y - 0.5
   end
-  local x = pos.x or pos[1]
-  local y = pos.y or pos[2]
-  if pos.x then
-    return {
-      left_top = { x = x, y = y },
-      right_bottom = { x = x + 1, y = y + 1 },
-    }
-  else
-    return {
-      { x, y },
-      { x + 1, y + 1 },
-    }
-  end
+  return at_position(pos, x, y, x + 1, y + 1)
 end
 
---- Calculate the height of the box.
 --- @param box BoundingBox
 --- @return number
 function flib_bounding_box.height(box)
-  if box.left_top then
-    return box.right_bottom.y - box.left_top.y
-  else
-    return box[2][2] - box[1][2]
-  end
+  local a, b = box.left_top or box[1], box.right_bottom or box[2]
+  return (b.y or b[2]) - (a.y or a[2])
 end
 
---- Check if the first box intersects (overlaps) the second box.
+local function overlaps_on_axes(box, other)
+  local l, t, r, b = bounds(box)
+  local x1, y1, x2, y2 = projected(box, l, t, r, b, other)
+  return l < x2 and x1 < r and t < y2 and y1 < b
+end
+
+--- Check for overlap, excluding contact at an edge.
 --- @param box1 BoundingBox
 --- @param box2 BoundingBox
 --- @return boolean
 function flib_bounding_box.intersects_box(box1, box2)
-  local box1 = flib_bounding_box.ensure_explicit(box1)
-  local box2 = flib_bounding_box.ensure_explicit(box2)
-  return box1.left_top.x < box2.right_bottom.x
-    and box2.left_top.x < box1.right_bottom.x
-    and box1.left_top.y < box2.right_bottom.y
-    and box2.left_top.y < box1.right_bottom.y
+  return overlaps_on_axes(box1, box2) and (box1.orientation == box2.orientation or overlaps_on_axes(box2, box1))
 end
 
---- Return a new box with  the same dimensions, moved by the given delta.
 --- @param box BoundingBox
 --- @param delta MapPosition
 --- @return BoundingBox
 function flib_bounding_box.move(box, delta)
-  local dx = delta.x or delta[1]
-  local dy = delta.y or delta[2]
-  if box.left_top then
-    return {
-      left_top = { x = box.left_top.x + dx, y = box.left_top.y + dy },
-      right_bottom = { x = box.right_bottom.x + dx, y = box.right_bottom.y + dy },
-    }
-  else
-    return {
-      { box[1][1] + dx, box[1][2] + dy },
-      { box[2][1] + dx, box[2][2] + dy },
-    }
-  end
+  local l, t, r, b = bounds(box)
+  local dx, dy = delta.x or delta[1], delta.y or delta[2]
+  return like(box, l + dx, t + dy, r + dx, b + dy)
 end
 
---- Return a new box with the same dimensions centered on the given position.
 --- @param box BoundingBox
 --- @param pos MapPosition
 --- @return BoundingBox
 function flib_bounding_box.recenter_on(box, pos)
-  local height = flib_bounding_box.height(box)
-  local width = flib_bounding_box.width(box)
-
-  local pos_x = pos.x or pos[1]
-  local pos_y = pos.y or pos[2]
-
-  if box.left_top then
-    return {
-      left_top = { x = pos_x - (width / 2), y = pos_y - (height / 2) },
-      right_bottom = { x = pos_x + (width / 2), y = pos_y + (height / 2) },
-    }
-  else
-    return {
-      { pos_x - (width / 2), pos_y - (height / 2) },
-      { pos_x + (width / 2), pos_y + (height / 2) },
-    }
-  end
+  local l, t, r, b = bounds(box)
+  local rx, ry = (r - l) / 2, (b - t) / 2
+  local x, y = pos.x or pos[1], pos.y or pos[2]
+  return like(box, x - rx, y - ry, x + rx, y + ry)
 end
 
---- Return a new box grown or shrunk by the given delta. A positive delta will grow the box, a negative delta will
---- shrink it.
+--- Positive deltas grow the box on all sides; negative deltas shrink it.
 --- @param box BoundingBox
 --- @param delta number
 --- @return BoundingBox
 function flib_bounding_box.resize(box, delta)
-  if box.left_top then
-    return {
-      left_top = { x = box.left_top.x - delta, y = box.left_top.y - delta },
-      right_bottom = { x = box.right_bottom.x + delta, y = box.right_bottom.y + delta },
-    }
-  else
-    return {
-      { box[1][1] - delta, box[1][2] - delta },
-      { box[2][1] + delta, box[2][2] + delta },
-    }
-  end
+  local l, t, r, b = bounds(box)
+  return like(box, l - delta, t - delta, r + delta, b + delta)
 end
 
---- Return a new box rotated 90 degrees about its center.
+--- Rotate 90 degrees about the center.
 --- @param box BoundingBox
 --- @return BoundingBox
 function flib_bounding_box.rotate(box)
-  local center = flib_bounding_box.center(box)
-  local radius_x = flib_bounding_box.width(box) / 2
-  local radius_y = flib_bounding_box.height(box) / 2
-
-  if box.left_top then
-    return {
-      left_top = { x = center.x - radius_y, y = center.y - radius_x },
-      right_bottom = { x = center.x + radius_y, y = center.y + radius_x },
-    }
-  else
-    return {
-      { center.x - radius_y, center.y - radius_x },
-      { center.x + radius_y, center.y + radius_x },
-    }
-  end
+  local l, t, r, b = bounds(box)
+  local cx, cy = (l + r) / 2, (t + b) / 2
+  local rx, ry = (b - t) / 2, (r - l) / 2
+  return like(box, cx - rx, cy - ry, cx + rx, cy + ry)
 end
 
---- Return a new box expanded to create a square.
+--- Expand to a square with the same center.
 --- @param box BoundingBox
 --- @return BoundingBox
 function flib_bounding_box.square(box)
-  local radius = math.max(flib_bounding_box.width(box), flib_bounding_box.height(box))
-  return flib_bounding_box.from_dimensions(flib_bounding_box.center(box), radius, radius)
+  local l, t, r, b = bounds(box)
+  local cx, cy = (l + r) / 2, (t + b) / 2
+  local radius = math.max(r - l, b - t) / 2
+  return like(box, cx - radius, cy - radius, cx + radius, cy + radius)
 end
 
---- Calculate the width of the box.
 --- @param box BoundingBox
 --- @return number
 function flib_bounding_box.width(box)
-  if box.left_top then
-    return box.right_bottom.x - box.left_top.x
-  else
-    return box[2][1] - box[1][1]
-  end
+  local a, b = box.left_top or box[1], box.right_bottom or box[2]
+  return (b.x or b[1]) - (a.x or a[1])
 end
 
 return flib_bounding_box

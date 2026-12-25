@@ -21,63 +21,54 @@ local function on_quick_craft(e)
     return
   end
 
-  if selected.base_type == "entity" and selected.name == "entity-ghost" then
-    -- Get ghost entity name
-    local real_selected = player.selected
-    if not real_selected or real_selected.name ~= "entity-ghost" then
-      return
-    end
-    selected.name = real_selected.ghost_name
+  if selected.base_type == "entity" and (selected.name == "entity-ghost" or selected.name == "tile-ghost") then
+    local target = player.selected
+    if not target or not target.valid or target.type ~= selected.name then return end
+    selected = {
+      base_type = target.type == "tile-ghost" and "tile" or "entity",
+      name = target.ghost_name, derived_type = target.ghost_type,
+    }
   end
 
   -- Prioritize items over resources
   if selected.derived_type == "resource" then
-    local cursor_stack = player.cursor_stack
-    local cursor_ghost = player.cursor_ghost
-    if cursor_stack and cursor_stack.valid_for_read then
-      selected = {
-        base_type = "item",
-        derived_type = cursor_stack.type,
-        name = cursor_stack.name,
-        quality = cursor_stack.quality.name,
-      }
-    elseif cursor_ghost then
-      selected = {
-        base_type = "item",
-        derived_type = cursor_ghost.type,
-        name = cursor_ghost.name.name,
-        quality = cursor_ghost.quality.name,
-      }
-    end
+    local item = util.get_cursor_item(player)
+    if item then selected = {base_type = "item", name = item.name.name} end
   end
 
-  local recipes = util.get_selected_recipes(selected)
-  if not recipes then
+  local target_count = player.mod_settings["cen-quick-craft-count"].value
+  local function try_recipe(recipe, selected_item)
+    if not recipe or not recipe.valid then return end
+    local craftable_count = player.cheat_mode and math.huge or player.get_craftable_count(recipe.name)
+    if craftable_count > 0 then
+      local main = recipe.main_product or recipe.products[1]
+      local name = selected_item or (main and main.name)
+      local kind = selected_item and "item" or (main and main.type)
+      local possible_yield = 0
+      for _, product in pairs(recipe.products) do
+        local shared = product.shared_probability
+        if product.name == name and product.type == kind and
+            (product.independent_probability or 1) > 0 and (not shared or shared.max > shared.min) then
+          possible_yield = possible_yield + (product.amount or product.amount_max or 0)
+        end
+      end
+      -- Budget for the maximum ranged output; don't queue extra paid crafts to cover a random shortfall.
+      if possible_yield > 0 then
+        local count = math.min(craftable_count, math.ceil(target_count / possible_yield))
+        return player.begin_crafting({ recipe = recipe.name, count = count }) > 0
+      end
+    end
+  end
+  if selected.base_type == "recipe" then
+    try_recipe(prototypes.recipe[selected.name])
     return
   end
-
-  -- TODO: Crafting functions cannot have quality specified; Add this to the API.
-  for _, recipe in pairs(recipes) do
-    local craftable_count = player.cheat_mode and math.huge or player.get_craftable_count(recipe.name) --[[@as uint]]
-    if craftable_count == 0 then
-      goto continue
+  -- Some modded entities have several placement items. Try them in the
+  -- prototype's own order, stopping as soon as any request was accepted.
+  for _, item in ipairs(util.get_placement_items(selected)) do
+    for _, recipe in pairs(util.get_selected_recipes(selected, item.name) or {}) do
+      if try_recipe(recipe, item.name) then return end
     end
-    local main_product = recipe.main_product or recipe.products[1]
-    if not main_product then
-      goto continue
-    end
-    local craft_count_setting = player.mod_settings["cen-quick-craft-count"].value --[[@as uint]]
-    local main_product_amount = main_product.amount
-    if not main_product_amount then
-      goto continue
-    end
-    local craft_count = math.min(craftable_count, math.ceil(craft_count_setting / main_product_amount) --[[@as uint]])
-    player.begin_crafting({ recipe = recipe.name, count = craft_count })
-    -- Language server and formatter don't like a label after break...
-    do
-      break
-    end
-    ::continue::
   end
 end
 

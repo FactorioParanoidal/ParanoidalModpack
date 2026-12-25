@@ -1,13 +1,49 @@
--- Paranoidal fork: make every Yuoki technology reachable in the build. For each unlocked recipe, every ingredient
--- and the crafting machine of its category must be obtainable from the start or from a recipe unlocked by the
--- technology itself or one of its ancestors; otherwise the shallowest technology that unlocks a producer is added
--- as a prerequisite (no cycles). Then redundant prerequisites are dropped and the units get the packs of their
--- prerequisites. Log lines list every addition, so the derived tree can be reviewed (TECH-TREE.md).
+-- Link Yuoki technologies to producers of their ingredients and crafting machines.
+-- This derives unlock prerequisites, not a proof of bootstrap craftability.
 local yuoki = YUOKI_PARANOIDAL.tech_names
 local T = data.raw.technology
 
 local function active(tech)
 	return tech and not tech.hidden and tech.enabled ~= false
+end
+
+-- Only index products and machine categories actually requested by Yuoki unlocks.
+-- Producers and placement items may belong to any mod.
+local main_category = require("prototypes.paranoidal.lib").main_category
+local wanted, categories, names = {}, {}, {}
+for name in pairs(yuoki) do
+	names[#names + 1] = name
+	for _, effect in ipairs(T[name].effects) do
+		local recipe = data.raw.recipe[effect.recipe]
+		for _, ing in ipairs(recipe.ingredients or {}) do wanted[ing.name] = true end
+		categories[main_category(recipe)] = true
+	end
+end
+table.sort(names)
+
+local handcraft, machine_categories, machine_items = {}, {}, {}
+for _, character in pairs(data.raw.character or {}) do
+	for _, c in pairs(character.crafting_categories or {}) do handcraft[c] = true end
+end
+for _, kind in ipairs({ "assembling-machine", "furnace", "rocket-silo" }) do
+	for name, machine in pairs(data.raw[kind] or {}) do
+		for _, c in pairs(machine.crafting_categories or {}) do
+			if categories[c] and not handcraft[c] then
+				machine_categories[name] = machine_categories[name] or {}
+				machine_categories[name][c] = true
+			end
+		end
+	end
+end
+for _, item in pairs(data.raw.item) do
+	local places = machine_categories[item.place_result]
+	if places then
+		wanted[item.name] = true
+		for c in pairs(places) do
+			machine_items[c] = machine_items[c] or {}
+			table.insert(machine_items[c], item.name)
+		end
+	end
 end
 
 -- recipe -> technologies unlocking it
@@ -26,28 +62,21 @@ end
 -- product -> producing recipes; products available from the start
 local producers, start = {}, {}
 for name, recipe in pairs(data.raw.recipe) do
-	-- Factorio 2.1: main category = categories[1]
-	if not recipe.hidden and (recipe.categories or {"crafting"})[1] ~= "recycling" and not name:find("^empty%-.+%-barrel$") then
+	if not recipe.hidden and recipe.results and main_category(recipe) ~= "recycling" and not name:find("^empty%-.+%-barrel$") then
 		local at_start = recipe.enabled ~= false and not unlocked_by[name]
-		for _, r in pairs(recipe.results or {}) do
-			producers[r.name] = producers[r.name] or {}
-			table.insert(producers[r.name], name)
-			if at_start then
-				start[r.name] = true
+		for _, r in pairs(recipe.results) do
+			if wanted[r.name] then
+				if at_start then
+					start[r.name] = true
+				elseif unlocked_by[name] then
+					producers[r.name] = producers[r.name] or {}
+					table.insert(producers[r.name], name)
+				end
 			end
 		end
 	end
 end
-for _, resource in pairs(data.raw.resource or {}) do
-	local m = resource.minable or {}
-	if m.result then
-		start[m.result] = true
-	end
-	for _, r in pairs(m.results or {}) do
-		start[r.name] = true
-	end
-end
-for _, kind in pairs({ "tree", "simple-entity", "fish", "plant" }) do
+for _, kind in ipairs({ "resource", "tree", "simple-entity", "fish", "plant" }) do
 	for _, e in pairs(data.raw[kind] or {}) do
 		local m = e.minable or {}
 		if m.result then
@@ -64,32 +93,6 @@ for _, tile in pairs(data.raw.tile or {}) do
 	end
 end
 start.steam = true -- boilers and heat exchangers, not recipes
-
--- crafting category -> items placing a machine that has it
-local machine_items = {}
-local placed_by = {}
-for _, item in pairs(data.raw.item) do
-	if item.place_result then
-		placed_by[item.place_result] = placed_by[item.place_result] or {}
-		table.insert(placed_by[item.place_result], item.name)
-	end
-end
-for _, kind in pairs({ "assembling-machine", "furnace", "rocket-silo" }) do
-	for name, machine in pairs(data.raw[kind] or {}) do
-		for _, c in pairs(machine.crafting_categories or {}) do
-			machine_items[c] = machine_items[c] or {}
-			for _, item in pairs(placed_by[name] or {}) do
-				table.insert(machine_items[c], item)
-			end
-		end
-	end
-end
-local handcraft = {}
-for _, character in pairs(data.raw.character or {}) do
-	for _, c in pairs(character.crafting_categories or {}) do
-		handcraft[c] = true
-	end
-end
 
 local depth_cache, ancestors_cache = {}, {}
 local function reset()
@@ -131,16 +134,21 @@ local function ancestors(name)
 end
 
 -- technologies that make `thing` (an item/fluid name) available, or true if it is available from the start
+-- Only prerequisites change during the passes, never producers or unlocks.
+-- Callers read these sets or merge them into their own machine candidate set.
+local source_sets = {}
 local function sources(thing)
 	if start[thing] then
 		return true
 	end
+	if source_sets[thing] then return source_sets[thing] end
 	local out = {}
 	for _, recipe in pairs(producers[thing] or {}) do
 		for _, tech in pairs(unlocked_by[recipe] or {}) do
 			out[tech] = true
 		end
 	end
+	if thing then source_sets[thing] = out end
 	return out
 end
 
@@ -172,11 +180,20 @@ local function require_one(tech_name, need, label)
 	return true
 end
 
-local names = {}
-for name in pairs(yuoki) do
-	names[#names + 1] = name
+-- A whole category has the same candidate set for every recipe and every pass.
+local machine_sources = {}
+for category, items in pairs(machine_items) do
+	local need = {}
+	for _, item in ipairs(items) do
+		local available = sources(item)
+		if available == true then
+			need = true
+			break
+		end
+		for tech in pairs(available) do need[tech] = true end
+	end
+	machine_sources[category] = need
 end
-table.sort(names)
 
 for pass = 1, 30 do
 	local changed = false
@@ -192,20 +209,10 @@ for pass = 1, 30 do
 					changed = true
 				end
 			end
-			local category = (recipe.categories or {"crafting"})[1] -- Factorio 2.1: main category
+			local category = main_category(recipe)
 			if not handcraft[category] then
-				local need = {}
-				for _, item in pairs(machine_items[category] or {}) do
-					local s = sources(item)
-					if s == true then
-						need = true
-						break
-					end
-					for t in pairs(s) do
-						need[t] = true
-					end
-				end
-				if need ~= true and next(need) == nil then
+				local need = machine_sources[category]
+				if not need or (need ~= true and next(need) == nil) then
 					unresolved[#unresolved + 1] = tech_name .. ": no machine for category " .. category .. " (" .. e.recipe .. ")"
 				elseif require_one(tech_name, need, "machine for " .. category) then
 					changed = true
@@ -221,24 +228,21 @@ end
 -- drop prerequisites implied by another prerequisite
 for _, tech_name in ipairs(names) do
 	local prereqs = T[tech_name].prerequisites
-	local keep = {}
+	local keep, seen = {}, {}
 	for _, p in ipairs(prereqs) do
 		local implied = false
 		for _, q in ipairs(prereqs) do
 			if q ~= p and ancestors(q)[p] then
 				implied = true
+				break
 			end
 		end
-		if not implied and not keep[p] then
-			keep[p] = true
+		if not implied and not seen[p] then
+			seen[p] = true
 			keep[#keep + 1] = p
 		end
 	end
-	local list = {}
-	for _, p in ipairs(keep) do
-		list[#list + 1] = p
-	end
-	T[tech_name].prerequisites = list
+	T[tech_name].prerequisites = keep
 end
 reset()
 

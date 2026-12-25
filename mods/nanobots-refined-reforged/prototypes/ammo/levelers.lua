@@ -28,7 +28,6 @@ local levelers = {
     stack_size = 100, --100
     ammo_category = 'nano-ammo',
     ammo_type = {
-        category = 'nano-ammo',
         target_type = 'position',
         action = {
             type = 'direct',
@@ -71,7 +70,6 @@ local cloud_big_levelers = {
         }
     }
 }
-cloud_big_levelers.animation.scale = 4
 
 -------------------------------------------------------------------------------
 local cloud_small_termites = {
@@ -130,7 +128,7 @@ local projectile_termites = {
     flags = {'not-on-map'},
     acceleration = 0.005,
     direction_only = false,
-    animation = constants.projectile_animation,
+    animation = constants.projectile_animation(),
     action = nil,
     final_action = {
         type = 'direct',
@@ -146,7 +144,7 @@ local projectile_termites = {
                     type = 'script',
                     effect_id = 'nano-auto'
                 },
-                constants.impact_splat
+                constants.impact_splat()
             }
         }
     }
@@ -200,7 +198,7 @@ local projectile_lithotrophs = {
     flags = {'not-on-map'},
     acceleration = 0.005,
     direction_only = false,
-    animation = constants.projectile_animation,
+    animation = constants.projectile_animation(),
     action = nil,
     final_action = {
         type = 'direct',
@@ -226,7 +224,7 @@ local projectile_lithotrophs = {
                         aggregation = {max_count = 4, remove = true, count_already_playing = true}
                     }
                 },
-                constants.impact_splat
+                constants.impact_splat()
             }
         }
     }
@@ -253,7 +251,7 @@ local projectile_pavers = {
     flags = {'not-on-map'},
     acceleration = 0.005,
     direction_only = false,
-    animation = constants.projectile_animation,
+    animation = constants.projectile_animation(),
     final_action = {
         type = 'direct',
         action_delivery = {
@@ -268,7 +266,7 @@ local projectile_pavers = {
                     type = 'script',
                     effect_id = 'nano-pave'
                 },
-                constants.impact_splat
+                constants.impact_splat()
             }
         }
     }

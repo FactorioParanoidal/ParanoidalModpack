@@ -33,23 +33,25 @@ local function drop(list, player_index)
   list[player_index] = nil
 end
 
-local function corners(player)
+local function view_character(player)
+  if player.controller_type ~= defines.controllers.character then return nil end
   local character = player.character
-  if character and character.valid and character.surface_index == player.surface_index then
-    return { entity = character, offset = { -HALF_W, -HALF_H } }, { entity = character, offset = { HALF_W, HALF_H } },
-        "entity"
-  end
-  local p = player.position
-  return { p.x - HALF_W, p.y - HALF_H }, { p.x + HALF_W, p.y + HALF_H }, "position"
+  if character and character.valid and character.surface_index == player.surface_index then return character end
 end
 
-local function draw(player, color, ttl)
-  local left_top, right_bottom, mode = corners(player)
-  local obj = rendering.draw_rectangle { color = color, filled = true, left_top = left_top,
+local function corners(player, character, position)
+  if character then
+    return { entity = character, offset = { -HALF_W, -HALF_H } }, { entity = character, offset = { HALF_W, HALF_H } }
+  end
+  local p = position or player.position
+  return { p.x - HALF_W, p.y - HALF_H }, { p.x + HALF_W, p.y + HALF_H }
+end
+
+local function draw(player, color, ttl, character, position)
+  local left_top, right_bottom = corners(player, character, position)
+  return rendering.draw_rectangle { color = color, filled = true, left_top = left_top,
     right_bottom = right_bottom, surface = player.surface, players = { player.index }, render_mode = "game",
     time_to_live = ttl }
-  local p = player.position
-  return obj, mode, p.x, p.y
 end
 
 -- Darkness of a rain surface for its players (on_tick every UPDATE ticks).
@@ -62,23 +64,26 @@ function M.update(index, players, alpha)
   end
   for i = 1, #players do
     local player = players[i]
-    local d = list[player.index]
+    local player_index = player.index
+    local d = list[player_index]
     if alpha <= 0.003 then
-      if d then drop(list, player.index) end
+      if d then drop(list, player_index) end
     else
       local obj = d and object(d.id)
-      local character = player.character
-      local wants = (character and character.valid) and "entity" or "position"
-      local moved = false
-      if d and d.mode == "position" then
-        local p = player.position
+      local character = view_character(player)
+      local wants = character and "entity" or "position"
+      local moved, p = false, nil
+      if d and d.mode == "position" and not character then
+        p = player.position
         local dx, dy = p.x - d.x, p.y - d.y
         moved = dx * dx + dy * dy > MOVE * MOVE
       end
-      if not (obj and obj.valid) or d.surface ~= index or d.mode ~= wants or moved then
-        if d then drop(list, player.index) end
-        local new, mode, x, y = draw(player, { 0, 0, 0, alpha })
-        list[player.index] = { id = new.id, surface = index, mode = mode, x = x, y = y, alpha = alpha }
+      if not (obj and obj.valid) or d.surface ~= index or d.mode ~= wants or d.character ~= character or moved then
+        if obj and obj.valid then obj.destroy() end
+        p = p or player.position
+        local new = draw(player, { 0, 0, 0, alpha }, nil, character, p)
+        list[player_index] = { id = new.id, surface = index, mode = wants, character = character,
+          x = p.x, y = p.y, alpha = alpha }
       elseif math.abs(d.alpha - alpha) > 0.003 then
         obj.color = { 0, 0, 0, alpha }
         d.alpha = alpha
@@ -88,25 +93,42 @@ function M.update(index, players, alpha)
   if next(list) == nil then storage.dark = nil end
 end
 
--- Players who left the surface, the game or the rain lose their rectangle (every UPDATE ticks).
-function M.cleanup()
-  local list = storage.dark
+local function remove(key, player_index)
+  local list = storage[key]
   if not list then return end
-  for player_index, d in pairs(list) do
-    local player = game.get_player(player_index)
+  drop(list, player_index)
+  if not next(list) then storage[key] = nil end
+end
+
+function M.stop_flash(player_index)
+  remove("flashes", player_index)
+end
+
+function M.forget_player(player_index)
+  remove("dark", player_index)
+  M.stop_flash(player_index)
+end
+
+local function cleanup(key, clear_all)
+  local list = storage[key]
+  if not list then return end
+  for index, d in pairs(list) do
+    local player = not clear_all and game.get_player(index)
     if not (player and player.connected and player.surface_index == d.surface and R.surfaces.is_rain(d.surface)) then
-      drop(list, player_index)
+      drop(list, index)
     end
   end
-  if next(list) == nil then storage.dark = nil end
+  if not next(list) then storage[key] = nil end
+end
+
+function M.cleanup()
+  cleanup("dark")
+  cleanup("flashes")
 end
 
 function M.clear_all()
-  local list = storage.dark
-  if list then
-    for player_index in pairs(list) do drop(list, player_index) end
-  end
-  storage.dark = nil
+  cleanup("dark", true)
+  cleanup("flashes", true)
 end
 
 -- A white flash for one player; strength 0..1 (peak alpha).
@@ -121,8 +143,8 @@ function M.flash(player, strength)
     local obj = object(old.id)
     if obj and obj.valid then obj.destroy() end
   end
-  local obj = draw(player, { strength, strength, strength, strength }, FLASH_HOLD + FLASH_FADE + 1)
-  list[player.index] = { id = obj.id, start = game.tick, peak = strength }
+  local obj = draw(player, { strength, strength, strength, strength }, FLASH_HOLD + FLASH_FADE + 1, view_character(player))
+  list[player.index] = { id = obj.id, surface = player.surface_index, start = game.tick, peak = strength }
 end
 
 -- Every tick while a flash is on.

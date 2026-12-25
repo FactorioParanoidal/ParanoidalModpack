@@ -4,6 +4,7 @@
 local params = require("__research_evolution_factor__/parameters")
 
 local M = {}
+local empty = {} -- iteration only; never assigned to a prototype
 
 M.effect_keys = {
 	["research-evolution-factor-effect"] = true,
@@ -49,7 +50,7 @@ end
 
 local function pack_cost(ingredients)
 	local sum = 0
-	for _, item in pairs(ingredients or {}) do
+	for _, item in pairs(ingredients or empty) do
 		local name, amount
 		if item.type then
 			if item.type == "item" then
@@ -105,10 +106,11 @@ function M.description(tech)
 			low = math.min(low or value, value)
 			high = math.max(high or value, value)
 		end
-		if format(low) == format(high) then
-			return { "research-evolution-factor-effect", format(low) }
+		local first, last = format(low), format(high)
+		if first == last then
+			return { "research-evolution-factor-effect", first }
 		end
-		return { "research-evolution-factor-effect-range", format(low), format(high) }
+		return { "research-evolution-factor-effect-range", first, last }
 	end
 	if not unit.count then
 		return { "research-evolution-factor-effect-unknown" }
@@ -120,18 +122,20 @@ end
 -- extra: optional fields copied into the new effect (icon etc.).
 function M.relabel(tech, extra)
 	local effects = {}
-	for _, effect in ipairs(tech.effects or {}) do
+	for _, effect in ipairs(tech.effects or empty) do
 		if not M.is_evolution_effect(effect) then
-			table.insert(effects, effect)
+			effects[#effects + 1] = effect
 		end
 	end
 	local description = M.description(tech)
 	if description then
 		local effect = { type = "nothing", effect_description = description }
-		for key, value in pairs(extra or {}) do
-			effect[key] = value
+		if extra then
+			for key, value in pairs(extra) do
+				effect[key] = value
+			end
 		end
-		table.insert(effects, effect)
+		effects[#effects + 1] = effect
 	end
 	if tech.effects or #effects > 0 then
 		tech.effects = effects

@@ -10,41 +10,16 @@ angelsmods.trigger.lab_ignore_token = angelsmods.trigger.lab_ignore_token or {}
 angelsmods.trigger.lab_ignore_token["bob-lab-alien"] = true
 --ARTIFACTS
 angelsmods.trigger.artifacts = angelsmods.trigger.artifacts or {}
-if mods["bobenemies"] and settings.startup["bobmods-enemies-enableartifacts"].value then
-  angelsmods.trigger.artifacts["red"] = true
-  angelsmods.trigger.artifacts["yellow"] = true
-  angelsmods.trigger.artifacts["orange"] = true
-  angelsmods.trigger.artifacts["blue"] = true
-  angelsmods.trigger.artifacts["purple"] = true
-  angelsmods.trigger.artifacts["green"] = true
-  angelsmods.trigger.artifacts["base"] = true -- pink
+local option = settings.startup["bobmods-enemies-enableartifacts"]
+local enable_all = mods.bobenemies and option and option.value
+local trigger = angelsmods.trigger
+trigger.bio_pastes = trigger.bio_pastes or {}
+trigger.bio_pastes.cellulose = true -- required for the petri dish
+-- External mods may request a single colour even without Bob's Enemies.
+for _, family in ipairs(require("prototypes.artifact-families")) do
+  if enable_all then trigger.artifacts[family.color] = true end
+  if trigger.artifacts[family.color] then trigger.bio_pastes[family.metal] = true end
 end
---BIO PASTES
-angelsmods.trigger.bio_pastes = angelsmods.trigger.bio_pastes or {}
-angelsmods.trigger.bio_pastes["cellulose"] = true -- required for petri dish
-
-if angelsmods.trigger.artifacts["red"] then
-  angelsmods.trigger.bio_pastes["copper"] = true
-end
-if angelsmods.trigger.artifacts["yellow"] then
-  angelsmods.trigger.bio_pastes["gold"] = true
-end
-if angelsmods.trigger.artifacts["orange"] then
-  angelsmods.trigger.bio_pastes["tungsten"] = true
-end
-if angelsmods.trigger.artifacts["blue"] then
-  angelsmods.trigger.bio_pastes["cobalt"] = true
-end
-if angelsmods.trigger.artifacts["purple"] then
-  angelsmods.trigger.bio_pastes["titanium"] = true
-end
-if angelsmods.trigger.artifacts["green"] then
-  angelsmods.trigger.bio_pastes["zinc"] = true
-end
-if angelsmods.trigger.artifacts["base"] then
-  angelsmods.trigger.bio_pastes["iron"] = true
-end
---angelsmods.trigger.bio_pastes["silver"] = true --unused
 
 --BIO ALTERNATIVES FOR PETRO
 angelsmods.trigger.bio_rubber = angelsmods.trigger.bio_rubber or angelsmods.trigger.rubber or false
@@ -53,7 +28,8 @@ angelsmods.trigger.bio_plastic = angelsmods.trigger.bio_plastic
   or (angelsmods.trigger.plastic and (angelsmods.trigger.bio_resin or angelsmods.trigger.bio_rubber))
   or false
 
-angelsmods.trigger.paper = mods["bobelectronics"] and true or false
+-- A separate integration can request the paper chain without Bob Electronics.
+angelsmods.trigger.paper = angelsmods.trigger.paper or mods.bobelectronics ~= nil
 if angelsmods.trigger.paper then
   angelsmods.trigger.water_red_waste = true
   angelsmods.trigger.early_chemical_furnace = true

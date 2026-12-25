@@ -2,11 +2,13 @@ local shared = require("prototypes.shared")
 local recipe = require("prototypes.recipe-util")
 
 local base_icon = "__base__/graphics/icons/"
-local overlay = shared.tank_equipment_icon
+local function vehicle_icons(base)
+  return {base, table.deepcopy(shared.tank_equipment_icon)}
+end
 local prototypes = {}
 
 local function add(...)
-  for _, prototype in pairs({...}) do table.insert(prototypes, prototype) end
+  for _, prototype in ipairs({...}) do prototypes[#prototypes + 1] = prototype end
 end
 
 local function item(name, icons, subgroup, order, stack_size)
@@ -58,7 +60,7 @@ if shared.setting("vehicle-energy-shield-enable") then
      ingredients = {{"vehicle-energy-shield-equipment", 10}, {"processing-unit", 10}}},
   }) do
     add(
-      item(spec.name, {{icon = base_icon .. spec.base .. ".png"}, overlay}, "military-equipment", spec.order, 20),
+      item(spec.name, vehicle_icons({icon = base_icon .. spec.base .. ".png"}), "military-equipment", spec.order, 20),
       {
         type = "energy-shield-equipment",
         name = spec.name,
@@ -82,7 +84,7 @@ if shared.setting("vehicle-battery-enable") then
      ingredients = {{"vehicle-battery-equipment", 10}, {"processing-unit", 20}}},
   }) do
     add(
-      item(spec.name, {{icon = shared.icons .. spec.name .. ".png"}, overlay}, "equipment", spec.order, 20),
+      item(spec.name, vehicle_icons({icon = shared.icons .. spec.name .. ".png"}), "equipment", spec.order, 20),
       {
         type = "battery-equipment",
         name = spec.name,
@@ -121,7 +123,7 @@ if shared.setting("vehicle-fuel-cell-enable") then
   }) do
     local name = "vehicle-fuel-cell-" .. spec.size .. "-equipment"
     add(
-      item(name, {{icon = shared.icons .. "vehicle-fuel-cell.png", icon_size = 128, tint = spec.tint}, overlay},
+      item(name, vehicle_icons({icon = shared.icons .. "vehicle-fuel-cell.png", icon_size = 128, tint = spec.tint}),
         "equipment", "a[energy-source]-v[vehicle]-b[fuel-cell]-" .. spec.size, 10),
       burner_generator({
         name = name, size = spec.size, power = spec.power, sprite = table.deepcopy(cell_sprite),
@@ -135,7 +137,7 @@ end
 if shared.setting("vehicle-nuclear-reactor-enable") then
   local name = "vehicle-nuclear-reactor-equipment"
   add(
-    item(name, {{icon = base_icon .. "nuclear-reactor.png", tint = {r = 0.7, g = 0.7, b = 0.7, a = 1}}, overlay},
+    item(name, vehicle_icons({icon = base_icon .. "nuclear-reactor.png", tint = {r = 0.7, g = 0.7, b = 0.7, a = 1}}),
       "equipment", "a[energy-source]-v[vehicle]-e[nuclear-reactor]", 10),
     burner_generator({
       name = name, size = 4, power = "10MW", -- Paranoidal balance 2026-11-05 (was 20MW)

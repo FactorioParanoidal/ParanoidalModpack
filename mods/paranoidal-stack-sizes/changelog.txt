@@ -1,13 +1,23 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.0.0
+  Bugfixes:
+    - Do not reclassify a single salvage product as a building. Honour explicit placeable_by items for single and multiple mining results; resource extraction is unchanged.
+    - Resolve multi-result mining through the placing item and use the 2.1 ammo category. Newly matched categories do not shrink existing stacks; explicit pack exceptions still apply.
+    - Set the stack size of newly crafted Factorissimo factories (tiers 1–4) to two so both ingredients fit in one assembler slot.
   Compatibility:
     - The optional dependency and the two Factorissimo sources follow the rename of factorissimo-2-notnotmelon to Paranoidal-factorissimo-4.
+  Compatibility:
     - The optional dependency follows the rename of RampantFixed to Paranoidal-Rampant, so the stack sizes still load after it.
   Locale:
     - Russian hardcoded player-facing text: 10 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-11-10
+  Optimizations:
+    - Share barrel recognition with the immediately following capacity pass, scan ammo once, restrict launch product collection to items and reuse plan rows in the public audit.
+    - Read each recipe's main category once and skip missing fuel/launch lists without allocating empty tables for every prototype. The selection boundary and rule precedence are unchanged.
   Changes:
-    - Paranoidal Space Age branch: planet items that copy a home stack size in their data stage inherit the final home size (an optional factor of an inherited default): Muluna's alumina (iron ore x1), crushed alumina and crushed aluminum (x2), cellulose (x4), Maraxsis' swimming copies of light and heavy armor. The Bio Industries tree seed rule applies only when Space Age is visible, as in Bio Industries itself. Planet stack sizes stay as before the centralization.
+    - Increase rubber rolls per stack from 200 to 400.
+    - Increase iron, copper, tin, lead and silver rolls per stack from 200 to 400, equivalent to four stacks of plates before productivity bonuses.
+    - Increase copper wire coils per stack from 200 to 400, equivalent to 800 copper cables before productivity bonuses.
     - Paranoidal packaging: moved regression fixtures out of the distributed mod into the local test collection; stack rules and configuration are unchanged by this packaging change.
   Features:
     - Centralized Paranoidal stack-size configuration: Bob/Angels/BI compatibility, category rules ported from ReStack (Optera), module items, ammo, energy fuels and the 15 approved item exceptions.

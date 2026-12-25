@@ -3,9 +3,7 @@
 Временный локальный portal-патч поверх Prismatic Belts 3.0.4 (Kirazy, MIT). Версия мода не менялась.
 Описание для проверки происхождения: `mods-metadata/prismatic-belts.json`. Ничего не опубликовано.
 
-Синхронизация графики лент между прототипами, запечённые листы лент Bob и скорости лент
-Factorissimo сделаны не здесь, а в `zzzparanoidal` (см. `zzzparanoidal/README.md`, раздел
-«Prismatic Belts»).
+В 2.1 общие многослойные листы Bob выбираются в `prototypes/mods/bobs.lua` и `prototypes/reskins.lua`. Публичный `prototypes/api.lua` использует `sheets.lua`, `belt-icons.lua` и `connectables.lua`: в проходе `data-updates` кандидаты сгруппированы по скорости, а сравнение текущих слоёв выполняется перед заменой. Поздняя синхронизация копий и скорости Factorissimo остаются в `zzzparanoidal`. Ниже — история версии для 2.0, не результаты проверки 2.1.
 
 ## Изменения (2026-10-14)
 
@@ -28,8 +26,7 @@ Factorissimo сделаны не здесь, а в `zzzparanoidal` (см. `zzzpa
 1. Сравнить новую версию с этим списком: если автор исправил пункт, взять его вариант.
 2. Неисправленные пункты перенести заново, обновить `upstreamVersion` и `changeReason` в
    `mods-metadata/prismatic-belts.json`.
-3. Если автор поменяет пути или размеры `graphics/entity/standard/transport-belt-*`, перезапечь листы
-   (`zzzparanoidal/graphics/entity/prismatic-baked/bake.py`) и проверить журнал `[prismatic-sync]`.
+3. При смене путей или размеров `graphics/entity/standard/transport-belt-*` согласовать геометрию `prototypes/sheets.lua`, масок и замёрзшей ленты. Прежние запечённые варианты Bob больше не используются.
 
 ## Отчёт автору (черновик, не отправлен)
 

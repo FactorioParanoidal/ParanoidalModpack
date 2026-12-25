@@ -992,7 +992,7 @@ data:extend({
         amount = 1,
         independent_probability = 0.80,
         ignored_by_productivity = 1,
-        ignored_by_stats = 11,
+        ignored_by_stats = 1,
       },
       { type = "fluid", name = "angels-gas-acid", amount = 20, ignored_by_productivity = 20 },
       { type = "item", name = "angels-bio-puffer-egg-3", amount = 1 },

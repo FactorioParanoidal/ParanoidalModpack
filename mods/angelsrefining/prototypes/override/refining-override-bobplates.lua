@@ -5,24 +5,10 @@ local move_item = angelsmods.functions.move_item
 -- BARRELING PUMPS ------------------------------------------------------------
 -------------------------------------------------------------------------------
 if mods["bobplates"] then
-  angelsmods.functions.hide({
-    "bob-water-pump",
-    "bob-water-pump-2",
-    "bob-water-pump-3",
-    "bob-water-pump-4",
-  })
-
-  OV.hide_recipe({
-    "bob-water-pump",
-    "bob-water-pump-2",
-    "bob-water-pump-3",
-    "bob-water-pump-4",
-  })
-
-  angelsmods.functions.set_next_upgrade("assembling-machine", "bob-water-pump", nil)
-  angelsmods.functions.set_next_upgrade("assembling-machine", "bob-water-pump-2", nil)
-  angelsmods.functions.set_next_upgrade("assembling-machine", "bob-water-pump-3", nil)
-  angelsmods.functions.set_next_upgrade("assembling-machine", "bob-water-pump-4", nil)
+  local pumps = {"bob-water-pump", "bob-water-pump-2", "bob-water-pump-3", "bob-water-pump-4"}
+  angelsmods.functions.hide(pumps)
+  OV.hide_recipe(pumps)
+  for _, name in ipairs(pumps) do angelsmods.functions.set_next_upgrade("assembling-machine", name, nil) end
 
   OV.disable_recipe({
     "bob-pure-water-pump", -- purified water
@@ -55,7 +41,8 @@ if mods["bobplates"] then
     "bob-topaz-3",
     "bob-diamond-3",
   }) do
-    data.raw.recipe[recipeName].enabled = false
+    local recipe = data.raw.recipe[recipeName]
+    if recipe then recipe.enabled = false end
   end
   move_item("bob-grinding-wheel", "bob-gems-cut", "g-4")
   move_item("bob-polishing-wheel", "bob-gems-polished", "g-5-a")
@@ -96,24 +83,12 @@ if mods["bobplates"] then
       not settings.startup["bobmods-enemies-enableartifacts"]
       or settings.startup["bobmods-enemies-enableartifacts"].value == false
     then
-      OV.set_science_pack("bob-ap-bullets", "production-science-pack", 1)
-      OV.set_science_pack("bob-shotgun-ap-shells", "production-science-pack", 1)
-      OV.set_science_pack("bob-piercing-rocket", "production-science-pack", 1)
-      OV.set_science_pack("bob-electric-rocket", "production-science-pack", 1)
-      OV.set_science_pack("bob-explosive-rocket", "production-science-pack", 1)
-      OV.set_science_pack("bob-acid-rocket", "production-science-pack", 1)
-      OV.set_science_pack("bob-flame-rocket", "production-science-pack", 1)
-      OV.set_science_pack("bob-poison-rocket", "production-science-pack", 1)
-      OV.add_prereq({
-        "bob-ap-bullets",
-        "bob-shotgun-ap-shells",
-        "bob-piercing-rocket",
-        "bob-electric-rocket",
-        "bob-explosive-rocket",
-        "bob-acid-rocket",
-        "bob-flame-rocket",
-        "bob-poison-rocket",
-      }, "production-science-pack")
+      local ammunition = {
+        "bob-ap-bullets", "bob-shotgun-ap-shells", "bob-piercing-rocket", "bob-electric-rocket",
+        "bob-explosive-rocket", "bob-acid-rocket", "bob-flame-rocket", "bob-poison-rocket",
+      }
+      OV.set_science_pack(ammunition, "production-science-pack", 1)
+      OV.add_prereq(ammunition, "production-science-pack")
     end
   end
 end

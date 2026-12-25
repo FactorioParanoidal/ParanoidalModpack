@@ -25,10 +25,9 @@ end
 
 function todo.on_edit_save_changes_click(player, id)
 
-    todo.edit_persist_task_changes(player, id)
-
-    todo.get_edit_dialog(player).destroy()
-
+    local dialog = todo.get_edit_dialog(player)
+    if not dialog or not todo.edit_persist_task_changes(player, id) then return end
+    dialog.destroy()
     todo.update_main_task_list_for_everyone()
 end
 
@@ -40,22 +39,33 @@ function todo.edit_persist_task_changes(player, id)
     todo.log("Player " .. player.name .. " updates task " .. id)
 
     local original = todo.get_task_by_id(id)
-    if (original == nil) then
-        todo.log("Task " .. id .. " has been confirmed / cleared by someone else.")
-        return
+    if not original then
+        todo.set_transfer_status(dialog, {"todo.error_task_deleted"})
+        return false
     end
 
-    original.title = dialog.todo_edit_task_table["todo_edit_task_title"].text
-    original.task = dialog.todo_edit_task_table["todo_edit_task_textbox"].text
-
-    local assignees = dialog.todo_edit_task_table["todo_edit_assignee_drop_down"]
-    if (assignees.selected_index > 1) then
-        original.assignee = assignees.items[assignees.selected_index]
-    else
-        original.assignee = nil
+    -- Merge independent fields, never overwrite a concurrent change with
+    -- the stale value of a field the editor didn't actually touch.
+    local base, fields = dialog.tags, dialog.todo_edit_task_table
+    local conflict = base.task_id ~= id
+    local function merged(initial, draft, current)
+        if initial == draft then return current end
+        if current ~= initial and current ~= draft then conflict = true end
+        return draft
     end
-
-    original.updated_by = player.name
+    local title = merged(base.title, fields.todo_edit_task_title.text, original.title or "")
+    local description = merged(base.description, fields.todo_edit_task_textbox.text, original.task or "")
+    local assignee = merged(base.assignee, todo.selected_assignee(fields.todo_edit_assignee_drop_down) or false,
+        original.assignee or false)
+    if conflict then
+        todo.set_transfer_status(dialog, {"todo-action.edit-conflict"})
+        return false
+    end
+    if original.title ~= title or original.task ~= description or (original.assignee or false) ~= assignee then
+        original.title, original.task, original.assignee = title, description, assignee or nil
+        original.updated_by = player.name
+    end
+    return true
 end
 
 function todo.on_edit_cancel_click(player)

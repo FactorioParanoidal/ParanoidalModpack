@@ -16,7 +16,7 @@ function M.on_player_created(player)
     if not (s and s.capsules ~= false) then return end
     if player.index == 1 or not game.is_multiplayer() or util.since_landing() > cfg.window then return end
     if not (util.enabled("bnl-start-mp-capsules") and util.entity_exists(NAME)) then return end
-    local surface = player.surface
+    local surface = player.physical_surface
     s.capsule_count = (s.capsule_count or 0) + 1
     local n = s.capsule_count
     local angle = util.trail_angle() + 0.5 + n * GOLDEN
@@ -30,28 +30,30 @@ function M.on_player_created(player)
     local pod = surface.create_entity({name = NAME, position = spot, force = player.force, create_build_effect_smoke = false})
     if not pod then return end
     -- the kit comes after the probation (config.probation): a quick extra login gets an empty pod
-    scheduler.after(math.max(60, util.probation_left(player)), "capsule-kit",
-        {pod = pod, player = player.index, kit = (n - 1) % #cfg.kits + 1})
+    local wait = util.probation_left(player)
+    scheduler.after(math.max(60, wait), "capsule-kit",
+        {pod = pod, player = player.index, player_ref = player, kit = (n - 1) % #cfg.kits + 1})
     surface.create_entity({name = "medium-scorchmark-tintable", position = spot})
     local stand = surface.find_non_colliding_position("character", util.add(spot, {x = 0, y = 2.5}), 10, 0.5)
     if stand then player.teleport(stand, surface) end
-    util.say({"bnl.capsule-landed", player.name, math.floor(util.distance(spot, util.ship_position()))})
-    if util.probation_left(player) > 0 then
-        player.print({"bnl.probation-capsule", math.ceil(util.probation_left(player) / 3600)}, {color = util.CHAT_COLOR})
+    util.say({"bnl.capsule-landed", util.display_name(player), math.floor(util.distance(spot, util.ship_position()))})
+    if wait > 0 then
+        player.print({"bnl.probation-capsule", math.ceil(wait / 3600)}, {color = util.CHAT_COLOR})
     end
 end
 
 scheduler.handler("capsule-kit", function(job)
     local pod = job.pod
     local player = game.get_player(job.player)
-    if not (pod and pod.valid and player and player.valid) or util.since_landing() > config.probation.give_up then return end
+    if not (pod and pod.valid and player and player.valid)
+        or (job.player_ref and job.player_ref ~= player) or util.since_landing() > config.probation.give_up then return end
     local wait = player.connected and util.probation_left(player) or config.probation.check
     if wait > 0 then
         scheduler.after(math.max(wait, config.probation.check), "capsule-kit", job)
         return
     end
     for _, entry in ipairs(cfg.kits[job.kit] or {}) do
-        if util.item_exists(entry[1]) then pod.insert({name = entry[1], count = entry[2]}) end
+        util.supply(pod, entry[1], entry[2])
     end
     player.print({"bnl.probation-capsule-open", util.gps(pod.position, pod.surface)}, {color = util.CHAT_COLOR})
 end)

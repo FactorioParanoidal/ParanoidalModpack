@@ -177,13 +177,15 @@ local function effectsDamage(effects, depth)
 	local total = 0
 	for _, effect in pairs(effects or {}) do
 		local t = effect.type
+		local amount = 0
 		if t == "damage" and effect.damage then
-			total = total + (effect.damage.amount or 0) * (effect.repeat_count or 1)
+			amount = effect.damage.amount or 0
 		elseif t == "nested-result" then
-			total = total + damageFromActions(effect.action, depth)
+			amount = damageFromActions(effect.action, depth)
 		elseif t == "create-entity" or t == "create-explosion" or t == "create-fire" or t == "create-sticker" then
-			total = total + entityDamage(effect.entity_name or effect.sticker, depth)
+			amount = entityDamage(effect.entity_name or effect.sticker, depth)
 		end
+		total = total + amount * (effect.repeat_count or 1) * (effect.probability or 1)
 	end
 	return total
 end
@@ -214,7 +216,7 @@ function damageFromActions(actions, depth)
 		if action.type == "area" and action.radius then
 			multiplier = action.radius * action.radius * math.pi
 		end
-		total = total + sum * multiplier * (action.repeat_count or 1)
+		total = total + sum * multiplier * (action.repeat_count or 1) * (action.probability or 1)
 	end
 	return total
 end
@@ -265,27 +267,26 @@ function this.supportsAmmo(entityPrototype, item)
 	return category ~= nil and set[category.name] == true
 end
 
--- Furnace prototype name + item -> furnace has a recipe with this ingredient.
-local smeltable = {}
+-- AND binds tighter than OR in RecipePrototypeFilter. A|B&ingredient
+-- admitted *every* ingredient in machines with a recipe in category A.
+-- Share the ingredient lookup across furnace tiers and all their categories.
+local ingredientCategories = {}
 function this.canSmelt(entityPrototype, item)
-	local name = entityPrototype.name
-	local byItem = smeltable[name]
-	if not byItem then byItem = {}; smeltable[name] = byItem end
-	local value = byItem[item]
-	if value == nil then
-		local filters = {}
-		for category in pairs(entityPrototype.crafting_categories or {}) do
-			filters[#filters + 1] = { filter = "category", category = category, mode = "or" }
+	local accepted = entityPrototype.crafting_categories
+	if not accepted then return false end
+	local categories = ingredientCategories[item]
+	if not categories then
+		categories = {}
+		local recipes = prototypes.get_recipe_filtered{{filter="has-ingredient-item", elem_filters={{filter="name", name=item}}}}
+		for _, recipe in pairs(recipes) do
+			for _, category in ipairs(recipe.categories) do categories[category] = true end
 		end
-		if #filters == 0 then
-			value = false
-		else
-			filters[#filters + 1] = { filter = "has-ingredient-item", elem_filters = {{ filter = "name", name = item }}, mode = "and" }
-			value = #prototypes.get_recipe_filtered(filters) > 0
-		end
-		byItem[item] = value
+		ingredientCategories[item] = categories
 	end
-	return value
+	for category in pairs(accepted) do
+		if categories[category] then return true end
+	end
+	return false
 end
 
 return this

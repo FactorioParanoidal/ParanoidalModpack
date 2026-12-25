@@ -1,22 +1,20 @@
 ---------------------------------------------------------------------------------------------------
 -- Nuclear
 ---------------------------------------------------------------------------------------------------
-clowns.functions.add_unlock("kovarex-enrichment-process", "depleted-uranium-reprocessing")
-clowns.functions.add_unlock("kovarex-enrichment-process", "clowns-centrifuging-80pc")
-clowns.functions.add_unlock("kovarex-enrichment-process", "clowns-centrifuging-75pc")
-clowns.functions.add_unlock("kovarex-enrichment-process", "clowns-centrifuging-70pc")
-clowns.functions.add_unlock("kovarex-enrichment-process", "clowns-centrifuging-65pc")
-clowns.functions.add_unlock("kovarex-enrichment-process", "clowns-centrifuging-55pc")
-clowns.functions.add_unlock("kovarex-enrichment-process", "clowns-centrifuging-45pc")
-clowns.functions.add_unlock("kovarex-enrichment-process", "nuclear-fuel")
-
-clowns.functions.replace_ing("uranium-fuel-cell", "uranium-235", "35pc-uranium", "ing")
+-- The merged mod always uses AngelBob's centrifuge research. Do not also
+-- publish every grade on Kovarex, which that branch retires in this stage.
+-- Petrochem rebuilds the entire cell bill in its update pass. Keep the
+-- updated batch and U-238 quantity, replacing just the fissile component.
+local grades = require("prototypes.nuclear.grades")
+clowns.functions.replace_ing("uranium-fuel-cell", "uranium-235", grades[2].item, "ing")
 
 ---------------------------------------------------------------------------------------------------
 -- Processing
 ---------------------------------------------------------------------------------------------------
-data.raw.recipe["advanced-uranium-processing"].subgroup = "angels-power-nuclear-processing"
-data.raw.recipe["advanced-uranium-processing"].order = "a[uranium]-b[adv-processing]"
+local advanced = data.raw.recipe["advanced-uranium-processing"]
+if advanced then
+  advanced.subgroup, advanced.order = "angels-power-nuclear-processing", "a[uranium]-b[adv-processing]"
+end
 
 require("prototypes.technology-updates")
 

@@ -44,7 +44,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__angelspetrochemgraphics__/graphics/entity/steam-cracker/steam-cracker.png",
+				filename = "__reskins-angels__/graphics/entity/petrochem/steam-cracker/steam-cracker-baked.png",
 				priority = "extra-high",
 				width = 512,
 				height = 512,
@@ -60,16 +60,7 @@ for name, map in pairs(tier_map) do
 				scale = 0.5,
 				shift = { 0.5, -0.5 },
 				tint = inputs.tint,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-angels__/graphics/entity/petrochem/steam-cracker/steam-cracker-highlights.png",
-				priority = "extra-high",
-				width = 512,
-				height = 512,
-				scale = 0.5,
-				shift = { 0.5, -0.5 },
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 			},
 		},
 	}

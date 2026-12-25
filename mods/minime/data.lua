@@ -1,6 +1,5 @@
-log("Entered file " .. debug.getinfo(1).source)
 minime = require("__minime__/common")
-log("minime:"..serpent.block(minime, {nocode = true}))
+minime.entered_file()
 
 minime.IMG_PATH = minime.modRoot.."/graphics/"
 
@@ -9,7 +8,6 @@ minime.IMG_PATH = minime.modRoot.."/graphics/"
 ------------------------------------------------------------------------------------
 minime.sprite_names = {
   button = "toggle-char-selector-gui",
-  button_light = nil,
   shortcut = "toggle-char-selector-shortcut",
   shortcut_disabled = "toggle-char-selector-shortcut-disabled",
   shortcut_small = "toggle-char-selector-shortcut-mini",

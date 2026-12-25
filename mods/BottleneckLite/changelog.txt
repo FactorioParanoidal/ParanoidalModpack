@@ -1,4 +1,13 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.1
+Date: 2026-12-10
+  Optimizations:
+    - Rotate each indicator box only between the two position calculations.
+    - Skip rotation for centred square boxes while keeping the two indicator position pairs independent.
+  Bugfixes:
+    - Isolate indicator lists for shared machine graphics, including flipped and wet variants. Use explicit axes for rectangular machines.
+    - Restored status indicators on flipped mining drills, including wet mining graphics (upstream #24).
+---------------------------------------------------------------------------------------------------
 Version: 1.3.4
 Date: 2025-06-06
   Changes:

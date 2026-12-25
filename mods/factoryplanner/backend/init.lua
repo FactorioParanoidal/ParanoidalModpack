@@ -1,3 +1,4 @@
+local Object = require("backend.data.Object")
 local Realm = require("backend.data.Realm")
 
 local loader = require("backend.handlers.loader")
@@ -31,6 +32,10 @@ local dev_export_string = "eNrtWUtv2zAM/i8+R0WdrTvk2MNOGzBsuw2BIct0KlQPV5KzBln++
 ---@param player_table PlayerTable
 local function reset_ui_state(player_table)
     -- The UI table gets replaced because the whole interface is reset
+    local ui_state = player_table.ui_state
+    if ui_state and ui_state.modal_dialog_type == "import" then
+        lib.porter.discard_import(ui_state.modal_data)
+    end
     player_table.ui_state = {
         last_action = nil,
         views_data = nil,
@@ -112,15 +117,16 @@ end
 local function generate_object_index()
     OBJECT_INDEX = {}  ---@type table<ObjectID, Object>
     for _, player_table in pairs(storage.players) do
-        if not player_table.realm then return end  -- migration issue mitigation
-        player_table.realm:index()  -- recursively indexes all objects
+        -- A legacy player without a realm must not truncate the index of the others.
+        if player_table.realm then player_table.realm:index() end
     end
 end
 
 ---@param fake_load boolean?
 local function run_on_load(fake_load)
     if not fake_load then
-        if script.active_mods["factoryplanner"] ~= storage.installed_mods["factoryplanner"] then
+        lib.translator.on_load()  -- restore conditional event subscriptions without writing storage
+        if not storage.installed_mods or script.active_mods["factoryplanner"] ~= storage.installed_mods["factoryplanner"] then
             return  -- if the mod version changed, this needs to just run during migration
         end
 
@@ -140,7 +146,7 @@ end
 ---@field next_object_ID integer
 ---@field nth_tick_events table<MapTick, NthTickEvent>
 ---@field installed_mods ModToVersion
-storage = {}  -- just for the type checker, doesn't do anything
+---@cast storage GlobalTable
 
 local function global_init()
     -- Set up a new save for development if necessary
@@ -226,7 +232,20 @@ script.on_configuration_changed(handle_configuration_change)
 
 
 -- ** COMMANDS **
+local function set_translations(player, dictionaries)
+    local player_table = storage.players[player.index]
+    if not player_table then return end
+    player_table.translation_tables = dictionaries
+    modal_dialog.set_searchfield_state(player)
+    local modal = player_table.ui_state.modal_data
+    if dictionaries and modal and modal.search_handler_name and modal.modal_elements.groups then
+        -- Reapply the current filter to the existing rows, preserving the dialog and focus.
+        modal_dialog.run_search(player)
+    end
+end
+
 commands.add_command("fp-restart-translation", {"command-help.fp_restart_translation"}, function()
+    for _, player in pairs(game.players) do set_translations(player, nil) end
     lib.translator.on_init()
     prototyper.util.build_translation_dictionaries()
 end)
@@ -237,20 +256,16 @@ local listeners = {}
 
 listeners.player = {
     on_player_dictionaries_ready = (function(player, _)
-        local player_table = lib.globals.player_table(player)
-        player_table.translation_tables = lib.translator.get_all(player.index)
-
-        modal_dialog.set_searchfield_state(player)  -- enables searchfields if possible
+        set_translations(player, lib.translator.get_all(player.index))
     end),
 
-    on_player_joined_game = (function(_, event)
+    on_player_joined_game = (function(player, event)
+        if not lib.translator.get_all(player.index) then set_translations(player, nil) end
         lib.translator.on_player_joined_game(event)
     end),
-    on_player_locale_changed = (function(_, event)
+    on_player_locale_changed = (function(player, event)
+        if not lib.translator.get_all(player.index) then set_translations(player, nil) end
         lib.translator.on_player_locale_changed(event)
-    end),
-    on_string_translated = (function(_, event)
-        lib.translator.on_string_translated(event)
     end)
 }
 
@@ -260,7 +275,21 @@ listeners.game = {
         player_init(player--[[@cast -nil]])
     end),
     on_player_removed = (function(event)
-        storage.players[event.player_index] = nil
+        local index = event.player_index
+        local player_table = storage.players[index]
+        if player_table then
+            local ui_state = player_table.ui_state
+            if ui_state and ui_state.modal_dialog_type == "import" then
+                lib.porter.discard_import(ui_state.modal_data)
+            end
+            local realm = player_table.realm
+            if realm then
+                for district in realm:iterator() do realm:remove(district) end
+                Object.unindex(realm)
+            end
+        end
+        lib.nth_tick.cancel_player(index)
+        storage.players[index] = nil
     end),
 
     on_force_created = (function(event)
@@ -272,17 +301,18 @@ listeners.game = {
         -- Players brought along keep factories built against the force they left
         local running_tick = game.tick + 1  ---@type MapTick?
         for _, player in pairs(event.destination.players) do
-            local realm = lib.globals.player_table(player).realm
-            running_tick = realm:refresh_lines(player, running_tick)
+            local player_table = storage.players[player.index]
+            local realm = player_table and player_table.realm
+            if realm then running_tick = realm:refresh_lines(player, running_tick) end
         end
     end),
     on_player_changed_force = (function(event)
-        local player = game.get_player(event.player_index)  ---@cast player -nil
-        local realm = lib.globals.player_table(player).realm
-        realm:refresh_lines(player, (game.tick + 1))
-    end),
-
-    on_tick = lib.translator.on_tick
+        local player = game.get_player(event.player_index)
+        local player_table = storage.players[event.player_index]
+        if player and player_table and player_table.realm then
+            player_table.realm:refresh_lines(player, game.tick + 1)
+        end
+    end)
 }
 
 return { listeners }

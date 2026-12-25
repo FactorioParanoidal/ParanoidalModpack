@@ -21,6 +21,7 @@
 -- }
 local config = require("script.config")
 local droids = require("script.droids")
+local state = require("script.state")
 local cache = require("script.settings_cache")
 local util = require("script.util")
 
@@ -52,9 +53,18 @@ function Squad.hunt_range(fd)
   return fd.thresholds.hunt_range
 end
 
+function Squad.is_guard(squad)
+  -- A QRF temporarily uses hunt mode even when its home is a guard station.
+  return squad.station ~= nil or squad.mode == MODE.guard or (squad.qrf ~= nil and squad.qrf.mode == MODE.guard)
+end
+
+function Squad.owns(squad, member)
+  return member.valid and member.force == squad.force and member.surface_index == squad.surface_index
+end
+
 function Squad.should_hunt(squad, fd)
   local mode = squad.mode
-  if mode == MODE.guard or mode == MODE.patrol or squad.hold then return false end
+  if not fd or fd.thresholds.hunt_range <= 0 or Squad.is_guard(squad) or mode == MODE.patrol or squad.hold then return false end
   local size = squad.size
   return size >= Squad.hunt_size(fd) or (mode == MODE.hunt and size > Squad.retreat_size(fd))
 end
@@ -64,7 +74,7 @@ end
 function Squad.status(squad)
   local qrf = squad.qrf
   if qrf then return qrf.returning and "qrf-return" or "qrf" end
-  if squad.mode == MODE.guard then return "guard" end
+  if Squad.is_guard(squad) then return "guard" end
   if squad.hold then return "hold" end
   local group = squad.group
   if group and group.valid and Squad.is_attacking(group) then return "fight" end
@@ -189,7 +199,7 @@ function Squad.delete(squad, quiet)
   squad.roles = nil
   squad.role_count = nil
   local group = squad.group
-  if group and group.valid then
+  if group and group.valid and group.force == squad.force and group.surface == squad.surface then
     group.destroy()
   end
   set_group(squad, nil)
@@ -243,14 +253,14 @@ end
 function Squad.position(squad)
   local pos = squad.pos
   local group = squad.group
-  if group and group.valid then
+  if group and group.valid and group.surface == squad.surface and group.force == squad.force then
     local p = group.position
     pos.x, pos.y = p.x, p.y
     return pos
   end
   local x, y, n = 0, 0, 0
   for _, member in pairs(squad.members) do
-    if member.valid then
+    if Squad.owns(squad, member) then
       local p = member.position
       x, y, n = x + p.x, y + p.y, n + 1
     end
@@ -264,13 +274,13 @@ end
 --- Valid unit group of the squad; recreates it (with all members) if it was lost.
 function Squad.ensure_group(squad, position)
   local group = squad.group
-  if group and group.valid then return group end
-  if not squad.surface.valid then return nil end
+  if squad.deleted or not squad.surface.valid or not squad.force.valid then return nil end
+  if group and group.valid and group.surface == squad.surface and group.force == squad.force then return group end
   group = squad.surface.create_unit_group({position = position or Squad.position(squad), force = squad.force})
   set_group(squad, group)
-  local surface_index = squad.surface_index
+  if not group then return nil end
   for _, member in pairs(squad.members) do
-    if member.valid and member.surface_index == surface_index then
+    if Squad.owns(squad, member) then
       group.add_member(member)
     end
   end
@@ -279,6 +289,7 @@ function Squad.ensure_group(squad, position)
 end
 
 function Squad.add(squad, droid)
+  if squad.deleted or not Squad.owns(squad, droid) then return end
   local unit_number = droid.unit_number
   local previous = storage.unit_squad[unit_number]
   if previous == squad.id then return end
@@ -316,15 +327,21 @@ end
 
 --- Merges two squads of the same force and surface; the bigger one survives and is returned.
 function Squad.merge(a, b)
+  if a.deleted or b.deleted then return nil end
+  if a == b then return a end
+  if Squad.is_guard(a) or Squad.is_guard(b) then return nil end
   if a.force_index ~= b.force_index or a.surface_index ~= b.surface_index then return nil end
   if a.size < b.size then a, b = b, a end
   util.debug("robotarmy: merging squad %d (%d) into squad %d (%d)", b.id, b.size, a.id, a.size)
-  for _, member in pairs(b.members) do
-    if member.valid then
+  for number, member in pairs(b.members) do
+    if not member.valid then
+      Squad.remove(b, number, true)
+    elseif Squad.owns(a, member) then
       Squad.add(a, member) -- removes it from b; b is deleted quietly when empty
     end
   end
-  if not b.deleted then Squad.delete(b, true) end
+  -- A transferred member still needs its own rehome pass. Do not lose its index.
+  if not b.deleted then b.order.dirty = true end
   a.fail_response = RESPONSE.repeat_order
   if Squad.should_hunt(a, storage.forces[a.force_index]) then
     a.order.dirty = true
@@ -333,14 +350,14 @@ function Squad.merge(a, b)
 end
 
 --- Nearest squad of the force on the surface within `range` of `position`.
-function Squad.find_near(fd, surface_index, position, range, exclude)
+function Squad.find_near(fd, surface_index, position, range, exclude, mobile_only)
   local best, best_d2 = nil, range * range
   local coarse = (range + 16) * (range + 16) -- cached positions may be up to one update old
   for _, squad in pairs(fd.squads) do
     if squad ~= exclude and squad.size > 0 and squad.surface_index == surface_index
-      and distance2(squad.pos, position) < coarse then
+      and (not mobile_only or not Squad.is_guard(squad)) and distance2(squad.pos, position) < coarse then
       local group = squad.group
-      if group and group.valid then
+      if group and group.valid and group.surface == squad.surface and group.force == fd.force then
         local d2 = distance2(group.position, position)
         if d2 < best_d2 then
           best, best_d2 = squad, d2
@@ -375,7 +392,7 @@ Squad.retreat_position = retreat_position
 function Squad.nearest_assembler(fd, surface_index, position)
   local best, best_d2
   for _, assembler in pairs(fd.assemblers) do
-    if assembler.valid and assembler.surface_index == surface_index then
+    if assembler.valid and assembler.surface_index == surface_index and assembler.force == fd.force then
       local d2 = distance2(assembler.position, position)
       if not best_d2 or d2 <= best_d2 then
         best, best_d2 = assembler, d2
@@ -397,7 +414,7 @@ local function join_retreat(squad, fd, target)
   local range2 = config.AT_ASSEMBLER_RANGE * config.AT_ASSEMBLER_RANGE
   local surface_index = target.surface_index
   for unit_number, assembler in pairs(fd.assemblers) do
-    if assembler.valid and assembler.surface_index == surface_index
+    if assembler.valid and assembler.surface_index == surface_index and assembler.force == fd.force
       and distance2(assembler.position, center) < range2 then
       local set = fd.retreats[unit_number]
       if not set then
@@ -502,6 +519,7 @@ function Squad.order_retreat(squad)
   local here = group.position
   local assembler = Squad.nearest_assembler(fd, squad.surface_index, here)
   if not assembler then
+    Squad.leave_retreat(squad)
     if not squad.warned_no_assembler then
       squad.warned_no_assembler = true
       if cache.squad_messages then
@@ -518,6 +536,15 @@ function Squad.order_retreat(squad)
   if dist > config.AT_ASSEMBLER_RANGE then
     util.debug("robotarmy: squad %d (%d) retreats %d tiles to assembler %d", squad.id, squad.size, dist, assembler.unit_number)
     go_then_wander(group, dest, distraction.by_damage)
+  elseif squad.retreat ~= assembler.unit_number or distance2(squad.order.dest, dest) > 0 then
+    -- Being close does not cancel an old attack order. Explicitly hold the
+    -- assembly area on recall, including after a rally point was changed.
+    if dist > config.AT_ASSEMBLER_RANGE * 0.5 then
+      go_then_wander(group, dest, distraction.by_enemy)
+    else
+      group.set_command({type = command.wander, destination = dest, distraction = distraction.by_enemy})
+      group.start_moving()
+    end
   end
   join_retreat(squad, fd, assembler)
   set_order(squad, dest, dist)
@@ -569,10 +596,14 @@ local function kick_out(squad, fd, unit_number, soldier, squad_position)
   return false
 end
 
---- Members that are now on another surface form or join a squad there.
+--- A moved soldier cannot be re-added to a group of the previous owner or surface.
 local function rehome(fd, soldier, squad)
   Squad.remove(squad, soldier.unit_number, true)
-  local other = Squad.find_near(fd, soldier.surface_index, soldier.position, config.SQUAD_CHECK_RANGE)
+  if soldier.force ~= fd.force then
+    if not droids.allowed(soldier) then return end
+    fd = state.force_data(soldier.force)
+  end
+  local other = Squad.find_near(fd, soldier.surface_index, soldier.position, config.SQUAD_CHECK_RANGE, nil, true)
     or Squad.create(fd, soldier)
   Squad.add(other, soldier)
 end
@@ -591,7 +622,7 @@ function Squad.validate(squad)
   local wander, retreat = false, false
 
   local group = squad.group
-  if not (group and group.valid) then
+  if not (group and group.valid and group.surface == squad.surface and group.force == squad.force) then
     if squad.fail_response == RESPONSE.ignore then
       if not Squad.order_due(squad) then return squad, false end
       squad.fail_response = RESPONSE.repeat_order
@@ -624,14 +655,14 @@ function Squad.validate(squad)
   for unit_number, soldier in pairs(squad.members) do
     if not soldier.valid then
       Squad.remove(squad, unit_number, true)
-    elseif soldier.surface_index ~= surface_index then
+    elseif soldier.surface_index ~= surface_index or soldier.force ~= squad.force then
       rehome(fd, soldier, squad)
     else
       local commandable = soldier.commandable
       local parent = commandable and commandable.parent_group
-      local soldier_distance = distance(position, soldier.position)
-      if not (parent and parent.unique_id == group_id) then
-        if soldier_distance > far then
+      local far_away = distance2(position, soldier.position) > far * far
+      if not (parent and parent.valid and parent.unique_id == group_id) then
+        if far_away then
           if not try_teleport(squad, group, soldier)
             and not kick_out(squad, fd, unit_number, soldier, position) then
             group.add_member(soldier)
@@ -643,7 +674,7 @@ function Squad.validate(squad)
           group.add_member(soldier)
           squad.readd[unit_number] = now
         end
-      elseif soldier_distance > far then
+      elseif far_away then
         try_teleport(squad, group, soldier)
       end
     end

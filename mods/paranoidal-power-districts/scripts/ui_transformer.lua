@@ -5,6 +5,7 @@ local engine = require("scripts.engine")
 local build = require("scripts.build")
 local advisor = require("scripts.advisor")
 local journal = require("scripts.journal")
+local circuit = require("scripts.circuit")
 local U = require("scripts.util")
 local G = require("scripts.gui")
 
@@ -18,17 +19,26 @@ local DIODE_SPRITE = {
 }
 local CMPS = { ">", "<", "=", "≥", "≤", "≠" }
 
-local function members_of(m)
+local belongs = engine.belongs
+
+local function district_of(m, cache)
   local ds = storage.dist[m.did]
-  local out = {}
-  if ds and ds.units then
+  if belongs(m, ds, cache) then
+    for _, u in ipairs(ds.units or {}) do if u == m.unit then return ds end end
+  end
+end
+
+local function members_of(m)
+  local cache, out = {}, {}
+  local ds = district_of(m, cache)
+  if ds then
     for _, u in ipairs(ds.units) do
       local x = storage.tr[u]
-      if x then out[#out + 1] = x end
+      if x == m or belongs(x, ds, cache) then out[#out + 1] = x end
     end
   end
   if #out == 0 then out[1] = m end
-  return out
+  return out, ds
 end
 W.members_of = members_of
 
@@ -55,7 +65,7 @@ local function build_main(parent, refs, m)
   } }, refs)
   local c = G.add(parent, { type = "flow", direction = "vertical", style_mods = { padding = 12, vertical_spacing = 8 } })
   G.add(c, { type = "flow", direction = "horizontal", style_mods = { vertical_align = "center", horizontal_spacing = 8 }, children = {
-    { type = "label", style = "caption_label", caption = { "ppd-gui.load" } },
+    { type = "label", style = "caption_label", ref = "load_kind", caption = { "ppd-gui.load" } },
     { type = "empty-widget", style_mods = { horizontally_stretchable = true } },
     { type = "label", ref = "pct", style_mods = { font = "heading-2" } },
     { type = "label", ref = "loadtxt", style_mods = { font_color = { 0.7, 0.7, 0.7 } } },
@@ -73,7 +83,11 @@ local function build_main(parent, refs, m)
     { type = "label", caption = { "ppd-gui.bonus" } }, { type = "label", ref = "v_bonus", style_mods = { font = "default-semibold", minimal_width = 90, horizontal_align = "right" } },
     { type = "label", caption = { "ppd-gui.to-district" } }, { type = "label", ref = "v_out", style_mods = { font = "default-semibold", minimal_width = 90, horizontal_align = "right" } },
     { type = "label", caption = { "ppd-gui.saving" } }, { type = "label", ref = "v_saved", style_mods = { font = "default-semibold", minimal_width = 90, horizontal_align = "right" } },
+    { type = "label", caption = { "ppd-gui.direct-load" } }, { type = "label", ref = "v_direct", style_mods = { font = "default-semibold", minimal_width = 90, horizontal_align = "right" } },
+    { type = "label", caption = { "ppd-gui.transit-load" } }, { type = "label", ref = "v_transit", style_mods = { font = "default-semibold", minimal_width = 90, horizontal_align = "right" } },
   } }, refs)
+  G.add(c, { type = "label", ref = "transit_note", caption = { "ppd-gui.transit-note" },
+    style_mods = { font = "default-small", font_color = { 0.7, 0.7, 0.7 }, single_line = false, maximal_width = GAUGE_W } }, refs)
   G.add(c, { type = "flow", direction = "horizontal", style_mods = { vertical_align = "center", horizontal_spacing = 4 }, children = {
     { type = "label", style = "caption_label", caption = { "ppd-gui.history" }, style_mods = { right_margin = 8 } },
     { type = "button", caption = { "ppd-gui.h5" }, ref = "h1", tags = { ppd = "tr-hist", h = 1 }, style_mods = { minimal_width = 0, height = 24, padding = { 0, 6 } } },
@@ -168,6 +182,7 @@ local function build_settings(parent, refs, m)
 end
 
 function W.open(player, m)
+  if not (player and m and m.e.valid and m.e.force == player.force) then return end
   W.close(player)
   local pd = state.player(player.index)
   local refs = {}
@@ -221,14 +236,15 @@ local function set_toggled(btn, on)
   btn.style.font = on and "default-bold" or "default"
 end
 
-function W.fill_settings(player)
+function W.fill_settings(player, periodic)
   local pd = state.player(player.index)
   local t = pd.tr
   if not t then return end
   local m = storage.tr[t.unit]
   if not m then return end
   local r = t.refs
-  r.name_field.text = m.name or ""
+  local name = m.name or ""
+  if r.name_field.text ~= name then r.name_field.text = name end
   for i, b in ipairs(r.colors) do b.toggled = (m.color == i) end
   local f = state.force(m.force)
   set_toggled(r.mode_main, not m.reserve)
@@ -247,9 +263,13 @@ function W.fill_settings(player)
   r.guard.state = m.guard and true or false
   r.msg.selected_index = (m.msg == "all" and 1) or (m.msg == "none" and 3) or 2
   r.sig.state = m.sig and true or false
+  -- Editing an incomplete numeric value (e.g. just '-') must not move the
+  -- caret on every refresh. Each actual condition change replaces the record.
+  if periodic and t.displayed_cond == m.cond then return end
+  t.displayed_cond = m.cond
   local c = m.cond or {}
   r.cond_on.state = c.on and true or false
-  r.cond_sig.elem_value = c.sig
+  r.cond_sig.elem_value = circuit.signal(c.sig)
   local idx = 1
   for i, op in ipairs(CMPS) do if op == c.cmp then idx = i end end
   r.cond_cmp.selected_index = idx
@@ -262,18 +282,26 @@ local function hist_of(lead, h)
   return lead.h5 or {}
 end
 
-function W.refresh(player)
+-- Share only within a single periodic GUI pass and only for the identical transformer.
+local function top_three(m, samples)
+  if samples and samples[m] then return samples[m] end
+  local result = advisor.top_consumers(m, 3)
+  if samples then samples[m] = result end
+  return result
+end
+
+function W.refresh(player, consumer_samples)
   local pd = state.player(player.index)
   local t = pd.tr
   if not t then return end
   local m = storage.tr[t.unit]
   local r = t.refs
-  if not (m and m.e.valid and r.bar and r.bar.valid) then
+  if not (m and m.e.valid and m.e.force == player.force and r.bar and r.bar.valid) then
     W.close(player)
     return
   end
   local f = state.force(m.force)
-  local ds = storage.dist[m.did]
+  local members, ds = members_of(m)
   local st = engine.STATUS[m.status] or engine.STATUS.idle
   r.st_sprite.sprite = DIODE_SPRITE[st.diode]
   r.st_label.caption = { "ppd-status." .. m.status }
@@ -281,7 +309,6 @@ function W.refresh(player)
   local hw = state.half_width(f)
   local n = (m.nominal and m.nominal * 60) or tier.nominal -- with the tap
   local group_n = ds and ds.N and ds.N * 60 or n
-  local members = members_of(m)
   local info = { "", { "ppd-gui.info-nominal", U.power(n) }, "\n",
     { "ppd-gui.info-zone", U.power(n * (1 - hw)), U.power(n * (1 + hw)) }, "\n", { "ppd-gui.info-limit", U.power(n * S.LIMIT) } }
   if #members > 1 then
@@ -300,18 +327,28 @@ function W.refresh(player)
     local left = ds and ds.boost_until and math.max(0, ds.boost_until - game.tick)
     local wait = ds and ds.boost_ready and math.max(0, ds.boost_ready - game.tick) or 0
     info[#info + 1] = "\n"
-    if left then info[#info + 1] = { "ppd-gui.info-boost-on", math.ceil(left / 60) }
+    if left and left > 0 then info[#info + 1] = { "ppd-gui.info-boost-on", math.ceil(left / 60) }
     elseif wait > 0 then info[#info + 1] = { "ppd-gui.info-boost-wait", math.ceil(wait / 60) }
     else info[#info + 1] = { "ppd-gui.info-boost-ready" } end
   end
   local sum_out, sum_saved = 0, 0
+  local lead = m
   for _, x in ipairs(members) do
+    if ds and x.unit == ds.lead then lead = x end
     sum_out = sum_out + (x.sum_out or 0)
     sum_saved = sum_saved + (x.sum_saved or 0)
   end
   info[#info + 1] = "\n"
   info[#info + 1] = { "ppd-gui.info-total", U.energy(sum_out), U.energy(math.max(0, sum_saved)) }
   r.info.caption = info
+  local is_off = m.off
+  r.toggle.caption = is_off and { "ppd-gui.turn-on" } or { "ppd-gui.turn-off" }
+  r.toggle.style = is_off and "green_button" or "red_button"
+  r.findwire.visible = (m.status == "bypass")
+  if t.settings then
+    W.fill_settings(player, true)
+    return -- history, advisory and network statistics are hidden
+  end
   -- header
   r.dname.caption = engine.name_of(m)
   r.chip.sprite = "ppd-color-" .. (m.color or 1)
@@ -324,21 +361,41 @@ function W.refresh(player)
   r.loadtxt.caption = { "ppd-gui.load-of", U.tpower(ds and ds.L or 0), U.power(group_n) }
   r.bar.value = U.clamp(ratio / S.LIMIT, 0, 1)
   G.bar_color(r.bar, st.color)
-  local w1 = math.floor(GAUGE_W * lo / S.LIMIT)
-  local w2 = math.floor(GAUGE_W * (hi - lo) / S.LIMIT)
+  -- Research can extend the green zone beyond the gauge; clip only its visual bands.
+  local w1 = U.clamp(math.floor(GAUGE_W * lo / S.LIMIT), 0, GAUGE_W)
+  local w2 = U.clamp(math.floor(GAUGE_W * (hi - lo) / S.LIMIT), 0, GAUGE_W - w1)
   r.z1.style.width = w1
   r.z2.style.width = w2
   r.z3.style.width = GAUGE_W - w1 - w2
   r.scale.caption = { "ppd-gui.scale", math.floor(lo * 100 + 0.5), math.floor(hi * 100 + 0.5),
     U.power(group_n * lo), U.power(group_n * hi), U.power(group_n * S.LIMIT) }
   r.v_take.caption = U.tpower(ds and ds.take or 0)
-  r.v_out.caption = U.tpower(ds and (ds.Lnow + (ds.transit or 0)) or 0)
+  local direct = ds and (ds.direct_now or ds.Lnow) or 0
+  local transit = ds and ds.transit or 0
+  local output = ds and ds.output or (direct + transit)
+  r.v_out.caption = U.tpower(output)
+  if r.v_direct then -- windows saved before the breakdown keep their old layout until reopened
+    r.v_direct.caption = U.tpower(direct)
+    r.v_transit.caption = U.tpower(math.min(transit, output))
+  end
+  if r.transit_note then
+    local trunk = ds and ds.cascade
+    r.load_kind.caption = { trunk and "ppd-gui.trunk-load" or "ppd-gui.load" }
+    r.transit_note.visible = trunk or transit > 0
+    if trunk then
+      r.transit_note.caption = { "ppd-gui.trunk-summary", ds.green_children, ds.children,
+        U.signed_pct(ds.transit_bonus), U.tpower(ds.direct_avg) }
+    elseif not f.cascade then
+      r.transit_note.caption = { "ppd-gui.transit-locked", { "technology-name.ppd-cascade" } }
+    else
+      r.transit_note.caption = { "ppd-gui.transit-note" }
+    end
+  end
   r.v_bonus.caption = (ds and ds.bonus and ds.bonus > 0) and U.signed_pct(ds.bonus) or { "ppd-gui.none" }
   r.v_saved.caption = U.tpower(ds and ds.saved or 0)
   -- history
   local h = pd.hist or 1
   for i = 1, 3 do set_toggled(r["h" .. i], h == i) end
-  local lead = ds and storage.tr[ds.lead] or m
   local arr = hist_of(lead, h)
   local n_arr = #arr
   for i = 1, 60 do
@@ -363,9 +420,11 @@ function W.refresh(player)
   elseif m.status == "zone" then
     items[1] = { level = "ok", msg = { "ppd-gui.why-ok", U.minutes(game.tick - (ds and ds.zone_since or game.tick)) } }
   end
-  for _, it in ipairs(advisor.district(ds)) do items[#items + 1] = it end
+  if ds and lead.unit == ds.lead then
+    for _, it in ipairs(advisor.district(ds)) do items[#items + 1] = it end
+  end
   if #items == 0 then items[1] = { level = "warn", msg = { "ppd-status-tip." .. m.status } } end
-  local top = advisor.top_consumers(m, 3)
+  local top = top_three(lead, consumer_samples)
   if #top > 0 then
     local line = { "" }
     for i, x in ipairs(top) do
@@ -375,14 +434,6 @@ function W.refresh(player)
     items[#items + 1] = { msg = { "ppd-gui.top-consumers", line } }
   end
   G.lines(r.why, items, 470)
-  r.findwire.visible = (m.status == "bypass")
-  local is_off = m.off
-  r.toggle.caption = is_off and { "ppd-gui.turn-on" } or { "ppd-gui.turn-off" }
-  r.toggle.style = is_off and "green_button" or "red_button"
-  if t.settings and r.has_auto ~= f.has_auto then
-    r.has_auto = f.has_auto
-    W.fill_settings(player)
-  end
 end
 
 local function for_district(m, fn)
@@ -394,7 +445,7 @@ local function current(player)
   local t = pd.tr
   if not t then return nil end
   local m = storage.tr[t.unit]
-  if not (m and m.e.valid) then return nil end
+  if not (m and m.e.valid and m.e.force == player.force) then W.close(player); return nil end
   return m, t, pd
 end
 
@@ -408,6 +459,7 @@ function W.on_click(player, el, tags, e)
   local m, t, pd = current(player)
   if not m then return false end
   if a == "tr-prio" then
+    if tags.prio ~= 1 and tags.prio ~= 2 and tags.prio ~= 3 then return false end
     for_district(m, function(x)
       x.prio = tags.prio
       build.apply_priority(x)
@@ -436,13 +488,13 @@ function W.on_click(player, el, tags, e)
     storage.topo_dirty = true
     W.fill_settings(player)
   elseif a == "tr-tap" then
-    local v = tonumber(tags.v) or 0
-    if math.abs(v) <= (state.force(m.force).taps or 0) then
+    local v = tonumber(tags.v)
+    if v and v % 1 == 0 and math.abs(v) <= (state.force(m.force).taps or 0) then
       for_district(m, function(x)
         x.tap = v
         build.apply_limits(x)
       end)
-      local ds = storage.dist[m.did]
+      local ds = district_of(m)
       if ds then ds.tap_t = game.tick end
     end
     W.fill_settings(player)
@@ -468,22 +520,33 @@ function W.on_changed(player, el, tags)
     local name = el.text
     for_district(m, function(x) x.name = (name ~= "" and name) or nil end)
   elseif a == "tr-can-shed" then
+    if m.prio ~= 2 or not state.force(m.force).has_auto then return false end
     for_district(m, function(x) x.can_shed = el.state end)
   elseif a == "tr-guard" then
     if m.guard ~= el.state then
-      storage.guarded = storage.guarded + (el.state and 1 or -1)
+      storage.guarded = math.max(0, storage.guarded + (el.state and 1 or -1))
       m.guard = el.state
     end
   elseif a == "tr-msg" then
     m.msg = ({ "all", "alarms", "none" })[el.selected_index] or "alarms"
+    if m.msg == "none" then journal.clear_alerts(m) end
   elseif a == "tr-tap-auto" then
+    local f = state.force(m.force)
+    if not f.auto_taps or (f.taps or 0) == 0 then return false end
     for_district(m, function(x) x.tap_auto = el.state end)
   elseif a == "tr-sig" then
     m.sig = el.state
+    if not m.sig then engine.clear_signals(m) end
   elseif a == "tr-cond-on" or a == "tr-cond-sig" or a == "tr-cond-cmp" or a == "tr-cond-val" then
     local r = t.refs
-    m.cond = { on = r.cond_on.state, sig = r.cond_sig.elem_value, cmp = CMPS[r.cond_cmp.selected_index] or ">",
-      val = tonumber(r.cond_val.text) or 0 }
+    local c = circuit.condition(m.cond) or { on = false, cmp = ">", val = 90 }
+    if a == "tr-cond-on" then c.on = el.state
+    elseif a == "tr-cond-sig" then c.sig = circuit.signal(el.elem_value)
+    elseif a == "tr-cond-cmp" then c.cmp = CMPS[el.selected_index] or ">"
+    else c.val = tonumber(r.cond_val.text) or 0 end
+    local stale = t.displayed_cond ~= m.cond
+    m.cond = circuit.condition(c)
+    if stale then W.fill_settings(player) else t.displayed_cond = m.cond end
   else
     return false
   end

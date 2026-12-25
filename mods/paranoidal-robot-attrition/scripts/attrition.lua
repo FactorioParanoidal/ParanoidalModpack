@@ -66,7 +66,10 @@ local function check_network(risks, surface_index, lambda)
   local spare = hooks.spare
   for i = 1, #picked do
     local robot = picked[i]
-    if robot.valid then
+    -- Death, damage and the public crash event can remove a surface, merge a
+    -- force or transfer a later pick before we reach it.
+    if not (force.valid and ctx.surface.valid) then return end
+    if robot.valid and robot.force == force and robot.surface_index == surface_index then
       risks[surface_index] = risks[surface_index] * (1 - risk_weight) + risk_weight * sample(robot, force)
       local spared = false
       for j = 1, #spare do
@@ -80,25 +83,24 @@ end
 function M.scan()
   local factor = settings.global[shared.setting].value
   if factor <= 0 then return end
-  local all_risks, overrides, wind = storage.risk, storage.force_enabled, nil
+  local all_risks, wind = storage.risk, nil
   for _, force in pairs(game.forces) do
-    -- Forces with players, unless a script decided otherwise (remote set_force_enabled).
-    local enabled = overrides[force.index]
-    if enabled == nil then enabled = #force.players > 0 end
-    if enabled then
+    if force.valid and model.force_enabled(force) then
       local risks, dispatch
       for surface_name, networks in pairs(force.logistic_networks) do
-        local surface
-        for i = 1, #networks do
-          local network = networks[i]
-          -- A crash can invalidate other networks of the list (a network splits or merges).
-          if network.valid then
-            local busy = network.all_logistic_robots - network.available_logistic_robots
-            if busy > min_busy then
-              surface = surface or game.surfaces[surface_name]
-              local surface_index = surface.index
-              local surface_multiplier = model.surface_multiplier(surface_index)
-              if surface_multiplier > 0 then
+        if not force.valid then break end
+        local surface = game.surfaces[surface_name]
+        if surface and model.surface_multiplier(surface.index) > 0 then
+          local surface_index = surface.index
+          for i = 1, #networks do
+            if not (force.valid and surface.valid) then break end
+            local surface_multiplier = model.surface_multiplier(surface_index)
+            if surface_multiplier <= 0 then break end
+            local network = networks[i]
+            -- A crash can invalidate other networks of the list (a network splits or merges).
+            if network.valid then
+              local busy = network.all_logistic_robots - network.available_logistic_robots
+              if busy > min_busy then
                 if not risks then
                   risks = all_risks[force.index]
                   if not risks then

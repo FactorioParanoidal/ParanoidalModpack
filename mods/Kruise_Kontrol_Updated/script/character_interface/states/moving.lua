@@ -1,12 +1,9 @@
+local util = require("script/character_script_util")
 local Moving = {}
 
 Moving.metatable = { __index = Moving }
 
 function Moving.new(Character, destination, radius, timeout)
-    if not destination.valid then
-        --For position type hacks.
-        destination.valid = true
-    end
     local state =
     {
         type = "moving",
@@ -20,32 +17,30 @@ function Moving.new(Character, destination, radius, timeout)
 end
 
 function Moving:cleanup()
+    self.character.entity.walking_state = { walking = false }
     self:clear_path()
 end
 
 function Moving:get_destination()
     --Since destination can be either an entity or a position directly...
-    return (self.destination and self.destination.position) or { self.destination[1], self.destination[2] }
+    return self.destination.position or self.destination
 end
 
 function Moving:clear_path()
-    if not self.path then return end
-    for k, node in pairs(self.path) do
-        if node.rendering then
-            node.rendering.destroy()
-            node.rendering = nil
-        end
+    util.restore_waypoints(self)
+    for _, node in pairs(self.path or {}) do
+        if node.rendering and node.rendering.valid then node.rendering.destroy() end
+        node.rendering = nil
     end
-    if self.next_node_render then
-        self.next_node_render.destroy()
-    end
+    if self.next_node_render and self.next_node_render.valid then self.next_node_render.destroy() end
+    self.next_node_render = nil
 end
 
 function Moving:render_path()
     local path = self.path
     if not path then return end
     for k, node in pairs(path) do
-        local next_index, next_node = next(path, k)
+        local next_node = path[k + 1]
         if next_node then
             node.rendering = rendering.draw_line
                 {
@@ -68,10 +63,9 @@ function Moving:render_path()
 end
 
 function Moving:render_path_to_node()
-    if self.next_node_render then
-        self.next_node_render.destroy()
-    end
-    local node = self.path[1]
+    if self.next_node_render and self.next_node_render.valid then self.next_node_render.destroy() end
+    self.next_node_render = nil
+    local node = self.path[self.path_tail or 1]
     if not node then return end
     self.next_node_render = rendering.draw_line
         {
@@ -96,14 +90,15 @@ end
 
 local flags = { cache = false, allow_destroy_friendly_entities = false, prefer_straight_paths = true, no_break = true }
 function Moving:request_path()
-    if self.path_request_index then return end
+    if self.path_request_index or (self.retry_tick and game.tick < self.retry_tick) then return end
     local entity = self.character.entity
     local destination = self:get_destination()
     local radius = self:get_destination_radius()
     --error(serpent.block(destination))
     local collision_mask = entity.prototype.collision_mask
 
-    local playerArmor = self.character.entity.get_inventory(defines.inventory.character_armor)[1]
+    local armor = entity.get_inventory(defines.inventory.character_armor)
+    local playerArmor = armor and armor[1]
     if playerArmor ~= nil and playerArmor.valid_for_read and playerArmor.name == "mech-armor" then
         collision_mask = { layers = {} }
     elseif entity.name == "character-jetpack" then
@@ -111,7 +106,7 @@ function Moving:request_path()
         collision_mask = { layers = {} }
     end
 
-    self.path_request_index = entity.surface.request_path({
+    self.character:request_path(self, entity.surface, {
         bounding_box = entity.prototype.collision_box,
         collision_mask = collision_mask,
         start = entity.position,
@@ -128,29 +123,25 @@ function Moving:request_path()
     self.character:print("Запрошен путь. ")
 end
 
-function Moving:finish()
-    self.character:print("Узлов больше нет — значит, мы уже добрались до места назначения?")
-    self.character.entity.walking_state = { walking = false }
-    self.character:pop_state()
+function Moving:finish(reached)
     self:cleanup()
+    self.character:finish_movement(reached)
 end
 
 function Moving:move_to_next_node()
-    local node = self.path[1]
+    local node = self.path[self.path_tail or 1]
     --self.character:print("Reached a waypoint.")
     --self.character.entity.teleport(node.position)
-    table.remove(self.path, 1)
-    if node.rendering then
-        node.rendering.destroy()
-        node.rendering = nil
-    end
+    util.drop_waypoints(self, 1)
+    if node.rendering and node.rendering.valid then node.rendering.destroy() end
+    node.rendering = nil
     self:render_path_to_node()
 end
 
 function Moving:follow_path()
-    local node = self.path[1]
+    local node = self.path[self.path_tail or 1]
     if not node then
-        self:finish()
+        self:finish(true)
         return
     end
 
@@ -161,9 +152,9 @@ function Moving:follow_path()
         self:move_to_next_node()
     end
 
-    local node = self.path[1]
+    node = self.path[self.path_tail or 1]
     if not node then
-        self:finish()
+        self:finish(true)
         return
     end
 
@@ -174,10 +165,6 @@ function Moving:follow_path()
     end
 
     self.character.entity.walking_state = { walking = true, direction = self.character:get_direction_to(node.position) }
-end
-
-local is_near = function(a, b)
-    return math.abs(a - b) < 1
 end
 
 local rect_dist = function(position_1, position_2)
@@ -202,7 +189,7 @@ function Moving:check_path()
         return true
     end
 
-    --Request a new path, but keep walking along the old as its probably its in the right direction still.
+    -- While a request is pending, don't push obstacle jobs over this state.
     self.character:print("Цель переместилась, пересчитываю путь")
     self:request_path()
 end
@@ -218,12 +205,17 @@ function Moving:clear_obstacles(position)
 
     local stand = false
     for k, entity in pairs(entities) do
-        if entity ~= self.character.entity and entity.type ~= "cliff" then
-            stand = true
-            if not force.get_cease_fire(entity.force) then
+        if entity.valid and entity ~= self.character.entity and entity.type ~= "cliff" then
+            local neutral = entity.force.name == "neutral"
+            if (neutral and (entity.type == "tree" or entity.type == "simple-entity"))
+                or ((neutral or entity.force == force) and entity.to_be_deconstructed(force)) then
+                stand = true
+                self.character:mine(entity)
+            elseif not neutral and entity.force ~= force and not force.get_friend(entity.force)
+                and not force.get_cease_fire(entity.force) then
+                stand = true
                 self.character:attack(entity)
             end
-            self.character:mine(entity)
         end
     end
 
@@ -236,9 +228,8 @@ function Moving:clear_obstacles(position)
 end
 
 function Moving:check_stuck()
-    if not (self.path and self.path[1]) then return end
-
-    local node = self.path[1]
+    local node = self.path and self.path[self.path_tail or 1]
+    if not node then return end
 
     if node == self.last_stuck_node then
         self:request_path()
@@ -256,7 +247,7 @@ function Moving:update()
 
     self.character.entity.walking_state = { walking = false }
 
-    if not self.destination.valid then
+    if not self:valid_destination() then
         self:finish()
         return
     end
@@ -268,14 +259,14 @@ function Moving:update()
     if self.character:update_every_n_ticks(100) then
         if self:check_path() then
             --Will return true if it checks and we are actually already in range.
-            self:finish()
+            self:finish(true)
             return
         end
     end
 
     if not self.path then
         if self.character:distance(self.destination) <= (self.radius + 0.1) then
-            self:finish()
+            self:finish(true)
             return
         end
 
@@ -283,20 +274,26 @@ function Moving:update()
         return
     end
 
-    self:follow_path()
+    if not self.path_request_index then self:follow_path() end
 end
 
-local remove = table.remove
+function Moving:valid_destination()
+    return not self.character:get_vehicle() and self.destination.valid ~= false
+        and (not self.destination.surface or self.destination.surface == self.character.entity.surface)
+end
 
 function Moving:on_path_recieved(event)
-    if not self.destination.valid then
+    if not self:valid_destination() then
         self:finish()
         return
     end
 
     self.path_request_index = nil
+    if event.try_again_later then self.retry_tick = game.tick + 30; return end
+    self.retry_tick = nil
     self.character:print("Запрос пути завершён")
     local path = event.path
+    self:clear_path()
     if not path then
         self.path = nil
         self.fail_count = self.fail_count + 1
@@ -306,24 +303,8 @@ function Moving:on_path_recieved(event)
         return
     end
 
-    local destination = self:get_destination()
-
-    local dist_to_dest = rect_dist(self.character:get_position(), destination)
-
-    for k, node in pairs(path) do
-        local next = path[k + 1]
-        if not next then break end
-
-        local distance = rect_dist(node.position, destination)
-        if distance > rect_dist(next.position, destination) and distance > dist_to_dest then
-            remove(path, k)
-        else
-            break
-        end
-    end
-
-    self:clear_path()
-    self.path = event.path
+    util.trim_path(path, self.character:get_position(), self:get_destination(), rect_dist)
+    self.path = path
     self:render_path()
 end
 

@@ -5,7 +5,8 @@
 local santa = "angels-alien-fish-3"
 local removed = {"fish", "angels-alien-fish-1", "angels-alien-fish-2"}
 
-if data.raw.fish[santa] then
+local fish = data.raw.fish and data.raw.fish[santa]
+if fish then
   local nauvis = data.raw.planet and data.raw.planet.nauvis
   local settings = nauvis and nauvis.map_gen_settings and nauvis.map_gen_settings.autoplace_settings
     and nauvis.map_gen_settings.autoplace_settings.entity and nauvis.map_gen_settings.autoplace_settings.entity.settings
@@ -16,8 +17,20 @@ if data.raw.fish[santa] then
     if settings then settings[name] = nil end
   end
 
-  local autoplace = data.raw.fish[santa].autoplace or {}
+  -- Не изменяем общий minable донора или дополнительные трофеи чужого мода.
+  local minable = fish.minable and table.deepcopy(fish.minable)
+  if minable then
+    local target = santa .. "-raw"
+    if minable.result == target then minable.count = 1 end
+    for _, row in ipairs(minable.results or {}) do
+      if row.name == target and row.type ~= "fluid" then
+        row.amount, row.amount_min, row.amount_max = 1, nil, nil
+      end
+    end
+    fish.minable = minable
+  end
+  local autoplace = table.deepcopy(fish.autoplace or {})
   autoplace.probability_expression = "0.002"
-  data.raw.fish[santa].autoplace = autoplace
+  fish.autoplace = autoplace
   if settings then settings[santa] = settings[santa] or {} end
 end

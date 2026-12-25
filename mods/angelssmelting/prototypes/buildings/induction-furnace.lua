@@ -100,6 +100,13 @@ local function get_integration_patch_working_vis(is_flipped)
   return working_vis
 end
 
+-- The two shadow sheets share this 36-step cycle of 15 exact cells.
+local idle_shadow_frames = {
+  1, 2, 3, 4, 5, 6, 7, 8, 8, 8, 8, 8, 8, 8,
+  9, 10, 11, 12, 13, 14, 15,
+  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+}
+
 ---@param is_flipped boolean?
 ---@return data.WorkingVisualisation
 local function get_idle_animation_working_vis(is_flipped)
@@ -123,7 +130,8 @@ local function get_idle_animation_working_vis(is_flipped)
           "__angelssmeltinggraphics__/graphics/entity/induction-furnace/induction-furnace-animation-shadow" .. flipped,
           {
             priority = "high",
-            frame_count = 36,
+            frame_count = 15,
+            frame_sequence = idle_shadow_frames,
             animation_speed = 0.5,
             draw_as_shadow = true,
             scale = 0.5,

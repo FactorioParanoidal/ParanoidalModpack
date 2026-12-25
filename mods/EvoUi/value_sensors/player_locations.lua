@@ -54,12 +54,13 @@ function sensor:settings_gui(player_index)
     root.add{type="button", name="EvoUi_sensor_player_locations_close", caption={"settings_close"}}
 end
 
-local function directions(source, destination)
-    -- Directions to or from positionless things? Hrm.
-    if not source.position or not destination.position then return {"direction.unknown"} end
+local function directions(origin, surface, target, target_surface)
+    if not (surface and surface == target_surface and origin and target) then
+        return {"direction.unknown"}
+    end
 
-    local delta_x = destination.position.x - source.position.x
-    local delta_y = destination.position.y - source.position.y
+    local delta_x = target.x - origin.x
+    local delta_y = target.y - origin.y
 
     if math.abs(delta_x) < 2 and math.abs(delta_y) < 2 then return '' end
 
@@ -92,55 +93,41 @@ function sensor:update_ui(owner)
     local player = game.players[owner.player_index]
     local sensor_settings = storage.EvoUi[player.name].sensor_settings[self.name]
     local gui_list = owner[self.name].player_list
+    local displayed = {}
+    local origin, surface
 
     for _, p in pairs(game.players) do
+        local index = p.index
+        local row = "player-" .. index
         local player_name = p.name
         if not player_name or player_name == '' then
-            -- fallback to "Local Player" if this is singleplayer
             if #game.players == 1 then
-                player_name = "sensor.player_locations.local_player"
+                player_name = {"sensor.player_locations.local_player"}
             else
-                if gui_list.error == nil then
-                    gui_list.add{type="label", name="error", caption={"sensor.player_locations.err_no_name"}}
+                local error_row = "missing-name-" .. index
+                if not gui_list[error_row] then
+                    gui_list.add{type="label", name=error_row, caption={"sensor.player_locations.err_no_name"}}
                 end
-                break
+                displayed[error_row] = true
+                goto next_player
             end
         end
-
-        if gui_list.error ~= nil then gui_list.error.destroy() end
-
-        if p.connected == false and not sensor_settings.show_offline then
-            if gui_list[player_name] and gui_list[player_name].valid then
-                gui_list[player_name].destroy()
-            end
-            goto next_player
-        end
-
-        if gui_list[player_name] == nil then
-            gui_list.add{type="label", name=player_name}
-        end
-
-        local direction = '?'
-        local current_player = game.players[owner.player_index]
-        if p == current_player then
-            direction = ''
-        elseif current_player then
-            direction = directions(current_player, p)
-        end
+        local connected = p.connected
+        if not connected and not sensor_settings.show_offline then goto next_player end
+        local label = gui_list[row] or gui_list.add{type="label", name=row}
+        local direction = sensor_settings.show_direction and p ~= player
+        local position = (sensor_settings.show_position or direction) and p.position
+        local target_surface = (sensor_settings.show_surface or direction) and p.surface
 
         local desc = {''}
         if sensor_settings.show_player_index then
-            table.insert(desc, string.format('(%d) ', p.index))
+            table.insert(desc, string.format('(%d) ', index))
         end
 
-        if player_name == "sensor.player_locations.local_player" then
-            table.insert(desc, {player_name})
-        else
-            table.insert(desc, player_name)
-        end
+        table.insert(desc, player_name)
 
         table.insert(desc, ' ')
-        if p.connected then
+        if connected then
             table.insert(desc, {"sensor.player_locations.online_fragment", get_online_time(p)})
         else
             table.insert(desc, {"sensor.player_locations.offline_fragment", get_online_time(p)})
@@ -149,24 +136,32 @@ function sensor:update_ui(owner)
         if sensor_settings.show_position or sensor_settings.show_surface then
             table.insert(desc, ' (')
             if sensor_settings.show_position then
-                table.insert(desc, string.format('@%d, %d', math.floor(p.position.x), math.floor(p.position.y)))
+                table.insert(desc, string.format('@%d, %d', math.floor(position.x), math.floor(position.y)))
             end
             if sensor_settings.show_surface then
                 if sensor_settings.show_position then
                     table.insert(desc, ' ')
                 end
-                table.insert(desc, {"sensor.player_locations.surface_fragment", p.surface.name})
+                table.insert(desc, {"sensor.player_locations.surface_fragment", target_surface.name})
             end
             table.insert(desc, ')')
         end
 
         if sensor_settings.show_direction then
             table.insert(desc, ' ')
-            table.insert(desc, direction)
+            if direction and not origin then origin, surface = player.position, player.surface end
+            table.insert(desc, direction and directions(origin, surface, position, target_surface) or '')
         end
 
-        gui_list[player_name].caption = desc
+        label.caption = desc
+        displayed[row] = true
         ::next_player::
+    end
+
+    local children = gui_list.children
+    for i = #children, 1, -1 do
+        local child = children[i]
+        if not displayed[child.name] then child.destroy() end
     end
 end
 

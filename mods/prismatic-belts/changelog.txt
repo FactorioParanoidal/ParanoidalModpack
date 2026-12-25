@@ -1,20 +1,35 @@
 ---------------------------------------------------------------------------------------------------
 Version: 3.0.4
 Date: 2026-06-26
+  Changes:
+    - Build the connectable index on demand and collect only the requested speed outside the pass. Remove the unused baked logistics technology layers.
+    - Index connectables by speed during data-updates and compare live sheet layouts, tints and blending without rounded string keys.
+    - Build presets on demand and share tier handling between Base, Bob and Omnienergy. Keep both basic belt frame rates and the turbo ice patch.
+  Bugfixes:
+    - Update Reskins belt and AAI loader ground art independently of GUI tier labels. Keep corpse and recipe icon layers independent.
+    - Reuse fallback remnants, honor mask and arrow options on remains, and avoid changing reusable speed options or duplicating loader inserts.
+    - Attach fallback belt remnants before propagating icons so shared small remnants do not receive a Bob belt icon when entity skins are disabled.
+    - Support missing More Belts lane splitters, compare version components numerically and supply the standalone Russian description.
   Graphics:
+    - Paranoidal: choose the final Bob belt sheet when applying the skin, retaining the layered custom-color and 64-frame alternatives.
+    - Paranoidal: Recompress six PNGs losslessly, including two shared logistics technology layers.
+    - Paranoidal: bake the seven belt and loader icon highlight sheets. Use a shared merged color mask for standard Logistics technology icons; preserve independent tints and arrow order in optional integrations.
+    - Paranoidal: restore the separate blend layers and cropped neutral highlight for Logistics technologies to preserve translucent edges. Other icon bakes are unchanged.
+    - Paranoidal: keep Bob belt frame counts and frozen patches while restoring the shared layered sheets for every palette.
+    - Match source rectangles and frame layouts when assigning animations to related belt prototypes.
     - Paranoidal: replaced 3 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
     - Paranoidal build: removed nine legacy hr-* sheets, six unused sheets in graphics/entity/reskins and two superseded standalone icons. Current presets, layered/custom-tint and frame-count alternatives, plus Space Age and frozen assets are retained.
   Locale:
     - Russian hardcoded player-facing text: 1 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Bugfixes:
+    - Fix the indentation of the historical API notes in the in-game changelog.
     - Restored the Factorio 2.0 belt entity sprites; a manual sync had replaced them with half-size 1.1 sprites that do not fit the 128x128 frame layout.
   Features:
     - Added support for Omnienergy
   Changes:
     - Removed 6 unused hr-* images in graphics/entity/reskins: not referenced by the modset under any visible startup setting (12 data dumps with alternative setting values) and not named in any Lua file (Paranoidal local cleanup)
   Compatibility:
-    - Paranoidal Space Age branch: no optional dependency on space-age, so with Space Age enabled the mod loads in the same order as without it; paranoidal-space-age-filter hides the expansion from it in any case.
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
     - Paranoidal: flib 0.17 removed flib_migration; the Bob's Logistics version check uses a copy of its 0.16.5 code in prototypes/flib-migration.lua, and the Omnienergy integration no longer requires the module it did not use.
 ---------------------------------------------------------------------------------------------------
@@ -118,12 +133,12 @@ Date: 2024-10-27
       - Mod authors should now require the API with `require("__prismatic-belts__.prototypes.api")`
       - Added `get_transport_belt_frozen_patch`, taking either 1, 2, or 3 as an input to get the Space Age `frozen_patch` for transport belts. Returns `nil` if Space Age is not enabled
       - Functions `get_transport_belt_animation_set` and `create_remnant` `inputs` structures now have additional properties:
-        - `tint_base_as_overlay` (suggested true)
-        - `tint_mask_as_overlay` (suggested true)
-        - `arrow_tint` (Color); Adds an extra layer to raise the brightness of arrows when working with a darker `mask_tint` when defined, otherwise does nothing
+      - `tint_base_as_overlay` (suggested true)
+      - `tint_mask_as_overlay` (suggested true)
+      - `arrow_tint` (Color); Adds an extra layer to raise the brightness of arrows when working with a darker `mask_tint` when defined, otherwise does nothing
       - Function `create_remnant` now supports variants; 3 requires Space Age
       - Functions `get_transport_belt_icon` and `get_transport_belt_technology_icon` `inputs` structures now have additional properties:
-        - `arrow_tint` (Color); Adds an extra layer to raise the brightness of arrows when working with a darker `mask_tint` when defined, otherwise does nothing. It is suggested to use low gray values and an alpha value of 0
+      - `arrow_tint` (Color); Adds an extra layer to raise the brightness of arrows when working with a darker `mask_tint` when defined, otherwise does nothing. It is suggested to use low gray values and an alpha value of 0
     - Factorio Library has been removed as a dependency
   Breaking Changes:
     - The Prismatic Belt global function host `prismatic_belts` has been removed
@@ -131,17 +146,17 @@ Date: 2024-10-27
       - `adjust_alpha` has been removed
       - `transport_belt_picture` has been removed
       - `logistics_technology_icon` has been renamed to `get_transport_belt_technology_icon`
-        - The `inputs` structure has been revised:
-          - `use_reskin_process` has been removed
-          - `arrow_tint` (a Color type) has been added; when omitted, the extra "arrow" layer is not added to the icon. Use to raise the brightness of arrows when working with a darker `mask_tint`
+      - The `inputs` structure has been revised:
+      - `use_reskin_process` has been removed
+      - `arrow_tint` (a Color type) has been added; when omitted, the extra "arrow" layer is not added to the icon. Use to raise the brightness of arrows when working with a darker `mask_tint`
       - `transport_belt_icon` has been renamed to `get_transport_belt_icon`, and the inputs have been reworked into a single `inputs` structure
       - `transport_belt_animation_set` has been renamed to `get_transport_belt_animation_set`
-        - The `inputs` structure has been revised: 
-          - `use_reskin_process` has been removed 
-          - `brighten_arrows` (boolean) has been replaced with `arrow_tint` (Color); suggested tints are e.g. `util.color("5")
+      - The `inputs` structure has been revised:
+      - `use_reskin_process` has been removed
+      - `brighten_arrows` (boolean) has been replaced with `arrow_tint` (Color); suggested tints are e.g. `util.color("5")
       - `create_remnant` `inputs` structure has been revised:
-        - `use_reskin_process` has been removed
-        - `brighten_arrows` (boolean) has been replaced with `arrow_tint` (Color); suggested tints are e.g. `util.color("5")
+      - `use_reskin_process` has been removed
+      - `brighten_arrows` (boolean) has been replaced with `arrow_tint` (Color); suggested tints are e.g. `util.color("5")
 ---------------------------------------------------------------------------------------------------
 Version: 1.3.0
 Date: 2024-10-22

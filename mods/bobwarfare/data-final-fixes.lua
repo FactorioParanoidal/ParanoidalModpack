@@ -1,132 +1,52 @@
+local raw = data.raw
 if mods["aai-programmable-vehicles"] then
-  --Restore new spidertron armaments
-  data.raw["spider-vehicle"]["bob-tankotron"].guns = { "bob-spidertron-cannon-1", "bob-spidertron-cannon-2" }
-  data.raw["spider-vehicle"]["bob-heavy-spidertron"].guns = {
-    "spidertron-rocket-launcher-1",
-    "spidertron-rocket-launcher-2",
-    "spidertron-rocket-launcher-3",
-    "spidertron-rocket-launcher-4",
-    "spidertron-rocket-launcher-1",
-    "spidertron-rocket-launcher-2",
-    "spidertron-rocket-launcher-3",
-    "spidertron-rocket-launcher-4",
-  }
-  if mods["aai-vehicles-chaingunner"] then
-    --Restore machine gun to tank 1, since the chaingunner alone is far too fragile to survive midgame enemies
-    if mods["aai-vehicles-flame-tank"] then
-      data.raw.car.tank.guns = { "tank-cannon", "tank-machine-gun" }
-      aai_make_ai_vehicles(data.raw.car.tank)
-      data.raw.technology.tank.effects = {
-        {
-          recipe = "tank",
-          type = "unlock-recipe",
-        },
-        {
-          recipe = "cannon-shell",
-          type = "unlock-recipe",
-        },
-        {
-          recipe = "explosive-cannon-shell",
-          type = "unlock-recipe",
-        },
-        {
-          recipe = "cannon-shell-precision",
-          type = "unlock-recipe",
-        },
-        {
-          recipe = "explosive-cannon-shell-precision",
-          type = "unlock-recipe",
-        },
-        {
-          recipe = "tank-tank-cannon",
-          type = "unlock-recipe",
-        },
-        {
-          recipe = "tank-tank-cannon-reverse",
-          type = "unlock-recipe",
-        },
-        {
-          recipe = "tank-tank-machine-gun",
-          type = "unlock-recipe",
-        },
-        {
-          recipe = "tank-tank-machine-gun-reverse",
-          type = "unlock-recipe",
-        },
-      }
-    else
-      data.raw.car.tank.guns = { "tank-cannon", "tank-machine-gun", "tank-flamethrower" }
-      aai_make_ai_vehicles(data.raw.car.tank)
-      data.raw.technology.tank.effects = {
-        {
-          recipe = "tank",
-          type = "unlock-recipe",
-        },
-        {
-          recipe = "cannon-shell",
-          type = "unlock-recipe",
-        },
-        {
-          recipe = "explosive-cannon-shell",
-          type = "unlock-recipe",
-        },
-        {
-          recipe = "cannon-shell-precision",
-          type = "unlock-recipe",
-        },
-        {
-          recipe = "explosive-cannon-shell-precision",
-          type = "unlock-recipe",
-        },
-        {
-          recipe = "tank-tank-cannon",
-          type = "unlock-recipe",
-        },
-        {
-          recipe = "tank-tank-cannon-reverse",
-          type = "unlock-recipe",
-        },
-        {
-          recipe = "tank-tank-machine-gun",
-          type = "unlock-recipe",
-        },
-        {
-          recipe = "tank-tank-machine-gun-reverse",
-          type = "unlock-recipe",
-        },
-        {
-          recipe = "tank-tank-flamethrower",
-          type = "unlock-recipe",
-        },
-        {
-          recipe = "tank-tank-flamethrower-reverse",
-          type = "unlock-recipe",
-        },
-      }
+  for name, guns in pairs(bobmods.warfare.aai_loadouts or {}) do
+    local spider = raw["spider-vehicle"][name]
+    if spider and spider.guns and #spider.guns == 1 and spider.guns[1] == guns[1] then
+      spider.guns = guns
+    end
+  end
+  bobmods.warfare.aai_loadouts = nil
+
+  -- AAI's chaingunner replaces the tank machine gun. Keep the Warfare
+  -- loadout and only grant conversions that the AI generator actually made.
+  local tank = raw.car.tank
+  if mods["aai-vehicles-chaingunner"] and tank and aai_make_ai_vehicles then
+    local guns = {"tank-cannon", "tank-machine-gun"}
+    if not mods["aai-vehicles-flame-tank"] then guns[#guns + 1] = "tank-flamethrower" end
+    tank.guns = guns
+    aai_make_ai_vehicles(tank)
+    local technology = raw.technology.tank
+    if technology then
+      -- Do not replace bonuses, prerequisites or unlocks from other mods.
+      local effects, known = {}, {}
+      for _, effect in ipairs(technology.effects or {}) do
+        effects[#effects + 1] = effect
+        if effect.type == "unlock-recipe" then known[effect.recipe] = true end
+      end
+      local function unlock(recipe)
+        if raw.recipe[recipe] and not known[recipe] then
+          effects[#effects + 1] = {type = "unlock-recipe", recipe = recipe}
+          known[recipe] = true
+        end
+      end
+      for _, name in ipairs({"tank", "cannon-shell", "explosive-cannon-shell", "cannon-shell-precision", "explosive-cannon-shell-precision"}) do
+        unlock(name)
+      end
+      for _, gun in ipairs(guns) do
+        unlock("tank-" .. gun)
+        unlock("tank-" .. gun .. "-reverse")
+      end
+      technology.effects = effects
     end
   end
 end
 
-if mods["combat-mechanics-overhaul"] then
-  if not settings.startup["shotguns-hit-friendly"].value == true then
-    data.raw.projectile["bob-better-shotgun-projectile"].force_condition = "not-same"
-    data.raw.projectile["bob-shotgun-acid-projectile"].force_condition = "not-same"
-    data.raw.projectile["bob-shotgun-acid-projectile"].action.action_delivery.target_effects[1].action.force =
-      "not-same"
-    data.raw.projectile["bob-shotgun-ap-projectile"].force_condition = "not-same"
-    data.raw.projectile["bob-shotgun-electric-projectile"].force_condition = "not-same"
-    data.raw.projectile["bob-shotgun-explosive-projectile"].force_condition = "not-same"
-    data.raw.projectile["bob-shotgun-explosive-projectile"].action.action_delivery.target_effects[2].action.force =
-      "not-same"
-    data.raw.projectile["bob-shotgun-flame-projectile"].force_condition = "not-same"
-    data.raw.projectile["bob-shotgun-flame-projectile"].action.action_delivery.target_effects[1].action.force =
-      "not-same"
-    data.raw.projectile["bob-shotgun-plasma-projectile"].force_condition = "not-same"
-    data.raw.projectile["bob-shotgun-plasma-projectile"].action.action_delivery.target_effects[1].action.force =
-      "not-same"
-    data.raw.projectile["bob-shotgun-poison-projectile"].force_condition = "not-same"
-    data.raw.projectile["bob-shotgun-poison-projectile"].action.action_delivery.target_effects[1].action.force =
-      "not-same"
-    data.raw.projectile["bob-shotgun-uranium-projectile"].force_condition = "not-same"
+local friendly = settings.startup["shotguns-hit-friendly"]
+if mods["combat-mechanics-overhaul"] and friendly and not friendly.value then
+  local impact = require("prototypes.impact")
+  impact.protect_allies(raw.projectile["bob-better-shotgun-projectile"])
+  for _, kind in ipairs({"acid", "ap", "electric", "explosive", "flame", "plasma", "poison", "uranium"}) do
+    impact.protect_allies(raw.projectile["bob-shotgun-" .. kind .. "-projectile"])
   end
 end

@@ -6,19 +6,11 @@ local flib_technology = {}
 --- @param level uint
 --- @return double
 function flib_technology.get_research_progress(technology, level)
+  if level and technology.level ~= level and flib_technology.is_multilevel(technology) then return 0 end
   local force = technology.force
-  local current_research = force.current_research
-  if current_research and current_research.name == technology.name then
-    if technology.level == level or not flib_technology.is_multilevel(technology) then
-      return force.research_progress
-    else
-      return 0
-    end
-  elseif technology.level == level then
-    return technology.saved_progress
-  else
-    return 0
-  end
+  local current = force.current_research
+  if current and current.name == technology.name then return force.research_progress end
+  return technology.saved_progress
 end
 
 --- Gets the research unit count for the given technology.
@@ -27,11 +19,12 @@ end
 --- @return uint
 function flib_technology.get_research_unit_count(technology, level)
   local formula = technology.research_unit_count_formula
-  if formula then
-    local level = level or technology.level
-    return math.floor(helpers.evaluate_expression(formula, { l = level, L = level }))
-  end
-  return math.floor(technology.research_unit_count)
+  if not formula or not level or level == technology.level then return technology.research_unit_count end
+  -- For a different level the engine count cannot be used directly, but its
+  -- difficulty multiplier still applies unless this prototype opts out.
+  local count = math.floor(helpers.evaluate_expression(formula, { l = level, L = level }))
+  local multiplier = technology.prototype.ignore_tech_cost_multiplier and 1 or game.difficulty_settings.technology_price_multiplier
+  return math.max(1, math.floor(count * multiplier))
 end
 
 --- Returns whether the technology has multiple levels.
@@ -89,7 +82,7 @@ end
 --- @param technology LuaTechnology|LuaTechnologyPrototype
 --- @return string
 function flib_technology.get_base_name(technology)
-  local result = string.gsub(technology.name, "%-%d*$", "")
+  local result = string.gsub(technology.name, "%-%d+$", "")
   return result
 end
 

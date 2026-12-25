@@ -1,4 +1,5 @@
 local smokeUtils = {}
+local cloudAnimation = require("__Paranoidal-Rampant__/prototypes/utils/cloud-animation")
 
 -- module code
 
@@ -149,18 +150,7 @@ function smokeUtils.makeNonTriggerCloud(attributes)
                 name = name,
                 flags = {"not-on-map"},
                 show_when_smoke_off = true,
-                animation =
-                    {
-                        filename = "__Paranoidal-Rampant__/graphics/entities/cloud/cloud-45-frames.png",
-                        flags = { "always-compressed" },
-                        priority = "low",
-                        width = 256,
-                        height = 256,
-                        frame_count = 45,
-                        animation_speed = 0.5,
-                        line_length = 7,
-                        scale = attributes.scale or 3,
-                    },
+                animation = cloudAnimation(attributes.scale or 3),
 				render_layer = attributes.render_layer,
                 slow_down_factor = attributes.slowdown or 0,
                 affected_by_wind = attributes.wind,
@@ -220,18 +210,7 @@ function smokeUtils.makeCloud(attributes, attack)
 				localised_name = attributes.localised_name or "cloud",
                 flags = {"not-on-map"},
                 show_when_smoke_off = true,
-                animation =
-                    {
-                        filename = "__Paranoidal-Rampant__/graphics/entities/cloud/cloud-45-frames.png",
-                        flags = { "always-compressed" },
-                        priority = "low",
-                        width = 256,
-                        height = 256,
-                        frame_count = 45,
-                        animation_speed = 0.5,
-                        line_length = 7,
-                        scale = attributes.scale or 3,
-                    },
+                animation = cloudAnimation(attributes.scale or 3),
 				render_layer = attributes.render_layer,
                 slow_down_factor = attributes.slowdown or 0,
                 affected_by_wind = attributes.wind,

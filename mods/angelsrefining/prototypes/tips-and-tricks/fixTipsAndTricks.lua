@@ -20,7 +20,7 @@ data.raw["tips-and-tricks-item"]["clear-cursor"].simulation.init = [[
           name = "start",
           condition = function()
             local target = game.simulation.get_slot_position{inventory_index = defines.inventory.character_main, slot_index = 1}
-            return game.simulation.move_cursor({position = target})
+            return target and game.simulation.move_cursor({position = target})
           end
         },
         {
@@ -42,7 +42,25 @@ data.raw["tips-and-tricks-item"]["clear-cursor"].simulation.init = [[
     tip_story_init(story_table)
   ]]
 
-data.raw["tips-and-tricks-item"]["circuit-network"].simulation.init = [[
+-- Resolve the plate tab from the current product. Casting is an optional overhaul.
+local plate_subgroup = data.raw["item-subgroup"][data.raw.item["iron-plate"].subgroup]
+local plate_group = plate_subgroup and plate_subgroup.group or "intermediate-products"
+
+-- The lamp and inserter steps use the same set of controls. Bind selectors once
+-- while composing the script, not on each frame of the cursor movement.
+local circuit_widgets = {
+  ["check-box"] = 'text = {"gui-control-behavior-modes.enable-if"}',
+  ["item-group-tab"] = 'group = ' .. string.format("%q", plate_group),
+  ["simple-slot"] = 'item = "iron-plate"',
+  ["text-button"] = 'text = ">"',
+  ["textfield"] = 'text = "0"',
+  ["text-button-localised-substring"] = 'text = {"gui.set-constant"}',
+}
+local function bind_circuit_widget(kind)
+  return '{type = "' .. kind .. '", ' .. circuit_widgets[kind] .. '}'
+end
+
+local circuit_init = [[
     require("__core__/lualib/story")
     player = game.simulation.create_test_player{name = "cable-guy"}
     player.teleport({0.5, -7})
@@ -396,7 +414,7 @@ data.raw["tips-and-tricks-item"]["circuit-network"].simulation.init = [[
         {
           init = function()
             player.cursor_stack.set_stack{name = "bulk-inserter", count = 1}
-            action = function() game.simulation.camera_player_cursor_direction = defines.direction.west end
+            game.simulation.camera_player_cursor_direction = defines.direction.west
           end,
           condition = function() return game.simulation.move_cursor({position = {chest2.position.x, chest2.position.y + 1}, speed = 0.1}) end,
           action = function()
@@ -556,6 +574,10 @@ data.raw["tips-and-tricks-item"]["circuit-network"].simulation.init = [[
     }
     tip_story_init(story_table)
   ]]
+
+data.raw["tips-and-tricks-item"]["circuit-network"].simulation.init = circuit_init
+  :gsub('{type = "([%a%-]+)", data = "[^"]+"}', bind_circuit_widget)
+  :gsub('return game%.simulation%.move_cursor%({position = target,', 'return target and game.simulation.move_cursor({position = target,')
 
 data.raw["tips-and-tricks-item"]["belt-lanes"].simulation.init = [[
     game.simulation.camera_position = {0, 0.5}
@@ -722,8 +744,8 @@ local function fix_e_confirm()
     game.forces.player.technologies["logistics"].researched = true -- for splitters to be selectable
 
     chest = game.surfaces[1].find_entities_filtered{name = "requester-chest"}[1]
-    button = ""
-    slot_data = ""
+    local requests = {"transport-belt", "underground-belt", "splitter", "inserter"}
+    local button
 
     local story_table =
     {
@@ -731,8 +753,7 @@ local function fix_e_confirm()
         {
           name = "start",
           init = function()
-            button = "0"
-            slot_data = "transport-belt"
+            button = 1
           end,
           condition = function() return game.simulation.move_cursor({position = chest.position, speed = 0.75}) end
         },
@@ -744,8 +765,8 @@ local function fix_e_confirm()
         {
           name = "continue",
           condition = function()
-            local target = game.simulation.get_widget_position({type = "logistics-button", data = button})
-            return game.simulation.move_cursor({position = target, speed = 0.45})
+            local target = game.simulation.get_widget_position({type = "logistics-button", request_index = button})
+            return target and game.simulation.move_cursor({position = target, speed = 0.45})
           end
         },
         {
@@ -754,8 +775,8 @@ local function fix_e_confirm()
         },
         {
           condition = function()
-            local target = game.simulation.get_widget_position({type = "signal-id-base", data = slot_data})
-            return game.simulation.move_cursor({position = target, speed = 0.45})
+            local target = game.simulation.get_widget_position({type = "signal-id-base", id = {name = requests[button]}})
+            return target and game.simulation.move_cursor({position = target, speed = 0.45})
           end
         },
         {
@@ -771,28 +792,8 @@ local function fix_e_confirm()
         {
           condition = story_elapsed_check(0.25),
           action = function()
-            if button == "5" then button = "6" end
-            if button == "4" then
-              button = "5"
-              slot_data = "storage-chest"
-            end
-            if button == "3" then
-              button = "6"
-              slot_data = "small-electric-pole"
-            end
-            if button == "2" then
-              button = "3"
-              slot_data = "inserter"
-            end
-            if button == "1" then
-              button = "2"
-              slot_data = "splitter"
-            end
-            if button == "0" then
-              button = "1"
-              slot_data = "underground-belt"
-            end
-            if button < "6" then story_jump_to(storage.story, "continue") end
+            button = button + 1
+            if requests[button] then story_jump_to(storage.story, "continue") end
           end
         },
         {
@@ -835,8 +836,8 @@ local function fix_bulk_crafting()
         {
           name = "start",
           condition = function()
-            local target = game.simulation.get_widget_position({type = "recipe-slot", data = "transport-belt"})
-            return game.simulation.move_cursor({position = target})
+            local target = game.simulation.get_widget_position({type = "recipe-slot", recipe = "transport-belt"})
+            return target and game.simulation.move_cursor({position = target})
           end
         },
         { condition = story_elapsed_check(1) },
@@ -852,8 +853,8 @@ local function fix_bulk_crafting()
 
         {
           condition = function()
-            local target = game.simulation.get_widget_position({type = "recipe-slot", data = "burner-inserter"})
-            return game.simulation.move_cursor({position = target})
+            local target = game.simulation.get_widget_position({type = "recipe-slot", recipe = "burner-inserter"})
+            return target and game.simulation.move_cursor({position = target})
           end,
           action = function() player.clear_inventory_highlights() end
         },
@@ -870,8 +871,8 @@ local function fix_bulk_crafting()
 
         {
           condition = function()
-            local target = game.simulation.get_widget_position({type = "recipe-slot", data = "transport-belt"})
-            return game.simulation.move_cursor({position = target})
+            local target = game.simulation.get_widget_position({type = "recipe-slot", recipe = "transport-belt"})
+            return target and game.simulation.move_cursor({position = target})
           end,
           action = function() player.clear_inventory_highlights() end
         },
@@ -954,8 +955,8 @@ local function fix_splitters()
         { condition = story_elapsed_check(0.25) },
         {
           condition = function()
-            local target = game.simulation.get_widget_position({type = "check-box", data = "gui-splitter.input-priority"})
-            return game.simulation.move_cursor({position = target, speed = 0.15})
+            local target = game.simulation.get_widget_position({type = "check-box", text = {"gui-splitter.input-priority"}})
+            return target and game.simulation.move_cursor({position = target, speed = 0.15})
           end
         },
         {
@@ -976,7 +977,7 @@ local function fix_splitters()
         {
           condition = function()
             saved_position = game.simulation.get_widget_position({type = "choose-button"})
-            return game.simulation.move_cursor({position = saved_position, speed = 0.15})
+            return saved_position and game.simulation.move_cursor({position = saved_position, speed = 0.15})
           end
         },
         {
@@ -991,8 +992,8 @@ local function fix_splitters()
 
         {
           condition = function()
-            local target = game.simulation.get_widget_position({type = "item-group-tab", data = "angels-components"})
-            return game.simulation.move_cursor({position = target, speed = 0.15})
+            local target = game.simulation.get_widget_position({type = "item-group-tab", group = "angels-components"})
+            return target and game.simulation.move_cursor({position = target, speed = 0.15})
           end
         },
         {
@@ -1007,8 +1008,8 @@ local function fix_splitters()
         {
           name = "setElectronicCircuit",
           condition = function()
-            local target = game.simulation.get_widget_position({type = "simple-item-slot", data = "electronic-circuit"})
-            return game.simulation.move_cursor({position = target, speed = 0.15})
+            local target = game.simulation.get_widget_position({type = "simple-item-slot", item = "electronic-circuit"})
+            return target and game.simulation.move_cursor({position = target, speed = 0.15})
           end
         },
         {

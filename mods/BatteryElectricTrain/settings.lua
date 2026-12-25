@@ -79,9 +79,11 @@ data:extend({
 		type = "double-setting",
 		name = setting_capacity_multiplier,
 		setting_type = "startup",
-		default_value =   1,
-		minimum_value =   0.1,
-		maximum_value = 100,
+		default_value =  1,
+		minimum_value =  0.1,
+		-- Three stacks of Base rocket fuel cost 1,500 batteries at x1.
+		-- 43 is the largest whole multiplier within the uint16 recipe amount.
+		maximum_value = 43,
 		order = "h",
 	},
 	{

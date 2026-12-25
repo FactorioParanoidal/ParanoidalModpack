@@ -6,18 +6,39 @@ local GUI_Elements = {}
 local tests = require("libs/Tests")
 local addDebugButton = tests.addDebugButton
 local onDebugElementClick = tests.onDebugElementClick
-local debug_onUnitDamaged = tests.debug_onUnitDamaged
-local in_debug_list = tests.in_debug_list
 
 local constants = require("libs/Constants")
+local aiPredicates = require("libs/AIPredicates")
+local unitUtils = require("libs/UnitUtils")
+
+local PLANET_AI_FRAME = "rampantFixed_planetAISettings_frame"
+local GUI_ROOTS = {"top", "left", "center", "screen", "goal", "relative"}
+
+-- When migrates_from transferred the old GUI, its elements already belong to this mod.
+function GUI_Elements.clearMigratedLegacyGui()
+    for _, player in pairs(game.players) do
+        for _, name in ipairs(GUI_ROOTS) do
+            for _, element in pairs(player.gui[name].children) do
+                if element.valid and element.get_mod() == script.mod_name then
+                    element.destroy()
+                end
+            end
+        end
+    end
+end
 
 local function setPlanetAISettings(root)
 	local universe = storage.universe
 	local title_table = root["rampantFixed--planetAISettings_table"]
+    -- The open dialog may predate a change to the set of planets.
+    for name in pairs(universe.planetAISettings) do
+        if not title_table["rampantFixed_AIStatus_"..name] then return end
+    end
 	for planetName ,planetAISetting in pairs(universe.planetAISettings) do
 		local NewAI = title_table["rampantFixed_AIStatus_"..planetName].selected_index
-		local NewPeacePeriod = tonumber(title_table["rampantFixed_AIPeacePeriod_"..planetName].text)
-		local NewMinEvo = tonumber(title_table["rampantFixed_AIMinEvo_"..planetName].text)
+		local NewMinEvo, NewPeacePeriod = aiPredicates.planetTruceValues(planetName, planetAISetting,
+			tonumber(title_table["rampantFixed_AIMinEvo_"..planetName].text),
+			tonumber(title_table["rampantFixed_AIPeacePeriod_"..planetName].text))
 		
 		local changed = not ((planetAISetting.AI == NewAI) and (planetAISetting.peacePeriod == NewPeacePeriod) and (planetAISetting.minEvo == NewMinEvo))
 		planetAISetting.changed = planetAISetting.changed or changed
@@ -35,24 +56,22 @@ local function setPlanetAISettings(root)
 	end
 end
 
-function GUI_Elements.openPlanetAISettings(player_index)
+function GUI_Elements.openPlanetAISettings(player_index, keepExisting)
 	local universe = storage.universe
 	local player = game.get_player(player_index)
 	if not player then
 		game.print("GUI_Elements.openPlanetAISettings: #"..player_index.." игрок не найден")
 		return
-	end	
+	end
 
 	local gui = player.gui.screen
-
-	for i, children in pairs(gui.children) do
-		if children.name ==  "rampantFixed_planetAISettings_frame" then
-			children.destroy()
-			break
-		end
+	local existing = gui[PLANET_AI_FRAME]
+	if existing then
+		if keepExisting or existing.get_mod() ~= script.mod_name then return end
+		existing.destroy()
 	end
-	
-	local root = gui.add{name = "rampantFixed_planetAISettings_frame", type = "frame", direction = "vertical"}
+
+	local root = gui.add{name = PLANET_AI_FRAME, type = "frame", direction = "vertical"}
 	root.force_auto_center()
 	player.opened = root
 	if not (root and root.valid) then return end -- setting player.opened can cause other scripts to delete UIs
@@ -106,8 +125,9 @@ function GUI_Elements.openPlanetAISettings(player_index)
 		-- title_table.add{type="sprite", name="rampantFixed_planetSprite_"..tostring(planetName), sprite=planetAISetting.icon}
 			
 		title_table.add{type="drop-down", name="rampantFixed_AIStatus_"..tostring(planetName), items = AI_dropdownList, selected_index = planetAISetting.AI}
-		title_table.add{type="textfield", name="rampantFixed_AIPeacePeriod_"..tostring(planetName), numeric = true, allow_negative = false, text = planetAISetting.peacePeriod}
-		title_table.add{type="textfield", name="rampantFixed_AIMinEvo_"..tostring(planetName), numeric = true, allow_negative = false, text = planetAISetting.minEvo}
+		local minEvo, period = aiPredicates.planetTruceValues(planetName, planetAISetting)
+		title_table.add{type="textfield", name="rampantFixed_AIPeacePeriod_"..tostring(planetName), numeric = true, allow_negative = false, text = tostring(period)}
+		title_table.add{type="textfield", name="rampantFixed_AIMinEvo_"..tostring(planetName), numeric = true, allow_negative = false, text = tostring(minEvo)}
 	end	
 	
 	root.add{type="label", name="rampantFixed_planetAISettings_Note2", caption={"description.rampantFixed--planetAISettings_Note2"}}
@@ -161,7 +181,7 @@ local function surfaceStatusClick(guiElement)
 		return
 	end
 	local universe = storage.universe
-	
+    if guiElement.tags.surfaceRevision ~= (universe.surfaceRevision or 0) then return end
 	local newStatus = setSurfaceStatus(surface, not constants.SURFACE_IGNORED(surface, universe))
 	
 	guiElement.caption = surfaceStatusCaption(newStatus)
@@ -235,7 +255,7 @@ local function create_surfaceIteraction_frame(player)
 		local surfaceName = surface.name
 		if not constants.isExcludedSurface(surfaceName) then
 			title_table.add{type="label", name="rampantFixed_surfaceName_"..tostring(surface.index), caption=surfaceName}
-			title_table.add{type="button", name="rampantFixed_surfaceStatus_"..tostring(surface.index), caption=surfaceStatusCaption(constants.SURFACE_IGNORED(surface, universe)), style = "rampantFixed_surfaceStatus_button"}
+			title_table.add{type="button", name="rampantFixed_surfaceStatus_"..tostring(surface.index), tags={surfaceRevision=universe.surfaceRevision or 0}, caption=surfaceStatusCaption(constants.SURFACE_IGNORED(surface, universe)), style = "rampantFixed_surfaceStatus_button"}
 		end
 	end	
 end
@@ -359,7 +379,7 @@ end
 
 local function replaceNewEnemiesNests()
 	local universe = storage.universe
-	local totalReplaced = 0
+	local totalReplaced, totalFailed = 0, 0
 	if not universe.buildingTierLookup then
 		return
 	end
@@ -369,7 +389,6 @@ local function replaceNewEnemiesNests()
 		for i=1,buildingsTotal do
 			local building = buildings[i]
 			local entityName
-			local entityPosition = {x = 0, y = 0}
 			
 			if building.type == "turret" then
 				local wormTier = 0
@@ -396,23 +415,32 @@ local function replaceNewEnemiesNests()
 					end
 				end
 			end	
-			if entityName then
-				entityPosition.x = building.position.x
-				entityPosition.y = building.position.y
-				building.destroy()
-				surface.create_entity({name = entityName, position = entityPosition, force = "enemy"}) 
-				totalReplaced = totalReplaced + 1
-			end	
-		end	
-
-		if universe.bases then
-		    for i, base in pairs(universe.bases) do
-				base.thisIsRampantEnemy = false
-			end			
+            if entityName and unitUtils.replacementBlocked(universe, building) then
+                totalFailed = totalFailed + 1
+            elseif entityName then
+				-- Create first: a rejected placement must not remove the original.
+				local replacement = prototypes.entity[entityName] and surface.create_entity{
+					name = entityName, position = building.position, direction = building.direction,
+					force = building.force, quality = building.quality
+				}
+				if replacement and replacement.valid and building.destroy() then
+					totalReplaced = totalReplaced + 1
+				else
+                    if replacement and replacement.valid then unitUtils.rollbackReplacement(universe, building, replacement) end
+					totalFailed = totalFailed + 1
+				end
+			end
 		end
-	end	
-	game.print({"description.rampantFixed--msg_replaceNewEnemiesNests", totalReplaced})
+	end
+	if totalFailed > 0 then
+		game.print({"description.rampantFixed--msg_replaceNewEnemiesNestsPartial", totalReplaced, totalFailed})
+		return
+	end
+	for _, base in pairs(universe.bases or {}) do
+		base.thisIsRampantEnemy = false
+	end
 	universe.NEW_ENEMIES = false
+	game.print({"description.rampantFixed--msg_replaceNewEnemiesNests", totalReplaced})
 end
 
 function GUI_Elements.on_gui_click(event)

@@ -98,6 +98,20 @@ function Surfaces.filter_by_network(surface_connections, network_name, network_m
 	return filtered, count
 end
 
+-- Destroy callbacks may only have the cached surface indexes and unit numbers.
+function Surfaces.disconnect_pair(first, second, left, right)
+    if not (first and second and left and right) then return Surfaces.status.invalid end
+    local key = sorted_pair(first, second)
+    local connections = storage.connected_surfaces[key]
+    if connections then
+        local pair = sorted_pair(left, right)
+        connections[pair] = nil
+        if not next(connections) then storage.connected_surfaces[key] = nil end
+        if debug_log then log(format("removing surface connection for entities [%s] between surfaces [%s]", pair, key)) end
+    end
+    return Surfaces.status.deleted
+end
+
 -- removes the surface connection between the given entities from storage.SurfaceConnections. Does nothing if the connection doesn't exist.
 ---@param entity1 LuaEntity
 ---@param entity2 LuaEntity
@@ -107,15 +121,7 @@ function Surfaces.disconnect_surfaces(entity1, entity2)
         return Surfaces.status.invalid -- these will eventually clean up in find_surface_connections()
     end
 
-    local surface_pair_key = sorted_pair(entity1.surface.index, entity2.surface.index)
-    local surface_connections = storage.connected_surfaces[surface_pair_key]
-
-    if surface_connections then
-        local entity_pair_key = sorted_pair(entity1.unit_number, entity2.unit_number)
-        if debug_log then log(format("removing surface connection for entities [%s] between surfaces [%s]", entity_pair_key, surface_pair_key)) end
-        surface_connections[entity_pair_key] = nil
-    end
-    return Surfaces.status.deleted
+    return Surfaces.disconnect_pair(entity1.surface_index, entity2.surface_index, entity1.unit_number, entity2.unit_number)
 end
 
 -- adds a surface connection between the given entities; the network_id will be used in delivery processing to discard providers that don't match the surface connection's network_id
@@ -128,6 +134,7 @@ function Surfaces.connect_surfaces(entity1, entity2, network_masks)
         return Surfaces.status.invalid
     end
 
+    if not (entity1.unit_number and entity2.unit_number) then return Surfaces.status.invalid end
     if entity1.surface == entity2.surface then
         if debug_log then
             log(format("(connect_surfaces) Entities [%d] and [%d] are on the same surface %s [%d].",

@@ -10,17 +10,19 @@ local aiAttackWave = require("AIAttackWave")
 local aiPredicates = require("AIPredicates")
 local constants = require("Constants")
 local mapUtils = require("MapUtils")
+local chunkQueue = require("ChunkQueue")
+local getQueuedChunk = chunkQueue.get
 local playerUtils = require("PlayerUtils")
 local chunkUtils = require("ChunkUtils")
 local chunkPropertyUtils = require("ChunkPropertyUtils")
 local baseUtils = require("BaseUtils")
 local squadCompression = require("SquadCompression")
 local aiBrain = require("AIBrain")
+local colonyLife = require("ColonyLife")
 local foreignEnemies = require("ForeignEnemies")
 
 -- constants
 
-local DURATION_ACTIVE_NEST_DIVIDER = constants.DURATION_ACTIVE_NEST_DIVIDER
 local DURATION_ACTIVE_NEST = constants.DURATION_ACTIVE_NEST
 
 local PROCESS_QUEUE_SIZE = constants.PROCESS_QUEUE_SIZE
@@ -38,7 +40,6 @@ local CHUNK_TICK = constants.CHUNK_TICK
 
 local PROCESS_STATIC_QUEUE_SIZE = constants.PROCESS_STATIC_QUEUE_SIZE
 
-local AI_VENGENCE_SQUAD_COST = constants.AI_VENGENCE_SQUAD_COST
 local AI_STATE_AGGRESSIVE = constants.AI_STATE_AGGRESSIVE
 
 local AI_STATE_PEACEFUL = constants.AI_STATE_PEACEFUL
@@ -59,7 +60,6 @@ local BASE_PROCESS_INTERVAL = constants.BASE_PROCESS_INTERVAL
 local processStaticPheromone = pheromoneUtils.processStaticPheromone
 local processPheromone = pheromoneUtils.processPheromone
 
-local getDeathGenerator = chunkPropertyUtils.getDeathGenerator
 local processBase = baseUtils.processBase
 
 local processNestActiveness = chunkPropertyUtils.processNestActiveness
@@ -80,23 +80,15 @@ local mapScanResourceChunk = chunkUtils.mapScanResourceChunk
 local registerEnemyBaseStructure = chunkUtils.registerEnemyBaseStructure
 
 local getNestCount = chunkPropertyUtils.getNestCount
-local getHiveCount = chunkPropertyUtils.getHiveCount
-local getTurretCount = chunkPropertyUtils.getTurretCount
 local getEnemyStructureCount = chunkPropertyUtils.getEnemyStructureCount
 local getNestActiveness = chunkPropertyUtils.getNestActiveness
-local getNestActiveTick = chunkPropertyUtils.getNestActiveTick
-local setNestActiveTick = chunkPropertyUtils.setNestActiveTick
-
 local getRaidNestActiveness = chunkPropertyUtils.getRaidNestActiveness
-local thisIsNewEnemyPosition = chunkPropertyUtils.thisIsNewEnemyPosition
-local getSquadsOnChunk = chunkPropertyUtils.getSquadsOnChunk
 
 local squadDecompress = squadCompression.squadDecompress
 
 local canAttack = aiPredicates.canAttack
 local canMigrate = aiPredicates.canMigrate
 
-local tableSize = table_size
 
 local mMin = math.min
 local mMax = math.max
@@ -135,17 +127,19 @@ function mapProcessor.processMap(map, tick)
     end
 
     for x=index,endIndex,step do
-        local chunk = processQueue[x]
+        local chunk = getQueuedChunk(map, x)
         if chunk and (chunk[CHUNK_TICK] ~= tick) then
             chunk[CHUNK_TICK] = tick
             processPheromone(map, chunk)
         end
     end
 
-    if (endIndex == processQueueLength) then
+    if outgoingWave and endIndex == processQueueLength then
         map.outgoingScanWave = false
-    elseif (endIndex == 1) then
+        map.processIndex = endIndex
+    elseif not outgoingWave and endIndex == 1 then
         map.outgoingScanWave = true
+        map.processIndex = endIndex
     elseif outgoingWave then
         map.processIndex = endIndex + 1
     else
@@ -175,14 +169,16 @@ function mapProcessor.processStaticMap(map)
     end
 
     for x=index,endIndex,step do
-        local chunk = processQueue[x]
-        processStaticPheromone(map, chunk)
+        local chunk = getQueuedChunk(map, x)
+        if chunk then processStaticPheromone(map, chunk) end
     end
 
-    if (endIndex == processQueueLength) then
+    if outgoingWave and endIndex == processQueueLength then
         map.outgoingStaticScanWave = false
-    elseif (endIndex == 1) then
+        map.processStaticIndex = endIndex
+    elseif not outgoingWave and endIndex == 1 then
         map.outgoingStaticScanWave = true
+        map.processStaticIndex = endIndex
     elseif outgoingWave then
         map.processStaticIndex = endIndex + 1
     else
@@ -203,19 +199,26 @@ local function queueNestSpawners(map, chunk, tick)
 end
 
 
--- signs of the offsets around the player chunk; a zero offset has one side only (each chunk is visited once:
--- the four sign pairs repeated the row and column through the player chunk)
-local SIGNS_BOTH = {-1, 1}
-local SIGNS_ZERO = {1}
--- processPlayers runs every 16 ticks (was 8): chances are 1-(1-p)^2 of the old per-8-tick values,
--- so the hunting probability per unit of time is unchanged.
-local huntingChance = {}
-huntingChance[0] = 1
-huntingChance[32] = 0.75
-huntingChance[64] = 0.19
-huntingChance[96] = 0.0396
-huntingChance[128] = 0.007984
-local HUNTING_CHANCE_DEFAULT = 0.003996
+-- Preserve the sign-loop order: the pheromone updates read previously visited chunks,
+-- and the first entry of each chunk into the vengeance queue determines its position.
+local playerScanOffsets = {}
+do
+    local both, zero = {-1, 1}, {1}
+    -- Every 16 ticks: 1-(1-p)^2 of the former per-8-tick probability.
+    local chance = {[0] = 1, [32] = 0.75, [64] = 0.19, [96] = 0.0396, [128] = 0.007984}
+    for dx = 0, PROCESS_PLAYER_BOUND, CHUNK_SIZE do
+        local xSigns = dx == 0 and zero or both
+        for dy = 0, PROCESS_PLAYER_BOUND, CHUNK_SIZE do
+            local ySigns = dy == 0 and zero or both
+            local threshold = chance[mMax(dx, dy)] or 0.003996
+            for xi = 1, #xSigns do
+                for yi = 1, #ySigns do
+                    playerScanOffsets[#playerScanOffsets + 1] = {dx * xSigns[xi], -dy * ySigns[yi], threshold}
+                end
+            end
+        end
+    end
+end
 --[[
     Localized player radius were processing takes place in realtime, doesn't store state
     between calls.
@@ -266,51 +269,34 @@ function mapProcessor.processPlayers(players, universe, tick)
 				if map then
 					local playerChunk = getChunkByPosition(map, playerCharacter.position)
 					if (playerChunk ~= -1) then
-						local roll = mRandom() 
-						local allowingAttacks = canAttack(map, tick)
-						local allowDaytimePlayerHunting = universe.allowDaytimePlayerHunting
-						if allowDaytimePlayerHunting == nil then
-							allowDaytimePlayerHunting = settings.global["rampantFixed--allowDaytimePlayerHunting"].value
-						end
-						local allowingVengence = (allowingAttacks or allowDaytimePlayerHunting) and (map.points >= (AI_VENGENCE_SQUAD_COST*0))
+						local roll = mRandom()
+						local allowingVengence = aiPredicates.canHunt(map, tick) and map.points >= 0
+						local forceVengence = getEnemyStructureCount(map, playerChunk) > 0
+						local centerX, centerY = playerChunk.x, playerChunk.y
 
-						local forceVengence = (getEnemyStructureCount(map, playerChunk) > 0)
-
-						for dx= 0, PROCESS_PLAYER_BOUND, 32 do
-							local xSigns = (dx == 0) and SIGNS_ZERO or SIGNS_BOTH
-							for dy= 0, PROCESS_PLAYER_BOUND, 32 do
-								local ySigns = (dy == 0) and SIGNS_ZERO or SIGNS_BOTH
-								local vengence = allowingVengence and (forceVengence or (roll < (huntingChance[mMax(dx, dy)] or HUNTING_CHANCE_DEFAULT)))
-								for xi = 1, #xSigns do
-									local x = playerChunk.x + dx*xSigns[xi]
-									for yi = 1, #ySigns do
-										local y = playerChunk.y - dy*ySigns[yi]
-										local chunk = getChunkByXY(map, x, y)
-										if (chunk ~= -1) then
-											if (chunk[CHUNK_TICK] ~= tick) then
-												chunk[CHUNK_TICK] = tick
-												processPheromone(map, chunk, true)
-												if (not chunk.nextHuntTick) or (chunk.nextHuntTick <= tick) then
-													if (getNestCount(map, chunk) > 0) then
-														processNestActiveness(map, chunk)
-														if vengence then
-															local count = map.vengenceQueue[chunk]
-															if not count then
-																count = 0
-																map.vengenceQueue[chunk] = count
-															end
-															map.vengenceQueue[chunk] = count + 1
-															chunk.nextHuntTick = tick + COOLDOWN_HUNT
-														end
-													end
-												end
-											end
-											--- compressed squads
-											for _,squad in pairs(getSquadsOnChunk(map, chunk)) do
-												local unitGroup = squad.group
-												if squad.compressed and unitGroup and unitGroup.valid then
-													squadDecompress(universe, map.surface, squad, nil, playerCharacter, true)
-												end
+						for i = 1, #playerScanOffsets do
+							local offset = playerScanOffsets[i]
+							local chunk = getChunkByXY(map, centerX + offset[1], centerY + offset[2])
+							if chunk ~= -1 then
+								if chunk[CHUNK_TICK] ~= tick then
+									chunk[CHUNK_TICK] = tick
+									processPheromone(map, chunk, true)
+									if (not chunk.nextHuntTick or chunk.nextHuntTick <= tick) and getNestCount(map, chunk) > 0 then
+										processNestActiveness(map, chunk)
+										if allowingVengence and (forceVengence or roll < offset[3]) then
+											local queue = map.vengenceQueue
+											queue[chunk] = (queue[chunk] or 0) + 1
+											chunk.nextHuntTick = tick + COOLDOWN_HUNT
+										end
+									end
+								end
+								local squads = map.chunkToSquad[chunk]
+								if squads then
+									for _, squad in pairs(squads) do
+										if squad.compressed then
+											local group = squad.group
+											if group and group.valid then
+												squadDecompress(universe, map.surface, squad, nil, playerCharacter, true)
 											end
 										end
 									end
@@ -325,6 +311,7 @@ function mapProcessor.processPlayers(players, universe, tick)
 end
 
 function mapProcessor.cleanUpMapTables(map, tick)
+    chunkQueue.maintain(map, mapUtils.discardChunkState)
     local index = map.cleanupIndex
 
     local retreats = map.chunkToRetreats
@@ -340,7 +327,7 @@ function mapProcessor.cleanUpMapTables(map, tick)
     end
 
     for x=index,endIndex do
-        local chunk = processQueue[x]
+        local chunk = getQueuedChunk(map, x)
 
         local retreatTick = retreats[chunk]
         if retreatTick and ((tick - retreatTick) > COOLDOWN_RETREAT) then
@@ -363,6 +350,18 @@ function mapProcessor.cleanUpMapTables(map, tick)
     else
         map.cleanupIndex = endIndex + 1
     end
+end
+
+-- Formatting is on demand. No initialization, advancing cursors or probing
+-- the world from a report, including on an old save without observations.
+function mapProcessor.scanReport(map, tick)
+    local scans = map.backgroundScans
+    local function summary(service)
+        local row = scans and scans[service]
+        if not row then return {"rampant-fronts.scan-unseen"} end
+        return {"", row.visits, "/", row.skipped, "/", row.passes, "/", row.finished and tick - row.finished or "—"}
+    end
+    return {"rampant-fronts.report-scans", #map.processQueue, summary("enemy"), summary("player"), summary("resource")}
 end
 
 --[[
@@ -406,22 +405,28 @@ function mapProcessor.scanPlayerMap(map, tick)
     end
 
     local endIndex = mMin(index + PLAYER_BACKGROUND_QUEUE_SIZE, processQueueLength)
+    local skipped = 0
 
     if (processQueueLength == 0) then
         return
     end
 
     for x=index,endIndex do
-        local chunk = processQueue[x]
+        local chunk = getQueuedChunk(map, x)
 
-        chunkBox[1] = chunk.x
-        chunkBox[2] = chunk.y
+        if chunk then
+            chunkBox[1] = chunk.x
+            chunkBox[2] = chunk.y
 
-        offset[1] = chunk.x + CHUNK_SIZE
-        offset[2] = chunk.y + CHUNK_SIZE
+            offset[1] = chunk.x + CHUNK_SIZE
+            offset[2] = chunk.y + CHUNK_SIZE
 
-        mapScanPlayerChunk(chunk, map)
+            mapScanPlayerChunk(chunk, map)
+        else
+            skipped = skipped + 1
+        end
     end
+    chunkQueue.recordScan(map, "player", tick, processQueue, index, endIndex, skipped)
 
     if (endIndex == processQueueLength) then
         map.scanPlayerIndex = 1
@@ -444,22 +449,28 @@ function mapProcessor.scanEnemyMap(map, tick)
     local processQueueLength = #processQueue
 
     local endIndex = mMin(index + ENEMY_QUEUE_SIZE, #processQueue)
+    local skipped = 0
 
     if (processQueueLength == 0) then
         return
     end
 
     for x=index,endIndex do
-        local chunk = processQueue[x]
+        local chunk = getQueuedChunk(map, x)
 
-        chunkBox[1] = chunk.x
-        chunkBox[2] = chunk.y
+        if chunk then
+            chunkBox[1] = chunk.x
+            chunkBox[2] = chunk.y
 
-        offset[1] = chunk.x + CHUNK_SIZE
-        offset[2] = chunk.y + CHUNK_SIZE
+            offset[1] = chunk.x + CHUNK_SIZE
+            offset[2] = chunk.y + CHUNK_SIZE
 
-        mapScanEnemyChunk(chunk, map)
+            mapScanEnemyChunk(chunk, map, map.suspended and map ~= map.universe.activeMap)
+        else
+            skipped = skipped + 1
+        end
     end
+    chunkQueue.recordScan(map, "enemy", tick, processQueue, index, endIndex, skipped)
 
     if (endIndex == processQueueLength) then
         map.scanEnemyIndex = 1
@@ -469,6 +480,12 @@ function mapProcessor.scanEnemyMap(map, tick)
 end
 
 function mapProcessor.scanResourceMap(map, tick)
+    -- Sleeping maps still receive resource turns, even with no live chunks.
+    -- Their normal active-map cleanup may never run again after a contraction.
+    if map.suspended and map ~= map.universe.activeMap then
+        chunkQueue.maintain(map, mapUtils.discardChunkState)
+    end
+    if map.traceSweep ~= true then chunkPropertyUtils.repairTraces(map) end
     if (map.nextProcessMap == tick) or (map.nextPlayerScan == tick) or
         (map.nextEnemyScan == tick) or (map.nextChunkProcess == tick)
     then
@@ -483,22 +500,28 @@ function mapProcessor.scanResourceMap(map, tick)
     local processQueueLength = #processQueue
 
     local endIndex = mMin(index + RESOURCE_QUEUE_SIZE, processQueueLength)
+    local skipped = 0
 
     if (processQueueLength == 0) then
         return
     end
 
     for x=index,endIndex do
-        local chunk = processQueue[x]
+        local chunk = getQueuedChunk(map, x)
 
-        chunkBox[1] = chunk.x
-        chunkBox[2] = chunk.y
+        if chunk then
+            chunkBox[1] = chunk.x
+            chunkBox[2] = chunk.y
 
-        offset[1] = chunk.x + CHUNK_SIZE
-        offset[2] = chunk.y + CHUNK_SIZE
+            offset[1] = chunk.x + CHUNK_SIZE
+            offset[2] = chunk.y + CHUNK_SIZE
 
-        mapScanResourceChunk(chunk, map)
+            mapScanResourceChunk(chunk, map)
+        else
+            skipped = skipped + 1
+        end
     end
+    chunkQueue.recordScan(map, "resource", tick, processQueue, index, endIndex, skipped)
 
     if (endIndex == processQueueLength) then
         map.scanResourceIndex = 1
@@ -511,21 +534,18 @@ function mapProcessor.processActiveNests(universe, tick)
     local processActiveNest = universe.processActiveNest
     local chunk = universe.processActiveNestIterator
     local chunkPack
-    if not chunk then
-        chunk, chunkPack = next(processActiveNest, nil)
-    else
-        chunkPack = processActiveNest[chunk]
-    end
+    if chunk then chunkPack = processActiveNest[chunk] end
+    if not chunkPack then chunk, chunkPack = next(processActiveNest) end
     if not chunk then
         universe.processActiveNestIterator = nil
     else
         universe.processActiveNestIterator = next(processActiveNest, chunk)
-        if chunkPack.tick < tick  then
-            local map = chunkPack.map
-            if (not map) or (not map.surface) or (not map.surface.valid) then
-                processActiveNest[chunk] = nil
-                return
-            end
+        -- A retired map must not be pinned until the next activity deadline.
+        local map = chunkPack.map
+        if not map or not map.surface or not map.surface.valid
+                or universe.maps[map.surface.index] ~= map or not chunkQueue.isLive(map, chunk) then
+            processActiveNest[chunk] = nil
+        elseif chunkPack.tick < tick then
             processNestActiveness(map, chunk)
             if (getNestActiveness(map, chunk) == 0) and (getRaidNestActiveness(map, chunk) == 0) then
                 processActiveNest[chunk] = nil
@@ -540,19 +560,15 @@ end
 function mapProcessor.processVengence(map)
     local ss = map.vengenceQueue
     local chunk = map.deployVengenceIterator
-    if not chunk then
-        chunk = next(ss, nil)
-    end
+    if not (chunk and ss[chunk]) then chunk = next(ss) end
     if not chunk then
         map.deployVengenceIterator = nil
-        if (tableSize(ss) == 0) then
-            map.vengenceQueue = {}
-        end
-    else
-        map.deployVengenceIterator = next(ss, chunk)
-        formVengenceSquad(map, chunk)
-        ss[chunk] = nil
+        return
     end
+    map.deployVengenceIterator = next(ss, chunk)
+    if chunkQueue.isLive(map, chunk) then formVengenceSquad(map, chunk) end
+    ss[chunk] = nil
+    if not map.deployVengenceIterator and not next(ss) then map.vengenceQueue = {} end
 end
 
 function mapProcessor.processNests(map, tick)
@@ -564,6 +580,11 @@ function mapProcessor.processNests(map, tick)
         map.processNestIterator = nil
         return
     else
+        if not chunkQueue.isLive(map, chunk) then
+            mapUtils.discardChunkState(map, chunk)
+            map.processNestIterator = nil
+            return
+        end
         processNestActiveness(map, chunk)
         queueNestSpawners(map, chunk, tick)
 
@@ -598,6 +619,11 @@ local function processSpawners(map, tick, iterator, chunks, remoteInterfaceParam
 		map[iterator] = nil
         return
     end
+    if not chunkQueue.isLive(map, chunk) then
+        mapUtils.discardChunkState(map, chunk)
+        map[iterator] = nil
+        return
+    end
 	if chunk.nextSquadTick and (chunk.nextSquadTick > tick) then
 		map[iterator] = chunk
 		return
@@ -616,12 +642,15 @@ local function processSpawners(map, tick, iterator, chunks, remoteInterfaceParam
 	elseif migrate and (map.universe.squadCount >= (map.universe.AI_MAX_SQUAD_COUNT*0.7)) then
 		currentSquad = "migrate"			
 	end		
+    -- Keep the rotation on the entry we visited, even if a coordinated
+    -- attack spends this opportunity at another eligible nest in this set.
+    local visited = chunk
 	local squadCreated = false
 	if remoteInterfaceParameters then
 		currentSquad = "attack"
 		squadCreated = formSquads(map, chunk, tick, remoteInterfaceParameters)
 	else
-		if attack and map.hasNonmoddedBiters and (map.resourceSettleTick < tick) and map.universe.expansion and (map.points > 0) then
+		if attack and map.hasNonmoddedBiters and (map.resourceSettleTick < tick) and map.universe.enabledMigration and (map.points >= 10) then
 			squadCreated = formResourceSettlers(map, chunk)
 			if squadCreated then
 				currentSquad = "resource"
@@ -632,7 +661,9 @@ local function processSpawners(map, tick, iterator, chunks, remoteInterfaceParam
 				currentSquad = "migrate"
 				squadCreated = formSettlers(map, chunk)
 			elseif attack then
-				squadCreated = formSquads(map, chunk, tick)
+                local source
+                squadCreated,source = formSquads(map,chunk,tick,nil,nil,chunks)
+                chunk = source or chunk
 			end
 		end	
 	end
@@ -675,12 +706,13 @@ local function processSpawners(map, tick, iterator, chunks, remoteInterfaceParam
 		end
 	end
 	
-	map[iterator] = chunk		
+    map[iterator] = visited
 	if squadCreated==nil then
 		map.universe.area[1] = {chunk.x, chunk.y}
 		map.universe.area[2] = {chunk.x + 32, chunk.y + 32}
 		mapScanEnemyChunk(chunk, map)	-- if no nests then map[iterator] cleared here
-	end	
+	end
+    return squadCreated
 end
 
 -- delayed main strike of a probe or feint tactic (new behaviour)
@@ -688,17 +720,25 @@ local function processFollowUp(map, tick)
 	if not canAttack(map, tick) then
 		return
 	end
-	local plan = aiBrain.popDueFollowUp(map, tick)
-	if plan then
-		formSquads(map, plan.chunk, tick, nil, plan)
-	end
+    local plan, index = aiBrain.popDueFollowUp(map, tick)
+    if plan then
+        if formSquads(map, plan.chunk, tick, nil, plan) then
+            table.remove(map.ai.followUps, index)
+            return true
+        end
+        plan.tick = tick + 600 -- resources, slot and approach can change; expiry is unchanged
+    end
 end
 
 function mapProcessor.processSpawners(map, tick, remoteInterfaceParameters)
+    if aiBrain.active(map.universe) and (map.fieldBreach or (map.ai and map.ai.followUps[1]))
+            and aiBrain.field.breachTruce(map, tick) then
+        aiBrain.field.syncTruce(map, tick, true)
+    end
     if (map.state ~= AI_STATE_PEACEFUL) then
 		local ai = map.ai
 		if ai and (not remoteInterfaceParameters) and (ai.followUps[1] ~= nil) and aiBrain.active(map.universe) then
-			processFollowUp(map, tick)
+			if processFollowUp(map, tick) then return end
 		end
         if (map.state == AI_STATE_MIGRATING) then
 			if remoteInterfaceParameters or (map.nextSquad and (map.nextSquad == "attack")) then
@@ -733,18 +773,11 @@ function mapProcessor.processSpawners(map, tick, remoteInterfaceParameters)
 							)
 			end				
         elseif (map.state == AI_STATE_SIEGE) then
-            processSpawners(map,
-                            tick,
-                            "processActiveSpawnerIterator",
-                            map.chunkToActiveNest
-							, remoteInterfaceParameters
-							)
-            processSpawners(map,
-                            tick,
-                            "processActiveRaidSpawnerIterator",
-                            map.chunkToActiveRaidNest
-							, remoteInterfaceParameters
-							)
+            -- The remote caller requests one squad. Ordinary AI processes all its usual queues.
+            if processSpawners(map, tick, "processActiveSpawnerIterator", map.chunkToActiveNest, remoteInterfaceParameters)
+                and remoteInterfaceParameters then return end
+            if processSpawners(map, tick, "processActiveRaidSpawnerIterator", map.chunkToActiveRaidNest, remoteInterfaceParameters)
+                and remoteInterfaceParameters then return end
 			if (map.activeNests < 3) and (map.points > 5000) and not remoteInterfaceParameters then
 			   processSpawners(map,
 								tick,
@@ -760,12 +793,8 @@ function mapProcessor.processSpawners(map, tick, remoteInterfaceParameters)
 							, remoteInterfaceParameters
 							)
         else
-            processSpawners(map,
-                            tick,
-                            "processActiveSpawnerIterator",
-                            map.chunkToActiveNest
-							, remoteInterfaceParameters
-							)
+            if processSpawners(map, tick, "processActiveSpawnerIterator", map.chunkToActiveNest, remoteInterfaceParameters)
+                and remoteInterfaceParameters then return end
             processSpawners(map,
                             tick,
                             "processActiveRaidSpawnerIterator",
@@ -781,7 +810,6 @@ local isForeign = foreignEnemies.isForeign
 local sFind = string.find
 -- growType = 0 - center
 local function growChunk(map, base, chunk, growType)
-	local growCenter
 	if growType == 0 then
 		local universe = map.universe
 		local area = querySpawners.area
@@ -793,20 +821,24 @@ local function growChunk(map, base, chunk, growType)
 		local found = map.surface.find_entities_filtered(querySpawners)
 		local entities = {}
 		for i = 1, #found do
-			if not isForeign(found[i].name) then
-				entities[#entities + 1] = found[i]
-			end
+            local spawner = found[i]
+            if not (universe.rollbackTargets and universe.rollbackTargets[spawner.unit_number])
+                    and not isForeign(spawner.name) and mapUtils.getChunkByPosition(map, spawner.position) == chunk then
+                entities[#entities + 1] = spawner
+            end
 		end
 		if #entities == 0 then
+            chunk.noGrowthSource = true
 			return false
 		end
-		local newEntity
+		local newEntity, registered
 		for i = 1, 2 do
 			local entity = entities[mRandom(#entities)]
 			if entity and entity.valid then
 				if sFind(entity.name, "rampant", 1, true) then
 					-- the checked spawner itself (was a second random pick, possibly of another kind)
 					newEntity = baseUtils.upgradeEntity(entity, base.alignment, map, nil, true, true)
+                    registered = newEntity ~= nil
 				else
 					local newPosition = map.surface.find_non_colliding_position(
 						entity.name,
@@ -816,7 +848,7 @@ local function growChunk(map, base, chunk, growType)
 						true
 					)
 					if newPosition then
-						newEntity = map.surface.create_entity({name = entity.name, position = newPosition, force = entity.force, raise_built = false})
+						newEntity = map.surface.create_entity({name = entity.name, position = newPosition, force = entity.force, quality = entity.quality, raise_built = false})
 					end	
 				end
 			end	
@@ -826,11 +858,12 @@ local function growChunk(map, base, chunk, growType)
 				-- game.print(newEntity.name.. " to [gps=" .. newEntity.position.x .. "," .. newEntity.position.y .. "," .. entity.surface.name .."]")	-- debug
 				chunk.growFails = nil
 				registerEnemyBaseStructure(map, newEntity, base)
-				if remote.interfaces["kr-creep"] then
-					remote.call("kr-creep", "spawn_creep_at_position", map.surface, newEntity.position)
-				else
-					newEntity.spawn_decorations()
-				end
+                local creep = remote.interfaces["kr-creep"]
+                if creep and creep.spawn_creep_at_position then
+                    if not registered then remote.call("kr-creep", "spawn_creep_at_position", map.surface, newEntity.position) end
+                else
+                    newEntity.spawn_decorations()
+                end
 				break
 			end
 		end	
@@ -869,7 +902,7 @@ function mapProcessor.processGrowingBases(universe, tick)
         return
 	end	
 	local map = universe.maps[base.mapIndex]
-    if not map then
+    if not map or base.mapGeneration ~= map.baseGeneration then
 		universe.growingBases[baseId] = nil
         universe.growingBasesIterator = nil
         return	
@@ -891,19 +924,23 @@ function mapProcessor.processGrowingBases(universe, tick)
 	local growed = false
 	local chunksCount = 0
 	local chunksArray = {}
-	for chunk, _ in pairs(base.chunks) do
-		local nestCount = getNestCount(map, chunk) + getHiveCount(map, chunk)
-		local turretCount = getTurretCount(map, chunk)
+	for chunk in pairs(base.chunks) do
 		chunksCount = chunksCount + 1
-		if baseUtils.chunkCanGrow(map, chunk) then
+		if map.chunkToBase[chunk] == base and baseUtils.chunkCanGrow(map, chunk) then
 			chunksArray[#chunksArray+1] = chunk
 			-- surface.create_trivial_smoke({name = "growing-dust-nonTriggerCloud-rampant", position = {chunk.x + 16, chunk.y + 16}})
 		end		
 	end
 	
-	if #chunksArray > 0 then
-		growed = growChunk(map, base, chunksArray[mRandom(#chunksArray)], 0)
-	end	
+    if #chunksArray == 0 then
+        universe.growingBases[baseId] = nil
+        universe.growingBasesIterator = nil
+        map.basesToGrow[baseId] = nil
+        return
+    end
+    local source = chunksArray[mRandom(#chunksArray)]
+    if universe.colonyOrders then source = colonyLife.growthSite(map,base,chunksArray,source,tick) end
+    growed = growChunk(map, base, source, 0)
 	if not growed then
 		base.growFails = (base.growFails or 0) + 1
 		if (base.growFails > 10) then
@@ -928,9 +965,12 @@ function mapProcessor.processGrowingBases(universe, tick)
 			growingData.tick = tick + GROWING_COOLDOWN
 		end
 	else
-		growingData.tick = tick + GROWING_COOLDOWN
-	end	
-
+        local interval = GROWING_COOLDOWN
+        if growed and universe.colonyOrders and growingBases[baseId] == growingData then
+            interval = colonyLife.develop(map,base,source,tick,interval)
+        end
+        growingData.tick = tick + interval
+    end
 end
 
 function mapProcessor.showGrowingCloud(universe)
@@ -944,12 +984,10 @@ function mapProcessor.showGrowingCloud(universe)
 		if base then
 			map = universe.maps[base.mapIndex]
 		end	
-		if map then
-			surface = map.surface
-		end
+        if map and map.baseGeneration == base.mapGeneration then surface = map.surface end
 		if surface then
 			for chunk, _ in pairs(base.chunks) do
-				if baseUtils.chunkCanGrow(map, chunk) then
+                if map.chunkToBase[chunk] == base and baseUtils.chunkCanGrow(map, chunk) then
 					surface.create_trivial_smoke({name = "growing-dust-nonTriggerCloud-rampant", position = {chunk.x + 16, chunk.y + 16}})
 				end		
 			end
@@ -958,15 +996,29 @@ function mapProcessor.showGrowingCloud(universe)
 end	
 
 
+-- Cache only prototype names, never a surface or a count of living nests.
+local ownSpawnerQuery
+local function hasSpawner(surface)
+    if not ownSpawnerQuery then
+        local names = {}
+        for name in pairs(prototypes.get_entity_filtered({{filter = "type", type = "unit-spawner"}})) do
+            if not isForeign(name) then names[#names + 1] = name end
+        end
+        ownSpawnerQuery = {force = "enemy", name = names, limit = 1}
+    end
+    return #ownSpawnerQuery.name > 0 and surface.count_entities_filtered(ownSpawnerQuery) > 0
+end
+
 function mapProcessor.suspendClearedMaps(universe, tick)
 	local map
-	if not universe.suspendMapsIterator then
-		universe.suspendMapsIterator, map = next(universe.maps, nil)
+    if not (universe.suspendMapsIterator and universe.maps[universe.suspendMapsIterator]) then
+        universe.suspendMapsIterator, map = next(universe.maps)
 	else
 		map = universe.maps[universe.suspendMapsIterator]
 	end	
-	if (not map) or (not map.surface) then
-		if map and (not map.suspended) then
+    if not map then return end
+    if not map.surface or not map.surface.valid then
+		if not map.suspended then
 			map.suspended = true
 			map.suspendCheckTick = tick	
 		end	
@@ -980,11 +1032,7 @@ function mapProcessor.suspendClearedMaps(universe, tick)
 			local planetAISetting = (universe.planetAISettings[map.surface.name] or universe.planetAISettings["others"])
 			if planetAISetting.AI > 1 then
 				if (map.activeRaidNests < 1) and (tick - (map.suspendCheckTick or 0) > 3600)then
-					local enemiesFound = false
-					local enemySpawners = map.surface.count_entities_filtered({force = "enemy", type = "unit-spawner", limit = 1})
-					if enemySpawners > 0 then
-						enemiesFound  = true 
-					end
+					local enemiesFound = hasSpawner(map.surface)
 				
 					if planetAISetting.AI == 3 then
 						if not enemiesFound then

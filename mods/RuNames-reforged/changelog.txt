@@ -1,6 +1,15 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026-10-30
+  Bugfixes:
+    - Keep focus with the current window when a rename dialog is superseded. Finish only the dialog that submitted the name, even if a rename listener has opened another one.
+    - Reject foreign targets and stale controls, close invalid dialogs and retain the draft when the object was renamed elsewhere. Cancelling a random preview no longer marks the name as issued.
+    - Respect disabled name sets for hotkeys and show the reason when none are available.
+  Optimizations:
+    - Cache eligible lists by entity type until a setting changes. Use original name arrays and build cumulative weights only for weighted lists.
+    - Reuse the read-only backer list and skip settings for name sets that cannot supply the entity type. Keep random choices in order.
+  Locale:
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
   Major Features:
     - One mod instead of Name Lists 2.2.0, Russian Station Names 9.2.0 (RussianStations2) and Renamer 2.2.2, which are now incompatible with it.
     - New train stops, locomotives, labs, radars and roboports (the entity types with a backer name in Factorio 2.0) get a random Russian name. Ghosts get a name when placed with an empty name; names from blueprints and undo are kept. A built entity is renamed only if the engine gave it a backer name. Entities created by other mods' scripts (script_raised_built) are handled the same way.
@@ -10,4 +19,5 @@ Date: 2026-10-30
     - Ctrl+N gives the building under the cursor a new random name (former Name Lists hotkey).
     - Ctrl+R opens the rename window with random name, reset and icon selector (former Renamer).
   Compatibility:
+    - Keep a name restored by MU replacement, even if it matches a backer name. Ordinary new locomotives still use the configured name sets.
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.

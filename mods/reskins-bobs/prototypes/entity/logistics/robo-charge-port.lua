@@ -35,7 +35,7 @@ local function charge_port_base(shift_x, shift_y, image_index, tint)
 	return {
 		-- Base
 		{
-			filename = "__reskins-bobs__/graphics/entity/logistics/robo-charge-port/robo-charge-port-" .. image_index .. "-base.png",
+			filename = "__reskins-bobs__/graphics/entity/logistics/robo-charge-port/robo-charge-port-" .. image_index .. "-base-baked.png",
 			priority = "medium",
 			animation_speed = 0.2,
 			width = 60,
@@ -54,18 +54,7 @@ local function charge_port_base(shift_x, shift_y, image_index, tint)
 			repeat_count = 12,
 			shift = shift,
 			tint = tint,
-			scale = 0.5,
-		},
-		-- Highlights
-		{
-			filename = "__reskins-bobs__/graphics/entity/logistics/robo-charge-port/robo-charge-port-highlights.png",
-			priority = "medium",
-			animation_speed = 0.2,
-			width = 60,
-			height = 56,
-			repeat_count = 12,
-			shift = shift,
-			blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+			blend_mode = "additive",
 			scale = 0.5,
 		},
 		-- Shadow
@@ -80,6 +69,18 @@ local function charge_port_base(shift_x, shift_y, image_index, tint)
 			draw_as_shadow = true,
 			scale = 0.5,
 		},
+		-- Neutral glow base (includes the original color-mask opacity).
+		{
+			filename = "__reskins-bobs__/graphics/entity/logistics/robo-charge-port/robo-charge-port-lights-neutral-baked.png",
+			priority = "medium",
+			animation_speed = 0.2,
+			width = 32,
+			height = 32,
+			frame_count = 12,
+			shift = util.by_pixel(shift_x * 32, shift_y * 32 + 1),
+			draw_as_glow = true,
+			scale = 0.5,
+		},
 		-- Lights Mask
 		{
 			filename = "__reskins-bobs__/graphics/entity/logistics/robo-charge-port/robo-charge-port-lights-mask.png",
@@ -91,18 +92,6 @@ local function charge_port_base(shift_x, shift_y, image_index, tint)
 			shift = util.by_pixel(shift_x * 32, shift_y * 32 + 1),
 			draw_as_glow = true,
 			tint = tint,
-			scale = 0.5,
-		},
-		-- Lights Highlights
-		{
-			filename = "__reskins-bobs__/graphics/entity/logistics/robo-charge-port/robo-charge-port-lights-highlights.png",
-			priority = "medium",
-			animation_speed = 0.2,
-			width = 32,
-			height = 32,
-			frame_count = 12,
-			shift = util.by_pixel(shift_x * 32, shift_y * 32 + 1),
-			draw_as_glow = true,
 			blend_mode = "additive",
 			scale = 0.5,
 		},

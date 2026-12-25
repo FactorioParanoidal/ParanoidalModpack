@@ -33,7 +33,10 @@ function links.item_button_click(player, player_data, e, hash)
 		filters.set(player_data, "item", nil)
 	elseif e.button == defines.mouse_button_type.left then
 		local name = unhash_signal(hash)
-		interface_raise_item_selected(player.index, name)
+		-- A transport hash contains quality, not type. Reuse the signal the
+		-- GUI actually displayed instead of inferring it at the receiving mod.
+		local _, _, _, signal = util.item_sprite_and_tooltip(hash)
+		interface_raise_item_selected(player.index, name, signal and (signal.type or "item"))
 		if station then
 			-- Through manager.focus: a chip, search or place filter left from earlier would hide the very station the
 			-- slot belongs to, and a closed window would otherwise open on the surface default. Shift lands on the

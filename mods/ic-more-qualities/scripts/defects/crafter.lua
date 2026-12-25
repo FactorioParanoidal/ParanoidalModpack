@@ -35,8 +35,8 @@ local function half_of(entity, energy, cap)
     return math.min(cap, math.max(1, math.floor(energy * 30 / speed)))
 end
 
--- A recycler takes any item put in: within half of the shortest recycling of an item that can be defective
--- (data stage: at least defects-final.recycling_minimum).
+-- A recycler takes any item put in. A mixed machine can also switch to an
+-- ordinary watched craft; compiled.lua takes the shorter of the two bounds.
 local function recycler_idle(entity, machine)
     local energy = machine.watched_min
     if not energy then return M.DORMANT end
@@ -72,7 +72,7 @@ local function stat(ctx, record, key)
 end
 
 -- The decision of one craft, at its first look.
-local function decide(entity, record, recipe_name, recipe, quality, quality_name_, level, definition, ctx)
+local function decide(entity, record, recipe, quality_name_, level, definition, ctx)
     if recipe.recycling then
         -- Recycling keeps the native result (input quality or better); only defects become standard.
         if is_defect(quality_name_) and is_defect(entity.result_quality.name) then entity.result_quality = "normal" end
@@ -113,6 +113,29 @@ local function decide(entity, record, recipe_name, recipe, quality, quality_name
     stat(ctx, record, GRADE_KEYS[grade_of(target)])
 end
 
+-- A decision belongs to one started recipe, not to an active/inactive
+-- transition. The completion counter is local to each machine.
+local function same_craft(craft, recipe, quality, finished, progress)
+    return craft and craft.finished == finished and craft.recipe == recipe and craft.quality == quality
+        and craft.progress ~= nil and progress + 1e-6 >= craft.progress
+end
+
+function M.clone_craft(previous, entity)
+    local craft, source = previous.craft, previous.entity
+    if not (craft and source and source.valid and entity.name == source.name
+        and entity.quality == source.quality and source.is_crafting() and entity.is_crafting()) then return end
+    local recipe, quality = source.get_recipe()
+    local target, grade = entity.get_recipe()
+    local progress = source.crafting_progress
+    if not (recipe and target and recipe.name == target.name and quality == grade
+        and same_craft(craft, recipe.name, quality and quality.name or "normal", source.products_finished, progress)
+        and math.abs(entity.crafting_progress - progress) <= 1e-6) then return end
+    -- Cloning the state can reset the destination's lifetime product count.
+    -- Do not draw again or add a new statistic for the transferred decision.
+    return {finished = entity.products_finished, progress = entity.crafting_progress,
+        recipe = craft.recipe, quality = craft.quality}
+end
+
 -- Returns the delay in ticks until the next look (false: stop tracking), and an optional warning code.
 -- ctx: {machine(record, entity), recipe(name), mode_definition(machine name), random, quality_everywhere, stat}.
 function M.step(record, level, ctx)
@@ -127,46 +150,75 @@ function M.step(record, level, ctx)
     local recipe_name = recipe_object.name
     local recipe = ctx.recipe(recipe_name)
     local quality_name_ = quality and quality.name or "normal"
+    -- Unwatched idle and active recipes have the same wake policy. A paused
+    -- decision or a recycler still needs the live craft state below.
+    local needed = recipe and needs(recipe, quality_name_, level)
+    if not needed and not craft and not machine.recycler then return sleep(entity, record, machine) end
     if not (recipe and entity.is_crafting()) then
-        -- Waiting with a recipe (ingredients, output space): the next craft can start right after this look.
-        record.craft = nil
-        if machine.recycler then return recycler_idle(entity, machine) end
-        if recipe and needs(recipe, quality_name_, level) then return half_of(entity, recipe.energy, M.DORMANT) end
+        -- Preserve the decision of a paused, partially completed craft. A
+        -- reset bar, new recipe or completed cycle invalidates that decision.
+        if craft then
+            local progress = entity.crafting_progress
+            if recipe and progress > 0 and same_craft(craft, recipe_name, quality_name_, entity.products_finished, progress) then
+                craft.progress = progress
+            else
+                record.craft = nil
+            end
+        end
+        if machine.recycler then
+            local delay = recycler_idle(entity, machine)
+            if needed then
+                return math.min(delay, half_of(entity, recipe.energy, M.MAX_IDLE))
+            end
+            return delay
+        end
+        if needed then
+            local delay = half_of(entity, recipe.energy, M.DORMANT)
+            if record.type == "furnace" then return math.min(delay, half_of(entity, machine.min_energy, M.MAX_IDLE)) end
+            return delay
+        end
         return sleep(entity, record, machine)
     end
 
-    local speed = entity.crafting_speed
-    local energy = recipe.energy
+    -- Most crafts after control 10 need no roll. A very short unrelated
+    -- recipe must not warn or put a recycler to sleep through the next item.
+    local speed, energy = entity.crafting_speed, recipe.energy
     if energy <= 0 or speed <= 0 then return 30 end
     local full = energy * 60 / speed
-    if full <= M.MIN_TICKS then
-        record.craft = nil
-        return 30, "unsupported-speed"
-    end
-    local finished = entity.products_finished
     local progress = entity.crafting_progress
-    if not craft or craft.finished ~= finished or craft.recipe ~= recipe_name or craft.quality ~= quality_name_
-        or progress + 1e-6 < craft.progress then
+    local finished = entity.products_finished
+    if not same_craft(craft, recipe_name, quality_name_, finished, progress) then
         -- A new craft (or the running one after a switch to a weaker production mode).
-        if not needs(recipe, quality_name_, level) then
+        if not needed then
             record.craft = nil
             if machine.recycler then
                 return math.min(recycler_idle(entity, machine), math.ceil((1 - progress) * full) + 1)
             end
             return sleep(entity, record, machine)
         end
+        if full <= M.MIN_TICKS then
+            record.craft = nil
+            return math.min(30, machine.recycler and recycler_idle(entity, machine) or 30), "unsupported-speed"
+        end
         craft = craft or {}
         craft.finished, craft.recipe, craft.quality, craft.progress = finished, recipe_name, quality_name_, progress
         record.craft = craft
         local definition = ctx.mode_definition and ctx.mode_definition(record.name) or nil
-        decide(entity, record, recipe_name, recipe, quality, quality_name_, level, definition, ctx)
+        decide(entity, record, recipe, quality_name_, level, definition, ctx)
     end
     craft.progress = progress
     local left = (1 - progress) * full
     -- Completed but held (output blocked): poll well inside the next craft's duration.
-    if left < 1 then return math.max(1, math.floor(full / 2)) end
-    local after = math.ceil(left) + 1
-    if machine.recycler then return math.min(after, recycler_idle(entity, machine, false)) end
+    local after = left < 1 and math.max(1, math.floor(full / 2)) or math.ceil(left) + 1
+    if recipe.normal_result and quality_name_ ~= "normal" then
+        -- Beacon supply can change without waking the machine. Only poll the active clamp path
+        -- at the shortest supported craft interval, not every dormant machine.
+        after = math.min(after, M.MIN_TICKS)
+    end
+    -- The current recipe may sit at 100% until output space becomes available.
+    -- Its duration is no lower bound for the next input chosen by a furnace.
+    if machine.recycler then return math.min(after, recycler_idle(entity, machine)) end
+    if left < 1 and record.type == "furnace" then return math.min(after, half_of(entity, machine.min_energy, M.MAX_IDLE)) end
     return after
 end
 

@@ -20,19 +20,25 @@ local compounds = compound.compounds
 local bio_trees = trees.bio_trees
 
 
-local function Create_dummy_force()
-    -- Create dummy force for musk floor if electric grid overlay should NOT be shown in map view
-    local f = game.create_force(BioInd.MuskForceName)
-    -- Set new force as neutral to every other force
-    for name, force in pairs(game.forces) do
-        if name ~= BioInd.MuskForceName then
-            f.set_friend(force, false)
-            f.set_cease_fire(force, true)
-        end
+local function neutral_poles(dummy, force)
+    if dummy ~= force then
+        dummy.set_friend(force, false)
+        dummy.set_cease_fire(force, true)
     end
-    -- New force won't share chart data with any other force
-    f.share_chart = false
 end
+
+local function ensure_dummy_force()
+    if not BioInd.UseMuskForce then return end
+    local dummy = game.forces[BioInd.MuskForceName] or game.create_force(BioInd.MuskForceName)
+    if not dummy then return end
+    for _, force in pairs(game.forces) do neutral_poles(dummy, force) end
+    dummy.share_chart = false
+end
+
+script.on_event(events.on_force_created, function(event)
+    local dummy = BioInd.UseMuskForce and game.forces[BioInd.MuskForceName]
+    if dummy then neutral_poles(dummy, event.force) end
+end)
 
 
 -- Older script versions read these prototype-derived values from storage, so they are
@@ -69,19 +75,15 @@ end
 -- on_configuration_changed and the migration of the runtime rework; idempotent.
 local function setup_storage()
     if BioInd.is_debug then
-        game.check_prototype_translations()
+        helpers.check_prototype_translations()
     end
     storage.bi = storage.bi or {}
 
+    ensure_dummy_force()
     local stats = compound.setup_storage()
     stats.dropped_trees = trees.setup_storage()
     musk_floor.setup_storage()
     write_legacy_storage()
-
-    -- Create dummy force for musk floor if electric grid overlay should NOT be shown in map view
-    if BioInd.UseMuskForce and not game.forces[BioInd.MuskForceName] then
-        Create_dummy_force()
-    end
     return stats
 end
 BioInd.setup_storage = setup_storage
@@ -89,6 +91,13 @@ BioInd.setup_storage = setup_storage
 script.on_init(function()
     setup_storage()
     storage.bi_musk_floor_table.use_musk_force = BioInd.UseMuskForce
+end)
+
+script.on_load(compound.resume_clones)
+script.on_event(events.on_object_destroyed, compound.destroyed)
+script.on_event(events.on_forces_merged, function(event)
+    ensure_dummy_force()
+    musk_floor.merged(event)
 end)
 
 script.on_configuration_changed(function(data)
@@ -127,7 +136,7 @@ local function on_removed(event)
     local name = entity.name
     if compounds[name] then
         compound.removed(entity)
-    elseif name == "seedling" or bio_trees[name] then
+    elseif name == "seedling" or name == "seedling-2" or name == "seedling-3" or bio_trees[name] then
         trees.removed(entity)
     end
 end
@@ -150,8 +159,11 @@ local function on_trigger_created_entity(event)
     elseif seed_bomb_tiles[name] then
         local surface = entity.surface
         local position = entity.position
-        if not trees.get_barren_tiles()[surface.get_tile(position.x, position.y).name] then
-            surface.set_tiles({ { name = seed_bomb_tiles[name], position = position } })
+        local current = surface.get_tile(position.x, position.y).name
+        local target = seed_bomb_tiles[name]
+        if prototypes.tile[target] and trees.fertility[target] and not trees.get_barren_tiles()[current]
+            and (trees.fertility[current] or 1) < trees.fertility[target] then
+            surface.set_tiles({ { name = trees.fertilized_tile(current, target), position = position } })
         end
         trees.seed_planted_trigger(entity, event.tick)
     end
@@ -193,13 +205,27 @@ for name in pairs(bio_trees) do
     tree_names[#tree_names + 1] = name
 end
 
-register({ events.on_built_entity, events.on_robot_built_entity,
+register({ events.on_built_entity, events.on_robot_built_entity, events.on_space_platform_built_entity,
         events.script_raised_built, events.script_raised_revive },
     on_built, name_filters(compound.names, { "seedling" }))
 
-register({ events.on_player_mined_entity, events.on_robot_mined_entity,
-        events.on_entity_died, events.script_raised_destroy },
-    on_removed, name_filters(compound.names, { "seedling" }, tree_names))
+local seeds = { "seedling", "seedling-2", "seedling-3" }
+local tracked = name_filters(compound.names, seeds, tree_names)
+register({ events.on_player_mined_entity, events.on_robot_mined_entity, events.on_space_platform_mined_entity,
+        events.on_entity_died, events.script_raised_destroy }, on_removed, tracked)
+register({events.script_raised_teleported}, function(event)
+    local entity = event.entity
+    if not (entity and entity.valid) then return end
+    if compounds[entity.name] then compound.moved(event) else trees.moved(event) end
+end, tracked)
+register({events.on_entity_cloned}, function(event)
+    local target = event.destination
+    if not (target and target.valid) then return end
+    local name = target.name
+    if bio_trees[name] or name == "seedling" or name == "seedling-2" or name == "seedling-3" then
+        trees.cloned(event)
+    else compound.cloned(event) end
+end, name_filters(compound.names, compound.hidden_names, seeds, tree_names))
 
 register({ events.on_entity_damaged }, compound.damaged,
     compound.arboretum_radar and name_filters({ "bi-arboretum", compound.arboretum_radar }) or {})
@@ -209,8 +235,8 @@ register({ events.on_sector_scanned }, arboretum.on_sector_scanned,
 
 script.on_event(events.on_trigger_created_entity, on_trigger_created_entity)
 
-script.on_event({ events.on_player_built_tile, events.on_robot_built_tile }, musk_floor.on_tile_built)
-script.on_event({ events.on_player_mined_tile, events.on_robot_mined_tile }, musk_floor.on_tile_mined)
+script.on_event({ events.on_player_built_tile, events.on_robot_built_tile, events.on_space_platform_built_tile }, musk_floor.on_tile_built)
+script.on_event({ events.on_player_mined_tile, events.on_robot_mined_tile, events.on_space_platform_mined_tile }, musk_floor.on_tile_mined)
 script.on_event(events.script_raised_set_tiles, musk_floor.on_script_set_tiles)
 script.on_event({ events.on_surface_deleted, events.on_surface_cleared }, function(event)
     musk_floor.on_surface_removed(event)

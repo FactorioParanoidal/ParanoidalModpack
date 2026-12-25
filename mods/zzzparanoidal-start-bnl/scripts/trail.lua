@@ -58,14 +58,12 @@ local function queue(surface, obj)
     obj.id = t.next_id
     obj.surface = surface.index
     t.objects[obj.id] = obj
-    if ready(surface, obj.position) then
-        place_later(obj)
-        return
-    end
+    local missing = false
     local cx, cy = chunk_of(obj.position)
     for dx = -1, 1 do
         for dy = -1, 1 do
             if not surface.is_chunk_generated({x = cx + dx, y = cy + dy}) then
+                missing = true
                 local key = (cx + dx) .. ":" .. (cy + dy)
                 local list = t.waiting[key]
                 if not list then
@@ -76,7 +74,7 @@ local function queue(surface, obj)
             end
         end
     end
-    surface.request_to_generate_chunks(obj.position, 1)
+    if missing then surface.request_to_generate_chunks(obj.position, 1) else place_later(obj) end
 end
 M.queue = queue
 
@@ -121,7 +119,7 @@ local function fill(entity, items)
             if q and not prototypes.quality[q] then q = "normal" end
             if not q then q = state_ and quality.of(state_, name) or "normal" end
             if name:sub(1, 4) == "bnl-" then q = "normal" end
-            inventory.insert({name = name, count = util.int({entry[2], entry[3]}), quality = q})
+            util.supply(entity, name, util.int({entry[2], entry[3]}), q, inventory)
         end
     end
 end
@@ -132,13 +130,14 @@ local function spec_of(key)
     end
 end
 
+local DIRECTIONS = {{3, 0}, {-3, 0}, {0, 3}, {0, -3}}
 local function shore(surface, p)
     local tiles = surface.find_tiles_filtered({position = p, radius = cfg.water_search, collision_mask = "water_tile", limit = 600})
     local best, best_d
     for _, tile in pairs(tiles) do
         local tp = tile.position
         local land = false
-        for _, o in ipairs({{3, 0}, {-3, 0}, {0, 3}, {0, -3}}) do
+        for _, o in ipairs(DIRECTIONS) do
             local near = surface.get_tile(tp.x + o[1], tp.y + o[2])
             if near.valid and not near.collides_with("water_tile") then
                 land = true
@@ -162,10 +161,12 @@ local function crater_pond(surface, p)
     local phase = math.random() * 2 * math.pi
     -- no tile of the pond under anything that is not cleared below (another compartment, a wreck,
     -- the expedition): set_tiles would remove it as colliding
-    local keep = {}
+    local keep, natural = {}, {}
     for _, entity in pairs(surface.find_entities_filtered({position = center, radius = r + 6})) do
         local kind = entity.type
-        if kind ~= "resource" and kind ~= "tree" and kind ~= "simple-entity" and kind ~= "item-entity" then
+        if kind == "resource" or kind == "tree" or (kind == "simple-entity" and entity.prototype.count_as_rock_for_filtered_deconstruction) then
+            natural[#natural + 1] = entity
+        else
             keep[#keep + 1] = entity.bounding_box
         end
     end
@@ -177,7 +178,7 @@ local function crater_pond(surface, p)
         end
         return false
     end
-    local tiles = {}
+    local tiles, submerged = {}, {}
     for x = math.floor(center.x - r - 1), math.ceil(center.x + r + 1) do
         for y = math.floor(center.y - r - 1), math.ceil(center.y + r + 1) do
             local dx, dy = x + 0.5 - center.x, y + 0.5 - center.y
@@ -185,17 +186,30 @@ local function crater_pond(surface, p)
             local d = math.sqrt(dx * dx + dy * dy) / edge
             if d <= 1 and not covered(x, y) then
                 tiles[#tiles + 1] = {name = d < 0.55 and "water" or "water-shallow", position = {x, y}}
+                submerged[x] = submerged[x] or {}
+                submerged[x][y] = true
             end
         end
     end
-    for _, entity in pairs(surface.find_entities_filtered({position = center, radius = r + 1.5, type = {"resource", "tree", "simple-entity"}})) do
-        entity.destroy()
+    if not tiles[1] then return nil end
+    for _, entity in ipairs(natural) do
+        if entity.valid then
+            local point = entity.position
+            local column = submerged[math.floor(point.x)]
+            if column and column[math.floor(point.y)] then entity.destroy() end
+        end
     end
-    surface.set_tiles(tiles, true, true, true, false)
+    -- Tile correction must not delete an existing ship part or player structure.
+    surface.set_tiles(tiles, true, false, true, false)
     return p
 end
 
 local function guard(surface, center)
+    -- Scripted guards bypass autoplace; the no-enemies preset disables the enemy-base control.
+    local map_gen = surface.map_gen_settings
+    local enemy_base = map_gen.autoplace_controls["enemy-base"]
+    if map_gen.no_enemies_mode or (enemy_base and enemy_base.size == 0) then return end
+
     local g = cfg.guard
     for _, part in ipairs({g.spawner, g.worms}) do
         local name = part[1]
@@ -250,14 +264,14 @@ local function icon_of(key, entity)
     return CHECK
 end
 
-local function tag_compartment(key, entity)
+local function tag_compartment(key, entity, icon)
     local t = state()
     local position = entity.valid and entity.position or (t.positions and t.positions[key])
     if not position then return end
     local force = util.player_force()
     local surface = entity.valid and entity.surface or game.get_surface(t.surfaces and t.surfaces[key] or 1)
     if not surface then return end
-    local icon = icon_of(key, entity)
+    icon = icon or icon_of(key, entity)
     t.icons = t.icons or {}
     t.icons[key] = icon.name
     tags.set("compartment-" .. key, force, surface, position, key, icon)
@@ -280,7 +294,8 @@ function M.update_tags()
                 t.surfaces = t.surfaces or {}
                 t.surfaces[key] = entity.surface.index
             end
-            if t.icons[key] ~= icon_of(key, entity).name then tag_compartment(key, entity) end
+            local icon = icon_of(key, entity)
+            if t.icons[key] ~= icon.name then tag_compartment(key, entity, icon) end
         end
     end
 end
@@ -401,13 +416,14 @@ local function place_expedition(surface, obj)
 end
 
 local function place_debris(surface, obj)
+    if not util.entity_exists(obj.name) then return end
     local spot = surface.find_non_colliding_position(obj.name, obj.position, 6, 0.5)
     if not spot then return end
     util.clear(surface, util.area(spot, 2))
     local wreck = surface.create_entity({name = obj.name, position = spot, force = "neutral", create_build_effect_smoke = false})
     if wreck and wreck.type == "container" and math.random() < 0.5 then
         local entry = config.falling.cargo[math.random(#config.falling.cargo)]
-        if util.item_exists(entry[1]) then wreck.insert({name = entry[1], count = util.int({entry[2], entry[3]})}) end
+        if util.item_exists(entry[1]) then util.supply(wreck, entry[1], util.int({entry[2], entry[3]})) end
     end
     if math.random() < 0.4 and util.entity_exists("small-scorchmark-tintable") then
         surface.create_entity({name = "small-scorchmark-tintable", position = spot})
@@ -434,15 +450,39 @@ local function on_chunk_generated(event)
     local key = p.x .. ":" .. p.y
     local list = t.waiting[key]
     if not list then return end
-    t.waiting[key] = nil
     local surface = event.surface
+    local keep = {}
     for _, id in ipairs(list) do
         local obj = t.objects[id]
-        if obj and not obj.placing and obj.surface == surface.index and ready(surface, obj.position) then place_later(obj) end
+        if obj and not obj.placing then
+            if obj.surface ~= surface.index then
+                keep[#keep + 1] = id
+            elseif ready(surface, obj.position) then
+                place_later(obj)
+            end
+        end
     end
+    t.waiting[key] = keep[1] and keep or nil
     if not next(t.waiting) then events.refresh() end
 end
 
+local function forget_surface(event)
+    local t = storage.bnl and storage.bnl.trail
+    if not t then return end
+    for id, obj in pairs(t.objects) do
+        if obj.surface == event.surface_index then t.objects[id] = nil end
+    end
+    for key, list in pairs(t.waiting) do
+        for i = #list, 1, -1 do
+            if not t.objects[list[i]] then table.remove(list, i) end
+        end
+        if not list[1] then t.waiting[key] = nil end
+    end
+    events.refresh()
+end
+
+events.on(defines.events.on_surface_deleted, forget_surface)
+events.on(defines.events.on_surface_cleared, forget_surface)
 events.dynamic(defines.events.on_chunk_generated, on_chunk_generated, function()
     local t = storage.bnl and storage.bnl.trail
     return t ~= nil and next(t.waiting) ~= nil

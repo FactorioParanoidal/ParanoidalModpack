@@ -364,26 +364,67 @@ local patch = {
 		prerequisites = { "bob-vehicle-motor-equipment", "bob-advanced-processing-unit", "bob-nitinol-processing" },
 	},
 }
+local industries_tech = mods["angelsindustries"] and angelsmods.industries.tech
+local technologies = data.raw.technology
+local function complete(name, fields)
+	for _, parent in ipairs(fields.prerequisites or {}) do
+		local source = technologies[parent]
+		-- Base's two combined personal ports remain present but are disabled.
+		if parent == name or not source or source.enabled == false then return false end
+	end
+	for _, pack in ipairs(fields.unit and fields.unit.ingredients or {}) do
+		if not bobmods.lib.item.exists("item", pack[1]) then return false end
+	end
+	return true
+end
+local replaced_packs = {
+	["automation-science-pack"] = true, ["logistic-science-pack"] = true, ["chemical-science-pack"] = true,
+	["military-science-pack"] = true, ["production-science-pack"] = true, ["utility-science-pack"] = true,
+	["space-science-pack"] = true,
+}
+local function rewrites_industries_science(fields)
+	for _, ingredient in ipairs(fields.unit and fields.unit.ingredients or {}) do
+		if replaced_packs[ingredient[1]] then return true end
+	end
+	for _, name in ipairs(fields.prerequisites or {}) do
+		local tech = data.raw.technology[name]
+		if replaced_packs[name] and tech and tech.enabled == false then return true end
+	end
+	return false
+end
+
 for name, fields in pairs(patch) do
-	local prototype = data.raw.technology[name]
-	if prototype then
-		for field, value in pairs(fields) do prototype[field] = value end
+	local prototype = technologies[name]
+	if prototype and prototype.max_level ~= "infinite" then
+		-- The packs and their gates are one change. Missing alien samples,
+		-- disabled combined ports and Industries labs keep their native pair.
+		local keep_science = not complete(name, fields) or (industries_tech and rewrites_industries_science(fields))
+		for field, value in pairs(fields) do
+			if not keep_science or (field ~= "unit" and field ~= "prerequisites") then
+				prototype[field] = value
+				if field == "unit" then prototype.research_trigger = nil end
+			end
+		end
 	end
 end
+
+-- With combined ports disabled keep Bob's own modular chain. The first
+-- modular tier still makes the same antenna and charging pad in either grid.
+local function modular_gate(port, modular)
+	local combined = technologies[port]
+	if (not combined or combined.enabled == false) and technologies[modular] and technologies.modules then
+		bobmods.lib.tech.add_prerequisite(modular, "modules")
+	end
+end
+modular_gate("bob-vehicle-roboport-equipment-1", "bob-vehicle-roboport-modular-equipment-1")
+modular_gate("personal-roboport-equipment", "bob-personal-roboport-modular-equipment-1")
 
 -- По решению пользователя: ERP требует старшее исследование форсированных
 -- двигателей; младшее (нужное для satellite-thruster) уже является его предком.
 local materials = data.raw.technology["extremely-advanced-material-processing"]
 local engine = "bob-vehicle-engine-equipment"
 if materials and data.raw.technology[engine] then
-	local found = false
-	for _, prerequisite in ipairs(materials.prerequisites or {}) do
-		if prerequisite == engine then found = true; break end
-	end
-	if not found then
-		materials.prerequisites = materials.prerequisites or {}
-		table.insert(materials.prerequisites, engine)
-	end
+	bobmods.lib.tech.add_prerequisite(materials.name, engine)
 end
 
 -- В Beta 8 отключено: старого silo_script.add_tracked_item больше нет.
@@ -399,13 +440,13 @@ local function add_launch_hint(technology_name, data_name, description)
 	local space_lab = data.raw.technology[technology_name]
 	local station_data = data.raw.tool and data.raw.tool[data_name]
 	if not space_lab or not station_data then return end
-	space_lab.effects = space_lab.effects or {}
 	local found = false
-	for _, effect in ipairs(space_lab.effects) do
+	for _, effect in ipairs(space_lab.effects or {}) do
 		if effect.type == "nothing" and type(effect.effect_description) == "table"
 			and effect.effect_description[1] == description then found = true; break end
 	end
 	if not found then
+		space_lab.effects = require("__boblibrary__/private-list")(space_lab.effects)
 		table.insert(space_lab.effects, {
 			type = "nothing",
 			effect_description = { description },
@@ -423,12 +464,5 @@ add_launch_hint("observation-satellite", "planetary-data", "technology-effect.pa
 local payloads = data.raw.technology["extremely-advanced-rocket-payloads"]
 local observation = "observation-satellite"
 if payloads and data.raw.technology[observation] then
-	local found = false
-	for _, prerequisite in ipairs(payloads.prerequisites or {}) do
-		if prerequisite == observation then found = true; break end
-	end
-	if not found then
-		payloads.prerequisites = payloads.prerequisites or {}
-		table.insert(payloads.prerequisites, observation)
-	end
+	bobmods.lib.tech.add_prerequisite(payloads.name, observation)
 end

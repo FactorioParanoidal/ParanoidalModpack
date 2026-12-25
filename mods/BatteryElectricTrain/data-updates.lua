@@ -5,12 +5,11 @@ if settings.startup[setting_cheatsy_wagons].value then
 	local braking_factor = settings.startup[setting_cheatsy_braking].value
 
 	local function setspeed(type)
-		for _, wagon in pairs(data.raw[type]) do
+		for _, wagon in pairs(data.raw[type] or {}) do
 			if wagon.max_speed and wagon.max_speed < max_speed then
 				wagon.max_speed = max_speed
 			end
 			if wagon.braking_force then wagon.braking_force = wagon.braking_force * braking_factor end
-			if wagon.braking_power then wagon.braking_power = wagon.braking_power * braking_factor end
 		end
 	end
 
@@ -20,7 +19,7 @@ if settings.startup[setting_cheatsy_wagons].value then
 end
 
 local loc = data.raw["locomotive"][name_locomotive]
-if loc.equipment_grid and not data.raw["equipment-grid"][loc.equipment_grid] then
+if loc and loc.equipment_grid and not (data.raw["equipment-grid"] or {})[loc.equipment_grid] then
 	log("Equipment grid type '"..loc.equipment_grid.."' configured for battery-electric locomotives doesn't exist. Choose a different type in the mod settings and report to the mod author.")
 	loc.equipment_grid = nil
 end

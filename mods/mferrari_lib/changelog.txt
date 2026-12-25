@@ -1,5 +1,12 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.6.6
+  Changes:
+    - Do not overwrite the ship's inherited fields with an obsolete impact sound lookup.
+    - Drop unused references to newly created close buttons without changing the controls.
+    - Paranoidal: isolate generated attacks, loot and resistances. Respect fire cluster sizes, explicit weakness types and infantry options; distinguish boss death sounds and normal and boss nest settings.
+    - Separate market item and fluid calculations, use the expected named output and cache unresolved dependencies per pass. Do not edit the caller's exclusion list.
+    - Share the builders for blast effects, underground nests and melee attacks with their respective variants. Keep the existing entity IDs and optional integrations.
+    - Paranoidal: update the embedded stdlib for 2.1, including mixed position formats, 16 directions, lazy clipped area iterators, negative chunk and tile coordinates, surface bounds, false values in storage and time units. Keep existing chunk IDs and tile indices.
   Locale:
     - Internal blueprint creation and revival errors are logged and shown in chat only with paranoidal-debug-chat enabled. Existing caller suppression and return values are preserved.
     - Russian hardcoded player-facing text: 22 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
@@ -10,12 +17,25 @@ Version: 0.6.6
     - Paranoidal fork: enemies that come in levels with one picture show the level on the icon (upper right, 1-9 and A = 10, as on the RampantFixed units), so the list of turret priority targets tells them apart: fake humans (the boss kinds also get a skull in the lower left corner), boss biters and boss spitters 1-10, flying saucers 1-10. The flying saucers also show the level in the name. Helper prototypes/level-icon.lua, also used by Big Monsters.
     - Paranoidal fork: CallFrenzyAttack hands the attack to RampantFixed (remote strikePosition_ExtCtrl) when it manages the surface: Rampant squads from the nests nearest to the target instead of up to 450 single units commanded one by one; no attack while the Rampant AI is peaceful. The old command stays without RampantFixed
     - Paranoidal fork: a dying reactor no longer creates a "nuke-explosion" (sight and sound without damage); real meltdowns come from the reactor prototypes
+  Optimizations:
+    - Snapshot active mods once and check spawner presence without constructing entity wrappers when choosing a lesser boss; keep candidate and RNG order.
+    - Read temperature and aux together when choosing worms for a scripted attack.
+    - Keep an existing speech bubble when the text is unchanged.
   Bugfixes:
+    - Detach closed cameras from the cross-mod registry and follow the current target surface. Limit long message boards and protect other mods' frames.
+    - Keep partial payments separate for shared cost rows; handle unavailable qualities, platform refunds and transfers between connected fluid systems.
+    - Pass equipment directly to order_removal and keep marked equipment in the source grid if its removal order cannot be transferred.
+    - Revive blueprint terrain and rail supports before track and rolling stock. Release temporary inventories when a replacement fails.
+    - Credit each removed item once in partial payments.
+    - Remove only the closed camera's slot and retire camera records for the surface being deleted.
+    - Use Factorio 2.1 direction units in turn, orientation and position conversions.
+    - Use the current event, log file and formula evaluation APIs in legacy runtime helpers.
+    - Remove expired speech bubbles from the registry; nest placement searches within 64 tiles and falls back to the original origin if needed.
+    - CallFrenzyAttack checks for enemy nests when a different force's spawner is found first, so Rampant can handle or refuse the attack.
     - Paranoidal fork: CallFrenzyAttack no longer reads an invalid target entity
     - Paranoidal fork: get_pos_near_from_aproach returns the point at the given distance on the straight line to the approaching position (used pos.x for y and offset both axes, a diagonal 1.41 times longer, out of the boss spidertron and flying saucer weapon range)
     - Fixed the missing-science-pack log message (it used an undefined variable).
   Compatibility:
-    - Paranoidal Space Age branch: no optional dependency on space-age, so with Space Age enabled the mod loads in the same order as without it; paranoidal-space-age-filter hides the expansion from it in any case.
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
     - Paranoidal port to Factorio 2.1: science pack checks accept every item type (2.1 vanilla science packs are plain items, mod packs may stay tools).
     - Paranoidal port to Factorio 2.1: loot entries use the 2.1 format (type, name, amount_min, amount_max, independent_probability instead of item, count_min, count_max, probability).

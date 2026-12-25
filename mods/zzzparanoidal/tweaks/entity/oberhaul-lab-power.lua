@@ -12,8 +12,11 @@ if lab["big-lab"] then lab["big-lab"].energy_usage = "125MW" end
 local bl = lab["burner-lab"]
 if bl then
 	bl.energy_usage = "1500kW"
-	if bl.energy_source then
-		bl.energy_source.effectivity = 0.5
-		bl.energy_source.emissions_per_minute = { pollution = 40 }
+	if bl.energy_source and bl.energy_source.type == "burner" then
+		local burner = table.deepcopy(bl.energy_source)
+		burner.effectivity = 0.5
+		burner.emissions_per_minute = burner.emissions_per_minute or {}
+		burner.emissions_per_minute.pollution = 40
+		bl.energy_source = burner
 	end
 end

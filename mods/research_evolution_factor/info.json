@@ -7,7 +7,6 @@
   "factorio_version": "2.1",
   "dependencies": [ "base", 
         "? angelsindustries", 
-        "? SpaceMod",
         "! research_causes_evolution"
         ],
   "description": "Biter evolution is increased proportionaly to total number of science packs researched"

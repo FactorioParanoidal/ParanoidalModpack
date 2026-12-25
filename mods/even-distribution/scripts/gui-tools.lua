@@ -1,7 +1,5 @@
 local gui = {}
 local util = scripts.util
-local templates = scripts["gui-templates"]
--- local mod_gui = require("mod-gui")
 
 local helpers = scripts.helpers
 local _ = helpers.on
@@ -9,7 +7,7 @@ local _ = helpers.on
 local MAX_DUPLICATES = 1000
 
 -- GUI events are saved in storage.guiEvents["EVENT NAME"][PLAYER INDEX][GUI ELEMENT INDEX]
-local eventHandlers = {} -- FIXME: support multiple events (curently all events saved under same ID in eventHandlers)
+local eventHandlers = {} -- local callbacks by event and stable template ID; storage only retains IDs
 
 local events = {
 	on_gui_checked_state_changed   = "onCheckedStateChanged",
@@ -63,14 +61,13 @@ local function registerHandlers(template, ID)
 	ID = ID or template.ID
 	local elemName = template.name
 	
-	for _,event in pairs(events) do -- register event handler functions with generated ID
-		if template[event] then
-			eventHandlers[ID..";"..elemName] = template[event]
+	for _, event in pairs(events) do
+		local handler = template[event] or (onChangedEvents[template.type] == event and template.onChanged)
+		if handler then
+			local handlers = eventHandlers[event] or {}
+			handlers[ID..";"..elemName] = handler
+			eventHandlers[event] = handlers
 		end
-	end
-	
-	if template.onChanged and onChangedEvents[template.type] then -- register unified onChanged event
-		eventHandlers[ID..";"..elemName] = template.onChanged
 	end
 	
 	if template.children then -- recursively register childs event handlers
@@ -248,11 +245,12 @@ end
 
 local function handleGuiEvent(event, name)
 	local element = event.element
-	if element and element.valid and element.get_mod() == script.mod_name and storage.guiEvents then
+	if element and element.valid and element.player_index == event.player_index and element.get_mod() == script.mod_name and storage.guiEvents then
 		local handlers = storage.guiEvents[name] and storage.guiEvents[name][event.player_index]
 		if handlers then
-			local handler = handlers[element.index]
-			if handler and eventHandlers[handler] then eventHandlers[handler](element, event) end
+			local id = handlers[element.index]
+			local handler = id and eventHandlers[name] and eventHandlers[name][id]
+			if handler then handler(element, event) end
 		end
 	end
 end

@@ -23,5 +23,5 @@ end
 
 -- Hide chemical furnace color setting, as Angel's Smelting disables these
 if mods["angelssmelting"] then
-	reskins.lib.setting_override("string-setting", "reskins-bobs-chemical-furnace-color")
+	reskins.lib.setting_override("color-setting", "reskins-bobs-chemical-furnace-color")
 end

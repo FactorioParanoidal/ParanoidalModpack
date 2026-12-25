@@ -10,9 +10,12 @@ local default_variations = {
 	},
 }
 
+local sounds = data.raw["utility-sounds"]["default"]
+local repair = sounds and sounds.default_manual_repair
+
 data:extend({
 	{
-		name = "repair-pack",
+		name = "inventory-repair-manual",
 		type = "sound",
 		category = "game-effect",
 		aggregation = {
@@ -20,6 +23,6 @@ data:extend({
 			count_already_playing = true,
 			remove = true,
 		},
-		variations = data.raw["utility-sounds"]["default"]["default_manual_repair"].variations or default_variations
+		variations = repair and repair.variations and table.deepcopy(repair.variations) or default_variations
 	}
 })

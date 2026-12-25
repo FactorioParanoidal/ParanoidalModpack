@@ -15,12 +15,6 @@ local generator = {
     qualities = {}
 }
 
--- Paranoidal (Space Age branch): with paranoidal-space-age-filter the planner models rocket silos as the build without
--- Space Age does: launch recipes of the payloads (their products still land on the cargo landing pad), no separate
--- rocket recipe and no silo for the rockets view. Without the filter or without Space Age nothing changes.
-local CLASSIC_SILOS = script.active_mods["space-age"] ~= nil and script.active_mods["paranoidal-space-age-filter"] ~= nil
-local SPACE_TRAVEL = script.feature_flags["space_travel"] and not CLASSIC_SILOS
-
 ---@class ResearchSet
 ---@field category string
 ---@field pack_set table<string, boolean>
@@ -268,9 +262,7 @@ function generator.recipes.generate(context)
             if proto.mineable_properties.required_fluid then
                 table.insert(recipe.additional_unlock_requirements, {type="mining-with-fluid"})
                 table.insert(recipe.additional_unlock_requirements, {type="fluid", name=proto.mineable_properties.required_fluid})
-            end
-
-            if not proto.infinite_resource and proto.mineable_properties.required_fluid then
+                -- An infinite deposit still expends mining fluid; keep the same per-op units.
                 table.insert(ingredients, {
                     type = "fluid",
                     name = proto.mineable_properties.required_fluid,
@@ -338,15 +330,16 @@ function generator.recipes.generate(context)
                     end
                 end
 
-                -- Also consider the tiles on which the plantable tile can be placed on
-                for tile, _ in pairs(plantable_tiles) do
+                -- Only expand direct placement conditions; never insert keys into the set being traversed.
+                local substrates = {}  ---@type table<string, true>
+                for tile in pairs(plantable_tiles) do
                     local tile_proto = prototypes.tile[tile]
                     for _, item in pairs(tile_proto.items_to_place_this or {}) do
                         local item_proto = prototypes.item[item.name]
                         local tile_condition = item_proto.place_as_tile_result and
                             item_proto.place_as_tile_result.tile_condition or {}
                         for _, tile_cond in pairs(tile_condition) do
-                            plantable_tiles[tile_cond.name] = true
+                            substrates[tile_cond.name] = true
                         end
 
                         -- Plant can be planted on an universal tile. Restrictions should not apply
@@ -358,6 +351,7 @@ function generator.recipes.generate(context)
 
                 -- Add the plant prototype name to the list of tiles it can be planted on
                 if recipe.location_restricted then
+                    for tile in pairs(substrates) do plantable_tiles[tile] = true end
                     for tile, _ in pairs(plantable_tiles) do
                         context.tile_can_have_plant[tile] = context.tile_can_have_plant[tile] or {}
                         table.insert(context.tile_can_have_plant[tile], proto.name)
@@ -398,7 +392,8 @@ function generator.recipes.generate(context)
                 context.rocket_parts[parts_product.name] = true
 
                 -- Add rocket launch product recipes
-                if not proto.launch_to_space_platforms or CLASSIC_SILOS then
+                -- MIRV2 builds its missile in the silo but cannot load a launch payload.
+                if not proto.launch_to_space_platforms and proto.name ~= "ballistic-missile-silo" then
                     for item_name, products in pairs(launch_products) do
                         local name = "impostor-launch-" .. item_name .. suffix
                         local launch_recipe = silo_recipes[name]
@@ -408,6 +403,7 @@ function generator.recipes.generate(context)
 
                             launch_recipe = custom_recipe()
                             launch_recipe.name = name
+                            launch_recipe.hidden = prototypes.item[item_name].hidden
                             launch_recipe.factoriopedia_id = {type="item", name=item_name}
                             launch_recipe.additional_unlock_requirements = {
                                 {type="item", name=item_name}, {type="item", name=parts_product.name}}
@@ -433,7 +429,7 @@ function generator.recipes.generate(context)
                 end
 
                 -- Add convenience recipe to build whole rocket instead of parts
-                if SPACE_TRAVEL then
+                if script.feature_flags["space_travel"] then
                     local name = "impostor-rocket" .. suffix
                     local rocket_recipe = silo_recipes[name]
 
@@ -785,7 +781,7 @@ function generator.items.generate(context)
         generator.util.add_default_groups(custom_items[item_name])
     end
 
-    if SPACE_TRAVEL then
+    if script.feature_flags["space_travel"] then
         -- Only need one rocket item for all silos/recipes, which means it only gets a
         -- Factoriopedia entry if every silo builds its rocket from the same parts
         local parts_name = next(context.rocket_parts)
@@ -1655,7 +1651,7 @@ function generator.silos.generate()
         {filter="hidden", invert=true, mode="and"}}
     for _, proto in pairs(prototypes.get_entity_filtered(silo_filter)) do
         local sprite = generator.util.determine_entity_sprite(proto)
-        if sprite ~= nil and proto.launch_to_space_platforms and not CLASSIC_SILOS then
+        if sprite ~= nil and proto.launch_to_space_platforms then
             ---@diagnostic disable-next-line: missing-fields
             local silo = {
                 name = proto.name,

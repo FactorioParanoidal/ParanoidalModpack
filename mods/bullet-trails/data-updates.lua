@@ -1,39 +1,60 @@
-function add_trail_to_ammo(ammo_name, trail_name)
-  local ammo = data.raw.ammo[ammo_name]
-  if not (ammo and ammo.ammo_type) then return end
-  local action1 = ammo.ammo_type.action[1] or ammo.ammo_type.action
-  if not action1 then return end
-  local action_delivery1 = action1.action_delivery[1] or action1.action_delivery
-  if not action_delivery1 then return end
-  if not action_delivery1.target_effects then action_delivery1.target_effects = {} end
-  if (not action_delivery1.target_effects[1]) and action_delivery1.target_effects.type then
-    action_delivery1.target_effects = {action_delivery1.target_effects}
+local trails = {
+  ["firearm-magazine"] = "bullet-beam-yellow-faint",
+  ["piercing-rounds-magazine"] = "bullet-beam-red-faint",
+  ["uranium-rounds-magazine"] = "bullet-beam-olive",
+  ["bob-bullet-magazine"] = "bullet-beam-white-faint",
+  ["bob-ap-bullet-magazine"] = "bullet-beam-white",
+  ["bob-he-bullet-magazine"] = "bullet-beam-yellow",
+  ["bob-flame-bullet-magazine"] = "bullet-beam-red",
+  ["bob-acid-bullet-magazine"] = "bullet-beam-purple",
+  ["bob-poison-bullet-magazine"] = "bullet-beam-green-faint",
+  ["bob-electric-bullet-magazine"] = "bullet-beam-cyan",
+}
+
+local function add_trail(ammo_type, trail_name)
+  local actions = ammo_type.action
+  if not actions then return end
+  -- Prefer an actual impact over a separate muzzle-flash delivery. A bullet
+  -- that has only source effects keeps the original fallback delivery.
+  local first, hit, existing
+  for _, action in ipairs(actions.type and {actions} or actions) do
+    local deliveries = action.action_delivery
+    if action.type == "direct" and deliveries then
+      for _, delivery in ipairs(deliveries.type and {deliveries} or deliveries) do
+        if delivery.type == "instant" then
+          first = first or delivery
+          local effects = delivery.target_effects or {}
+          for _, effect in ipairs(effects.type and {effects} or effects) do
+            hit = hit or delivery
+            if effect.type == "create-explosion" and effect.entity_name
+              and effect.entity_name:sub(1, 12) == "bullet-beam-" then
+              existing = existing or effect
+            end
+          end
+        end
+      end
+    end
   end
-  local target_effects = action_delivery1.target_effects
-  if #target_effects > 0 and target_effects[#target_effects].entity_name
-    and string.find(target_effects[#target_effects].entity_name, "bullet-beam-", 1, true) then
-      target_effects[#target_effects].entity_name = trail_name
-  else
-      table.insert(action_delivery1.target_effects, { type = "create-explosion", entity_name = trail_name })
+  if existing then
+    existing.entity_name = trail_name
+  elseif first then
+    local delivery = hit or first
+    local effects = delivery.target_effects or {}
+    if effects.type then effects = {effects} end
+    effects[#effects + 1] = {type = "create-explosion", entity_name = trail_name}
+    delivery.target_effects = effects
   end
 end
 
-for ammo_name, ammo in pairs(data.raw.ammo) do
-  if ammo.ammo_type and ammo.ammo_type.category and ammo.ammo_type.category == "bullet" then
-    add_trail_to_ammo(ammo_name, "bullet-beam-white-faint")
+for name, ammo in pairs(data.raw.ammo) do
+  local trail = trails[name] or (ammo.ammo_category == "bullet" and "bullet-beam-white-faint")
+  if trail and ammo.ammo_type then
+    -- Mods reuse actions across magazine tiers. A colour belongs to the
+    -- magazine, not the shared donor or the last prototype in pairs().
+    local forms = table.deepcopy(ammo.ammo_type)
+    ammo.ammo_type = forms
+    for _, form in ipairs(forms[1] and forms or {forms}) do
+      add_trail(form, trail)
+    end
   end
 end
-
--- vanilla
-add_trail_to_ammo('firearm-magazine', "bullet-beam-yellow-faint")
-add_trail_to_ammo('piercing-rounds-magazine', "bullet-beam-red-faint")
-add_trail_to_ammo('uranium-rounds-magazine', "bullet-beam-olive")
-
--- bobs
-add_trail_to_ammo('bullet-magazine', "bullet-beam-white-faint")
-add_trail_to_ammo('ap-bullet-magazine', "bullet-beam-white")
-add_trail_to_ammo('he-bullet-magazine', "bullet-beam-yellow")
-add_trail_to_ammo('flame-bullet-magazine', "bullet-beam-red")
-add_trail_to_ammo('acid-bullet-magazine', "bullet-beam-purple")
-add_trail_to_ammo('poison-bullet-magazine', "bullet-beam-green-faint")
-add_trail_to_ammo('electric-bullet-magazine', "bullet-beam-cyan")

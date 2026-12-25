@@ -1,11 +1,20 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.0.5
+  Locale:
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
   Changes:
+    - Убраны закомментированная предустановка цвета, её подписи и перекрываемые начальные значения. Действующие настройки не менялись.
+    - Удалена неиспользуемая копия текстуры света лазера; рабочие слои сохранены.
     - Updated to Factorio 2.0
     - Updated changelog to use proper syntax.
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
-
+  Graphics:
+    - Retint both single and multi-part laser bodies. Keep the existing beam if any required layer was replaced, and leave non-standard ground sheets alone.
+    - Separate the standard laser's graphics from inherited ground layers and leave replacement beam layouts alone. Remove descriptions of the unused preset selector.
+    - Paranoidal: Drop the overwritten beam-body light image and assignments. Keep the final head, body and tail layers and all color settings.
+    - Paranoidal: Recompress one PNG losslessly.
+    - Paranoidal: Remove the unused transparent32.png sprite sheet.
 ---------------------------------------------------------------------------------------------------
 Version: 0.0.4
   Changes:

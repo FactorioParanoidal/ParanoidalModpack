@@ -1,8 +1,16 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.0.7
 Date: 2024-11-15
+  Compatibility:
+    - Respect train-control and area-selection permissions. Stop applying a selection when its surface or the player's permissions change.
+    - Take the area selection before changing any mode. Skip rebuilt trains instead of toggling their replacement through another selected locomotive.
+    - Notify Shortcuts-ick of a manual mode change with passengers on board. Leave a newly occupied cursor alone when supplying the area tool.
+  Optimizations:
+    - Skip empty selections and avoid tracking train IDs for a single selected locomotive.
   Changes:
     - Change default keybinding to ctrl-shift-x, away from default of redo
+  Bugfixes:
+    - The shortcut, hotkey and area tool only change trains belonging to the player's force. Multiple locomotives in the same train still change it once; a player without a cursor cannot spawn the tool.
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
 ---------------------------------------------------------------------------------------------------

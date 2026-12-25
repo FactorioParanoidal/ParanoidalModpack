@@ -1,11 +1,26 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.2
+  Bugfixes:
+    - Apply the existing piercing resistance of all five mother, energy and strong biterzilla tiers and the volcano even when Bob registers the damage type later. Preserve existing resistance entries.
+    - Close raid cameras when a player leaves the force so they cannot chart locations for another team.
+    - Respect registered forces and surfaces throughout delayed invasions. Retain the explicit remote surface exception.
+    - Process waves and raids at an aligned deadline, not one polling interval later. Preserve the selected planetary evolution for tree and silo events.
+    - Recover missing rocket silo sites at configuration changes without a new construction attack.
+  Changes:
+    - Paranoidal: build giant variants and their remains from the same family definitions. Keep level markers, distinct attacks and the event-only placement of worms. Prepare optional armoured units before assembling the boss spawn table.
+    - Allow the first enemy Spidertron launcher to take the configured small nuclear rockets without changing player weapons. Apply the damage setting to the electric pulse.
+  Features:
+    - Paranoidal: mirror enabled team event warnings into fully isolated Blueprint Sandboxes without changing event selection or when monsters spawn.
   Locale:
+    - Removed obsolete Polish brutal biter setting labels and Brazilian Portuguese labels for retired event switches.
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
+    - Clarified setting tooltips against current code, corrected units, conditions and default labels, and added contextual images; setting values and gameplay are unchanged.
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
   Graphics:
+    - Paranoidal: Remove the unused transparent graphics/empty.png.
     - Paranoidal: replaced 3 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
   Changes:
-    - Paranoidal Space Age branch: with paranoidal-space-age-filter active the script treats Space Age as absent (no Gleba invaders, no demolisher events, no Space Age planets), like the data stage, from which the filter hides it. Without the filter nothing changes.
+    - Remove migrations for saves from before the Factorio 2.1 port.
     - Paranoidal fork: the five levels of the giant fire and acid spitters, the three biterzillas and the mother biterzilla had one icon and one name, the enemy spidertrons the icon of the player's spidertron. The level is shown on the icon (mferrari_lib level-icon) and, for the giants, in the name, so the list of turret priority targets tells them apart.
     - Paranoidal fork: saves whose map was generated before the autoplace of the behemoth worm and the acid boss worm was removed lose these worms once (all surfaces); the worms of the events stay. The migration 2.1.2-paranoidal-autoplaced-worms only raises the configuration change, the worms are destroyed in on_configuration_changed.
     - Paranoidal fork: the event alerts no longer name the enemy before it is seen: the spidertron, the UFO and the ultimate boss are hinted at (seismic steps, a radar blip, "something big is leading them"); the soldiers alert speaks of saboteurs on the radio. EN/RU (the RU soldiers and UFO texts are in ParanoidalLocale).
@@ -24,6 +39,17 @@ Version: 2.1.2
     - Paranoidal fork: spidertron, demolisher and ultimate boss events have their own alert messages
     - Paranoidal fork: Russian locale for the peaceful setting and the new alert messages
   Bugfixes:
+    - Track revived silo sites with the same name filter as ordinary builds, without counting or triggering the same placement twice.
+    - Paranoidal: preserve registered planets across setting changes, honour surface and force exclusions in queued attacks, and cancel queued waves on destroy_all. Register copied silos without a second build attack.
+    - Use local evolution for abduction and leviathan commanders. Suppress failed squad announcements and reject stale Spidertron targets after force or surface changes.
+    - Refill launchers from the spider ammunition inventory, count rockets spent before reloading, and reserve small nuclear missiles for equipped boss Spidertrons.
+    - Select random events and ordinary soldier tiers using the target surface, including silo and tree events.
+    - Prune invalid silos even without an attack and dispatch supported spidertron and ultimate boss silo events.
+    - Service the earliest due swarm wave without increasing the per-tick wave budget.
+    - Consolidate the two recorded entries for the same historical version 0.16.6.
+    - Recovered the missing byte in the electroshock explosion Ogg page from its original checksum; no re-encoding.
+    - Bosses search for a free position within 64 tiles; failed placement no longer announces a boss or opens its camera.
+    - Native No Enemies prevents monster events and new reinforcements, even with the peaceful-mode override enabled.
     - Paranoidal fork: fixed a crash when changing the per-player camera settings (wrong setting names were read)
     - Paranoidal fork: fixed event targets placed at the end of the search line instead of player chunks; only consecutive empty chunks count towards the enemy spawn distance
     - Paranoidal fork: fixed possible crashes when no free position is found for a boss, soldier group or abduction boss
@@ -32,12 +58,12 @@ Version: 2.1.2
     - Paranoidal fork: fixed level 1-2 mother biterzillas using fire/electric effects instead of brooding
     - Paranoidal fork: fixed settings-updates looking up int/bool settings as double settings
   Optimizations:
+    - Use a count for edge-of-base presence checks and skip unused spawn position searches without changing the random draws.
     - Paranoidal fork: on_entity_died is filtered to bm-volcano
     - Paranoidal fork: the boss kind is resolved once instead of string searches every second
     - Paranoidal fork: brood limits use count_entities_filtered with a limit
     - Paranoidal fork: invalid entities are pruned from the tracked enemy list; unused gleba invasion queue is cleared
   Compatibility:
-    - Paranoidal Space Age branch: no optional dependency on space-age, so with Space Age enabled the mod loads in the same order as without it; paranoidal-space-age-filter hides the expansion from it in any case.
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.1
@@ -349,6 +375,7 @@ Version: 0.16.6
   Changes:
     - 2 New Giant Worms.
     - Small changes to biter invasions.
+    - Added new monster: the Brood Mother.
 ---------------------------------------------------------------------------------------------------
 Version: 0.16.5
   Changes:
@@ -361,7 +388,3 @@ Version: 0.16.3
     - Added new monster: the Incendiary Spitter. 
     - New devastating effects for spitters.
     - Big monsters enter world from a big hole.
----------------------------------------------------------------------------------------------------
-Version: 0.16.6
-  Changes:
-    - Added new monster: the Brood Mother.

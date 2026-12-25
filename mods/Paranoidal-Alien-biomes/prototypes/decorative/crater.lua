@@ -68,7 +68,6 @@ local function make_crater(name, box, max_probability, random_probability_penalt
       not_colliding_with_itself = true,
     },
     render_layer = "decals",
-    tile_layer = default_decal_layer,
     autoplace = autoplace_crater(max_probability, random_probability_penalty, quantile),
     pictures = pictures
   }

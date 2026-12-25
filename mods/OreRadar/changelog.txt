@@ -2,6 +2,8 @@
 Version: 2.0.1
 Date: 2026-10-14
   Features:
+    - Geological survey uses the causal RSO survey API when present, with the legacy forecast fallback preserved. Resource/signal modes, scan cost and timing are unchanged.
+  Features:
     - Third radar mode "Geological survey" (with RSO Reforged): each scan marks on the map the nearest
       field the force has not charted yet (generated or not), with its resource and rough size, and
       announces it in chat; falls back to ore when nothing is left around. With RSO Reforged 9.2.0 the mark
@@ -12,10 +14,23 @@ Date: 2026-10-14
       only ore chunks, "Unusual signals" marks ruins and reveals ore when no ruin is left. The mode is
       kept by copy-paste, cloning and blueprints.
   Changes:
+    - Remove the unused two-mode predicate; scans still read the current resource, signal or survey mode.
     - A scan tries up to eight random ore chunks and prefers chunks the force has not charted yet.
     - The ore index is rebuilt only when Ore Radar itself changes, not on every configuration change.
     - The item is sorted after the standard radars.
+  Optimizations:
+    - Paranoidal: release the obsolete ore tables when a surface is cleared or deleted, even while old jobs wait in the queue. Skip duplicate checks of the fallback chunk within a scan without skipping random draws.
+    - Coalesce adjacent chunk removal jobs for the same surface, keeping FIFO order and the per-tick work budget.
+    - Dropping the last indexed ore chunk no longer swaps it with itself or looks up its coordinates twice.
+    - Change the tick subscription only when the queues start or stop. Scan probes waiting for an index no longer use up its work slots; paid scans stay queued in order.
   Bugfixes:
+    - Keep a paid scan waiting for pending chunks if its last indexed ore patch disappears during selection. Do not retry an already attempted remote mode.
+    - Bind pending chunk deletions to their original index, split large batches and ignore stale removals after regeneration.
+    - Check access to the actual radar on each mode change, refresh panels after configuration changes and replace stale signal and survey blueprint tags.
+    - Let a waiting scan try each remote mode once when switching modes during indexing. Keep the legacy attempted flag on older queued scans.
+    - Enable Geological survey when RSO provides only survey_forecast. Keep the legacy forecast fallback and scan timing.
+    - Retire disconnected or removed radar viewers before refreshing other players' panels.
+    - Restore the scan mode tags when a script revives a radar from a blueprint.
     - A scan is no longer wasted when the randomly chosen ore chunk is depleted.
     - Declares the optional dependency on Bob's Electronics used by the recipe.
   Compatibility:

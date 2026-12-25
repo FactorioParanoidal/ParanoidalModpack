@@ -15,9 +15,24 @@ Date: 2026-10-31
   Graphics:
     - The icon is renamed to graphics/chunk-eraser.png; it and thumbnail.png are recompressed (pingo -s4 -quality=45, lossy, same dimensions): 59.9 -> 33.5 KB, worst PSNR 34.4 dB.
   Optimizations:
+    - Reuse the radar list during trim when live force counts and references prove it complete; still read current positions and quality, and fall back to a full search otherwise.
+    - Merge equal adjacent rows of map-trim highlights into taller rectangles; coverage stays complete and the confirmed chunk order is unchanged.
+    - Reuse trim candidate coordinates in the deletion list and preview, and register the tick handler only when work starts or stops. The full preview and deletion order are unchanged.
     - Chunks are checked by entity counts with a limit instead of building entity lists; classification and deletion run a batch per tick (128 checked, 64 deleted), so large areas do not freeze the game; on_tick is registered only while a job runs.
+    - Map trimming scans the generated map and builds an exact building and radar coverage index across ticks instead of pre-scanning the map and comparing each candidate against all radars. The radar snapshot reads the range once per prototype and quality.
     - Removed prototype fields that Factorio 2.0 does not read (stackable, show_in_library, toggleable).
   Bugfixes:
+    - Query missing deletion history without creating state. Still recognize legacy queued deletions when one of the history tables is absent.
+    - Protect character corpses even on Shift selection. Refresh force filters on merges and reject further deletion batches after loss of administrator rights.
+    - Bind confirmation to the selected surface and dialog. Show overlapping legendary sites and skip increased asset counts or newly threatened sites after a Shift preview. Use exact half-open selection edges.
+    - Distinguish queued requests from confirmed deletions. The latest deletion determines enemy cleanup, while regeneration history stays permanent. Expose manual eraser counts separately from trims and external deletions.
+    - Reserve requested chunks until the deletion event to avoid overlapping jobs. Carry ore rounding remainders forward instead of repeatedly discarding fractional shares.
+    - Automatic map trimming skips chunks with live custom chart tags, even when the tags were placed after the preview. Manual selections are unchanged.
+    - Recheck the current quality-aware radar range in each trim deletion batch, including unpowered radars placed after the preview. Manual selections are unchanged.
+    - Recheck the live keep distance from buildings and characters before trimming a chunk.
+    - Cap the total of regenerated infinite ore without raising it above the recorded amount.
+    - Restore the changelog categories for versions 1.0.0 through 1.0.2.
+    - Map trimming skips chunks that became visible or were removed before deletion.
     - Map trimming no longer crashes with "Invalid SurfaceIdentification" in on_tick: LuaForce.is_chunk_visible takes the surface first, then the chunk position.
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
@@ -27,14 +42,15 @@ Version: 1.0.2
 Date: 2024-10-27:
   Graphics:
     - thumbnail.png is redrawn at 144x144 after the old smaller picture: text and simple shapes are drawn again, the rest is resampled and sharpened.
-Bugfixes:
+  Bugfixes:
     - update to 2.0
 ---------------------------------------------------------------------------------------------------
 Version: 1.0.1
 Date: 2021-11-24:
-Bugfixes:
+  Bugfixes:
     - Fixed incorrect name
 ---------------------------------------------------------------------------------------------------
 Version: 1.0.0
 Date: 2021-11-24:
+  Info:
     - Release

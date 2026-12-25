@@ -31,6 +31,9 @@ local function cargo(id, items, icon)
     needs = {any_item = items, entities = {"rocket-silo"}}, icon = icon}
 end
 
+local active = script and script.active_mods or mods
+local common_droids = active["paranoidal-my-droids"] and "paranoidal-my-droids"
+
 local list = {
   -- resources
   {id = "robinson", kind = "script", theme = "resources", tracker = "wreck",
@@ -83,13 +86,16 @@ local list = {
   count("modesty", "logistics", {100}, {patterns = {"^mini%-"}, types = {"container", "logistic-container"}},
     {entity = "mini-steel-chest"}, {"osha_mini_containers"}),
   count("vacuum", "logistics", {10}, {patterns = {"^pickup%-tower%-%d+$"}}, {entity = "pickup-tower-1"}),
-  count("centipede", "logistics", {1}, {patterns = {"^WideChests_"}, min_area = 20}, {entity = "steel-chest"}),
+  count("centipede", "logistics", {1}, {patterns = {"^WideChests_"}, types = {"container", "logistic-container"},
+    min_area = 20}, {entity = "steel-chest"}),
   {id = "plane-crash", kind = "script", theme = "logistics", tracker = "robot-crash", amount = 100,
     mods = {"paranoidal-robot-attrition"}, icon = {entity = "logistic-robot"}},
   {id = "quiet-sky", kind = "script", theme = "logistics", tracker = "quiet-sky", amount = 60, params = {busy = 500},
     mods = {"paranoidal-robot-attrition"}, icon = {entity = "roboport"}},
 
   -- combat
+  {id = "short-circuit", kind = "script", theme = "combat", tracker = "electric-kills", amount = 1000, fight = true,
+    icon = {entity = "small-biter"}},
   {id = "bounty-hunter", kind = "script", theme = "combat", tracker = "bosses", fight = true, mods = {"Big-Monsters"},
     needs = {entities = {"bm-volcano"}}, icon = {entity = "biterzilla35"}},
   {id = "evolution", kind = "script", theme = "combat", tracker = "evolution", amounts = {50, 90, 99}, fight = true,
@@ -176,6 +182,21 @@ local list = {
   {id = "stuck", kind = "script", theme = "character", tracker = "unstuck", mods = {"TimedSpawnControl-reforged"},
     icon = {item = "stone-wall"}},
 }
+
+for _, entry in ipairs({
+  {id = "survey-confirmed", kind = "script", theme = "resources", tracker = "owner-facts", params = {source = "survey"},
+    mods = {"RSO-reforged", "OreRadar"}, needs = {entities = {"ore-radar"}}, icon = {entity = "ore-radar"}},
+  {id = "district-control", kind = "script", theme = "energy", tracker = "owner-facts", params = {source = "district"},
+    mods = {"paranoidal-power-districts"}, needs = {entities = {"ppd-transformer-40"}}, icon = {entity = "ppd-transformer-40"}},
+  {id = "mo-cycle", kind = "script", theme = "character", tracker = "owner-facts", params = {source = "mo"},
+    mods = {common_droids or "Paranoidal-Droid-M-O"}, needs = {entities = {"droid-m-o-dock"}}, icon = {entity = "droid-m-o-dock"}},
+  {id = "memory-restored", kind = "script", theme = "character", tracker = "owner-facts", params = {source = "memory"},
+    mods = {common_droids or "Paranoidal-NAN-E"}, needs = {items = {"nan-e"}}, icon = {item = "nan-e"}},
+  {id = "not-discard", kind = "script", theme = "quality", tracker = "workshop", params = {normalized = true},
+    mods = {"ic-more-qualities"}, needs = {entities = {"ic-refine-workshop"}}, icon = {entity = "ic-refine-workshop"}},
+  {id = "order-accepted", kind = "script", theme = "quality", tracker = "owner-facts", params = {source = "order"},
+    mods = {"ic-more-qualities"}, needs = {entities = {"ic-control-post"}}, icon = {entity = "ic-control-post"}},
+}) do list[#list + 1] = entry end
 
 -- legendary ruins of AbandonedRuins-paranoidal (tracker "legendary", prototypes/legendary-ruins.lua)
 for _, entry in ipairs(require("prototypes.legendary-ruins")) do table.insert(list, entry) end

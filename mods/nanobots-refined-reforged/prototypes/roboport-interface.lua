@@ -51,11 +51,7 @@ data:extend{{
     type = 'recipe',
     name = 'roboport-interface',
     enabled = false,
-    ingredients = {
-        {type = 'item', name = 'constant-combinator', amount = 1},
-        {type = 'item', name = 'radar', amount = 1},
-        {type = 'item', name = 'roboport', amount = 1}
-    },
+    ingredients = ingredients,
     results = {{type = 'item', name='roboport-interface', amount = 1}},
     energy_required = 30
 }}
@@ -94,13 +90,10 @@ Constant-Combinator interface for setting the signals.
 --]]
 local ri_cc = table.deepcopy(data.raw['constant-combinator']['constant-combinator'])
 ri_cc.name = 'roboport-interface-cc'
-if ri_cc.minable and ri_cc.minable.result then
-    ri_cc.minable.result = 'roboport-interface-cc'
-end
+ri_cc.icons, ri_cc.next_upgrade, ri_cc.fast_replaceable_group = nil, nil, nil
 ri_cc.icon = '__nanobots-refined-reforged__/graphics/icons/roboport-interface-cc.png'
 ri_cc.icon_mipmaps = 1
 ri_cc.icon_size = 64
-ri_cc.item_slot_count = 5
 ri_cc.flags = {'not-deconstructable', 'player-creation', 'placeable-off-grid'}
 ri_cc.collision_mask = {layers = {item = true, meltable = true, object = true, player = true, water_tile = true, is_object = true, is_lower_object = true}}
 ri_cc.minable = nil
@@ -139,9 +132,7 @@ data:extend{ri_cc}
 
 local ri_radar = table.deepcopy(data.raw['radar']['radar'])
 ri_radar.name = 'roboport-interface-scanner'
-if ri_radar.minable and ri_radar.minable.result then
-    ri_radar.minable.result = 'roboport-interface-scanner'
-end
+ri_radar.icons, ri_radar.fast_replaceable_group = nil, nil
 ri_radar.flags = {'not-deconstructable', 'player-creation', 'placeable-off-grid'}
 ri_radar.icon = '__nanobots-refined-reforged__/graphics/icons/roboport-interface.png'
 ri_radar.icon_size = 64
@@ -151,6 +142,8 @@ ri_radar.next_upgrade = nil
 ri_radar.collision_mask = {layers = {item = true, meltable = true, object = true, player = true, water_tile = true, is_object = true, is_lower_object = true}}
 ri_radar.selection_box = {{-1, 0}, {0, 1}}
 ri_radar.collision_box = {{-0.9, -0.9}, {0.9, 0.9}}
+-- This scanner clocks the local program, not a radio bridge for circuit networks.
+ri_radar.connects_to_other_radars = false
 ri_radar.pictures = empty_animation()
 ri_radar.max_distance_of_sector_revealed = 0
 ri_radar.max_distance_of_nearby_sector_revealed = 1
@@ -240,12 +233,16 @@ data:extend{{
                     filename = '__nanobots-refined-reforged__/graphics/entity/roboport-interface/hr-roboport-interface-glow.png',
                     scale = 0.5,
                     priority = 'medium',
-                    width = 256,
-                    height = 448,
+                    width = 71,
+                    height = 61,
                     animation_speed = 0.15,
-                    frame_count = 16,
-                    line_length = 8,
-                    shift = {0.5, -2.0},
+                    frame_count = 13,
+                    line_length = 13,
+                    -- The four transparent cells are identical after premultiplication.
+                    frame_sequence = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 11, 11, 11, 12, 13},
+                    premul_alpha = true,
+                    -- Center the cropped cell on the same pixels as the original.
+                    shift = util.by_pixel(-1.25, -108.25),
                     draw_as_light = true,
                 },
         }

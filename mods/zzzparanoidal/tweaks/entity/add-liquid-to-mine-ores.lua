@@ -1,146 +1,36 @@
--- from KaoExtened
-local function extendVanilla()
-	if data.raw["resource"]["iron-ore"] then
-		data.raw["resource"]["iron-ore"].minable.required_fluid = "water"
-		data.raw["resource"]["iron-ore"].minable.fluid_amount = 20
-	end
-
-	if data.raw["resource"]["copper-ore"] then
-		data.raw["resource"]["copper-ore"].minable.required_fluid = "steam"
-		data.raw["resource"]["copper-ore"].minable.fluid_amount = 20
-	end
-
-	if data.raw["resource"]["stone"] then
-		data.raw["resource"]["stone"].minable.required_fluid = "steam"
-		data.raw["resource"]["stone"].minable.fluid_amount = 20
-	end
-
+-- Mining fluid rules from KaoExtended and the Beta 8 Angel schedule. Some
+-- cores share their parent's mining table. Do not change their products or
+-- apply a core's fluid requirement to the normal deposit (or vice versa).
+local resources, fluids = data.raw.resource, data.raw.fluid
+local function set_mining(name, fluid, amount, time)
+	local ore = resources[name]
+	if not (ore and ore.minable) or (fluid and not fluids[fluid]) then return end
+	local mining = {}
+	for key, value in pairs(ore.minable) do mining[key] = value end
+	mining.required_fluid, mining.fluid_amount = fluid, amount
+	if time then mining.mining_time = time end
+	ore.minable = mining
 end
-
-local function extendBobs()
-	if data.raw["resource"]["bob-zinc-ore"] then
-		data.raw["resource"]["bob-zinc-ore"].minable.required_fluid = "water"
-		data.raw["resource"]["bob-zinc-ore"].minable.fluid_amount = 20
-	end
-
-	if data.raw["resource"]["tungsten-ore"] then
-		data.raw["resource"]["tungsten-ore"].minable.required_fluid = "water"
-		data.raw["resource"]["tungsten-ore"].minable.fluid_amount = 20
-	end
-
-	if data.raw["resource"]["bob-tin-ore"] then
-		data.raw["resource"]["bob-tin-ore"].minable.required_fluid = "water"
-		data.raw["resource"]["bob-tin-ore"].minable.fluid_amount = 20
-	end
-
-	if data.raw["resource"]["bob-sulfur"] then
-		data.raw["resource"]["bob-sulfur"].minable.required_fluid = "steam"
-		data.raw["resource"]["bob-sulfur"].minable.fluid_amount = 20
-	end
-
-	if data.raw["resource"]["bob-sort-gem-ore"] then
-		data.raw["resource"]["bob-sort-gem-ore"].minable.required_fluid = "water"
-		data.raw["resource"]["bob-sort-gem-ore"].minable.fluid_amount = 20
-	end
-
-	if data.raw["resource"]["bob-silver-ore"] then
-		data.raw["resource"]["bob-silver-ore"].minable.required_fluid = "steam"
-		data.raw["resource"]["bob-silver-ore"].minable.fluid_amount = 20
-	end
-
-	if data.raw["resource"]["rutile"] then
-		data.raw["resource"]["rutile"].minable.required_fluid = "water"
-		data.raw["resource"]["rutile"].minable.fluid_amount = 20
-	end
-
-	if data.raw["resource"]["bob-quartz"] then
-		data.raw["resource"]["bob-quartz"].minable.required_fluid = "water"
-		data.raw["resource"]["bob-quartz"].minable.fluid_amount = 20
-	end
-
-	if data.raw["resource"]["bob-nickel-ore"] then
-		data.raw["resource"]["bob-nickel-ore"].minable.required_fluid = "steam"
-		data.raw["resource"]["bob-nickel-ore"].minable.fluid_amount = 20
-	end
-
-	if data.raw["resource"]["bob-lead-ore"] then
-		data.raw["resource"]["bob-lead-ore"].minable.required_fluid = "water"
-		data.raw["resource"]["bob-lead-ore"].minable.fluid_amount = 20
-	end
-
-	if data.raw["resource"]["bob-gold-ore"] then
-		data.raw["resource"]["bob-gold-ore"].minable.required_fluid = "steam"
-		data.raw["resource"]["bob-gold-ore"].minable.fluid_amount = 20
-	end
-
-	if data.raw["resource"]["bob-gem-ore"] then
-		data.raw["resource"]["bob-gem-ore"].minable.required_fluid = "steam"
-		data.raw["resource"]["bob-gem-ore"].minable.fluid_amount = 20
-	end
-
-	if data.raw["resource"]["bob-cobalt-ore"] then
-		data.raw["resource"]["bob-cobalt-ore"].minable.required_fluid = "water"
-		data.raw["resource"]["bob-cobalt-ore"].minable.fluid_amount = 20
-	end
-
-	if data.raw["resource"]["bauxite"] then
-		data.raw["resource"]["bauxite"].minable.required_fluid = "water"
-		data.raw["resource"]["bauxite"].minable.fluid_amount = 20
-	end
+local function group(names, fluid, amount)
+	for _, name in ipairs(names) do set_mining(name, fluid, amount) end
 end
+-- bob-sort-gem-ore is a recipe, not a second deposit. Leave the DLC's
+-- identically named tungsten deposit to the Vulcanus mining rules.
+if not mods["space-age"] then set_mining("tungsten-ore", "water", 20) end
+group({"iron-ore", "bob-zinc-ore", "bob-tin-ore", "bob-quartz", "bob-lead-ore",
+	resources["bob-rutile-ore"] and "bob-rutile-ore" or "rutile",
+	resources["bob-bauxite-ore"] and "bob-bauxite-ore" or "bauxite"}, "water", 20)
+group({"copper-ore", "stone", "bob-sulfur", "bob-silver-ore", "bob-nickel-ore", "bob-gold-ore", "bob-gem-ore"}, "steam", 20)
+set_mining("bob-cobalt-ore", "water", 20)
 
-local function extendAngles()
-	if data.raw["resource"]["angels-ore1"] then
-		data.raw["resource"]["angels-ore1"].minable.required_fluid = "water"
-		data.raw["resource"]["angels-ore1"].minable.fluid_amount = 100
-	end
-	if data.raw["resource"]["angels-ore2"] then
-		data.raw["resource"]["angels-ore2"].minable.required_fluid = "steam"
-		data.raw["resource"]["angels-ore2"].minable.fluid_amount = 100
-	end
-	if data.raw["resource"]["angels-ore3"] then
-		data.raw["resource"]["angels-ore3"].minable.required_fluid = "water"
-		data.raw["resource"]["angels-ore3"].minable.fluid_amount = 100
-	end
-	if data.raw["resource"]["angels-ore4"] then
-		data.raw["resource"]["angels-ore4"].minable.required_fluid = "steam"
-		data.raw["resource"]["angels-ore4"].minable.fluid_amount = 100
-	end
-	if data.raw["resource"]["angels-ore5"] then
-		data.raw["resource"]["angels-ore5"].minable.required_fluid = "steam"
-		data.raw["resource"]["angels-ore5"].minable.fluid_amount = 100
-	end
-	if data.raw["resource"]["angels-ore6"] then
-		data.raw["resource"]["angels-ore6"].minable.required_fluid = "steam"
-		data.raw["resource"]["angels-ore6"].minable.fluid_amount = 100
-	end
-
-	data.raw.resource["infinite-angels-ore1"].minable.required_fluid = "sulfuric-acid"
-	data.raw.resource["infinite-angels-ore1"].mining_time = 7
-	data.raw.resource["infinite-angels-ore2"].minable.required_fluid = "angels-liquid-hydrofluoric-acid"
-	data.raw.resource["infinite-angels-ore2"].mining_time = 14
-	data.raw.resource["infinite-angels-ore3"].minable.required_fluid = "sulfuric-acid"
-	data.raw.resource["infinite-angels-ore3"].mining_time = 7
-	data.raw.resource["infinite-angels-ore4"].minable.required_fluid = "angels-liquid-hydrochloric-acid"
-	data.raw.resource["infinite-angels-ore4"].mining_time = 12
-	data.raw.resource["infinite-angels-ore5"].minable.required_fluid = "angels-liquid-nitric-acid"
-	data.raw.resource["infinite-angels-ore5"].mining_time = 10
-	data.raw.resource["infinite-angels-ore6"].minable.required_fluid = "angels-liquid-nitric-acid"
-	data.raw.resource["infinite-angels-ore6"].mining_time = 10
-
-	data.raw.resource["infinite-angels-ore1"].minable.fluid_amount = 100
-	data.raw.resource["infinite-angels-ore2"].minable.fluid_amount = 100
-	data.raw.resource["infinite-angels-ore3"].minable.fluid_amount = 100
-	data.raw.resource["infinite-angels-ore4"].minable.fluid_amount = 100
-	data.raw.resource["infinite-angels-ore5"].minable.fluid_amount = 100
-	data.raw.resource["infinite-angels-ore6"].minable.fluid_amount = 100
-
-	data.raw["resource"]["infinite-coal"].minable.required_fluid = nil
-	data.raw["resource"]["infinite-coal"].minable.fluid_amount = nil
-	data.raw["resource"]["infinite-coal"].mining_time = 15 --4?
+-- Index by the actual ore number even if some of the six are absent.
+local schedules = {
+	{"water", "sulfuric-acid", 7}, {"steam", "angels-liquid-hydrofluoric-acid", 14},
+	{"water", "sulfuric-acid", 7}, {"steam", "angels-liquid-hydrochloric-acid", 12},
+	{"steam", "angels-liquid-nitric-acid", 10}, {"steam", "angels-liquid-nitric-acid", 10},
+}
+for index, spec in ipairs(schedules) do
+	set_mining("angels-ore" .. index, spec[1], 100)
+	set_mining("infinite-angels-ore" .. index, spec[2], 100, spec[3])
 end
-
-extendVanilla()
-extendBobs()
-extendAngles()
-
+set_mining("infinite-coal", nil, nil)

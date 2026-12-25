@@ -7,12 +7,16 @@ local health_multiplier = settings.startup["the-beast-health-multiplier"].value
 local damage_multiplier = settings.startup["the-beast-damage-multiplier"].value
 
 -- Every damage in an attack or a trigger, scaled by the startup setting.
-local function scale_damage(value)
+local function scale_damage(value, seen, scaled)
   if type(value) ~= "table" then return value end
-  if value.type == "damage" and type(value.damage) == "table" and value.damage.amount then
+  seen, scaled = seen or {}, scaled or {}
+  if seen[value] then return value end
+  seen[value] = true
+  if value.type == "damage" and type(value.damage) == "table" and value.damage.amount and not scaled[value.damage] then
     value.damage.amount = value.damage.amount * damage_multiplier
+    scaled[value.damage] = true
   end
-  for _, child in pairs(value) do scale_damage(child) end
+  for _, child in pairs(value) do scale_damage(child, seen, scaled) end
   return value
 end
 
@@ -39,7 +43,7 @@ local function frame_size(layer)
   if type(size) == "number" then
     width, height = width or size, height or size
   elseif type(size) == "table" then
-    width, height = width or size[1], height or size[2]
+    width, height = width or size[1] or size.x, height or size[2] or size.y
   end
   if type(width) ~= "number" or type(height) ~= "number" or width <= 0 or height <= 0 then return nil end
   return width, height
@@ -47,7 +51,9 @@ end
 
 local function corner(layer)
   local x, y = layer.x or 0, layer.y or 0
-  if x == 0 and y == 0 and type(layer.position) == "table" then x, y = layer.position[1] or 0, layer.position[2] or 0 end
+  if x == 0 and y == 0 and type(layer.position) == "table" then
+    x, y = layer.position[1] or layer.position.x or 0, layer.position[2] or layer.position.y or 0
+  end
   return x, y
 end
 
@@ -307,7 +313,7 @@ local function body_sprite(entity)
   local graphics = entity.graphics_set or {}
   local function working_parts(layers, take)
     for _, visualisation in pairs(graphics.working_visualisations or {}) do
-      local animation = north(visualisation.north_animation or visualisation.animation)
+      local animation = north(visualisation.north_animation) or north(visualisation.animation)
       if animation and not visualisation.light then
         local part = take(visualisation, animation)
         if part then layers[#layers + 1] = part end
@@ -316,8 +322,7 @@ local function body_sprite(entity)
     return layers
   end
   if entity.type == "mining-drill" then
-    local animation = north(graphics.animation)
-    if not animation then return nil end
+    local animation = north(graphics.animation) or north(graphics.idle_animation)
     -- A pumpjack's frame, under its moving head. 2.1: MiningDrillPrototype has no base_picture; the frame is a
     -- working visualisation drawn always and below the animation (secondary_draw_order < 0), so those go first.
     local function plain(below)
@@ -327,20 +332,22 @@ local function body_sprite(entity)
       end
     end
     local layers = working_parts({}, plain(true))
-    layers[#layers + 1] = animation
-    return {layers = working_parts(layers, plain(false))}
+    if animation then layers[#layers + 1] = animation end
+    working_parts(layers, plain(false))
+    return #layers > 0 and {layers = layers} or nil
   end
   if entity.type == "furnace" then
-    local animation = north(graphics.animation)
-    if not animation then return nil end
+    local animation = north(graphics.animation) or north(graphics.idle_animation)
     -- With its fire always roaring, in the Beast's colours.
-    return {layers = working_parts({animation}, function(_, part) return purple_fire(part) end)}
+    local layers = working_parts({animation}, function(_, part) return purple_fire(part) end)
+    return #layers > 0 and {layers = layers} or nil
   end
   if entity.type == "assembling-machine" then
     local animation = north(graphics.animation) or north(graphics.idle_animation)
     if animation then return animation end
     -- Some mods' machines are drawn only by what they show while working.
-    return working_parts({}, function(_, part) return part end)[1]
+    local layers = working_parts({}, function(_, part) return part end)
+    return #layers > 0 and {layers = layers} or nil
   end
   -- Its head, which turns: a RotatedAnimation. A head drawn as eight sectors of a turn (RotatedAnimation8Way, Space
   -- Age's railgun turret) is not one, so that turret is not lifted.
@@ -373,17 +380,25 @@ local function body_sprite(entity)
   -- animation and a frozen patch) instead of the two animations; the north one first, as the vertical one was in 2.0.
   if entity.type == "generator" then
     local set = type(entity.pictures) == "table" and entity.pictures or {}
-    local view = set.north or set.east or set.south or set.west
-    return view and north(view.animation)
+    for _, direction in ipairs{"north", "east", "south", "west"} do
+      local view = set[direction]
+      local animation = view and north(view.animation)
+      if animation then return animation end
+    end
+    return nil
   end
   if entity.type == "boiler" then
-    local pictures = entity.pictures and entity.pictures.north
-    local structure = pictures and north(pictures.structure)
-    if not structure then return nil end
-    local layers = {structure}
-    local fire = north(pictures.fire)
-    if fire then layers[#layers + 1] = purple_fire(fire) end
-    return {layers = layers}
+    for _, direction in ipairs{"north", "east", "south", "west"} do
+      local pictures = entity.pictures and entity.pictures[direction]
+      local structure = pictures and north(pictures.structure)
+      if structure then
+        local layers = {structure}
+        local fire = north(pictures.fire)
+        if fire then layers[#layers + 1] = purple_fire(fire) end
+        return {layers = layers}
+      end
+    end
+    return nil
   end
   if entity.type == "burner-generator" then return north(entity.animation) or north(entity.idle_animation) end
   if entity.type == "reactor" then
@@ -796,7 +811,10 @@ attack_for_unscaled = function(kind)
     }
   end
   if kind == "gun" then
-    local attack = table.deepcopy(data.raw["ammo-turret"]["gun-turret"].attack_parameters)
+    local gun = data.raw["ammo-turret"]["gun-turret"]
+    local inherited = gun and gun.attack_parameters
+    local attack = inherited and inherited.type == "projectile" and table.deepcopy(inherited)
+      or {type = "projectile", ammo_category = "bullet"}
     attack.range = 18
     attack.cooldown = 8
     attack.ammo_type =
@@ -866,9 +884,9 @@ local function make_beast(params)
       friendly_map_color = map_color,
       enemy_map_color = map_color,
       localised_name = params.localised_name,
-      icon = (params.icon or params.icons) and params.icon or "__base__/graphics/icons/signal/signal-skull.png",
-      icon_size = params.icon and params.icon_size or nil,
-      icons = params.icons,
+      icon = not params.icons and (params.icon or "__base__/graphics/icons/signal/signal-skull.png") or nil,
+      icon_size = not params.icons and params.icon and params.icon_size or nil,
+      icons = params.icons and table.deepcopy(params.icons) or nil,
       hidden = true,
       flags = {"placeable-player", "placeable-enemy", "placeable-off-grid", "breaths-air", "not-repairable"},
       collision_box = params.collision_box,
@@ -952,11 +970,26 @@ furnace_shot.name = "beast-furnace-shot"
 furnace_shot.special_neutral_target_damage = nil
 furnace_shot.particle.tint = {r = 0.6, g = 0.1, b = 0.9}
 furnace_shot.spine_animation.tint = {r = 0.6, g = 0.1, b = 0.9}
-local landing = furnace_shot.initial_action[1].action_delivery.target_effects
-for i = #landing, 1, -1 do
-  if landing[i].type == "create-fire" then table.remove(landing, i) end
+-- Retain visual impact effects only, regardless of how another mod arranged the worm's deliveries.
+local function actions(value)
+  return value and value.type and {value} or value or {}
+end
+local landing = {}
+for _, action in ipairs(actions(furnace_shot.initial_action)) do
+  if action.type == "direct" then
+    for _, delivery in ipairs(actions(action.action_delivery)) do
+      if delivery.type == "instant" then
+        for _, effect in ipairs(actions(delivery.target_effects)) do
+          if effect.type == "create-trivial-smoke" or effect.type == "play-sound" or effect.type == "create-explosion" then
+            landing[#landing + 1] = effect
+          end
+        end
+      end
+    end
+  end
 end
 landing[#landing + 1] = {type = "create-trivial-smoke", smoke_name = "beast-spores", repeat_count = 12, offset_deviation = {{-1.5, -1.5}, {1.5, 1.5}}, speed_from_center = 0.03}
+furnace_shot.initial_action = {{type = "direct", action_delivery = {type = "instant", target_effects = landing}}}
 furnace_shot.initial_action[2] =
 {
   type = "area",
@@ -1146,6 +1179,7 @@ end
 
 local function make_robot(robot_name)
   local robot = data.raw["construction-robot"][robot_name] or data.raw["logistic-robot"][robot_name]
+  if not (robot and (robot.in_motion or robot.idle)) then return end
   local layers = {}
   -- A robot's own flying animation is a RotatedAnimation, as a unit's run animation is: kept as it is, lifted up.
   local function add(sprite, shadow)
@@ -1172,9 +1206,9 @@ local function make_robot(robot_name)
       friendly_map_color = map_color,
       enemy_map_color = map_color,
       localised_name = {"entity-name." .. shared.robot_name(robot_name)},
-      icon = robot.icon,
-      icon_size = robot.icon_size,
-      icons = robot.icons,
+      icon = not robot.icons and robot.icon or nil,
+      icon_size = not robot.icons and robot.icon_size or nil,
+      icons = robot.icons and table.deepcopy(robot.icons) or nil,
       hidden = true,
       flags = {"placeable-player", "placeable-enemy", "placeable-off-grid", "not-repairable"},
       -- They fly, and the engine picks what they go for, so their attack is what spreads the infection.
@@ -1355,7 +1389,10 @@ local function add_source(group, source, legs, every_inserter)
   for _, inserter_name in pairs(inserters) do
     if data.raw.inserter[inserter_name] then make_compound(group, source, inserter_name, legs, graphics_set) end
   end
-  made.sources[source.name] = {group = group.name, legs = legs, as = source.name}
+  -- Both seed and gatherers fall back to the default variant, so never advertise a missing default.
+  if made.creatures[shared.compound_name(group, source.name)] then
+    made.sources[source.name] = {group = group.name, legs = legs, as = source.name}
+  end
 end
 
 local vanilla = {}
@@ -1394,6 +1431,8 @@ end
 -- A lit pole breaks when it's lifted, and it's the lamp that's carried off, though the pole counts as a sample too.
 for name, base in pairs(aliases) do
   local lamp = name:find("^lighted%-") and data.raw.lamp["small-lamp"] and made.sources["small-lamp"]
+  -- Each alias strips a non-empty prefix. Resolve the chain independently of table insertion order.
+  while aliases[base] do base = aliases[base] end
   local info = lamp or made.sources[base]
   if info then made.sources[name] = {group = info.group, legs = info.legs, as = info.as, samples = lamp and {info.as, name} or nil} end
 end

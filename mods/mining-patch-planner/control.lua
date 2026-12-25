@@ -9,7 +9,8 @@ local bp_meta = require("mpp.blueprintmeta")
 local render_util = require("mpp.render_util")
 local mpp_util = require("mpp.mpp_util")
 local task_runner = require("mpp.task_runner")
-local coord_convert, coord_revert = mpp_util.coord_convert, mpp_util.coord_revert
+local belt_planner = require("mpp.belt_planner")
+local coord_convert = mpp_util.coord_convert
 local EAST, NORTH, SOUTH, WEST, ROTATION = mpp_util.directions()
 local floor = math.floor
 
@@ -23,23 +24,62 @@ storage = storage --[[@as MppStorage]]
 
 script.on_init(conf.initialize_storage)
 
+-- A change of owner or a cleared surface invalidates previews and pending
+-- plans, not buildings or ghosts which have already been placed.
+local function discard_plans(data, surface)
+	if not surface or data.selection_surface == surface then algorithm.clear_selection(data) end
+	local last = data.last_state
+	if last and (not surface or last.surface == surface) then
+		for _, obj in pairs(last._render_objects or {}) do
+			if obj.valid then obj.destroy() end
+		end
+		data.last_state = nil
+		mpp_util.update_undo_button(data)
+	end
+	belt_planner.clear_belt_planner_stack(data, surface)
+end
+
+script.on_event(defines.events.on_player_removed, function(event)
+	local index = event.player_index
+	task_runner.remove_player_tasks(index)
+	local data = storage.players[index]
+	if data then discard_plans(data) end
+	conf.remove_player(index)
+end)
+
+script.on_event(defines.events.on_player_changed_force, function(event)
+	local index = event.player_index
+	task_runner.remove_player_tasks(index)
+	local data = storage.players[index]
+	if not data then return end
+	discard_plans(data)
+	conf.update_player_quality_data(index)
+	gui.update_quality_sections(data)
+end)
+
+script.on_event({defines.events.on_pre_surface_deleted, defines.events.on_pre_surface_cleared}, function(event)
+	local surface = game.get_surface(event.surface_index)
+	if not surface then return end
+	task_runner.remove_player_tasks(nil, surface)
+	for _, data in pairs(storage.players) do discard_plans(data, surface) end
+end)
+
 ---@param event EventData
 function task_runner_handler(event)
-	if #storage.immediate_tasks > 0 then
-		local tasks = storage.immediate_tasks
-		storage.immediate_tasks = {}
-		for _, task in ipairs(tasks) do
-			if not __DebugAdapter then
-				task_runner.belt_plan_task(task --[[@as BeltinatorState]])
-			else
-				local success
-				success, tick_result = pcall(task_runner.belt_plan_task, task)
-				if success == false then
-					game.print(tick_result)
-					tick_result = false
-				end
-			end
+	storage.immediate_tasks = storage.immediate_tasks or {}
+	storage.tasks = storage.tasks or {}
+	-- Leave even the active job visible to nested removal/force/surface events.
+	-- A still-live route owns the head until its last placement slice.
+	local task = storage.immediate_tasks[1]
+	if task then
+		local more
+		if not __DebugAdapter then
+			more = task_runner.belt_plan_task(task)
+		else
+			local ok, result = pcall(task_runner.belt_plan_task, task)
+			if ok then more = result else game.print(result) end
 		end
+		if storage.immediate_tasks[1] == task and not more then table.remove(storage.immediate_tasks, 1) end
 	end
 	
 	if #storage.tasks > 0 then
@@ -54,8 +94,9 @@ end
 
 script.on_event(defines.events.on_player_selected_area, function(event)
 	---@cast event EventData.on_player_selected_area
+	if event.item ~= "mining-patch-planner" then return end
 	local player = game.get_player(event.player_index)
-	if not player or event.item ~= "mining-patch-planner" then return end
+	if not player then return end
 
 	if #event.entities == 0 then
 		if __DebugAdapter then
@@ -83,51 +124,12 @@ script.on_event(defines.events.on_player_selected_area, function(event)
 		end
 	end
 
-	if true then
-		local state, error = algorithm.on_player_selected_area(event)
-
-		--rendering.clear("mining-patch-planner")
-		
-		-- game.print(("size %s,%s\ncount: %i"):format(state.coords.w, state.coords.h, #state.resources))
-		
-		if state then
-			table.insert(storage.tasks, state)
-			script.on_event(defines.events.on_tick, task_runner_handler)
-		elseif error then
-			player.print(error)
-		end
-	else
-		local push = table.insert
-		local copy = table.deepcopy(event)
-		local ents = event.entities
-		table.sort(ents, function(a, b) return a.position.y == b.position.y and a.position.x < b.position.x or a.position.y < b.position.y end)
-		
-		local w = 2 ^ 6
-		for mult = 0, 6 do
-			local new = {}
-			for iy = 1, 2^mult do
-				for ix = 1, 2^mult do
-					push(new, ents[(iy-1) * w + ix])
-				end
-			end
-			
-			copy.entities = new
-			
-			for i = 1, 100 do
-				
-				-- local state, error = algorithm.on_player_selected_area(event)
-				local state, error = algorithm.on_player_selected_area(copy)
-
-				--rendering.clear("mining-patch-planner")
-
-				if state then
-					table.insert(storage.tasks, state)
-					script.on_event(defines.events.on_tick, task_runner_handler)
-				elseif error then
-					player.print(error)
-				end
-			end
-		end
+	local state, error = algorithm.on_player_selected_area(event)
+	if state then
+		table.insert(storage.tasks, state)
+		script.on_event(defines.events.on_tick, task_runner_handler)
+	elseif error then
+		player.print(error)
 	end
 end)
 
@@ -198,7 +200,7 @@ script.on_load(function()
 	if storage.players then
 		for _, ply in pairs(storage.players) do
 			---@cast ply PlayerData
-			if ply.blueprints then
+			if ply.blueprints and ply.blueprints.cache then
 				for _, bp in pairs(ply.blueprints.cache) do
 					setmetatable(bp, bp_meta)
 				end
@@ -211,12 +213,17 @@ script.on_load(function()
 		end
 	end
 
-	if storage.tasks and #storage.tasks > 0 then
+	local tasks, immediate = storage.tasks, storage.immediate_tasks
+	if (tasks and #tasks > 0) or (immediate and #immediate > 0) then
 		script.on_event(defines.events.on_tick, task_runner_handler)
-		for _, task in ipairs(storage.tasks) do
+	end
+	if tasks then
+		for _, task in ipairs(tasks) do
+			-- A blueprint can leave the selection cache while its layout is queued.
+			if task.layout_choice == "blueprints" and task.cache then setmetatable(task.cache, bp_meta) end
 			---@type Layout
 			local layout = algorithm.layouts[task.layout_choice]
-			layout:on_load(task)
+			if layout then layout:on_load(task) end
 		end
 	end
 end)
@@ -239,39 +246,68 @@ local function cursor_stack_check(e)
 		cursor_stack.valid_for_read and
 		cursor_stack.name == "mining-patch-planner"
 	) then
+		if e.tick < (player_data.tick_expires or 0) then player_data.tick_expires = math.huge end
 		gui.show_interface(player)
 		algorithm.on_gui_open(player_data)
 	else
-		local duration = mpp_util.get_display_duration(e.player_index)
-		if e.tick < player_data.tick_expires then
-			player_data.tick_expires = e.tick + duration
+		-- Unrelated cursor changes must not extend an already closed plan.
+		local closing = frame and frame.visible
+		if player_data.tick_expires == math.huge then
+			player_data.tick_expires = e.tick + mpp_util.get_display_duration(e.player_index)
 		end
 		gui.hide_interface(player)
-		algorithm.on_gui_close(player_data)
+		if closing then algorithm.on_gui_close(player_data) end
 		algorithm.clear_selection(player_data)
 	end
 end
 
 script.on_event(defines.events.on_player_cursor_stack_changed, cursor_stack_check)
 
-script.on_event(defines.events.on_player_changed_surface, cursor_stack_check)
+script.on_event(defines.events.on_surface_deleted, compatibility.on_surface_deleted)
+
+script.on_event(defines.events.on_player_changed_surface, function(event)
+	local player_data = storage.players[event.player_index]
+	if player_data then algorithm.clear_selection(player_data) end
+	cursor_stack_check(event)
+end)
+
+local function refresh_force_quality(force)
+	if not script.feature_flags.quality then return end
+	for _, player in pairs(force.players) do
+		local data = storage.players[player.index]
+		if data then
+			conf.update_player_quality_data(player.index)
+			gui.update_quality_sections(data)
+		end
+	end
+end
+
+script.on_event(defines.events.on_research_reversed, function(event)
+	for _, effect in pairs(event.research.prototype.effects or {}) do
+		if effect.type == "unlock-quality" then return refresh_force_quality(event.research.force) end
+	end
+end)
+script.on_event(defines.events.on_force_reset, function(event) refresh_force_quality(event.force) end)
+script.on_event(defines.events.on_forces_merged, function(event) refresh_force_quality(event.destination) end)
 
 script.on_event(defines.events.on_research_finished, function(event)
 	---@cast event EventData.on_research_finished
-	local effects = event.research.prototype.effects
+	local effects = event.research.prototype.effects or {}
 	local qualities_to_unhide = List()
 	for _, effect in pairs(effects) do
 		---@cast effect TechnologyModifier
 		if effect.type == "unlock-quality" then
-			qualities_to_unhide:push(effect.quality --[[@as string]])
+			local quality = effect.quality
+			qualities_to_unhide:push(type(quality) == "string" and quality or quality.name)
 		end
 	end
 	
 	if #qualities_to_unhide == 0 then return end
 	
 	conf.unhide_qualities_for_force(event.research.force, qualities_to_unhide)
-	for _, player_data in pairs(storage.players) do
-		gui.update_quality_sections(player_data)
+	for _, player in pairs(event.research.force.players) do
+		local data = storage.players[player.index]
+		if data then gui.update_quality_sections(data) end
 	end
 end)
 
@@ -284,8 +320,16 @@ end
 
 script.on_event(defines.events.on_built_entity, function(event)
 	local ent = event.entity
+	if not ent.valid or ent.type ~= "entity-ghost" or ent.ghost_type ~= "transport-belt" then return end
 	local tags = ent.tags
-	if tags == nil or tags.mpp_belt_planner == nil then return end
+	if not tags or (tags.mpp_belt_planner ~= "main" and tags.mpp_belt_planner ~= "delete") then return end
+	local data = storage.players[event.player_index]
+	local stack = data and data.belt_planner_stack
+	local spec = stack and stack[#stack]
+	-- A copy of an earlier planner is not an instruction to extend a new patch.
+	if tags.mpp_owner and tags.mpp_owner ~= event.player_index then return end
+	if spec and tags.mpp_serial == spec.serial and ent.ghost_name ~= spec.belt_choice then return end
+	if tags.mpp_belt_planner == "delete" then ent.destroy(); return end
 	
 	local position = ent.position
 	local gx, gy = position.x, position.y
@@ -295,35 +339,24 @@ script.on_event(defines.events.on_built_entity, function(event)
 	
 	ent.destroy()
 	
-	if tags.mpp_belt_planner ~= "main" then return end
-	
-	local belt_planner_stack = storage.players[event.player_index].belt_planner_stack
-	
-	if #belt_planner_stack == 0 then
-		game.get_player(event.player_index).print({"mpp.msg_belt_planner_err_no_previous_state"})
+	if not (player and player.valid) then return end
+	if not spec or spec.retired or not spec[1] or spec.player ~= player or spec.serial ~= tags.mpp_serial
+		or (spec.force and spec.force ~= player.force) or spec.surface ~= surface then
+		player.print({"mpp.msg_belt_planner_err_previous_state"})
 		return
 	end
-	
-	---@type BeltPlannerSpecification
-	local spec = belt_planner_stack[#belt_planner_stack]
-	
 	local coords = spec.coords
 	
 	do
-		if surface ~= spec.surface then
-			return
-		end
-		
 		local mid_x, mid_y = coords.gx + coords.w / 2, coords.gy + coords.h / 2
 		if math.abs(mid_x - gx) > 100 or math.abs(mid_y - gy) > 100 then
-			game.get_player(event.player_index).print({"mpp.msg_belt_planner_err_too_far"})
+			player.print({"mpp.msg_belt_planner_err_too_far"})
 			return
 		end
 	end
 	
 	local conv = coord_convert[spec.direction_choice]
 	-- local rot = mpp_util.bp_direction[state.direction_choice][direction]
-	-- local bump = state.direction_choice == "north" or state.direction_choice EAST
 	local belt_direction = mpp_util.clamped_rotation(((-defines.direction[spec.direction_choice]) % ROTATION)-EAST, world_direction)
 	local x, y = gx - coords.gx - .5, gy - coords.gy - .5
 	local tx, ty = conv(x, y, coords.w, coords.h)
@@ -332,7 +365,11 @@ script.on_event(defines.events.on_built_entity, function(event)
 	---@type BeltinatorState
 	local beltinator_state = {
 		type = "belt_planner",
-		surface = player.surface,
+		player_index = event.player_index,
+		force = player.force,
+		belt_quality_choice = spec.belt_quality_choice or "normal",
+		deconstruction_choice = spec.deconstruction_choice,
+		surface = surface,
 		player = player,
 		coords = spec.coords,
 		direction_choice = spec.direction_choice,
@@ -344,6 +381,7 @@ script.on_event(defines.events.on_built_entity, function(event)
 		x_start = spec[1].x_start,
 	}
 	
+	storage.immediate_tasks = storage.immediate_tasks or {}
 	table.insert(storage.immediate_tasks, beltinator_state)
 	script.on_event(defines.events.on_tick, task_runner_handler)
 	

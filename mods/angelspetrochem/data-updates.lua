@@ -1,5 +1,2 @@
 require("prototypes.petrochem-generate")
-require("prototypes.petrochem-override")
-
--- EXECUTE OVERRIDES
-angelsmods.functions.OV.execute()
+require("prototypes.petrochem-override") -- flushes OV before updating recycling

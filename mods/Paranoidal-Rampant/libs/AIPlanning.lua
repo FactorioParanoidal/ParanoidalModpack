@@ -12,7 +12,7 @@ local config = require("__Paranoidal-Rampant__/config")
 local aiBrain = require("AIBrain")
 local peacefulMap = require("PeacefulMap")
 
--- local aiPredicates = require("AIPredicates")
+local aiPredicates = require("AIPredicates")
 
 -- constants
 
@@ -29,10 +29,7 @@ local AI_STATE_ONSLAUGHT = constants.AI_STATE_ONSLAUGHT
 local AI_STATE_SIEGE = constants.AI_STATE_SIEGE
 local AI_STATE_GROWING = constants.AI_STATE_GROWING
 
-local AI_UNIT_REFUND = constants.AI_UNIT_REFUND
-
 local AI_MAX_POINTS = constants.AI_MAX_POINTS
-local AI_POINT_GENERATOR_AMOUNT = constants.AI_POINT_GENERATOR_AMOUNT
 
 local AI_MIN_STATE_DURATION = constants.AI_MIN_STATE_DURATION
 local AI_MAX_STATE_DURATION = constants.AI_MAX_STATE_DURATION
@@ -120,8 +117,9 @@ local STATE_BANDS = {
 			{chain = ONLY_AGGRESSIVE}}},
 	{upTo = nil,	-- 0.95 and above
 		migration = {
-			{lt = 0.3, req = "arnLow", chain = ONLY_MIGRATING},
+            -- The growth slice must be reachable even below 1000 raid nests.
 			{lt = 0.10, req = "grow", chain = ONLY_GROWING},
+			{lt = 0.3, req = "arnLow", chain = ONLY_MIGRATING},
 			{lt = 0.3, chain = SIEGE_RAID_ONSLAUGHT},
 			{lt = 0.65, chain = RAID_SIEGE_ONSLAUGHT},
 			{lt = 0.85, chain = ONLY_ONSLAUGHT},
@@ -207,7 +205,7 @@ local function getMaxActiveRaidNests(universe)
 	return activeRaidNests
 end
 
-local function planningUniverseMap(map, tick)
+local function planningUniverseMap(map, tick, maxRaidNests)
 	local universe = map.universe
 	local evo = game.forces.enemy.get_evolution_factor(map.surface)
 	local evolution_factor = getEvoAI(universe, evo, tick)
@@ -227,7 +225,7 @@ local function planningUniverseMap(map, tick)
 	
 	local newWaveSize
 	local evoForMaxWaveSize = mMin(evolution_factor / (universe.attackWaveMaxSizeEvoPercent * 0.01), 1)
-	newWaveSize = mMin(mMax(attackWaveMaxSize * (evoForMaxWaveSize ^ 1.4), getMaxActiveRaidNests(universe)*0.02), attackWaveMaxSize)			
+	newWaveSize = mMin(mMax(attackWaveMaxSize * (evoForMaxWaveSize ^ 1.4), maxRaidNests*0.02), attackWaveMaxSize)
 	map.attackWaveSize = newWaveSize + mMin(mFloor(map.retribution*0.1), 25)	
     if (map.attackWaveSize < 2) then
         map.attackWaveSize = 2
@@ -259,9 +257,10 @@ local function planningUniverseMap(map, tick)
 end
 
 function aiPlanning.planningUniverse(universe, tick)
+    local maxRaidNests = getMaxActiveRaidNests(universe)
 	for mapId, map in pairs(universe.maps) do
 		if map and not map.suspended then
-			planningUniverseMap(map, tick)
+			planningUniverseMap(map, tick, maxRaidNests)
 		end
 	end
 end
@@ -296,7 +295,7 @@ local function endTruce(map, siegeAIToggle, raidAIToggle)
 		map.state = AI_STATE_GROWING
 	end
 	-- Paranoidal: no "truce over" on a peaceful map (no enemy bases, nobody to attack).
-	if not peacefulMap.active() then
+	if map.surface.name ~= "nauvis" and not peacefulMap.active() then
 		game.print({"description.rampantFixed--peacefullModeEndNotification", map.surface.name})
 	end
 end
@@ -373,59 +372,25 @@ local function planningMap(map, tick)
 	local enabledMigration = (universe.enabledMigration and map.hasNonmoddedBiters)
 	
 	--------------------
-	local truceEvo = 0
-	local planetAISetting = universe.planetAISettings[map.surface.name]
-	planetAISetting = planetAISetting or universe.planetAISettings["others"]
-	if planetAISetting then
-		truceEvo = planetAISetting.minEvo * 0.01
-		local truceEndTick = map.firstStateTick + planetAISetting.peacePeriod * 3600		
-		-----------------
-		if ((truceEvo > evo) or (truceEndTick > tick)) then
-			if not (map.state == constants.AI_STATE_PEACEFUL) then
-				map.state = constants.AI_STATE_PEACEFUL
-				map.truceEndTick = truceEndTick
-				map.stateTick = mMax(truceEndTick, tick + 3600)
-				mapStateChanged = true
-				resetNextStateTick = false
-				map.points = 400
-				-- Paranoidal: the truce start is shown by EvoUI next to the evolution line, no chat message.
-				-- local truceLeft = mMax(math.floor((truceEndTick+5 - tick) / 3600), 0)
-				-- if truceLeft > 0 then
-					-- game.print({"description.rampantFixed--peacefullModeNotification", map.surface.name, truceLeft, planetAISetting.minEvo})
-				-- else
-					-- game.print({"description.rampantFixed--peacefullMode_LowEvoNotification", map.surface.name, planetAISetting.minEvo})
-				-- end
-			elseif (map.stateTick <= tick) then
-				map.stateTick = mMax(truceEndTick, tick + 3600)
-			end	
-		elseif (map.state == constants.AI_STATE_PEACEFUL) then
-			if (tick >= truceEndTick) and (evo >= truceEvo) then
-				endTruce(map, siegeAIToggle,  universe.raidAIToggle)
-				-- if siegeAIToggle then
-					-- map.state = AI_STATE_SIEGE
-				-- elseif universe.raidAIToggle then
-					-- map.state = AI_STATE_RAIDING	
-				-- else
-					-- map.state = AI_STATE_GROWING
-				-- end
-				mapStateChanged = true
-				resetNextStateTick = true
-				-- game.print({"description.rampantFixed--peacefullModeEndNotification", map.surface.name})
-			elseif	(tick >= truceEndTick) then
-				if (map.stateTick <= tick) then
-					map.stateTick = tick + 3600 				
-					mapStateChanged = true	
-					resetNextStateTick = false
-				end	
-			end
+	local truce, _, truceEndTick = aiPredicates.truceInfo(map, tick, evo)
+	if truce then
+		map.truceEndTick = truceEndTick
+		if map.state ~= AI_STATE_PEACEFUL then
+			map.state = AI_STATE_PEACEFUL
+			map.stateTick = mMax(truceEndTick, tick + 3600)
+			mapStateChanged = true
+			resetNextStateTick = false
+			map.points = 400
+		elseif map.stateTick <= tick then
+			map.stateTick = mMax(truceEndTick, tick + 3600)
 		end
-	elseif (tick >= truceEndTick) and (map.state == constants.AI_STATE_PEACEFUL) then
-		endTruce(map, siegeAIToggle,  universe.raidAIToggle)
+	elseif map.state == AI_STATE_PEACEFUL then
+		endTruce(map, siegeAIToggle, universe.raidAIToggle)
 		mapStateChanged = true
-		resetNextStateTick = true	
-	end	
+	end
 	--------------------
 
+    aiBrain.field.syncTruce(map, tick, map.surface.peaceful_mode or map.state == AI_STATE_PEACEFUL)
 	if not mapStateChanged then
 		if universe.aiNocturnalMode 
 			and siegeAIToggle
@@ -453,16 +418,16 @@ local function planningMap(map, tick)
 	if not mapStateChanged then
 		if (map.stateTick <= tick) then
 			--
-			local basesToGrowCnt = table_size(map.basesToGrow)			
+			local canGrow = next(map.basesToGrow) ~= nil
 			--
 			local roll = mRandom()
-			if (evo < constants.highEvo) and (basesToGrowCnt > 0) and (mRandom() < 0.13) and (tick>36000) then	-- dont use "roll" variable here
+			if (evo < constants.highEvo) and canGrow and (mRandom() < 0.13) and (tick>36000) then	-- dont use "roll" variable here
 				map.state = AI_STATE_GROWING
 			else
 				local ctx = stateRuleContext
 				ctx.siege = siegeAIToggle
 				ctx.raid = universe.raidAIToggle
-				ctx.grow = (basesToGrowCnt > 0)
+				ctx.grow = canGrow
 				ctx.migr = enabledMigration
 				ctx.arnLow = (activeRaidNests < 1000)
 				ctx.strong = (activeNests > 70) or (map.retribution >= 1)
@@ -561,17 +526,9 @@ local function planningMap(map, tick)
 end
 
 local function temperamentPlanner(map)
-    local destroyPlayerBuildings = map.destroyPlayerBuildings
     local lostEnemyUnits = map.lostEnemyUnits
-    local lostEnemyBuilding = map.lostEnemyBuilding
-    local builtEnemyBuilding = map.builtEnemyBuilding
-    local ionCannonBlasts = map.ionCannonBlasts
-    local artilleryBlasts = map.artilleryBlasts
     local activeNests = map.activeNests
     local activeRaidNests = map.activeRaidNests
-
-    local currentTemperament = map.temperamentScore
-    local delta = 0
 	
 	local universe = map.universe
 	

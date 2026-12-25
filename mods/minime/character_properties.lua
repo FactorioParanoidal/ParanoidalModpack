@@ -48,7 +48,8 @@ return {
   opened                                        = {init_from_player = true}, -- doesn't work? (Seems to be related to player, not character!)
   picking_state                                 = {init_from_player = true},
   repair_state                                  = {init_from_player = true}, -- Must be a table!
-  request_from_buffers                          = {init_from_player = true, need_techs = {"logistic-robotics"}}, -- ONLY WITH PERSONAL LOGISTICS RESEARCH! Only character!
+  -- LuaEntity only, and only on a body that supports requester slots. LuaPlayer has no such field.
+  request_from_buffers                          = {entity_only = true, need_techs = {"logistic-robotics"}},
   shooting_state                                = {init_from_player = true}, -- Must be a table!
   walking_state                                 = {init_from_player = true}, -- Must be a table!
 }

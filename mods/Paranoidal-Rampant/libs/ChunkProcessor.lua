@@ -6,230 +6,196 @@ local chunkProcessor = {}
 -- imports
 
 local chunkUtils = require("ChunkUtils")
-local mathUtils = require("MathUtils")
 local constants = require("Constants")
 local baseUtils = require("BaseUtils")
-
--- constants
-
+local mapUtils = require("MapUtils")
+local chunkQueue = require("ChunkQueue")
+local chunkPropertyUtils = require("ChunkPropertyUtils")
 local CHUNK_SIZE = constants.CHUNK_SIZE
-
-local MAX_TICKS_BEFORE_SORT_CHUNKS = constants.MAX_TICKS_BEFORE_SORT_CHUNKS
-
--- imported functions
-
-local mapScanEnemyChunk = chunkUtils.mapScanEnemyChunk
-local mapScanPlayerChunk = chunkUtils.mapScanPlayerChunk
-local mapScanResourceChunk = chunkUtils.mapScanResourceChunk
-
-local createChunk = chunkUtils.createChunk
-local initialScan = chunkUtils.initialScan
-local chunkPassScan = chunkUtils.chunkPassScan
-
-local euclideanDistanceNamed = mathUtils.euclideanDistanceNamed
-
 local changeEntityAndUpdateDynamicRates = baseUtils.changeEntityAndUpdateDynamicRates
-local getDynamicRates = baseUtils.getDynamicRates 
+local getDynamicRates = baseUtils.getDynamicRates
 
-local tSort = table.sort
+-- Tagged jobs keep a surface index and generation, not a retired map graph.
+-- Continue to read the old map reference for untagged worlds and saved work.
+local function pendingFor(data, map)
+    if data.generation then return data.generation == map.baseGeneration end
+    return data.map == map
+end
 
-local abs = math.abs
-local next = next
-local table_size = table_size
-
-local tRemove = table.remove
-
--- module code
-
-local origin = {x=0,y=0}
-
-local function sorter(a, b)
-    local aDistance = euclideanDistanceNamed(a, origin)
-    local bDistance = euclideanDistanceNamed(b, origin)
-
-    if (aDistance == bDistance) then
-        if (a.x == b.x) then
-            return (abs(a.y) < abs(b.y))
+function chunkProcessor.queueGeneratedChunk(map, x, y)
+    local index = map.surface.index
+    local key = "x"..x.."y"..y.."m"..index
+    local pending = map.universe.pendingChunks
+    if not pending[key] or not pendingFor(pending[key], map) then
+        if map.baseGeneration then
+            pending[key] = {x = x, y = y, index = index, generation = map.baseGeneration}
         else
-            return (abs(a.x) < abs(b.x))
+            pending[key] = {x = x, y = y, map = map}
         end
     end
-
-    return (aDistance < bDistance)
 end
 
-function chunkProcessor.processPendingChunks(universe, tick, flush)
-    local pendingChunks = universe.pendingChunks
+function chunkProcessor.cancelGeneratedChunk(map, x, y)
+    local key = "x"..x.."y"..y.."m"..map.surface.index
+    map.universe.pendingChunks[key] = nil
+end
 
+chunkProcessor.queuePassScan = chunkUtils.queuePassScan
+
+local function scanGenerated(map, x, y, tick, refresh)
+    local area = map.universe.area
+    local top, bottom = area[1], area[2]
+    top[1], top[2] = x, y
+    bottom[1], bottom[2] = x + CHUNK_SIZE, y + CHUNK_SIZE
+    local chunk = mapUtils.getChunkByXY(map, x, y)
+    if chunk ~= -1 then
+        if refresh then
+            chunkUtils.mapScanPlayerChunk(chunk, map)
+            chunkUtils.mapScanEnemyChunk(chunk, map)
+            chunkUtils.mapScanResourceChunk(chunk, map)
+        end
+    else
+        local fresh = chunkUtils.createChunk(x, y)
+        chunk = chunkUtils.initialScan(fresh, map, tick, fresh)
+        if chunk == -1 or not chunkPropertyUtils.canAssign(map, fresh, fresh) then
+            mapUtils.discardChunkState(map, fresh)
+        else
+            local column = map[x]
+            if not column then
+                column = {}
+                map[x] = column
+            end
+            column[y] = chunk
+            chunkQueue.append(map, chunk)
+        end
+    end
+end
+
+function chunkProcessor.indexExistingChunks(map, tick)
+    if not map.indexing then return end
+    local iterator = map.chunkIterator
+    if not (iterator and iterator.valid) then
+        iterator = map.surface.get_chunks()
+        map.chunkIterator = iterator
+    end
+    for _ = 1, 8 do
+        local position = iterator()
+        if not position then
+            map.chunkIterator, map.indexing = nil, nil
+            return
+        end
+        local x, y = position.x * CHUNK_SIZE, position.y * CHUNK_SIZE
+        if map.surface.is_chunk_generated(position) then
+            -- on_chunk_generated, if pending, owns the delayed RSO scan.
+            local key = "x"..x.."y"..y.."m"..map.surface.index
+            local pending = map.universe.pendingChunks[key]
+            if not pending or not pendingFor(pending, map) then scanGenerated(map, x, y, tick, false) end
+        end
+    end
+end
+
+function chunkProcessor.processPendingChunks(universe, tick, spareIndex)
+    -- Factorio iterates these non-numeric keys in insertion order. A repeated
+    -- request keeps its place. Reserve up to two existing pass jobs; lend any
+    -- spare slots to generation only when the eight-slot indexer is idle.
+    local pending = universe.pendingChunks
+    local limit = 2
+    if spareIndex and next(pending) then
+        local passes = universe.chunkToPassScan
+        local key = next(passes)
+        if not key then limit = 4 elseif not next(passes, key) then limit = 3 end
+    end
+    local visited = 0
+    for key, data in pairs(pending) do
+        local map, x, y
+        if type(key) == "table" then -- generated events persisted by older versions
+            local surface = key.surface
+            map = surface and surface.valid and universe.maps[surface.index]
+            x, y = key.area.left_top.x, key.area.left_top.y
+        elseif data.generation then
+            map, x, y = universe.maps[data.index], data.x, data.y
+            if map and not pendingFor(data, map) then map = nil end
+        else
+            map, x, y = data.map, data.x, data.y
+        end
+        pending[key] = nil
+        if map and map.surface and map.surface.valid and universe.maps[map.surface.index] == map
+                and map.surface.is_chunk_generated({x / CHUNK_SIZE, y / CHUNK_SIZE}) then
+            scanGenerated(map, x, y, tick, true)
+        end
+        visited = visited + 1
+        if visited >= limit then break end
+    end
+    return visited
+end
+
+function chunkProcessor.processScanChunks(universe, generated)
+    -- Stale entries count against the same budget. Never accrue burst credit.
+    local limit = generated and (4 - generated) or 2
+    if limit <= 0 then return end
     local area = universe.area
-    local topOffset = area[1]
-    local bottomOffset = area[2]
-
-    local endCount = 2
-	local chunkCount = 0
-    -- if flush then
-        -- endCount = table_size(pendingChunks)
-    -- end
-	for event, _ in pairs(pendingChunks) do
-		local map = event.surface.valid and universe.maps[event.surface.index]
-		if map then
-			chunkCount = chunkCount + 1
-            local topLeft = event.area.left_top
-            local x = topLeft.x
-            local y = topLeft.y
-
-			topOffset[1] = x
-			topOffset[2] = y
-			bottomOffset[1] = x + CHUNK_SIZE
-			bottomOffset[2] = y + CHUNK_SIZE
-
-            if map[x] and map[x][y] then
-                local chunk = map[x][y]
-                mapScanPlayerChunk(chunk, map)
-                mapScanEnemyChunk(chunk, map)
-                mapScanResourceChunk(chunk, map)
-            else
-                if map[x] == nil then
-                    map[x] = {}
-                end
-
-                local chunk = createChunk(x, y)
-
-                chunk = initialScan(chunk, map, tick)
-
-                if (chunk ~= -1) then	
-                    map[x][y] = chunk
-					local processQueue = map.processQueue
-                    processQueue[#processQueue+1] = chunk
+    local top, bottom = area[1], area[2]
+    local visited = 0
+    local pending = universe.chunkToPassScan
+    for key, data in pairs(pending) do
+        pending[key] = nil
+        if type(data) == "table" then
+            local x, y = data[1], data[2]
+            local map = universe.maps[data[3]]
+            local chunk = map and mapUtils.getChunkByXY(map, x, y)
+            if chunk and chunk ~= -1 and (not data[4] or data[4] == chunk) then
+                top[1], top[2] = x, y
+                bottom[1], bottom[2] = x + CHUNK_SIZE, y + CHUNK_SIZE
+                if chunkUtils.chunkPassScan(chunk, map) == -1 then
+                    mapUtils.removeChunkFromMap(map, chunk)
                 end
             end
-		end	
-        pendingChunks[event] = nil
-		if (not flush) and (chunkCount >= endCount) then
-			break
-		end	
+        end
+        visited = visited + 1
+        if visited >= limit then break end
     end
-    -- if (#processQueue > map.nextChunkSort) or
-        -- (((tick - map.nextChunkSortTick) > MAX_TICKS_BEFORE_SORT_CHUNKS) and
-                -- ((map.nextChunkSort - 150) < #processQueue))
-    -- then
-        -- map.nextChunkSort = #processQueue + 150
-        -- map.nextChunkSortTick = tick
-        -- tSort(processQueue, sorter)
-    -- end
-end
-
-function chunkProcessor.processScanChunks(universe)
-    local area = universe.area
-
-    local topOffset = area[1]
-    local bottomOffset = area[2]
-
-    --local removals = map.chunkRemovals
-
-    local endCount = 2
-    local chunkCount = 0
-
-    local chunkToPassScan = universe.chunkToPassScan
-
-    for chunkIndex, chunkData in pairs(chunkToPassScan) do
-        local x = chunkData[1]
-        local y = chunkData[2]
-        local map = universe.maps[chunkData[3]]
-		if map then
-
-			topOffset[1] = x
-			topOffset[2] = y
-			bottomOffset[1] = x + CHUNK_SIZE
-			bottomOffset[2] = y + CHUNK_SIZE
-
-			local preScanChunk = map[x] and map[x][y]
-			if not preScanChunk or (chunkPassScan(preScanChunk, map) == -1) then
-				map[x][y] = nil
-				-- removals[chunkCount] = preScanChunk
-			end
-
-			chunkCount = chunkCount + 1
-			chunkToPassScan[chunkIndex] = nil
-			if chunkCount >= endCount then
-				break
-			end	
-		else	
-			chunkToPassScan[chunkIndex] = nil
-		end	
-    end
-
-    -- if (chunkCount > 0) then
-        -- local processQueue = map.processQueue
-        -- for i=#processQueue,1,-1 do
-            -- for ri=chunkCount,1,-1 do
-                -- if (removals[ri] == processQueue[i]) then
-                    -- tRemove(processQueue, i)
-                    -- -- tRemove(removals, ri)
-                    -- break
-                -- end
-            -- end
-        -- end
-    -- end
 end
 
 function chunkProcessor.processPendingMutations(universe)
-	local pendingChunks = universe.pendingMutations["chunks"]
- 	local pendingEntities = universe.pendingMutations["entities"]
-    local entityId = universe.pendingMutationsIterator
-    local entityData
-    if not entityId then
-        entityId, entityData = next(pendingEntities, nil)
-    else
-        entityData = pendingEntities[entityId]
-    end
-	
-    if not entityId then
+    local queue = universe.pendingMutations
+    local pending = queue.entities
+    local id = universe.pendingMutationsIterator
+    if not (id and pending[id]) then id = next(pending) end
+    if not id then
         universe.pendingMutationsIterator = nil
-		return
-	end	
-	
-	local dynamicRates 
-	local base
-	local map
-	
-	local processedCnt = 0	
-	local mutatesCnt = 0	
-	local maxMutations = 1
-	while entityId and (maxMutations > mutatesCnt) and (processedCnt < 100) do
-		local entityValid
-		local chunkIndex = entityData.chunkIndex
-		map = universe.maps[entityData.surfaceIndex]
-		entityValid = entityData.entity and entityData.entity.valid and entityData.base and map
-		if entityValid then
-			if not base or (base ~= entityData.base) then
-				base = entityData.base 
-				dynamicRates = getDynamicRates(base) 	
-			end
-			local newBuilding = changeEntityAndUpdateDynamicRates(entityData.entity, dynamicRates, map, base)
-			if newBuilding then
-				mutatesCnt = mutatesCnt + 1
-			end
-		end
-		processedCnt = processedCnt + 1
-				
-		pendingEntities[entityId] = nil
-		pendingChunks[chunkIndex] = pendingChunks[chunkIndex] - 1
-		
-		entityId, entityData = next(pendingEntities, entityId)
-	end
-	
-	local pendingEntities_left = table_size(pendingEntities)
-	if pendingEntities_left == 0 then
-		universe.pendingMutationsIterator = nil
-
-		universe.pendingMutations = {
-		["chunks"] = {},			
-		["entities"] = {}
-		}
-	else	
-		universe.pendingMutationsIterator = entityId
-	end
+        if queue.chunks and next(queue.chunks) then queue.chunks = {} end -- orphaned legacy counters
+        return
+    end
+    local lastBase, rates
+    for _ = 1, 100 do
+        local job = pending[id]
+        local following = next(pending, id)
+        pending[id] = nil
+        -- Older queues also tracked overlapping chunks. These keys no longer
+        -- gate new work: unit_number uniquely owns a pending mutation.
+        if job.chunkIndex then queue.chunks[job.chunkIndex] = nil end
+        local map, entity, base = universe.maps[job.surfaceIndex], job.entity, job.base
+        local changed
+        if universe.NEW_ENEMIES and map and base and base.thisIsRampantEnemy
+                and base.changingEntities and base.mapGeneration == map.baseGeneration
+                and entity and entity.valid and entity.surface == map.surface and entity.force.name == "enemy" then
+            local chunk = mapUtils.getChunkByPosition(map, entity.position)
+            if chunk ~= -1 and (not job.chunk or job.chunk == chunk) and job.ownerEpoch == chunk.ownerEpoch
+                    and chunkPropertyUtils.getChunkBase(map, chunk) == base and base.chunks[chunk]
+                    and base.countsByCentre and not base.pendingCentres then
+                if lastBase ~= base then
+                    lastBase, rates = base, getDynamicRates(base)
+                end
+                changed = changeEntityAndUpdateDynamicRates(entity, rates, map, base)
+            end
+        end
+        id = following
+        if changed or not id then break end
+    end
+    universe.pendingMutationsIterator = id
+    if not id and not next(pending) then
+        universe.pendingMutations = {chunks = {}, entities = {}}
+    end
 end
 
 

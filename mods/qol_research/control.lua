@@ -43,9 +43,6 @@ end
         The amount of finished researches in each tier
 ]=]
 local function calculate_technology_bonus_at(category, levels)
-    if not setting_is_research_enabled(category.name) then
-        return 0
-    end
     local tiers = config[category.name]
     assert(#levels == #tiers, 'Размер массива уровней должен совпадать с количеством уровней категории')
     local multiplier = setting_multiplier(category.name)
@@ -73,14 +70,16 @@ end
                     **finished** being researched.
 --]=]
 local function get_researched_count_within_tier(force, category, tier_index)
-    if not setting_is_research_enabled(category.name) then return end
+    local technologies = force.technologies
     local technology_count = config[category.name][tier_index].technology_count
     -- If infinite research
     if technology_count == 0 then
-        return force.technologies[technology_formats.player:format(category.name, tier_index, 1)].level - 1
+        local tech = technologies[technology_formats.player:format(category.name, tier_index, 1)]
+        return tech and math.max(0, tech.level - 1) or 0
     end
     for i = technology_count, 1, -1 do
-        if force.technologies[('qol-%s-%d-%d'):format(category.name, tier_index, i)].researched then
+        local tech = technologies[technology_formats.player:format(category.name, tier_index, i)]
+        if tech and tech.researched then
             return i
         end
     end
@@ -120,8 +119,17 @@ local function update_for_force_and_category(force, category)
 
     local internal_technology_count = category.internal_technology_spec.count
     local internal_value_scale = category.internal_technology_spec.value_scale
+    local requested_units = math.ceil(bonus / internal_value_scale - 0.01)
+    local maximum_units = math.pow(2, internal_technology_count) - 1
+    -- Keep the saved input and earned levels. Only the effective QoL contribution
+    -- is bounded by the effect ladder already generated for this category.
+    if requested_units > maximum_units then
+        log({'qol-effect-limits.saturated', force.name, category.name,
+            ('%.12g'):format(bonus), ('%.12g'):format(maximum_units * internal_value_scale)})
+    end
+    local effective_units = math.min(requested_units, maximum_units)
     for _, effect in ipairs(category.effects) do
-        local remainder = math.ceil(bonus / internal_value_scale - 0.01)
+        local remainder = effective_units
         if category.effect_settings and
             category.effect_settings[effect] and
             not setting_effect_enabled(category.name, category.effect_settings[effect])
@@ -180,21 +188,15 @@ end
             technology_index  number
 ]=]
 local function parse_research_name(research_name)
-    local category_name, tier_index, technology_index = research_name:match('^qol%-([a-z-]-)%-(%d+)%-(%d)$')
+    local category_name, tier_index, technology_index = research_name:match('^qol%-([a-z-]-)%-(%d+)%-(%d+)$')
     if not category_name then return end
 
     local tiers = config[category_name]
     local category = categories.map[category_name]
     tier_index, technology_index = tonumber(tier_index), tonumber(technology_index)
-
-    if not tiers or
-        not category or
-        not tier_index or
-        not technology_index or
-        tier_index < 1 or
-        tier_index > #tiers or
-        technology_index < 1
-        then
+    local tier = tiers and tiers[tier_index]
+    -- An infinite tier is emitted once at ordinal 1; its live level is read separately.
+    if not category or not tier or technology_index < 1 or technology_index > math.max(1, tier.technology_count) then
         game.print(('[qol] предупреждение: неизвестная технология, ошибка или конфликт с другим модом? %q'):format(research_name))
         return
     end
@@ -202,20 +204,29 @@ local function parse_research_name(research_name)
     return category, tier_index, technology_index
 end
 
--- Handles adding bonuses for completed research
-script.on_event(defines.events.on_research_finished, function (event)
+-- Visible research is authoritative. The qolinternal-* bits we write below
+-- are not player research and must not trigger another update.
+local function research_changed(event)
     local research = event.research
-    local force = research.force
-
+    if not (research and research.valid) then return end
     local category = parse_research_name(research.name)
     if not category then return end
+    plog('research changed %q', research.name)
+    update_for_force_and_category(research.force, category)
+end
+script.on_event({defines.events.on_research_finished, defines.events.on_research_reversed}, research_changed)
 
-    plog('research completed %q', research.name)
-    update_for_force_and_category(force, category)
+-- A union of two binary ladders is not the encoding of the merged bonus.
+-- New and reset forces also need the configured flat contribution.
+script.on_event({defines.events.on_force_created, defines.events.on_force_reset}, function(event)
+    if event.force.valid then update_for_force(event.force) end
+end)
+script.on_event(defines.events.on_forces_merged, function(event)
+    if event.destination.valid then update_for_force(event.destination) end
 end)
 
 script.on_event(defines.events.on_runtime_mod_setting_changed, function (event)
-    if event.setting:find('qol-', 1, true) ~= 1 then
+    if not event.setting or event.setting:find('qol-', 1, true) ~= 1 then
         return
     end
 
@@ -224,15 +235,6 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function (event)
 end)
 script.on_init(function ()
     update_for_all_forces()
-end)
-
-script.on_event(defines.events.on_player_created, function (event)
-    local player = game.players[event.player_index]
-    -- Paranoidal: no install banner in chat at game start.
-    -- if player.admin then
-    --     player.print('[qol] Quality of Life Research v3 is installed')
-    --     player.print('[qol] Check out https://qol-research.aidiakapi.com/ if you want to create your own configuration!')
-    -- end
 end)
 
 script.on_configuration_changed(function (changes)
@@ -244,14 +246,12 @@ script.on_configuration_changed(function (changes)
 
     is_logging_enabled = was_logging_enabled
 
-    local qol_research = changes.mod_changes.qol_research
+    local qol_research = changes.mod_changes and changes.mod_changes.qol_research
     if qol_research ~= nil then
         local old_version = qol_research.old_version
         if old_version ~= nil then
-            local version_major = old_version:match('^(%d+).(%d+).%d+$')
-            version_major = tonumber(version_major)
-
-            if version_major < 3 then
+            local version_major = tonumber(old_version:match('^(%d+)%.%d+%.%d+$'))
+            if version_major and version_major < 3 then
                 paranoidal_debug.print('[qol] Выполнено обновление до версии 3')
                 paranoidal_debug.print('[qol] Редактор конфигурации: https://qol-research.aidiakapi.com/')
             end
@@ -259,22 +259,31 @@ script.on_configuration_changed(function (changes)
     end
 end)
 
+local function command_player(event)
+    if event.player_index then return game.get_player(event.player_index) end
+    local message = '/' .. event.name .. ': команду должен выполнить игрок-администратор.'
+    localised_print(message)
+    rcon.print(message)
+end
+
 commands.add_command('qol-sync', [[Синхронизирует все эффекты технологий. Можно запустить вручную после отмены исследования технологии с помощью команд или модов.]], function (event)
-    local player = game.players[event.player_index]
+    local player = command_player(event)
+    if not player then return end
     if player.admin then
         local was_logging_enabled = is_logging_enabled
         is_logging_enabled = true
-        player.print('[qol] Синхронизация завершена; подробности см. в журнале.')
         update_for_all_forces()
         plog('syncing completed')
         is_logging_enabled = was_logging_enabled
+        player.print('[qol] Синхронизация завершена; подробности см. в журнале.')
     else
         player.print('[qol] Для выполнения этой команды нужны права администратора.')
     end
 end)
 
 commands.add_command('qol-reset-technology-effects', [[Вызывает LuaForce::reset_technology_effects() для всех сил.]], function (event)
-    local player = game.players[event.player_index]
+    local player = command_player(event)
+    if not player then return end
     if player.admin then
         for _, force in pairs(game.forces) do
             force.reset_technology_effects()

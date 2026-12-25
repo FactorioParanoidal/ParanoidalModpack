@@ -1,277 +1,74 @@
 -- Copyright (c) 2024 Kirazy
--- Part of Artisanal Reskins: Library
---
--- See LICENSE.md in the project directory for license information.
+-- Part of Artisanal Reskins: Library. See LICENSE.md for license information.
 
 if ... ~= "__reskins-library__.api.sprites.chemical-plants" then
 	return require("__reskins-library__.api.sprites.chemical-plants")
 end
 
---- Provides methods for getting sprites for chemical-plant-type entities.
----
----### Examples
----```lua
----local _sprites = require("__reskins-library__.api.sprites.chemical-plants")
----```
+local util = require("util")
+local pair = require("__reskins-library__.internal.baked-pair")
+local base = "__base__/graphics/entity/chemical-plant/chemical-plant-"
+local common = "__reskins-library__/graphics/entity/common/chemical-plant/"
 ---@class Reskins.Lib.Sprites.ChemicalPlants
-local _chemical_plants = {}
+local plants = {}
 
----
----Gets the standard working visualisations for a chemical plant. This is the Factorio default.
----
----### Returns
----@return data.WorkingVisualisation # The complete set of working visualisations.
----@nodiscard
-function _chemical_plants.get_standard_working_visualisations()
-	---@type data.WorkingVisualisation
-	local working_visualisation = {
+local function liquid(kind, direction, width, height, x, y)
+	return {
+		filename = base .. kind .. "-" .. direction .. ".png",
+		frame_count = 24, line_length = 6, width = width, height = height,
+		shift = util.by_pixel(x, y), scale = 0.5,
+	}
+end
+
+local function smoke(channel, kind, width, height, x, y)
+	return {
+		apply_recipe_tint = channel, fadeout = true, constant_speed = true, render_layer = "wires",
+		north_position = util.by_pixel_hr(-30, -161), east_position = util.by_pixel_hr(29, -150),
+		south_position = util.by_pixel_hr(12, -134), west_position = util.by_pixel_hr(-32, -130),
+		animation = {
+			filename = base .. "smoke-" .. kind .. ".png", frame_count = 47, line_length = 16,
+			width = width, height = height, animation_speed = 0.5, shift = util.by_pixel(x, y), scale = 0.5,
+		},
+	}
+end
+
+---@return data.WorkingVisualisation[]
+function plants.get_standard_working_visualisations()
+	return {
 		{
 			apply_recipe_tint = "primary",
-			north_animation = {
-				filename = "__base__/graphics/entity/chemical-plant/chemical-plant-liquid-north.png",
-				frame_count = 24,
-				line_length = 6,
-				width = 66,
-				height = 44,
-				shift = util.by_pixel(23, 15),
-				scale = 0.5,
-			},
-			east_animation = {
-				filename = "__base__/graphics/entity/chemical-plant/chemical-plant-liquid-east.png",
-				frame_count = 24,
-				line_length = 6,
-				width = 70,
-				height = 36,
-				shift = util.by_pixel(0, 22),
-				scale = 0.5,
-			},
-			south_animation = {
-				filename = "__base__/graphics/entity/chemical-plant/chemical-plant-liquid-south.png",
-				frame_count = 24,
-				line_length = 6,
-				width = 66,
-				height = 42,
-				shift = util.by_pixel(0, 17),
-				scale = 0.5,
-			},
-			west_animation = {
-				filename = "__base__/graphics/entity/chemical-plant/chemical-plant-liquid-west.png",
-				frame_count = 24,
-				line_length = 6,
-				width = 74,
-				height = 36,
-				shift = util.by_pixel(-10, 13),
-				scale = 0.5,
-			},
+			north_animation = liquid("liquid", "north", 66, 44, 23, 15),
+			east_animation = liquid("liquid", "east", 70, 36, 0, 22),
+			south_animation = liquid("liquid", "south", 66, 42, 0, 17),
+			west_animation = liquid("liquid", "west", 74, 36, -10, 13),
 		},
 		{
 			apply_recipe_tint = "secondary",
-			north_animation = {
-				filename = "__base__/graphics/entity/chemical-plant/chemical-plant-foam-north.png",
-				frame_count = 24,
-				line_length = 6,
-				width = 62,
-				height = 42,
-				shift = util.by_pixel(24, 15),
-				scale = 0.5,
-			},
-			east_animation = {
-				filename = "__base__/graphics/entity/chemical-plant/chemical-plant-foam-east.png",
-				frame_count = 24,
-				line_length = 6,
-				width = 68,
-				height = 36,
-				shift = util.by_pixel(0, 22),
-				scale = 0.5,
-			},
-			south_animation = {
-				filename = "__base__/graphics/entity/chemical-plant/chemical-plant-foam-south.png",
-				frame_count = 24,
-				line_length = 6,
-				width = 60,
-				height = 40,
-				shift = util.by_pixel(1, 17),
-				scale = 0.5,
-			},
-			west_animation = {
-				filename = "__base__/graphics/entity/chemical-plant/chemical-plant-foam-west.png",
-				frame_count = 24,
-				line_length = 6,
-				width = 68,
-				height = 28,
-				shift = util.by_pixel(-9, 15),
-				scale = 0.5,
-			},
+			north_animation = liquid("foam", "north", 62, 42, 24, 15),
+			east_animation = liquid("foam", "east", 68, 36, 0, 22),
+			south_animation = liquid("foam", "south", 60, 40, 1, 17),
+			west_animation = liquid("foam", "west", 68, 28, -9, 15),
 		},
-		{
-			apply_recipe_tint = "tertiary",
-			fadeout = true,
-			constant_speed = true,
-			north_position = util.by_pixel_hr(-30, -161),
-			east_position = util.by_pixel_hr(29, -150),
-			south_position = util.by_pixel_hr(12, -134),
-			west_position = util.by_pixel_hr(-32, -130),
-			render_layer = "wires",
-			animation = {
-				filename = "__base__/graphics/entity/chemical-plant/chemical-plant-smoke-outer.png",
-				frame_count = 47,
-				line_length = 16,
-				width = 90,
-				height = 188,
-				animation_speed = 0.5,
-				shift = util.by_pixel(-2, -40),
-				scale = 0.5,
-			},
-		},
-		{
-			apply_recipe_tint = "quaternary",
-			fadeout = true,
-			constant_speed = true,
-			north_position = util.by_pixel_hr(-30, -161),
-			east_position = util.by_pixel_hr(29, -150),
-			south_position = util.by_pixel_hr(12, -134),
-			west_position = util.by_pixel_hr(-32, -130),
-			render_layer = "wires",
-			animation = {
-				filename = "__base__/graphics/entity/chemical-plant/chemical-plant-smoke-inner.png",
-				frame_count = 47,
-				line_length = 16,
-				width = 40,
-				height = 84,
-				animation_speed = 0.5,
-				shift = util.by_pixel(0, -14),
-				scale = 0.5,
-			},
-		},
+		smoke("tertiary", "outer", 90, 188, -2, -40),
+		smoke("quaternary", "inner", 40, 84, 0, -14),
 	}
-
-	return working_visualisation
 end
 
----
----Gets an `Animation4Way` object containing vanilla-type (standard) chemical plant sprites colored
----using the given `tint`.
----
----### Returns
----@return data.Animation4Way # The complete set of tinted sprites.
----
----### Examples
----```lua
------ Get the sprites colored for a tier 3 chemical plant.
----local tint = reskins.lib.tiers.get_tint(3)
----local chemical_plant = data.raw["assembling-machine"]["chemical-plant-3"]
----
----chemical_plant.animation = _chemical_plants.get_standard_animation(tint)
----```
----
----### Parameters
 ---@param tint data.Color
----@nodiscard
-function _chemical_plants.get_standard_animation(tint)
-	return reskins.lib.sprites.make_4way_animation_from_spritesheet({
-		layers = {
-			-- Base
-			{
-				filename = "__reskins-library__/graphics/entity/common/chemical-plant/chemical-plant-base.png",
-				width = 220,
-				height = 292,
-				frame_count = 24,
-				line_length = 12,
-				shift = util.by_pixel(0.5, -9),
-				scale = 0.5,
-			},
-			-- Mask
-			{
-				filename = "__reskins-library__/graphics/entity/common/chemical-plant/chemical-plant-mask.png",
-				width = 220,
-				height = 292,
-				frame_count = 24,
-				line_length = 12,
-				shift = util.by_pixel(0.5, -9),
-				tint = tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-library__/graphics/entity/common/chemical-plant/chemical-plant-highlights.png",
-				width = 220,
-				height = 292,
-				frame_count = 24,
-				line_length = 12,
-				shift = util.by_pixel(0.5, -9),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
-				scale = 0.5,
-			},
-			-- Shadow
-			{
-				filename = "__base__/graphics/entity/chemical-plant/chemical-plant-shadow.png",
-				width = 312,
-				height = 222,
-				repeat_count = 24,
-				shift = util.by_pixel(27, 6),
-				draw_as_shadow = true,
-				scale = 0.5,
-			},
-		},
-	})
-end
-
----
----Gets a `RotatedAnimationVariations` object containing vanilla-type (standard) chemical plant
----remnant sprites colored using the given `tint`.
----
----### Returns
----@return data.RotatedAnimationVariations # The complete set of tinted remnant sprites.
----
----### Examples
----```lua
------ Get the remnant sprites colored for a tier 3 chemical plant.
----local tint = reskins.lib.tiers.get_tint(3)
----local chemical_plant_remants = data.raw["corpse"]["chemical-plant-3-remnants"]
----
----chemical_plant_remants.animation = _chemical_plants.get_standard_remnants(tint)
----```
----
----### Parameters
----@param tint data.Color # The color of the remnant sprites.
----@nodiscard
-function _chemical_plants.get_standard_remnants(tint)
-	---@type data.RotatedAnimationVariations
-	local animation = {
-		layers = {
-			-- Base
-			{
-				filename = "__reskins-library__/graphics/entity/common/chemical-plant/remnants/chemical-plant-remnants-base.png",
-				width = 446,
-				height = 342,
-				direction_count = 1,
-				shift = util.by_pixel(16, -5.5),
-				scale = 0.5,
-			},
-			-- Mask
-			{
-				filename = "__reskins-library__/graphics/entity/common/chemical-plant/remnants/chemical-plant-remnants-mask.png",
-				width = 446,
-				height = 342,
-				direction_count = 1,
-				shift = util.by_pixel(16, -5.5),
-				tint = tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-library__/graphics/entity/common/chemical-plant/remnants/chemical-plant-remnants-highlights.png",
-				width = 446,
-				height = 342,
-				direction_count = 1,
-				shift = util.by_pixel(16, -5.5),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
-				scale = 0.5,
-			},
-		},
+---@return data.Animation4Way
+function plants.get_standard_animation(tint)
+	local layers = pair(common .. "chemical-plant", tint, 220, 292, 0.5, -9, 24, 12)
+	layers[3] = {
+		filename = base .. "shadow.png", width = 312, height = 222, repeat_count = 24,
+		shift = util.by_pixel(27, 6), draw_as_shadow = true, scale = 0.5,
 	}
-
-	return animation
+	return reskins.lib.sprites.make_4way_animation_from_spritesheet({ layers = layers })
 end
 
-return _chemical_plants
+---@param tint data.Color
+---@return data.RotatedAnimationVariations
+function plants.get_standard_remnants(tint)
+	return { layers = pair(common .. "remnants/chemical-plant-remnants", tint, 446, 342, 16, -5.5, nil, nil, 1) }
+end
+
+return plants

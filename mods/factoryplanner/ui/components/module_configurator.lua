@@ -98,40 +98,27 @@ local function handle_module_selection(player, tags, event)
     local module_set = modal_data.module_set
     local new_module = event.element.elem_value  ---@as PrototypeWithQuality
 
-    ---@param module Module
-    ---@return boolean
-    local function check_existing(module)
-        local filter = {
-            proto=module.proto--[[@as FPModulePrototype]],
-            quality_proto=module.quality_proto--[[@as FPQualityPrototype]]
-        }  ---@type ObjectFilter
-        if module_set:find(filter) then
+    local current = OBJECT_INDEX[tags.module_id]
+    if tags.module_id and (not current or current.parent ~= module_set) then return end
+    if not new_module then
+        if current then module_set:remove(current) end
+    else
+        local proto = MODULE_NAME_MAP[new_module.name]
+        local quality = prototyper.util.find("qualities", new_module.quality, nil)
+        -- Reject before removal: a duplicate choice must not delete the edited row.
+        local duplicate = proto and quality and module_set:find({proto=proto, quality_proto=quality})
+        if duplicate and duplicate ~= current then
             lib.cursor.create_flying_text(player, {"fp.configurator_duplicate_module"})
-            return true
+        elseif not duplicate and proto and quality and module_set:check_compatibility(proto) then
+            if current then
+                module_set:replace(current, Module.init(proto, current.amount, quality))
+            elseif module_set.empty_slots > 0 then
+                local slider = event.element.parent["fp_slider_module_amount"]
+                local amount = math.min(module_set.empty_slots, math.max(1, math.floor(slider.slider_value)))
+                module_set:insert(Module.init(proto, amount, quality))
+            end
         end
-        return false
     end
-
-    if tags.module_id then  -- editing an existing module
-        local existing_module = OBJECT_INDEX[tags.module_id]  ---@as Module
-        if new_module then  -- changed to another module
-            local new_proto = MODULE_NAME_MAP[new_module.name]  ---@as FPModulePrototype
-            local new_quality_proto = prototyper.util.find("qualities", new_module.quality, nil)
-            ---@cast new_quality_proto FPQualityPrototype
-            local module = Module.init(new_proto, existing_module.amount, new_quality_proto)
-            module_set:remove(existing_module)
-            if not check_existing(module) then module_set:insert(module) end
-        else  -- removed module
-            module_set:remove(existing_module)
-        end
-    elseif new_module then -- choosing a new module on an empty line
-        local slider = event.element.parent--[[@cast  -nil]]["fp_slider_module_amount"]
-        local module_proto = MODULE_NAME_MAP[new_module.name]  ---@as FPModulePrototype
-        local quality_proto = prototyper.util.find("qualities", new_module.quality, nil)  ---@as FPQualityPrototype
-        local module = Module.init(module_proto, slider.slider_value--[[@as integer]], quality_proto)
-        if not check_existing(module) then module_set:insert(module) end
-    end
-
     module_set:normalize({effects=true})
     module_configurator.refresh_modules_flow(player, false)
 end
@@ -145,7 +132,8 @@ local function handle_module_slider_change(player, tags, event)
     local new_slider_value = event.element.slider_value  ---@as integer
 
     local module = OBJECT_INDEX[tags.module_id--[[@cast -nil]]]  ---@as Module
-    module:set_amount(new_slider_value)
+    if not module or module.parent ~= module_set then return end
+    module:set_amount(math.max(1, math.min(new_slider_value, module.amount + module_set.empty_slots)))
     module_set:normalize({effects=true})
     module_configurator.refresh_modules_flow(player, true)
 end
@@ -164,7 +152,8 @@ local function handle_module_textfield_change(player, tags, event)
     local new_amount = math.min(normalized_amount, slider_maximum)
 
     local module = OBJECT_INDEX[tags.module_id--[[@cast -nil]]]  ---@as Module
-    module:set_amount(new_amount)
+    if not module or module.parent ~= module_set then return end
+    module:set_amount(math.max(1, math.min(math.floor(new_amount), module.amount + module_set.empty_slots)))
     module_set:normalize({effects=true})
     module_configurator.refresh_modules_flow(player, true)
 end

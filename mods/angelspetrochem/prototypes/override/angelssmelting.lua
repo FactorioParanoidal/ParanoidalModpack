@@ -1,5 +1,4 @@
 local OV = angelsmods.functions.OV
-local move_item = angelsmods.functions.move_item
 
 if angelsmods.smelting then
   if angelsmods.trigger.smelting_products["aluminium"].plate then

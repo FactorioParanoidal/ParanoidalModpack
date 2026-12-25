@@ -49,7 +49,6 @@ C.pre = {
     {source = "angels-copper-plate-minimum", mod = "angelssmelting", trigger = "plate:copper", action = "minimum", size = 200, names = {"copper-plate"}},
     {source = "angels-steel-plate-minimum", mod = "angelssmelting", trigger = "plate:steel", action = "minimum", size = 200, names = {"steel-plate"}},
     {source = "angels-silicon-minimum", mod = "angelssmelting", trigger = "powder:silicon", also_mod = "bobplates", action = "minimum", size = 200, names = {"bob-silicon-powder"}},
-    -- Space Age branch: as in Bio Industries' own code, only when it sees Space Age (paranoidal-space-age-filter hides it).
     {source = "bi-tree-seed", mod = "Bio_Industries_2", also_mod = "space-age", size = 200, names = {"tree-seed"}},
     {source = "factorissimo-robot", mod = "Paranoidal-factorissimo-4", size = 1000, names = {"factory-hidden-construction-robot"}},
     {source = "factorissimo-efficient-smelting", mod = "Paranoidal-factorissimo-4", also_mod = "EfficientSmelting", size = 1, names = {"factory-connection-indicator-settings", "factory-overlay-controller-settings"}},
@@ -262,17 +261,22 @@ C.inherited_defaults = {
     {kind = "armor", name = "heavy-armor-2", parent = "heavy-armor"},
     {kind = "armor", name = "heavy-armor-3", parent = "heavy-armor"},
     {kind = "item", name = "angels-electro-whinning-cell-3", parent = "angels-electro-whinning-cell-2"},
-    -- Space Age branch: planet items that copy a home stack size in their data stage get the final home size here
-    -- (factor = the planet's own multiplier), as before the centralization moved home sizes to the final pass.
-    {kind = "item", name = "alumina", parent = "iron-ore"}, -- planet-muluna: iron ore x1
+    -- Muluna and Maraxsis create these copies before home stacks are final.
+    {kind = "item", name = "alumina", parent = "iron-ore"},
     {kind = "item", name = "alumina-crushed", parent = "iron-ore", factor = 2},
     {kind = "item", name = "aluminum-crushed", parent = "iron-ore", factor = 2},
     {kind = "item", name = "cellulose", parent = "iron-ore", factor = 4},
-    {kind = "armor", name = "light-armor-maraxsis-swimming", parent = "light-armor"}, -- Maraxsis: copy of the armor
+    {kind = "armor", name = "light-armor-maraxsis-swimming", parent = "light-armor"},
     {kind = "armor", name = "heavy-armor-maraxsis-swimming", parent = "heavy-armor"},
 }
 
 C.exceptions = {
+    {source = "rubber-roll", mod = "paranoidal-petrochem", size = 400, names = {"angels-roll-rubber"}},
+    {source = "metal-rolls", size = 400, names = {
+        "angels-roll-iron", "angels-roll-copper", "angels-roll-tin", "angels-roll-lead", "angels-roll-silver",
+    }},
+    {source = "copper-wire-coil", size = 400, names = {"angels-wire-coil-copper"}},
+    {source = "factorissimo-empty-factories", mod = "Paranoidal-factorissimo-4", size = 2, names = {"factory-1", "factory-2", "factory-3", "factory-4"}},
     {source = "seafloor-pumps", mod = "zzzparanoidal", size = 20, names = {"angels-seafloor-pump", "paranoidal-seafloor-pump-2", "paranoidal-seafloor-pump-3"}},
     {source = "approved-15", size = 10, names = {"y_alien_solar2", "bi-wooden-chest-giga"}},
     {source = "approved-15", size = 20, names = {"y_alien_solar"}},

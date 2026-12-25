@@ -1,15 +1,31 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.6
+  Changes:
+    - Removed a redundant GUI style lookup in the data stage.
+    - Use live pickup limits on real inserters, respect prototype opt-outs and model grouped belt drops. Resolve target belts without selecting overlapping helpers.
+    - Follow changes of settings, targets, rotation and flip. Only active overlays sample circuit or target changes once a second. Restore overlays and buttons after joining and configuration changes.
+    - Use the 2.1 text target offset and respect external toolbar styling. Preserve zero precision as unrounded output.
+    - Consolidate stopwatch state transitions and item sampling, time six cycles between seven pickups and restart duplicate watches instead of enqueuing them.
   Locale:
     - Russian hardcoded player-facing text: 1 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 21. 10. 2024
   Changes:
+    - Drop pre-port storage upgrade paths while retaining current initialization and configuration handling.
     - Updated for Factorio 2.0. This is a transitory update to make the mod functional. There will be another update to account for the changed inserter mechanics. Meanwhile, as always, the stopwatch command remains the ultimate arbiter on inserter throughput and will report the correct number.
   Gui:
     - Changed the toggle button to use the built-in toggle capability of buttons.
+    - Paranoidal: the hover value is marked as an estimate; the mod description explains its limits.
   Optimizations:
     - Paranoidal: on_tick is registered only while an /it-stopwatch measurement runs; before, it ran every tick for nothing.
+    - Paranoidal: calculate the idealized belt spacing delay in constant time and pass pickup/drop coordinates without allocating temporary vectors.
+    - Reuse the world text for the same selected inserter and update rounding without reading its geometry or belts again.
+    - Paranoidal: skip name lookups for other entity types and reuse resolved players and inserter prototypes when refreshing the estimate.
   Bugfixes:
+    - Paranoidal: apply a player's new UI scale to their existing throughput text without waiting for another selection or recalculating the estimate.
+    - Show the estimate immediately when enabled on an already selected inserter. Apply precision changes in place, round across digit carries and cap the precision to the Lua formatter's range.
+    - Paranoidal: revise estimated travel time against Factorio 2.1 results and cap the hand size at its actual capacity when a higher limit is configured.
+    - Extends the stopwatch deadline when the measured inserter is making progress.
+    - Updates the displayed rate in place when the hovered inserter's effective hand size changes after research or force effects.
     - Paranoidal: on_configuration_changed is no longer a leaked global function.
     - Paranoidal: the throughput text is recomputed when the hovered inserter is rotated, gets pasted settings or has its positions changed by bobinserters; before, it showed the value from the moment of hovering.
     - Paranoidal: a removed player's text record is dropped.

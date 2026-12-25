@@ -1,13 +1,50 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.0
 Date: 01. 06. 2026
+  Changes:
+    - Accept science packs of any item subtype in the military power armour and alien equipment research checks.
+    - Assign missing bottle and canister unlocks as one group. Leave the original package pair alone if its new research is disabled, hidden or infinite.
+    - Distinguish an accepted ore product request from a nonzero yield when the product was already supplied. Isolate planet map controls and entity filters on registration.
+    - Prepare science pack edits before committing tuples and reject invalid or overflowing amounts. Support resizing a unique fixed item or fluid yield without rebuilding the other products.
+    - Prepare mixed ingredient operations before assigning a bill. Batch unlock additions and redirect existing unlock metadata only when the receiving research and recipes are present.
+    - Share lens and beam constructors between equipment, Warfare and Reskins. Build portable antennas, charging pads, robot controllers and combined ports from the same tables as their recipes and research.
+    - Paranoidal: share canister conversion, retain existing container attributes and recognize both filling recipe IDs. Match missing counterparts to the known volume and use Base quality restrictions on new pairs.
+    - Prepare coexisting Base and Bob filling recipes together, transfer their unlock metadata, and keep the returned canister's primary output and reverse recipe in sync.
+    - Avoid converting incompatible container pairs. Accept a full shared roll as guaranteed when calculating item returns, but reject uncertain amounts and invalid divisors.
+    - Paranoidal: consolidate ore sheets, particle pairs, item variations and placement. Keep explicit map settings, accept variation sounds and translate default legacy placement into Core expressions.
+    - Paranoidal: unify argument diagnostics and protect them against malformed types.
+    - Paranoidal: update only single-input Recycler pairs. Preserve custom mixed routes and skip incomplete, fluid-only or ambiguous reverse bills.
+    - Paranoidal: allow global substitutions within one ingredient type and add quality to a machine's own explicit effect list without duplicates.
+    - Prepare global replacements and grouped ingredient additions before committing the new bills. Reject item quantity overflows and never use a mixed reverse recipe as a source for another reverse.
+    - Keep the original batch size and temperature when inferring a missing canister recipe. Leave conflicting volume ratios and uncertain returns untouched.
+    - Recognise positional item rows during replacement and cleanup. Resolve each fixed product's default productivity exclusion before merging its quantity.
+    - Expose the ingredient builder separately so a material substitution can prepare all affected recipes before retiring its old item.
+    - Transfer existing unlocks in batches with effect metadata. Rename products in their original slots without replacing temperature, quantity or roll data.
+    - Prepare ore bonus rolls on a private mining list and distinguish same-named fluids and items when replacing an unsorted output.
+    - Keep implicit ore products local to one definition and avoid adding control-only resources without placement to a planet's entity list.
+    - Supply shared equipment cost operations and a single power armour update path. Equipment, Warfare and Vehicle Equipment still select their own stages and optional tiers.
+    - Route portable roboport component unlocks and material changes through the same four-tier schedule for personal and vehicle equipment, including modular-only grids.
+  Optimizations:
+    - Normalize ingredient lists only when cleanup has to rebuild a recipe. Reuse typed name indexes and skip copying unrelated rows during replacement.
+    - Skip empty ingredient arrays during recipe cleanup and allocate duplicate indexes only for the item and fluid types encountered.
+    - Stop searching at the first matching machine or resource category, existing recipe unlock or prerequisite.
+    - Skip the item subtype scan when resolving a known fluid; the existing fluid-first result on a name collision is unchanged.
   Graphics:
     - Paranoidal: replaced 6 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
     - Paranoidal build: removed 16 duplicate ore particle images already redirected to Angel's Refining Graphics by zzzparanoidal's final graphics pass. Prototype and runtime code are unchanged; this trimmed copy targets the full modpack.
   Changes:
+    - Drop the legacy helper used only by retired migration scripts.
     - Set item weights #553
     - Added function bobmods.lib.tech.global_replace_prerequisite #569
   Bugfixes:
+    - Paranoidal: isolate shared recipe, machine and research lists on mutation. Preserve constraints on amount-only edits, distinguish optional typed removals and support category inheritance between machine types.
+    - Prepare both container substitutions before moving barrel unlocks. Leave the pair alone without its technology or when a container cannot be identified. Update existing reverse recipes under Recycler.
+    - Paranoidal: preserve recipe ingredient constraints, remove adjacent matching rows, and correct recycling yield and diagnostics.
+    - Keep product rolls separate, distinguish fluid and item namespaces, convert all item subtypes and retain container statistics and quality restrictions on replacement.
+    - Merge array entries by full value instead of partial field matches. Use Recycler's layer scaling and retain shifts and other icon metadata.
+    - Preserve research cost formulas and remove all matching prerequisites, unlocks and pack entries. Handle unminable resources without indexing a missing table.
+    - Keep returned empty containers out of production statistics when converting existing barrel recipes to Bob canisters.
+    - Paranoidal: keep liquid canisters separate from gas bottles, and preserve ore icon layers and explicit autoplace controls.
     - Changed table_merge function to check values not just keys #544
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.

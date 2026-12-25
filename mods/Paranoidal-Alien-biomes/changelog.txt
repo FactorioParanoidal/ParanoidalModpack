@@ -1,32 +1,50 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.8.6
+  Bugfixes:
+    - Assign terrain layers to unassigned decals without relying on an undeclared global. Keep engine-default sprite priorities for rocks and vegetation.
+    - Pass the geology multiplier and walking speeds as strings so Factorio can load the field guide and route tips.
+    - Keep the enabled sand, dirt and volcanic colour ranges distinct in field-centre geology. Preserve existing climate controls and larger tree rendering margins.
+    - Show the vegetation warning once per player on either cutscene exit, not to the whole server on every skip.
+    - On newly generated terrain, all four flowering bushes incur no auxiliary-climate penalty within 0.20 of their optimum; the penalty rises to its maximum at 0.25.
+    - Corrected wetland and beach moisture, grass terrain and track effects, icy footsteps, decorative climate, tree drawing extents and old rock renames.
+    - Derive geological colour availability from the terrain variants actually generated, without changing RSO field-centre climate sampling.
+  Optimizations:
+    - Share the active terrain index with geology and scree, reuse dune and bush filters and avoid copying discarded tree normals in economy mode. No new script events or noise layers.
+    - Removed the superseded dynamic transition module, unused tree placement helpers, a repeated trunk frame assignment and old commented noise implementations. Active expressions, transition sheets and generation settings are unchanged.
+    - Use the Base particle sheet builders directly, register each biome set together and append its triggers once per shared movement list.
+    - Filter rock and plant placement by copying only the tile index, not every tile record and its tags.
+    - Copy only the final footstep sounds per tile and build beach noise without copying the climate constraints.
+    - Reuse terrain filters for trees and snow canes without sharing their generated lists, and stop expanding tree colours at the palette limit.
+    - Assign terrain layers without collecting two unused tile name indexes for diagnostics.
+    - Do not construct a default water effect for particles that explicitly disable it.
+    - Apply the independent terrain aliases in one pass per prototype group, retaining placement, transition removal and restriction order. Chained aliases still resolve in their original order. Skip the duplicate grass pass when vegetation is disabled.
   Locale:
-    - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
+    - Name the snow and ice textures individually. The field guide shows current terrain speeds and absorption rates, and only lists active geological signs and landmarks.
+    - The Bio Tile description reports its pollution absorption after the terrain cap.
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
+    - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
     - Russian hardcoded player-facing text: 6 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 08. 11. 2026
-  Features:
-    - Added additive natural habitats for new Nauvis maps: lowland root colonies with native night lights, mineral outcrops following the existing geology, and crater centres, rims and ejecta sharing deterministic spatial fields.
-    - Wetland trees share a restrained day/night ambient sound group, including Bio Industries copies. This prototype-level ambience also applies to existing trees on other surfaces and saves; existing custom sound assignments are preserved.
-    - Lowland ground cover now favours the lower wet edge, with understory and rare colonies gathering inside the same patch. Existing climate, terrain, trees, graphics and night brightness are unchanged; a low wet edge does not guarantee adjacent water.
-    - Inspectable colonies and rocks explain their natural context in EN/RU. Outcrops yield only stone, not ore; RSO resource weights and all existing terrain expressions are unchanged.
-    - Added sparse damp and dry botanical margins and broken surface-silt traces using existing decorative textures. These additive ground layers do not create rivers, water, trees or resources.
-    - Added an optional personal field notebook in the shortcut bar. Examine nearby colonies, outcrops or impact breccia without items, rewards, science or automatic exploration. Records are deduplicated by variety and 128-tile sector, capped at 128 per player and 512 globally, with deterministic least-recently-examined eviction.
-    - Examined sites retain bounded notes about nearby tree removal, removal of the examined anchor, and friendly production seen during an examination. Notes are historical observations, not a continuously updated ecological state. Removing a surface/player removes their site records; force changes do not share or erase a personal notebook.
-    - Rare, quiet personal seasonal sound accents near Nauvis root colonies read NightBrightness's existing season. A per-user switch disables them; no second calendar, brightness override, texture replacement or periodic map scan is introduced.
-  Compatibility:
-    - Crater rims, ejecta and mineral crusts use ground deposits rather than decorative-rock prototypes, preserving their spatial pattern with the build's fake-rock suppression. The global decorative density and construction cleanup still apply.
-    - Ground deposits use base-style tile-only water collision checks to avoid interference with other decorative objects. Physical outcrops retain ordinary entity collisions. Deterministic habitat fields do not promise identical final occupancy when terrain, neighbours or other mods differ between generation orders.
-    - Habitat autoplace is explicitly enabled in the Nauvis planet definition, disabled by default on other surfaces. Existing save map-generation settings are not rewritten; new habitats require a newly created map using the updated planet definition.
-    - No periodic runtime simulation, new texture files, forced regeneration or migrations. Notebook state is initialised compatibly; existing terrain and save map-generation settings are not rewritten. Seasonal probes are movement-driven, bounded to a local radius and throttled; clearing notes use engine-filtered events and a bounded spatial index.
-    - Economy reduces moving lights, not habitat locations. Disabled vegetation/geology settings suppress generation without removing habitat prototype names or invalidating saved colony graphics variations.
   Changes:
+    - Removed an unused list-to-set helper. Map generation and tree lists are unchanged.
+    - Removed repeated temperature limits from both palms and a duplicate set of sand footsteps.
+    - Drop unused tile and tree helpers and two unused tables per tree, keeping the generated placement expressions and tile aliases.
+    - Remove disabled vegetation from Nauvis map-generation lists without deleting prototypes; a terrain alias cannot reintroduce a tile with no autoplace specification.
+    - Removed the shadowed tile restriction on the dryland dreamtrap; its grass and dirt tiles are unchanged.
     - Paranoidal packaging: moved the complete maintenance toolkit, reports, plans and upstream manifests to the local development workspace. Generated Lua and all game assets are unchanged.
   Changes:
     - Renamed the mod to Paranoidal-Alien-biomes (Paranoidal Alien Biomes), version 9.8.6.
     - Updated internal asset paths, maintenance generators and pack integrations to the new mod ID.
     - Preserved all user-optimised graphics byte-for-byte. No graphics were regenerated or re-encoded.
     - Prototype names, startup setting keys and the alien-biomes-reforged remote API are unchanged. No rename migrations were added; existing upstream migrations are untouched.
+  Features:
+    - Read coloured inclusions in natural scree and the new Nauvis field guide in Tips and Tricks. RSO continues to pick fields by climate, not by painted tiles or decorative positions.
+    - Add tundra tufts, ice flowers, salt flats, oases, mangrove roots, thermal pools and obsidian scree to suitable climate edges. Selected crystals, deposits and flowers have emissive accents in normal atlas mode.
+    - Let Bio Industries restore local meadows in two fertility grades. Cultivated tiles reuse the original graphics and layers and never generate naturally.
+  Balancing:
+    - Hard pack and rough ice allow 90% walking speed, smooth blue ice 100%. The existing walking penalty setting still applies. Vehicle friction is 2 on loose snow, 1.8 on firm snow and rough ice, and 1.4 on smooth ice.
+    - Bio tiles absorb as much pollution as grass at the default level of 2. Higher settings approach 0.000015 per second per tile.
 
 ---------------------------------------------------------------------------------------------------
 Version: 0.8.6
@@ -46,7 +64,6 @@ Date: 08. 11. 2026
 Version: 0.8.5
 Date: 16. 10. 2026
   Changes:
-    - The Space Age trees (ashland lichen of Vulcanus, the Gleba trees) keep their autoplace whenever they exist, not only when the mod sees Space Age: in the Space Age branch of Paranoidal the expansion is hidden from this mod and its planets did not load. Without Space Age these trees do not exist, nothing changes.
     - Geology by soil colour for resource generators of the map generator: noise expressions alien-biomes-geology-<resource> are 2 where the climate (temperature, moisture, aux) gives a soil colour that suits the resource and 1 elsewhere; RSO Reforged 9.1.0 multiplies its resource weights by them. The colour table moved to scripts/geology-map.lua, shared with the remote interface geology_bias (kept for scripted generators).
   Optimizations:
     - Tree shadows and normal maps are stored at half resolution (tools/trees.py) and drawn at double scale; unused frames of their sheets are dropped. Trunks and leaves keep full resolution. Estimated atlas of the mod: normal 710 -> 579 MiB, economy 188 -> 162 MiB.
@@ -55,7 +72,6 @@ Date: 16. 10. 2026
     - tools/data/derived-graphics.json records the regenerated files and their upstream sources.
     - tools/test_geology.lua also checks the climate boxes and the noise expressions on sample climate points.
   Compatibility:
-    - Paranoidal Space Age branch: no optional dependency on space-age, so with Space Age enabled the mod loads in the same order as without it; paranoidal-space-age-filter hides the expansion from it in any case.
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
     - Paranoidal port to Factorio 2.1: loot entries use the 2.1 format (type, name, amount_min, amount_max, independent_probability instead of item, count_min, count_max, probability).
 

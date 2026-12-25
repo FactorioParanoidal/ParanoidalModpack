@@ -1,6 +1,6 @@
 local table_insert = table.insert
-local min, max = math.min, math.max
-local floor, ceil = math.floor, math.ceil
+local max = math.max
+local floor = math.floor
 
 -- broke: implement power pole connection calculation yourself
 -- woke: place ghosts to make factorio calculate the connections
@@ -78,7 +78,6 @@ end
 function pole_grid_mt:find_connectivity(P)
 	-- this went off the rails
 
-	local all_poles = {}
 	---@type table<GridPole, true>
 	local not_visited = {}
 
@@ -89,7 +88,7 @@ function pole_grid_mt:find_connectivity(P)
 			local pole = row[x1]
 			if pole == nil then goto continue end
 
-			table.insert(all_poles, pole)
+			not_visited[pole] = true
 
 			local right = self:get_pole(x1+1, y1)
 			local bottom = self:get_pole(x1, y1+1)
@@ -112,7 +111,6 @@ function pole_grid_mt:find_connectivity(P)
 	local set_id, current_set = 1, {}
 	---@type PoleConnectivity
 	local sets = {[0]=unconnected, [1]=current_set}
-	for _, v in pairs(all_poles) do not_visited[v] = true end
 
 	---@param pole GridPole
 	---@return number?
@@ -128,7 +126,7 @@ function pole_grid_mt:find_connectivity(P)
 	local function iterate_connections(start_pole)
 
 		local continuation = is_continuation(start_pole)
-		if not continuation and table_size(current_set) > 0 then
+		if not continuation and next(current_set) ~= nil then
 			if sets[set_id] == nil then
 				sets[set_id] = current_set
 			end
@@ -191,7 +189,7 @@ end
 function pole_grid_mt:ensure_connectivity(connectivity)
 	---@type GridPole[]
 	local connected = {}
-	local unconnecteds_set, main_set = connectivity[0], connectivity[1]
+	local unconnecteds_set = connectivity[0]
 
 	-- connect trivial power poles
 	for connector_pole in pairs(unconnecteds_set) do

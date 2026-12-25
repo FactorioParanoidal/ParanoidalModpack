@@ -1,50 +1,19 @@
-if settings.startup["bobmods-modules-enablegodmodules"].value == true then
-  data:extend({
-    {
-      type = "recipe",
-      name = "bob-god-module",
-      enabled = false,
-      ingredients = {
-        { type = "item", name = "bob-speed-module-5", amount = 2 },
-        { type = "item", name = "bob-efficiency-module-5", amount = 6 },
-        { type = "item", name = "bob-pollution-clean-module-5", amount = 4 },
-        { type = "item", name = "bob-module-case", amount = 1 },
-      },
-      energy_required = 30,
-      results = { { type = "item", name = "bob-god-module", amount = 1 } },
-    },
-    {
-      type = "recipe",
-      name = "bob-god-module-productivity",
-      enabled = false,
-      ingredients = {
-        { type = "item", name = "bob-speed-module-5", amount = 2 },
-        { type = "item", name = "bob-productivity-module-5", amount = 2 },
-        { type = "item", name = "bob-efficiency-module-5", amount = 6 },
-        { type = "item", name = "bob-pollution-clean-module-5", amount = 4 },
-        { type = "item", name = "bob-module-case", amount = 1 },
-      },
-      energy_required = 30,
-      results = { { type = "item", name = "bob-god-module-productivity", amount = 1 } },
-    },
-  })
-
-  if mods["quality"] then
-    data:extend({
-      {
-        type = "recipe",
-        name = "bob-god-module-quality",
-        enabled = false,
-        ingredients = {
-          { type = "item", name = "bob-speed-module-5", amount = 2 },
-          { type = "item", name = "bob-quality-module-5", amount = 2 },
-          { type = "item", name = "bob-efficiency-module-5", amount = 6 },
-          { type = "item", name = "bob-pollution-clean-module-5", amount = 4 },
-          { type = "item", name = "bob-module-case", amount = 1 },
-        },
-        energy_required = 30,
-        results = { { type = "item", name = "bob-god-module-quality", amount = 1 } },
-      },
-    })
-  end
+local catalog = require("prototypes.recipe.families")
+if not catalog.merged[1] then return end
+local function component(key, amount)
+  return catalog.item(catalog.by_key[key].modules[5], amount)
 end
+local variants = {[2] = "productivity", [3] = "quality"}
+local recipes = {}
+for index, name in ipairs(catalog.merged) do
+  local inputs = {component("speed", 2)}
+  if variants[index] then inputs[#inputs + 1] = component(variants[index], 2) end
+  inputs[#inputs + 1] = component("efficiency", 6)
+  inputs[#inputs + 1] = component("pollution-clean", 4)
+  inputs[#inputs + 1] = catalog.item("bob-module-case", 1)
+  recipes[index] = {
+    type = "recipe", name = name, enabled = false, energy_required = 30,
+    ingredients = inputs, results = {catalog.item(name, 1)},
+  }
+end
+data:extend(recipes)

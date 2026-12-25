@@ -1,10 +1,42 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.7
+  Changes:
+    - Retire a marked flight's stale reservation through the normal refund path when its target is gone, moved or cancelled. Keep unmarked native effects and later bookings independent.
+    - Separate flight reservations, item receipts, impact handling and request transfers. Match marked targets to the ordering force and the launched task; keep undelivered receipts across administrative resets.
+    - Use physical inventory slots for tower emptying and insertion/removal plans. Re-evaluate the owner's body, quality, tile and recipe cost before settling a flight. Move magazine replacements instead of copying and clearing them.
+    - Bind queued cell commands to their live combinator and network, choose the nearest eligible neighbour by distance, and wait for cloned companions. Obsolete interface scan rows without a source are rediscovered on later scans.
+    - Stop a batch of deconstruction orders if a synchronous marking event changes the command, cell, network or available robot budget. Never grow the original batch.
+    - Share equipment and technology generation. Account for successful orders only when spending chip energy and reuse charge across underpowered shields. Localise command output and clarify virtual signals.
+  Graphics:
+    - Use the byte-identical shared cloud animation in zzzparanoidal and remove the local copy. Standalone Nanobots use the base game's smoke animation.
+  Optimizations:
+    - Removed the unused nano-sound-build-tiles grass-step sound prototype. Tile upgrades use the placed tile's own sound; projectile and notification sounds are unchanged.
+    - Reuse eligible cell owners across commands in a single roboport scan and create the tick iterator only for new jobs.
+    - Check the selected emitter and nano ammunition before a construction-network query. Cache the connected roster and only service players with outstanding work each tick.
+    - Resume the target scan by group and cursor. Count all repair candidates against the same budget rather than collecting a separate damaged-entity list.
+    - Filter interface events at registration. Skip roboport area searches when the stock or free-robot budget is already satisfied, and do not assemble equipment lists for unrelated armor gear.
+  Bugfixes:
+    - Ghosts paid from a single item or an unambiguous stack use its condition before the revive notification. An interrupted placement refunds that stock with its wear and extra item data.
+    - Leave packed deep-storage units in the inventory when paying for a ghost or upgrade. Nanobots can use an ordinary shell of the requested quality without discarding packed stock.
+    - Resume lower-priority target groups even behind an unaffordable blueprint; distinguish targets in different surfaces or sharing a tile where they have separate identities.
+    - Return the payment if a construction or paving projectile cannot launch or is interrupted. Do not pave over a tile that changed to land or remove colliding entities at impact.
+    - Fulfil equipment grid insertion requests at the matching ghost and quality, including plans without inventory positions.
+    - Keep the equipment removal request for construction robots after a nanobot empties the last requested inventory slot.
+    - Recover from a failed roboport queue entry without stranding its siblings. Count and reset the actual personal and interface queues.
+    - Read roboport interface commands from its own active combinator sections in Factorio 2.1. Sum signed counts with section multipliers and let tree, fish and ground-item commands queue independently for the same roboport.
+    - Poll the first connected player as soon as the round wraps, without skipping a refill or armor-chip slot. Running tasks keep their per-tick cadence.
+    - Return the reserved item when a construction ghost is gone or cannot be revived, including the part that does not fit in the player's inventory.
+    - Place landfill on a paver impact in cheat mode even when there is no payment stack.
   Locale:
+    - Removed labels for obsolete queue, polling, inactivity and emitter selection options. Current speed and roboport controls are unchanged.
     - Internal event, pending-action, queue and inventory errors are logged and shown in chat only with paranoidal-debug-chat enabled. Action results and existing DEBUG traces are unchanged.
     - Russian hardcoded player-facing text: 104 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-10-21
+  Optimizations:
+    - Stop after one ground stack for the simple ghost obstruction check. Searches for a non-pending stack still consider later stacks.
   Changes:
+    - Remove migrations for saves from before the Factorio 2.1 port.
+    - Action failures have private EN/RU action labels and a target GPS; repeats of the same action kind are summarized every 30 seconds per player, including when failures stop before the summary. Debug details, action results, ammunition and queues are unchanged; pending notices survive reload and use the existing event registry in manual and automatic modes.
     - Reused the five chip item-icon PNGs for their equipment sprites and the range technology base PNG for speed technologies; removed six identical copies, preserving sprite sizes and separate range/speed overlay icons.
     - Paranoidal packaging: moved three unused MP3 source recordings to the local source-assets collection; all game OGG sounds and their definitions are unchanged.
   Changes:
@@ -16,14 +48,21 @@ Date: 2026-10-21
   Changes:
     - Updated mod description.
   Bugfixes:
+    - Bind pending work to its surface and owner. Each paid entity or tile upgrade has a unique flight source. An interrupted launch refunds its original quantity and quality; a late impact cannot consume a retry.
+    - Recognise moving rolling stock, spiders and modern unminable rails; keep no-target request estimates bounded.
+    - Launch the actual combat robot and charge one capsule and energy only for the completed batch, including exact follower capacity.
+    - Reset command status no longer leaves a blank actor name.
     - Auto mode no longer spams "attempt to index local 'character' (a nil value)" (nanobots-auto.lua:194) every tick after the player dies; players without a character are skipped until respawn.
     - Removed extraneous zipped version of Russian localization.
     - Fixed bug preventing Bob's mods recipe replacements from working.
     - Fixed error "attempt to call global 'set_stack'" when fillers handle an insert request in cheat mode; a missing request count no longer errors either (Paranoidal local fix).
   Graphics:
+    - Paranoidal: Crop the padded cells of the roboport interface glow while retaining alignment and all 16 playback positions.
+    - Paranoidal: Store one transparent charging-interface glow cell for its four blank frames; keep the 16-frame cycle.
     - PNG files recompressed (pingo -s4 -quality=45; the equipment chips and the projectile -quality=75; the roboport light glow, the combinator LED and the tinted cloud animation lossless): 1.88 MB -> 1.14 MB, names and sizes unchanged, worst 33.2 dB. Removed the unused file 'nano-projectile - Copy.png' (Paranoidal local change)
     - Roboport interface uses its HR sprites directly (2.0 ignores hr_version) (Paranoidal local fix)
   Optimizations:
+    - Stop the repair and leveler cloud-presence checks at the first matching cloud.
     - Events reach the handlers directly instead of through the stdlib2 dispatcher (a metatable and an event field scan per handler, every tick for the two tick handlers). A handler error is still caught, logged and printed as before (Paranoidal local optimization)
     - Auto mode asks the engine for the targets instead of fetching every entity in reach (trees, ore, belts) each second: marked for deconstruction, the force's upgrades, ghosts and item requests, then its damaged entities. Every target is still classified as before; only the queueing order follows these groups (Paranoidal local fix)
     - The queue limit of 100 tasks works again: Queue.count read undefined globals and always reported 0, so the queue grew without bound and every refill re-checked all queued targets. Refills skip already queued targets first and don't scan at all while the queue is full (Paranoidal local fix)

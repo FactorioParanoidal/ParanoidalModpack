@@ -36,13 +36,13 @@ local NOT_BUILDING = {}
 for _, t in pairs({
   "unit", "character", "car", "spider-vehicle", "spider-leg", "spider-unit", "segmented-unit", "segment",
   "combat-robot", "construction-robot", "logistic-robot", "capture-robot",
-  "locomotive", "cargo-wagon", "fluid-wagon", "artillery-wagon", "land-mine",
+  "locomotive", "cargo-wagon", "infinity-cargo-wagon", "fluid-wagon", "artillery-wagon", "land-mine",
   "entity-ghost", "tile-ghost", "item-request-proxy", "item-entity", "deconstructible-tile-proxy",
   "fire", "stream", "smoke-with-trigger", "sticker", "projectile", "artillery-projectile", "beam",
   "explosion", "corpse", "character-corpse", "highlight-box", "speech-bubble", "particle-source",
   "arrow", "artillery-flare", "rocket-silo-rocket", "rocket-silo-rocket-shadow", "cargo-pod",
   "asteroid", "lightning", "temporary-container", "tree", "fish", "resource", "cliff", "simple-entity",
-  "plant", "unit-spawner", "spider-leg",
+  "plant", "unit-spawner",
 }) do NOT_BUILDING[t] = true end
 
 local BUILDING_TYPES = {}
@@ -54,6 +54,10 @@ table.sort(BUILDING_TYPES)
 local function get(force, surface, create)
   local by_force = storage.territories[force.index]
   local t = by_force and by_force[surface.index]
+  if t and (t.surface ~= surface or t.force ~= force) then
+    by_force[surface.index] = nil
+    t = nil
+  end
   if t or not create then return t end
   if not by_force then
     by_force = {}
@@ -96,6 +100,7 @@ local function step(t)
     key = t.queue[t.head]
     t.queue[t.head] = nil
     t.head = t.head + 1
+    if t.head > t.tail then t.head, t.tail = 1, 0 end
   else
     key = next(t.seen, t.verify) -- `seen` only grows, so `verify` is always a key of it
     if key == nil then key = next(t.seen) end
@@ -113,40 +118,89 @@ local function step(t)
       end
     end
   else
-    t.occupied[key] = nil
+    t.occupied[key], t.visits[key] = nil, nil
   end
 end
 
-local function has_patrol(force_index, surface_index)
-  local fd = storage.forces[force_index]
-  if not fd then return false end
-  local patrol = Squad.MODE.patrol
-  for _, squad in pairs(fd.squads) do
-    if squad.surface_index == surface_index
-      and (squad.mode == patrol or (squad.qrf and squad.qrf.mode == patrol)) then
-      return true
+local function collect_active(active, force_index, by_force)
+  local remaining = 0
+  for surface_index, t in pairs(by_force) do
+    if t.force.valid and t.surface.valid then
+      remaining = remaining + 1
+    else
+      by_force[surface_index] = nil
     end
   end
-  return false
+  if remaining == 0 then
+    storage.territories[force_index] = nil
+    return
+  end
+  local fd = storage.forces[force_index]
+  if not fd then return end
+  local patrolling, patrol = {}, Squad.MODE.patrol
+  for _, squad in pairs(fd.squads) do
+    local index = squad.surface_index
+    if by_force[index] and not patrolling[index]
+      and (squad.mode == patrol or (squad.qrf and squad.qrf.mode == patrol)) then
+      patrolling[index] = true
+      remaining = remaining - 1
+      if remaining == 0 then break end
+    end
+  end
+  -- Keep the same territory order for round-robin selection.
+  for index, t in pairs(by_force) do
+    if patrolling[index] then active[#active + 1] = t end
+  end
 end
 
 --- Every TERRITORY_PERIOD ticks: one chunk of the next territory that has a patrol.
 function territory.on_nth_tick()
+  if not next(storage.territories) then return end
   local active = {}
   for force_index, by_force in pairs(storage.territories) do
-    for surface_index, t in pairs(by_force) do
-      if not (t.force.valid and t.surface.valid) then
-        by_force[surface_index] = nil
-      elseif has_patrol(force_index, surface_index) then
-        active[#active + 1] = t
-      end
-    end
-    if next(by_force) == nil then storage.territories[force_index] = nil end
+    collect_active(active, force_index, by_force)
   end
   if #active == 0 then return end
   local turn = (storage.territory_turn or 0) + 1
   storage.territory_turn = turn
   step(active[(turn - 1) % #active + 1])
+end
+
+--- Transfer the source force's patrol knowledge before its entities change force.
+function territory.merge_forces(source, destination)
+  local all = storage.territories
+  local old = all[source.index]
+  if not old then return end
+  for index, src in pairs(old) do
+    if src.surface.valid then
+      local dst = get(destination, src.surface, false)
+      if not (dst and dst.surface.valid) then
+        local by_surface = all[destination.index] or {}
+        all[destination.index] = by_surface
+        src.force = destination
+        by_surface[index] = src
+      else
+        for key in pairs(src.seen) do dst.seen[key] = true end
+        for key in pairs(src.occupied) do dst.occupied[key] = true end
+        for key, tick in pairs(src.visits) do
+          if tick > (dst.visits[key] or 0) then dst.visits[key] = tick end
+        end
+        -- Keep all outstanding scans, even for a chunk previously seen by the other force.
+        local queued = {}
+        for i = dst.head, dst.tail do queued[dst.queue[i]] = true end
+        for i = src.head, src.tail do
+          local key = src.queue[i]
+          if not queued[key] then
+            dst.tail = dst.tail + 1
+            dst.queue[dst.tail] = key
+            queued[key] = true
+          end
+        end
+        -- dst.verify is still valid: its seen set only grew.
+      end
+    end
+  end
+  all[source.index] = nil
 end
 
 --- A squad starts patrolling: scan the base around it first.
@@ -160,13 +214,20 @@ local function chunk_center(t, key, squad)
   local position = {x = cx * 32 + 16 + random(-8, 8), y = cy * 32 + 16 + random(-8, 8)}
   local leader
   for _, member in pairs(squad.members) do
-    if member.valid then
+    if Squad.owns(squad, member) then
       leader = member
       break
     end
   end
   if leader then
-    position = t.surface.find_non_colliding_position(leader.name, position, 12, 1) or position
+    local free = t.surface.find_non_colliding_position(leader.name, position, 12, 1)
+    if free then
+      local x, y = chunk_at(free)
+      if x == cx and y == cy then return free end
+    end
+    -- Do not let a collision search jump into the next, possibly empty chunk.
+    local center = {x = cx * 32 + 16, y = cy * 32 + 16}
+    return t.surface.find_non_colliding_position(leader.name, center, 14, 1)
   end
   return position
 end

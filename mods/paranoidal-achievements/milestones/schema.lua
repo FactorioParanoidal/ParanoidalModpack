@@ -51,8 +51,14 @@ function M.mod_names(value, optional)
     return result
 end
 
+local function identifier(value)
+    -- History keys separate their fields with NUL; imported names must not contain it.
+    return type(value) == "string" and value ~= "" and not value:find("\0", 1, true)
+end
+
 local function localised_copy(value, seen, depth)
     if type(value) == "string" or M.finite(value) then return value end
+    if type(value) == "boolean" then return tostring(value) end
     if type(value) ~= "table" or depth > 20 or seen[value] then return nil end
     local count = array_length(value, 21)
     if not count or count < 1 or type(value[1]) ~= "string" then return nil end
@@ -80,13 +86,14 @@ function M.normalize(value)
         if type(row) ~= "table" or getmetatable(row) ~= nil then return invalid("entry", i) end
         local kind = row.type
         if type(kind) ~= "string" or not TYPES[kind] then return invalid("type", i) end
-        if type(row.name) ~= "string" or row.name == "" then return invalid("name", i) end
+        if not identifier(row.name) then return invalid("name", i) end
         local item = {type = kind, name = row.name}
         if kind ~= "group" then
             local quantity = type(row.quantity) == "number" and row.quantity
                 or type(row.quantity) == "string" and tonumber(row.quantity)
-            if not M.finite(quantity) or quantity < (kind == "alias" and 0 or 1)
-                or quantity <= 0 then return invalid("quantity", i) end
+            if not M.finite(quantity) or quantity <= 0 or kind ~= "alias" and quantity < 1 then
+                return invalid("quantity", i)
+            end
             if kind == "technology" and quantity % 1 ~= 0 then return invalid("quantity (whole research level)", i) end
             item.quantity = quantity
         end
@@ -101,7 +108,7 @@ function M.normalize(value)
             item.next = row.next
         end
         if row.quality ~= nil then
-            if not QUALITY_TYPES[kind] or type(row.quality) ~= "string" or row.quality == "" then
+            if not QUALITY_TYPES[kind] or not identifier(row.quality) then
                 return invalid("quality", i)
             end
             item.quality = row.quality
@@ -115,7 +122,7 @@ function M.normalize(value)
             if item.tooltip == nil then return invalid("tooltip", i) end
         end
         if kind == "alias" then
-            if type(row.equals) ~= "string" or row.equals == "" or row.equals == row.name then
+            if not identifier(row.equals) or row.equals == row.name then
                 return invalid("equals", i)
             end
             item.equals = row.equals

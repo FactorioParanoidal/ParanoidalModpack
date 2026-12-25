@@ -5,12 +5,7 @@ data.raw["ammo-turret"]["gun-turret"].fast_replaceable_group = "turret"
 data.raw["electric-turret"]["laser-turret"].fast_replaceable_group = "turret"
 data.raw["electric-turret"]["laser-turret"].drawing_box_vertical_extension = 0.7
 
-local black = { r = 0, g = 0, b = 0, a = 1 }
-local magenta = { r = 1, g = 0, b = 1, a = 1 }
-local cyan = { r = 0, g = 1, b = 1, a = 1 }
 local white = { r = 1, g = 1, b = 1, a = 1 }
-
-local orange = { r = 1, g = 0.5, b = 0, a = 1 }
 
 local yellow = { r = 1, g = 1, b = 0.5, a = 1 }
 local red = { r = 1, g = 0.5, b = 0.5, a = 1 }

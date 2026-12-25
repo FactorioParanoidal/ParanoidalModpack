@@ -1,577 +1,325 @@
-local BioInd = require('common')('Bio_Industries_2')
+thxbob.lib.recipe = thxbob.lib.recipe or {}
+local recipe, item = thxbob.lib.recipe, thxbob.lib.item
 
-if not thxbob.lib.recipe then
-  thxbob.lib.recipe = {}
+local function get(name)
+  local prototype = type(name) == "string" and data.raw.recipe[name]
+  if prototype then return prototype end
+  log(debug.traceback())
+  thxbob.lib.error.recipe(name)
 end
 
-local function quantity_convertion(amount, old, new)
-  if thxbob.lib.item.get_type(old) == "fluid" and thxbob.lib.item.get_type(new) == "item" then
-    amount = math.ceil(amount / 10)
-  end
-  if thxbob.lib.item.get_type(old) == "item" and thxbob.lib.item.get_type(new) == "fluid" then
-    amount = amount * 10
-  end
-  return amount
-end
-
-local function get_old_quantity(ingredients, old)
-  local amount = 0
-  for i, ingredient in pairs(ingredients) do
-    local item = thxbob.lib.item.ingredient_simple(ingredient)
-    if item then
-      if item.name == old then
-        amount = item.amount + amount
+-- A recipe may have several products with the same ID but only one input of
+-- each type and name. Do not copy product-only fields onto an input.
+local function put(list, row, op)
+  for i, current in ipairs(list) do
+    if type(current) == "table" and current.name == row.name and current.type == row.type then
+      if op == "new" then return true end
+      if op == "set" then list[i] = row; return true end
+      if type(current.amount) ~= "number" then return false end
+      local combined = table.deepcopy(current)
+      for key, value in pairs(row) do
+        if key ~= "amount" and key ~= "ignored_by_stats" then
+          local prior = combined[key]
+          if prior == nil then
+            combined[key] = value
+          elseif prior ~= value and not (type(prior) == "table" and type(value) == "table" and table.compare(prior, value)) then
+            log("Conflicting ingredient " .. key .. " for " .. row.name)
+            return false
+          end
+        end
       end
-    else
-      log("recipe contains an invalid ingredient")
+      if combined.temperature and (combined.minimum_temperature or combined.maximum_temperature)
+        or combined.minimum_temperature and combined.maximum_temperature and combined.minimum_temperature > combined.maximum_temperature then
+        log("Conflicting temperature constraints for " .. row.name)
+        return false
+      end
+      combined.amount = current.amount + row.amount
+      if current.ignored_by_stats or row.ignored_by_stats then
+        combined.ignored_by_stats = (current.ignored_by_stats or 0) + (row.ignored_by_stats or 0)
+      end
+      list[i] = combined
+      return true
     end
   end
-  return amount
+  list[#list + 1] = row
+  return true
 end
 
-local function replace_ingredient(ingredients, old, new, new_type)
-  local amount = get_old_quantity(ingredients, old)
-  if amount > 0 then
-    amount = quantity_convertion(amount, old, new)
-    thxbob.lib.item.remove(ingredients, old)
-    thxbob.lib.item.add(ingredients, { type = new_type, name = new, amount = amount })
-    return true
-  end
-  return false
+local function converted(amount, kind)
+  if kind == "fluid" then return amount * 10 end
+  return math.ceil(amount / 10)
 end
 
-function thxbob.lib.recipe.replace_ingredient(recipe, old, new)
-  if type(recipe) == "string" and type(old) == "string" and type(new) == "string" and data.raw.recipe[recipe] then
-    local retval = false
-    local new_type = thxbob.lib.item.get_type(new)
-
-    if new_type and data.raw.recipe[recipe].ingredients then
-      new_type = new_type == "fluid" and "fluid" or "item"
-      if replace_ingredient(data.raw.recipe[recipe].ingredients, old, new, new_type) then
-        retval = true
-      end
+local function replace(list, old, new, kind)
+  if not list then return false end
+  local pending = {}
+  for _, row in ipairs(list) do
+    if type(row) == "table" and row.name == old then
+      local input = item.ingredient_simple(row)
+      if not input or not put(pending, input, "add") then return false end
     end
+  end
+  if #pending ~= 1 or pending[1].amount <= 0 then return false end
+  if old == new then return true end
+  local row = pending[1]
+  if row.type ~= kind and item.exists(row.type, new) then kind = row.type end
+  if row.type ~= kind then
+    row = { type = kind, amount = converted(row.amount, kind),
+      ignored_by_stats = row.ignored_by_stats and converted(row.ignored_by_stats, kind) or nil }
+  end
+  row.name = new
+  if not put(list, row, "add") then return false end
+  item.remove(list, old)
+  return true
+end
 
-    return retval
-  else
-    log(debug.traceback())
-    thxbob.lib.error.recipe(recipe)
+function recipe.replace_ingredient(name, old, new)
+  local prototype = get(name)
+  local kind = item.get_basic_type(new)
+  if not prototype or type(old) ~= "string" or not kind then return false end
+  return replace(prototype.ingredients, old, new, kind)
+end
+
+function recipe.replace_ingredient_in_all(old, new)
+  local kind = item.get_basic_type(new)
+  if not kind or type(old) ~= "string" then
     thxbob.lib.error.item(old)
     thxbob.lib.error.item(new)
-    return false
+    return
   end
+  for _, prototype in pairs(data.raw.recipe) do replace(prototype.ingredients, old, new, kind) end
 end
 
-function thxbob.lib.recipe.replace_ingredient_in_all(old, new)
-  if type(old) == "string" and type(new) == "string" and thxbob.lib.item.get_type(new) then
-    for i, recipe in pairs(data.raw.recipe) do
-      thxbob.lib.recipe.replace_ingredient(recipe.name, old, new)
-    end
-  else
-    log(debug.traceback())
-    thxbob.lib.error.item(old)
-    thxbob.lib.error.item(new)
-  end
+function recipe.remove_ingredient(name, input)
+  local prototype = get(name)
+  if prototype and prototype.ingredients then item.remove(prototype.ingredients, input) end
 end
 
-function thxbob.lib.recipe.remove_ingredient(recipe, item)
-  if type(recipe) == "string" and type(item) == "string" and data.raw.recipe[recipe] then
-    if data.raw.recipe[recipe].ingredients then
-      thxbob.lib.item.remove(data.raw.recipe[recipe].ingredients, item)
-    end
-  else
-    log(debug.traceback())
-    thxbob.lib.error.recipe(recipe)
-    thxbob.lib.error.item(item)
-  end
+function recipe.clear_ingredients(name)
+  local prototype = get(name)
+  if prototype and prototype.ingredients then prototype.ingredients = {} end
 end
 
-function thxbob.lib.recipe.clear_ingredients(recipe)
-  if type(recipe) == "string" and data.raw.recipe[recipe] then
-    if data.raw.recipe[recipe].ingredients then
-      data.raw.recipe[recipe].ingredients = {}
-    end
-  else
-    log(debug.traceback())
-    thxbob.lib.error.recipe(recipe)
-  end
+local function change_input(name, input, operation)
+  local prototype = get(name)
+  if not prototype then return end
+  local row = item.ingredient(input)
+  if not row then return end
+  prototype.ingredients = prototype.ingredients or {}
+  return put(prototype.ingredients, row, operation)
 end
 
-function thxbob.lib.recipe.add_new_ingredient(recipe, item_in)
-  local item = thxbob.lib.item.ingredient(item_in)
-  if
-    type(recipe) == "string"
-    and data.raw.recipe[recipe]
-    and item
-    and type(item) == "table"
-    and thxbob.lib.item.get_type(item.name)
-  then
-    if data.raw.recipe[recipe].ingredients then
-      thxbob.lib.item.add_new(data.raw.recipe[recipe].ingredients, item)
-    end
-  else
-    if not (type(recipe) == "string" and data.raw.recipe[recipe]) then
-      log(debug.traceback())
-      thxbob.lib.error.recipe(recipe)
-    end
-  end
+function recipe.add_ingredient(name, input) return change_input(name, input, "add") end
+function recipe.add_new_ingredient(name, input) return change_input(name, input, "new") end
+function recipe.set_ingredient(name, input) return change_input(name, input, "set") end
+
+function recipe.add_ingredients(name, inputs)
+  if type(inputs) ~= "table" then return end
+  for _, input in ipairs(inputs) do recipe.add_ingredient(name, input) end
 end
 
-function thxbob.lib.recipe.add_ingredient(recipe, item_in)
-  local item = thxbob.lib.item.ingredient(item_in)
-  if
-    type(recipe) == "string"
-    and data.raw.recipe[recipe]
-    and item
-    and type(item) == "table"
-    and thxbob.lib.item.get_type(item.name)
-  then
-    if data.raw.recipe[recipe].ingredients then
-      thxbob.lib.item.add(data.raw.recipe[recipe].ingredients, item)
-    end
-  else
-    if not (type(recipe) == "string" and data.raw.recipe[recipe]) then
-      log(debug.traceback())
-      thxbob.lib.error.recipe(recipe)
-    end
+function recipe.set_ingredients(name, inputs)
+  local prototype = get(name)
+  if not prototype or type(inputs) ~= "table" then return end
+  local list = {}
+  for _, input in ipairs(inputs) do
+    local row = item.ingredient(input)
+    if not row or not put(list, row, "add") then return false end
   end
+  prototype.ingredients = list
+  return true
 end
 
-function thxbob.lib.recipe.add_ingredients(recipe, ingredients)
-  if type(recipe) == "string" and data.raw.recipe[recipe] and type(ingredients) == "table" then
-    for i, ingredient in pairs(ingredients) do
-      thxbob.lib.recipe.add_ingredient(recipe, ingredient)
-    end
-  else
-    log(debug.traceback())
-    thxbob.lib.error.recipe(recipe)
-  end
+local function change_result(name, input, operation)
+  local prototype = get(name)
+  if not prototype then return end
+  local list = prototype.results or {}
+  operation(list, input)
+  if list[1] then prototype.results = list end
 end
 
-function thxbob.lib.recipe.set_ingredient(recipe, item_in)
-  local item = thxbob.lib.item.ingredient(item_in)
-  if
-    type(recipe) == "string"
-    and data.raw.recipe[recipe]
-    and item
-    and type(item) == "table"
-    and thxbob.lib.item.get_type(item.name)
-  then
-    if data.raw.recipe[recipe].ingredients then
-      thxbob.lib.item.set(data.raw.recipe[recipe].ingredients, item)
-    end
-  else
-    if not (type(recipe) == "string" and data.raw.recipe[recipe]) then
-      log(debug.traceback())
-      thxbob.lib.error.recipe(recipe)
-    end
-  end
+function recipe.add_result(name, input) change_result(name, input, item.add) end
+function recipe.set_result(name, input) change_result(name, input, item.set) end
+function recipe.remove_result(name, product)
+  local prototype = get(name)
+  if prototype and prototype.results then item.remove(prototype.results, product) end
 end
 
-function thxbob.lib.recipe.set_ingredients(recipe, ingredients)
-  if type(recipe) == "string" and data.raw.recipe[recipe] and type(ingredients) == "table" then
-    thxbob.lib.recipe.clear_ingredients(recipe)
-    thxbob.lib.recipe.add_ingredients(recipe, ingredients)
-  else
-    log(debug.traceback())
-    thxbob.lib.error.recipe(recipe)
-  end
+function recipe.enabled(name, enabled)
+  local prototype = get(name)
+  if prototype and type(enabled) == "boolean" then prototype.enabled = enabled end
 end
 
-function thxbob.lib.recipe.add_result(recipe, item_in)
-  local item = thxbob.lib.item.result(item_in)
-  if
-    type(recipe) == "string"
-    and data.raw.recipe[recipe]
-    and item
-    and type(item) == "table"
-    and thxbob.lib.item.get_type(item.name)
-  then
-    if data.raw.recipe[recipe].results then
-      thxbob.lib.item.add(data.raw.recipe[recipe].results, item)
-    end
-  else
-    if not (type(recipe) == "string" and data.raw.recipe[recipe]) then
-      log(debug.traceback())
-      thxbob.lib.error.recipe(recipe)
-    end
-  end
+function recipe.hide(name)
+  local prototype = get(name)
+  if prototype then prototype.hidden, prototype.enabled = true, false end
 end
 
-function thxbob.lib.recipe.set_result(recipe, item_in)
-  local item = thxbob.lib.item.result(item_in)
-  if
-    type(recipe) == "string"
-    and data.raw.recipe[recipe]
-    and item
-    and type(item) == "table"
-    and thxbob.lib.item.get_type(item.name)
-  then
-    if data.raw.recipe[recipe].results then
-      thxbob.lib.item.set(data.raw.recipe[recipe].results, item)
-    end
-  else
-    if not (type(recipe) == "string" and data.raw.recipe[recipe]) then
-      log(debug.traceback())
-      thxbob.lib.error.recipe(recipe)
-    end
-  end
+function recipe.set_energy_required(name, time)
+  local prototype = get(name)
+  if prototype and type(time) == "number" and time > 0 then prototype.energy_required = time end
 end
 
-function thxbob.lib.recipe.remove_result(recipe, item)
-  if type(recipe) == "string" and type(item) == "string" and data.raw.recipe[recipe] then
-    if data.raw.recipe[recipe].results then
-      thxbob.lib.item.remove(data.raw.recipe[recipe].results, item)
-    end
-  else
-    log(debug.traceback())
-    thxbob.lib.error.recipe(recipe)
-    thxbob.lib.error.item(item)
-  end
-end
-
-function thxbob.lib.recipe.enabled(recipe, bool)
-  if type(recipe) == "string" and type(bool) == "boolean" and data.raw.recipe[recipe] then
-    data.raw.recipe[recipe].enabled = bool or false
-  else
-    log(debug.traceback())
-    thxbob.lib.error.recipe(recipe)
-    if not (type(bool) == "boolean") then
-      log("Variable Bool is missing or not of type Boolean")
-    end
-  end
-end
-
-function thxbob.lib.recipe.hide(recipe)
-  if type(recipe) == "string" and data.raw.recipe[recipe] then
-    local prototype = data.raw.recipe[recipe]
-    prototype.hidden = true
-    prototype.enabled = false
-  else
-    log(debug.traceback())
-    thxbob.lib.error.recipe(recipe)
-  end
-end
-
-function thxbob.lib.recipe.set_energy_required(recipe, time)
-  if type(recipe) == "string" and type(time) == "number" and data.raw.recipe[recipe] then
-    data.raw.recipe[recipe].energy_required = time
-  else
-    log(debug.traceback())
-    thxbob.lib.error.recipe(recipe)
-    if not (type(time) == "number") then
-      log("Variable Time is missing or not of type Number")
-    end
-  end
-end
-
-local function duplicate_ingredient_check(recipe_name, ingredients)
-  local new_ingredients = {}
-  local items = {}
-  local rebuild = false
-  for i, ingredient in ipairs(ingredients) do
-    local item = thxbob.lib.item.ingredient(ingredient)
-    if item then -- duplicate value
-      if items[item.name] then
-        rebuild = true
-        log("Duplicate item " .. item.name .. " found on recipe " .. recipe_name .. ".")
-      else
-        items[item.name] = true
-        thxbob.lib.item.add(new_ingredients, ingredient)
-      end
-    else --invalid value
-      rebuild = true
-      log("Invalid item found on recipe " .. recipe_name .. ".")
-    end
-  end
-  if rebuild == true then
-    return new_ingredients
-  end
-end
-
-local function duplicate_ingredient_check_full(recipe)
-  if type(recipe) == "string" and data.raw.recipe[recipe] then
-    if data.raw.recipe[recipe].ingredients then
-      local ingredients = duplicate_ingredient_check(recipe, data.raw.recipe[recipe].ingredients)
-      if ingredients then
-        data.raw.recipe[recipe].ingredients = ingredients
-      end
-    end
-  else
-    log(debug.traceback())
-    thxbob.lib.error.recipe(recipe)
-  end
-end
-
-function thxbob.lib.recipe.ingredients_cleanup()
+function recipe.ingredients_cleanup()
   log("Running recipe ingredients cleanup...")
-  for recipe_name, recipe in pairs(data.raw.recipe) do
-    duplicate_ingredient_check_full(recipe_name)
-  end
-end
-
-function thxbob.lib.recipe.set_subgroup(recipe_name, subgroup)
-  if type(recipe_name) == "string" and type(subgroup) == "string" then
-    local recipe = data.raw.recipe[recipe_name]
-    if recipe then
-      recipe.subgroup = subgroup
-    end
-  else
-    log(debug.traceback())
-    thxbob.lib.error.recipe(recipe_name)
-  end
-end
-
--- Factorio 2.1: RecipePrototype::category and additional_categories were merged into categories
--- (default {"crafting"}). categories[1] keeps the meaning of the 2.0 main category, the other entries
--- are the 2.0 additional categories.
-function thxbob.lib.recipe.get_category(recipe) -- recipe table; the main category
-  return recipe.categories and recipe.categories[1] or "crafting"
-end
-
-function thxbob.lib.recipe.set_main_category(recipe, category) -- recipe table; keeps the additional categories
-  local list = { category }
-  for i, other in ipairs(recipe.categories or {}) do
-    if i > 1 and other ~= category then
-      table.insert(list, other)
-    end
-  end
-  recipe.categories = list
-end
-
-function thxbob.lib.recipe.set_category(recipe_name, category)
-  if type(recipe_name) == "string" and type(category) == "string" then
-    local recipe = data.raw.recipe[recipe_name]
-    if recipe then
-      thxbob.lib.recipe.set_main_category(recipe, category)
-    end
-  else
-    log(debug.traceback())
-    thxbob.lib.error.recipe(recipe_name)
-  end
-end
-
-function thxbob.lib.recipe.allow_productivity(recipe_name)
-  if type(recipe_name) == "string" then
-    local recipe = data.raw.recipe[recipe_name]
-    if recipe then
-      recipe.allow_productivity = true
-    end
-  else
-    log(debug.traceback())
-    thxbob.lib.error.recipe(recipe_name)
-  end
-end
-
-function thxbob.lib.recipe.disallow_productivity(recipe_name)
-  if type(recipe_name) == "string" then
-    local recipe = data.raw.recipe[recipe_name]
-    if recipe then
-      recipe.allow_productivity = false
-    end
-  else
-    log(debug.traceback())
-    thxbob.lib.error.recipe(recipe_name)
-  end
-end
-
-function thxbob.lib.recipe.add_additional_category(recipe_name, category_name)
-  local recipe = data.raw.recipe[recipe_name]
-  local category = data.raw["recipe-category"][category_name]
-  if recipe and category then
-    recipe.categories = recipe.categories or { "crafting" }
-    thxbob.lib.safe_insert(recipe.categories, category_name)
-  end
-end
-
-if mods["recycler"] then
-  function thxbob.lib.recipe.update_recycling_recipe_icon(recipe_name, icon_name, size)
-    --Does not handle multiple icons
-    local target_recipe = data.raw.recipe[recipe_name]
-    local image_size = size or 64
-    if type(icon_name) == "string" then
-      if target_recipe then
-        target_recipe.icons[2].icon = icon_name
-        target_recipe.icons[2].icon_size = image_size
-        target_recipe.icons[2].scale = 0.4 / (image_size / 64)
-      else
-        log(debug.traceback())
-        log("Recycling recipe " .. recipe_name .. " not found")
-      end
-    else
-      log(debug.traceback())
-      log("Invalid icon input")
-    end
-  end
-
-  function thxbob.lib.recipe.update_recycling_recipe_single(recipe_name, replace_icon)
-    --Requires that the target recycling recipe's prefix is the same as the source used for recipe_name
-    if type(recipe_name) == "string" then
-      local target_recipe_name = recipe_name .. "-recycling"
-      local source_recipe = data.raw.recipe[recipe_name]
-      local target_recipe = data.raw.recipe[target_recipe_name]
-      if source_recipe then
-        if target_recipe then
-          local new_time = source_recipe.energy_required or 0.5
-          target_recipe.energy_required = new_time / 16
-          target_recipe.results = {}
-          local source_output_amount = 1
-          for i, source_results in pairs(source_recipe.results) do
-            if source_results.name == recipe_name then
-              source_output_amount = source_results.amount
-            end
+  local items, fluids, stamp = {}, {}, 0
+  for name, prototype in pairs(data.raw.recipe) do
+    local list = prototype.ingredients
+    if list and list[1] then
+      stamp = stamp + 1
+      local rebuilt
+      for i, row in ipairs(list) do
+        local valid = item.ingredient_shape(row)
+        local seen = valid and (row.type == "item" and items or fluids)
+        if not valid or seen[row.name] == stamp then
+          if valid then
+            log("Duplicate ingredient " .. row.name .. " found on recipe " .. name .. ".")
+          else
+            thxbob.lib.error.ingredient(row)
+            log("Invalid item found on recipe " .. name .. ".")
           end
-          for i, outputs in pairs(source_recipe.ingredients) do
-            if source_recipe.ingredients[i].type == "item" then
-              table.insert(target_recipe.results, {
-                type = "item",
-                name = source_recipe.ingredients[i].name,
-                amount = source_recipe.ingredients[i].amount / source_output_amount / 4,
-                extra_count_fraction = source_recipe.ingredients[i].amount / source_output_amount % 4 / 4,
-              })
-            end
-          end
-
-          --Tries to find replacement icon if item of same name exists. If not, icon replacement will have do be done manually if desired.
-          if replace_icon == true then
-            local item_type = thxbob.lib.item.get_type(recipe_name)
-            local recipe_icon = target_recipe.icons[2].icon
-            local recipe_icon_size = target_recipe.icons[2].icon_size or 64
-            if item_type and data.raw[item_type][recipe_name] then
-              if data.raw[item_type][recipe_name].icon then
-                recipe_icon = data.raw[item_type][recipe_name].icon
-                recipe_icon_size = data.raw[item_type][recipe_name].icon_size or 64
-                thxbob.lib.recipe.update_recycling_recipe_icon(target_recipe_name, recipe_icon, recipe_icon_size)
-              elseif data.raw[item_type][recipe_name].icons then
-                target_recipe.icons = { { icon = "__recycler__/graphics/icons/recycling.png" } }
-                for i, icon_replacement in pairs(data.raw[item_type][recipe_name].icons) do
-                  local image_size = icon_replacement.icon_size or 64
-                  local image_scale = icon_replacement.scale or 1
-                  table.insert(target_recipe.icons, {
-                    icon = icon_replacement.icon,
-                    icon_size = image_size,
-                    scale = 0.4 * image_scale / (image_size / 64),
-                    shift = util.mul_shift(icon_replacement.shift, 0.8),
-                    tint = icon_replacement.tint,
-                  })
-                end
-                table.insert(target_recipe.icons, { icon = "__recycler__/graphics/icons/recycling-top.png" })
-              end
-            end
+          if not rebuilt then
+            rebuilt = {}
+            for j = 1, i - 1 do rebuilt[j] = item.ingredient_simple(list[j]) end
           end
         else
-          log(debug.traceback())
-          log("Recycling recipe " .. target_recipe_name .. " not found")
+          seen[row.name] = stamp
+          if rebuilt then rebuilt[#rebuilt + 1] = item.ingredient_simple(row) end
         end
-      else
-        log(debug.traceback())
-        thxbob.lib.error.recipe(recipe_name)
       end
-    else
-      log(debug.traceback())
-      thxbob.lib.error.recipe(recipe_name)
+      if rebuilt then prototype.ingredients = rebuilt end
     end
   end
+end
 
-  function thxbob.lib.recipe.update_recycling_recipe(recipe_name)
-    if type(recipe_name) == "string" then
-      thxbob.lib.recipe.update_recycling_recipe_single(recipe_name, true)
-    end
-    if type(recipe_name) == "table" then
-      for i, single_recipe in pairs(recipe_name) do
-        thxbob.lib.recipe.update_recycling_recipe_single(single_recipe, true)
+function recipe.set_subgroup(name, subgroup)
+  local prototype = get(name)
+  if prototype and type(subgroup) == "string" then prototype.subgroup = subgroup end
+end
+
+function recipe.get_category(prototype)
+  return prototype.categories and prototype.categories[1] or "crafting"
+end
+
+function recipe.set_main_category(prototype, category)
+  local list = { category }
+  for i, other in ipairs(prototype.categories or {}) do
+    if i > 1 and other ~= category then list[#list + 1] = other end
+  end
+  prototype.categories = list
+end
+
+function recipe.set_category(name, category)
+  local prototype = get(name)
+  if prototype and type(category) == "string" then recipe.set_main_category(prototype, category) end
+end
+
+function recipe.allow_productivity(name)
+  local prototype = get(name)
+  if prototype then prototype.allow_productivity = true end
+end
+
+function recipe.disallow_productivity(name)
+  local prototype = get(name)
+  if prototype then prototype.allow_productivity = false end
+end
+
+function recipe.add_additional_category(name, category)
+  local prototype = data.raw.recipe[name]
+  if prototype and data.raw["recipe-category"][category] then
+    prototype.categories = prototype.categories or { "crafting" }
+    thxbob.lib.safe_insert(prototype.categories, category)
+  end
+end
+
+if not mods["recycler"] then
+  local function unavailable()
+    log(debug.traceback())
+    log("Cannot update recycling recipes without Recycler.")
+  end
+  recipe.update_recycling_recipe_icon = unavailable
+  recipe.update_recycling_recipe_single = unavailable
+  recipe.update_recycling_recipe = unavailable
+  recipe.update_recycling_recipe_to_self_recipe = unavailable
+  recipe.update_recycling_recipe_from_recipe = unavailable
+  return
+end
+
+local function set_icons(target, product)
+  if not product or not (product.icons or product.icon) then return end
+  local size = defines.constant.default_icon_size
+  local layers = product.icons or { {icon = product.icon, icon_size = product.icon_size} }
+  local icons = { {icon = "__recycler__/graphics/icons/recycling.png"} }
+  for _, layer in ipairs(layers) do
+    local icon = table.deepcopy(layer)
+    icon.scale = (icon.scale or 0.5 * size / (icon.icon_size or size)) * 0.8
+    icon.shift = util.mul_shift(icon.shift, 0.8)
+    icons[#icons + 1] = icon
+  end
+  icons[#icons + 1] = {icon = "__recycler__/graphics/icons/recycling-top.png"}
+  target.icon, target.icons = nil, icons
+end
+
+function recipe.update_recycling_recipe_icon(name, path, size)
+  local target = get(name)
+  if target and type(path) == "string" then set_icons(target, {icon = path, icon_size = size}) end
+end
+
+function recipe.update_recycling_recipe_from_recipe(name, source_name, replace_icon)
+  local target, source = get(name), get(source_name)
+  if not target or not source or target == source then return end
+  local product = name:match("^(.+)%-recycling$")
+  if not product then log("Not a recycling recipe: " .. name); return end
+  local inputs, categories = target.ingredients, target.categories
+  if not (categories and categories[1] == "recycling" and inputs and #inputs == 1) then return end
+  for _, category in ipairs(categories) do if category ~= "recycling" then return end end
+  local single = inputs[1]
+  if (single.type or "item") ~= "item" or (single.name or single[1]) ~= product
+      or (single.amount or single[2]) ~= 1 then return end
+  for _, category in ipairs(source.categories or {}) do
+    if category == "recycling" or category == "recycling-or-hand-crafting" then return end
+  end
+  local count = 0
+  for _, row in ipairs(source.results or {}) do
+    if (row.type or "item") == "item" then
+      if (row.name or row[1]) ~= product then return end
+      local amount = row.amount or row[2] or (row.amount_min == row.amount_max and row.amount_min)
+      local shared = row.shared_probability
+      if type(amount) ~= "number" or amount <= 0 or (row.independent_probability or 1) ~= 1
+          or (row.probability or 1) ~= 1 or (shared and (shared.min ~= 0 or shared.max ~= 1)) or (row.extra_count_fraction or 0) ~= 0 then
+        log("No fixed positive output count for recycling " .. product)
+        return
       end
+      count = count + amount
     end
   end
-
-  function thxbob.lib.recipe.update_recycling_recipe_from_recipe(recycling_recipe, desired_recipe, replace_icon)
-    if
-      type(recycling_recipe) == "string"
-      and data.raw.recipe[recycling_recipe]
-      and string.sub(data.raw.recipe[recycling_recipe].name, -10) == "-recycling"
-    then
-      if type(desired_recipe) == "string" and data.raw.recipe[desired_recipe] then
-        local item_name = string.sub(recycling_recipe, 1, -11)
-        local target_recipe = data.raw.recipe[recycling_recipe]
-        local source_recipe = data.raw.recipe[desired_recipe]
-        local new_time = source_recipe.energy_required or 0.5
-        target_recipe.energy_required = new_time / 16
-        target_recipe.results = {}
-        local source_output_amount = 1
-        for i, source_results in pairs(source_recipe.results) do
-          if source_results.name == item_name then
-            source_output_amount = source_results.amount
-          end
-        end
-        for i, outputs in pairs(source_recipe.ingredients) do
-          if source_recipe.ingredients[i].type == "item" then
-            table.insert(target_recipe.results, {
-              type = "item",
-              name = source_recipe.ingredients[i].name,
-              amount = source_recipe.ingredients[i].amount / source_output_amount / 4,
-              extra_count_fraction = source_recipe.ingredients[i].amount / source_output_amount % 4 / 4,
-            })
-          end
-        end
-
-        if replace_icon == true then
-          local item_type = thxbob.lib.item.get_type(item_name)
-          local recipe_icon = target_recipe.icons[2].icon
-          local recipe_icon_size = target_recipe.icons[2].icon_size or 64
-          if item_type and data.raw[item_type][item_name] then
-            if data.raw[item_type][item_name].icon then
-              recipe_icon = data.raw[item_type][item_name].icon
-              recipe_icon_size = data.raw[item_type][item_name].icon_size or 64
-              thxbob.lib.recipe.update_recycling_recipe_icon(recycling_recipe, recipe_icon, recipe_icon_size)
-            elseif data.raw[item_type][item_name].icons then
-              target_recipe.icons = { { icon = "__recycler__/graphics/icons/recycling.png" } }
-              for i, icon_replacement in pairs(data.raw[item_type][item_name].icons) do
-                local image_size = icon_replacement.icon_size or 64
-                local image_scale = icon_replacement.scale or 1
-                table.insert(target_recipe.icons, {
-                  icon = icon_replacement.icon,
-                  icon_size = image_size,
-                  scale = 0.4 * image_scale / (image_size / 64),
-                  shift = util.mul_shift(icon_replacement.shift, 0.8),
-                  tint = icon_replacement.tint,
-                })
-              end
-              table.insert(target_recipe.icons, { icon = "__recycler__/graphics/icons/recycling-top.png" })
-            end
-          end
-        end
-      else
-        log(debug.traceback())
-        thxbob.lib.error.recipe(desired_recipe)
-      end
-    else
-      log(debug.traceback())
-      thxbob.lib.error.recipe(recycling_recipe)
+  if count == 0 then log("No output " .. product .. " in " .. source_name); return end
+  local results = {}
+  for _, input in ipairs(source.ingredients or {}) do
+    if (input.type or "item") == "item" then
+      local id, amount, multiplier = input.name or input[1], input.amount or input[2], input.result_count or 1
+      if id == product or not item.find_item(id) or type(amount) ~= "number" or amount <= 0
+          or type(multiplier) ~= "number" or multiplier <= 0 then return end
+      local divisor = 4 * count * multiplier
+      results[#results + 1] = {type = "item", name = id, amount = math.floor(amount / divisor),
+        extra_count_fraction = (amount % divisor) / divisor}
     end
   end
-else
-  function thxbob.lib.recipe.update_recycling_recipe_icon()
-    log(debug.traceback())
-    log("Improper function call. Cannot update recycling without Quality mod.")
-  end
+  if not results[1] then return end
+  target.energy_required = math.max((source.energy_required or 0.5) / 16 / count, 0.0011)
+  target.results = results
+  if replace_icon then set_icons(target, item.find_item(product)) end
+end
 
-  function thxbob.lib.recipe.update_recycling_recipe_single()
-    log(debug.traceback())
-    log("Improper function call. Cannot update recycling without Quality mod.")
-  end
+function recipe.update_recycling_recipe_single(name, replace_icon)
+  if type(name) ~= "string" then thxbob.lib.error.recipe(name); return end
+  recipe.update_recycling_recipe_from_recipe(name .. "-recycling", name, replace_icon)
+end
 
-  function thxbob.lib.recipe.update_recycling_recipe()
-    log(debug.traceback())
-    log("Improper function call. Cannot update recycling without Quality mod.")
-  end
-
-  function thxbob.lib.recipe.update_recycling_recipe_to_self_recipe()
-    log(debug.traceback())
-    log("Improper function call. Cannot update recycling without Quality mod.")
-  end
-
-  function thxbob.lib.recipe.update_recycling_recipe_from_recipe()
-    log(debug.traceback())
-    log("Improper function call. Cannot update recycling without Quality mod.")
+function recipe.update_recycling_recipe(names)
+  if type(names) == "string" then
+    recipe.update_recycling_recipe_single(names, true)
+  elseif type(names) == "table" then
+    for _, name in pairs(names) do recipe.update_recycling_recipe_single(name, true) end
   end
 end

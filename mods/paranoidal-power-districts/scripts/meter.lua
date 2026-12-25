@@ -9,7 +9,7 @@ local state = require("scripts.state")
 
 local M = {}
 local NAME = "ppd_meter"
-local floor = math.floor
+local circuit = require("scripts.circuit")
 -- E consumption kW, G production kW, M possible production kW, U satisfaction %, C accumulator charge %
 local SIGNALS = { "signal-E", "signal-G", "signal-M", "signal-U", "signal-C" }
 local GREEN, YELLOW, RED = { 0.56, 0.89, 0.42 }, { 1, 0.85, 0.36 }, { 1, 0.48, 0.41 }
@@ -18,10 +18,7 @@ function M.add(entity)
   local unit = entity.unit_number
   if storage.meters[unit] then return storage.meters[unit] end
   build.reset_signals(entity)
-  local eei = entity.surface.create_entity({ name = S.METER_EEI, position = entity.position, force = entity.force,
-    create_build_effect_smoke = false })
-  if eei then eei.destructible = false end
-  local mt = { e = entity, eei = eei, unit = unit, force = entity.force.index }
+  local mt = { e = entity, unit = unit, force = entity.force.index }
   storage.meters[unit] = mt
   script.register_on_object_destroyed(entity)
   return mt
@@ -63,44 +60,6 @@ function M.read(mt)
   }
 end
 
-local function clamp32(x)
-  x = floor(x + 0.5)
-  if x > 2147483647 then return 2147483647 elseif x < -2147483648 then return -2147483648 end
-  return x
-end
-
-local function write(mt, values)
-  local cache = mt.sigc
-  if cache and values then
-    local same = true
-    for i = 1, #SIGNALS do
-      if cache[i] ~= values[i] then
-        same = false
-        break
-      end
-    end
-    if same then return end
-  elseif not cache and not values then
-    return
-  end
-  local cb = mt.e.get_or_create_control_behavior()
-  if not cb then return end
-  if cb.sections_count == 0 then cb.add_section() end
-  local sec = cb.get_section(1)
-  if not sec then return end
-  local filters = {}
-  if values then
-    for i, name in ipairs(SIGNALS) do
-      if values[i] ~= 0 then
-        filters[#filters + 1] = { value = { type = "virtual", name = name, quality = "normal" }, min = values[i] }
-      end
-    end
-  end
-  sec.filters = filters
-  if not cb.enabled then cb.enabled = true end
-  mt.sigc = values
-end
-
 -- 0.2.1: no text over the meter (user: not needed); the one drawn by 0.2.0 goes on the next update
 local function drop_screen(mt)
   local o = mt.screen
@@ -117,11 +76,17 @@ function M.update(mt)
   mt.last = v
   if v then
     local acc = v.acc_c > 0 and v.acc_e / v.acc_c * 100 or 0
-    write(mt, { clamp32(v.use / 1000), clamp32(v.prod / 1000), clamp32(v.max / 1000), clamp32(v.sat * 100), clamp32(acc) })
+    circuit.publish(mt, SIGNALS, true, v.use / 1000, v.prod / 1000, v.max / 1000, v.sat * 100, acc)
   else
-    write(mt, nil)
+    circuit.publish(mt, SIGNALS, true)
   end
   if mt.screen then drop_screen(mt) end
+end
+
+function M.move(mt)
+  if mt.eei and mt.eei.valid then mt.eei.destroy() end
+  mt.eei, mt.last = nil, nil
+  M.update(mt)
 end
 
 function M.tick()
@@ -139,6 +104,7 @@ end
 local ROWS = { "use", "prod", "max", "sat", "acc" }
 
 function M.open(player, mt)
+  if not (player and mt and mt.e.valid and mt.e.force == player.force) then return end
   M.close(player)
   local refs = {}
   local frame = player.gui.screen.add({ type = "frame", name = NAME, direction = "vertical" })
@@ -182,7 +148,7 @@ function M.refresh(player)
   if not w then return end
   local mt = storage.meters[w.unit]
   local r = w.refs
-  if not (mt and mt.e.valid and r.use and r.use.valid) then
+  if not (mt and mt.e.valid and mt.e.force == player.force and r.use and r.use.valid) then
     M.close(player)
     return
   end

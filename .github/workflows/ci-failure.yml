@@ -1,0 +1,71 @@
+name: CI failure report
+on:
+  workflow_run:
+    workflows: ['Modpack launchability', 'Publishing build tools']
+    types: [completed]
+
+# workflow_run executes on the default branch. Never check out the failed revision,
+# download its artifacts, or interpolate log/branch text into commands or notifications.
+permissions:
+  actions: read
+
+jobs:
+  diagnose:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      contains(fromJSON('["failure","timed_out"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    env:
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+      REVISION: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Classify failed steps
+        id: diagnosis
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import os, re, subprocess
+          from pathlib import Path
+
+          env = os.environ
+          cmd = ['gh', 'run', 'view', env['RUN_ID'], '--attempt', env['ATTEMPT'],
+                 '--repo', env['GITHUB_REPOSITORY'], '--log-failed']
+          try:
+              result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120, check=True)
+              log = re.sub(rb'\x1b\[[0-9;]*m', b'', result.stdout).decode(errors='replace')
+          except (OSError, subprocess.SubprocessError):
+              log = ''
+          signatures = [
+              ('error (CS|NETSDK|MSB|NU)[0-9]+', 'Ошибка сборки .NET или зависимостей'),
+              ('Mod descriptions check failed|Duplicate mod name|Invalid info.json|Missing mod name', 'Состав модов или каталог описаний'),
+              ('Error configuring paths|Incomplete Factorio archive', 'Пути или дистрибутив Factorio'),
+              ('Failed to load mod|Error while loading', 'Ошибка загрузки модов'),
+              ('Loaded mod set mismatch|Space Age branch target', 'Неверный набор модов или DLC'),
+              ('readiness timeout', 'Таймаут InGame или UDP'),
+              ('exited with code [0-9]+ before readiness', 'Сервер завершился до готовности'),
+              ('LFS files found in repo|Cannot enumerate Git LFS', 'Проверка Git LFS'),
+              ('Validate GitHub Actions workflows', 'Проверка workflow'),
+              ('Test build tools|Test before publishing', 'Автотесты инструментов'),
+          ]
+          matches = [title for pattern, title in signatures if re.search(pattern, log)]
+          reason = '; '.join(matches[:3]) if matches else ('Причина не определена' if log else 'Лог недоступен')
+          url = f"{env['GITHUB_SERVER_URL']}/{env['GITHUB_REPOSITORY']}/actions/runs/{env['RUN_ID']}/attempts/{env['ATTEMPT']}"
+          message = f"CI: {env['REVISION'][:9]} — {reason}. {url}"
+          print('::notice title=CI::' + message)
+          Path(env['GITHUB_STEP_SUMMARY']).write_text(message + '\n')
+          with open(env['GITHUB_OUTPUT'], 'a') as output:
+              print('message=' + message, file=output)
+      - name: Notify configured channel (optional)
+        shell: bash
+        env:
+          WEBHOOK: ${{ secrets.CI_FAILURE_WEBHOOK }}
+          MESSAGE: ${{ steps.diagnosis.outputs.message }}
+        run: |
+          if [[ -n "$WEBHOOK" ]]; then
+            jq -n --arg text "$MESSAGE" '{text: $text}' | curl --proto '=https' --fail --silent --max-time 15 \
+              -H 'Content-Type: application/json' --data-binary @- --output /dev/null -- "$WEBHOOK"
+          fi

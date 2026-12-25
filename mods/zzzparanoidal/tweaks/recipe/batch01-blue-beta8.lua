@@ -7,7 +7,7 @@ local function item(name, amount) return { type = "item", name = name, amount = 
 local function fluid(name, amount) return { type = "fluid", name = name, amount = amount } end
 
 -- ingredients/results — полный список Beta 8 (все отличия списка отмечены пользователем);
--- time — energy_required; category/additional_categories — набор машин Beta 8.
+-- time — energy_required; category меняет основную категорию, сохраняя дополнительные категории 2.1.
 local recipes = {
 	-- Где делать: вручную и в сборочных автоматах, как в Beta 8.
 	["angels-solid-wood-pulp"] = { category = "crafting" },
@@ -102,25 +102,19 @@ local recipes = {
 		item("bob-vehicle-solar-panel-equipment-1", 1), item("advanced-circuit", 5), item("bob-glass", 2), item("bob-silver-plate", 2) } },
 }
 
-for name, spec in pairs(recipes) do
-	local recipe = data.raw.recipe[name]
-	if recipe then
-		if spec.category then bobmods.lib.recipe.set_main_category(recipe, spec.category) end -- Factorio 2.1: categories[1]
-		if spec.time then recipe.energy_required = spec.time end
-		if spec.ingredients then recipe.ingredients = spec.ingredients end
-		if spec.results then recipe.results = spec.results end
-	else
-		log("zzzparanoidal batch01: recipe not found: " .. name)
-	end
-end
+require("tweaks.recipe.fixed-bill").batch(recipes, "batch01")
 
 -- Заготовки шестерён: 4 вместо 3, отработанный хладагент без изменений.
 for _, name in ipairs({ "angels-iron-gear-wheel-stack-casting-fast", "angels-steel-gear-wheel-stack-casting-fast" }) do
 	local recipe = data.raw.recipe[name]
-	if recipe then
-		for _, result in ipairs(recipe.results or {}) do
-			if result.name == recipe.main_product then result.amount = 4 end
+	if recipe and recipe.main_product and recipe.results then
+		local results = table.deepcopy(recipe.results)
+		for _, result in ipairs(results) do
+			if result.type ~= "fluid" and result.name == recipe.main_product then
+				result.amount, result.amount_min, result.amount_max = 4, nil, nil
+			end
 		end
+		recipe.results = results
 	end
 end
 
@@ -128,7 +122,7 @@ end
 -- OV.disable_recipe Angels оставил заглушку «Что-то пошло не так...» и подгруппу Bob «Материалы Боба»:
 -- название снова берётся из результата, место — строка резины нефтехимии после «жидкая резина → резина».
 local rubber = data.raw.recipe["bob-rubber"]
-if rubber then
+if rubber and data.raw.technology["circuit-network"] then
 	rubber.hidden = false
 	rubber.enabled = false
 	rubber.localised_name = nil
@@ -140,23 +134,23 @@ if rubber then
 end
 
 -- Шлам → дживолит: открытие переработкой шлама 2, как в Beta 8.
-paralib.bobmods.lib.tech.remove_recipe_unlock("angels-slag-processing-1", "angels-slag-processing-2")
-paralib.bobmods.lib.tech.add_recipe_unlock("angels-slag-processing-2", "angels-slag-processing-2")
+require("tweaks.technology.unlock-batch").move("angels-slag-processing-2", "angels-slag-processing-1", "angels-slag-processing-2")
 
 -- Шлам → руды 4–6 (кротиниум, рубит, бобмониум), как в Beta 8: Angels 2.0 сделал их скрытыми заглушками,
 -- руды 4–6 шли парами в рецептах 1–3, которые выше уже стали одиночными. Кристаллизатор I, как рецепты 1–3
 -- (решение пользователя 2026-11-08: рубит и бобмониум открываются до кристаллизатора II), 50 → 3×90 %, 2 с;
 -- 5 и 6 открывает шлак I, 4 — шлак II. Названия и иконки 1–6 — по одной руде.
 local slag_base = data.raw.recipe["angels-slag-processing-1"]
-if slag_base then
-	local tints = slag_base.icons and slag_base.icons[4] and {
+if slag_base and data.raw["recipe-category"]["angels-crystallizing"] then
+	local tints = slag_base.icons and slag_base.icons[2] and slag_base.icons[3] and slag_base.icons[4] and {
 		top = slag_base.icons[2].tint, mid = slag_base.icons[3].tint, bot = slag_base.icons[4].tint }
 	local unlocks = { [4] = "angels-slag-processing-2", [5] = "angels-slag-processing-1", [6] = "angels-slag-processing-1" }
 	for index = 1, 6 do
 		local name = "angels-slag-processing-" .. index
 		local ore = "angels-ore" .. index
 		local recipe = data.raw.recipe[name]
-		if recipe and data.raw.item[ore] then
+		local available = index < 4 or (data.raw.technology[unlocks[index]] and data.raw.fluid["angels-mineral-sludge"])
+		if available and recipe and data.raw.item[ore] then
 			if index >= 4 then
 				bobmods.lib.recipe.set_main_category(recipe, "angels-crystallizing")
 				recipe.energy_required = 2
@@ -167,7 +161,7 @@ if slag_base then
 				recipe.enabled = false
 				recipe.subgroup = slag_base.subgroup
 				recipe.order = "0" .. index
-				recipe.crafting_machine_tint = slag_base.crafting_machine_tint
+				recipe.crafting_machine_tint = slag_base.crafting_machine_tint and table.deepcopy(slag_base.crafting_machine_tint)
 				paralib.bobmods.lib.tech.add_recipe_unlock(unlocks[index], name)
 			end
 			recipe.localised_name = { "recipe-name.angels-slag_processing_1", { "item-name." .. ore } }
@@ -191,7 +185,10 @@ end
 -- Получение углерода II (coke-purification-2 Beta 8): в Angels 2.0 рецепта нет.
 local carbon = data.raw.recipe["angels-solid-carbon"]
 local carbon_item = data.raw.item["angels-solid-carbon"]
-if carbon and carbon_item and data.raw.technology["angels-coal-processing-2"] then
+if carbon and carbon_item and data.raw.technology["angels-coal-processing-2"]
+	and not data.raw.recipe["angels-coke-purification-2"]
+	and data.raw.item["angels-solid-coke"] and data.raw.item["angels-solid-sodium-hydroxide"]
+	and data.raw.item["angels-solid-sodium-carbonate"] and data.raw.fluid["angels-gas-nitrogen"] and data.raw.fluid.water then
 	local recipe = table.deepcopy(carbon)
 	recipe.name = "angels-coke-purification-2"
 	recipe.localised_name = { "item-name.angels-solid-carbon" }

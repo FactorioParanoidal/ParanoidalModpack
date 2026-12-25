@@ -284,7 +284,7 @@ return {
             {["name"] = "angels-molten-copper-tungsten-smelting-1", ["order"] = "03"},
         }},
         {group = "angels-casting", subgroup = "paranoidal-casting-magnesium-remelting", order = "a-32", recipes = {
-            {["name"] = "molten-magnesium-remelting", ["order"] = "01", ["icon"] = {["icons"] = {{["icon"] = "__zzzparanoidal__/graphics/casting-water-menu-beta8/bc46d656afd3ba81492e.png", ["icon_size"] = 32}, {["icon"] = "__angelsextended-remelting-fixed__/graphics/icons/remelting.png", ["tint"] = {["r"] = 0.8, ["g"] = 0.8, ["b"] = 0.8, ["a"] = 0.5}, ["scale"] = 0.32, ["shift"] = {-12, -12}, ["icon_size"] = 32}}}},
+            {["name"] = "molten-magnesium-remelting", ["order"] = "01"},
         }},
         {group = "angels-casting", subgroup = "paranoidal-casting-insulated-wire", order = "a-33", recipes = {
             {["name"] = "angels-wire-coil-insulated-casting", ["order"] = "01", ["icon"] = {["icons"] = {{["icon"] = "__zzzparanoidal__/graphics/icons/wire-coil-insulated.png", ["icon_size"] = 64}, {["icon"] = "__zzzparanoidal__/graphics/production-menu-beta8/8c71576173568d58ad30.png", ["icon_size"] = 64, ["tint"] = {["r"] = 0, ["g"] = 0, ["b"] = 0, ["a"] = 1}, ["scale"] = 0.5, ["shift"] = {0, 0}}, {["icon"] = "__angelsrefininggraphics__/graphics/icons/numerals/num-1.png", ["icon_size"] = 64, ["tint"] = {["r"] = 1, ["g"] = 0.8, ["b"] = 0, ["a"] = 1}, ["scale"] = 0.5, ["shift"] = {0, 0}}}}},
@@ -297,7 +297,7 @@ return {
         }},
         {group = "angels-casting", subgroup = "paranoidal-casting-rubber", order = "a-35", recipes = {
             {["name"] = "angels-roll-rubber-casting", ["order"] = "01", ["icon"] = {["icons"] = {{["icon"] = "__zzzparanoidal__/graphics/casting-water-menu-beta8/f00a48ae4349a71cd7fd.png", ["tint"] = {["r"] = 0, ["g"] = 0, ["b"] = 0}, ["icon_size"] = 32}}}},
-            {["name"] = "angels-roll-rubber-converting", ["order"] = "02", ["icon"] = {["icons"] = {{["icon"] = "__zzzparanoidal__/graphics/casting-water-menu-beta8/3ad514ab3733a9299adf.png", ["icon_size"] = 32}, {["icon"] = "__zzzparanoidal__/graphics/casting-water-menu-beta8/f00a48ae4349a71cd7fd.png", ["tint"] = {["r"] = 0.1, ["g"] = 0.1, ["b"] = 0.1}, ["scale"] = 0.4375, ["shift"] = {-10, -10}, ["icon_size"] = 32}}}},
+            {["name"] = "angels-roll-rubber-converting", ["order"] = "02", ["icon"] = {["icons"] = {{["icon"] = "__zzzparanoidal__/graphics/reskins-library/rubber.png", ["icon_size"] = 64, ["scale"] = 0.5}, {["icon"] = "__zzzparanoidal__/graphics/casting-water-menu-beta8/f00a48ae4349a71cd7fd.png", ["tint"] = {["r"] = 0.1, ["g"] = 0.1, ["b"] = 0.1}, ["scale"] = 0.4375, ["shift"] = {-10, -10}, ["icon_size"] = 32}}}},
         }},
         {group = "angels-casting", subgroup = "paranoidal-casting-bronze-melts", order = "a-36", recipes = {
             {["name"] = "angels-liquid-molten-bronze", ["order"] = "01", ["icon"] = {["icons"] = {{["icon"] = "__zzzparanoidal__/graphics/casting-water-menu-beta8/6a381ea7857e26bb8603.png", ["icon_size"] = 64, ["scale"] = 0.5}, {["icon"] = "__zzzparanoidal__/graphics/production-menu-beta8/8c71576173568d58ad30.png", ["icon_size"] = 64, ["tint"] = {["r"] = 0, ["g"] = 0, ["b"] = 0, ["a"] = 1}, ["scale"] = 0.5, ["shift"] = {0, 0}}, {["icon"] = "__angelsrefininggraphics__/graphics/icons/numerals/num-1.png", ["icon_size"] = 64, ["tint"] = {["r"] = 1, ["g"] = 0.8, ["b"] = 0, ["a"] = 1}, ["scale"] = 0.5, ["shift"] = {0, 0}}}}},

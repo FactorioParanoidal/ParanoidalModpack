@@ -16,7 +16,7 @@ function control:request(item, quality) -- fetch specific item request (Paranoid
 
         if filters then
             _(filters):each(function(__, filter)
-                if filter and filter.name == item and filter.count > count and qualities.matches(filter, quality) then
+                if filter and (not filter.type or filter.type == "item") and filter.name == item and filter.count > count and qualities.matches(filter, quality) then
                     count = math.max(count, filter.count)
                 end
             end)
@@ -46,7 +46,7 @@ function control:logisticSlots()
 
         if filters then
             _(filters):each(function(__, filter)
-                if filter and filter.name then
+                if filter and filter.name and (not filter.type or filter.type == "item") then
                     local list = logisticSlots[filter.name] or {}
                     list[#list + 1] = filter
                     logisticSlots[filter.name] = list
@@ -77,16 +77,21 @@ local function countAllQualities(inv, item)
 end
 
 function control:remainingRequest(item, quality)
-	return self:request(item, quality) - self:itemcount(item, nil, nil, quality)
+    local point = self:requesterPoint()
+    if not (point and point.valid and point.enabled) then return 0 end
+    return qualities.remaining(point.filters, self:inventory("main"), item, quality)
 end
 
 function control:inventory(name)
     if name == nil or name == "main" then -- get main inventory
-        return self.get_main_inventory() or
-               (self.type == "container" and self.get_inventory(defines.inventory.chest)) or
+        local main = self.get_main_inventory()
+        if main or self.is_player() then return main end
+        return (self.type == "container" and self.get_inventory(defines.inventory.chest)) or
+               (self.type == "infinity-container" and self.get_inventory(defines.inventory.chest)) or
+               (self.type == "linked-container" and self.get_inventory(defines.inventory.linked_container_main)) or
                (self.type == "logistic-container" and self.get_inventory(defines.inventory.chest)) or
                (self.type == "car" and self.get_inventory(defines.inventory.car_trunk)) or
-               (self.type == "spider-vehicle" and self.get_inventory(defines.inventory.car_trunk)) or
+               (self.type == "spider-vehicle" and self.get_inventory(defines.inventory.spider_trunk)) or
                (self.type == "cargo-wagon" and self.get_inventory(defines.inventory.cargo_wagon)) or
                (self.type == "rocket-silo" and self.get_inventory(defines.inventory.rocket_silo_rocket))
 
@@ -105,11 +110,10 @@ function control:inventory(name)
     elseif name == "ammo" then
         return (self.type == "ammo-turret" and self.get_inventory(defines.inventory.turret_ammo)) or
                (self.type == "car" and self.get_inventory(defines.inventory.car_ammo)) or
-               (self.type == "spider-vehicle" and self.get_inventory(defines.inventory.car_ammo)) or
+               (self.type == "spider-vehicle" and self.get_inventory(defines.inventory.spider_ammo)) or
                (self.type == "artillery-wagon" and self.get_inventory(defines.inventory.artillery_wagon_ammo)) or
                (self.type == "artillery-turret" and self.get_inventory(defines.inventory.artillery_turret_ammo)) or
-               (self.type == "character" and self.get_inventory(defines.inventory.character_ammo)) or
-               (self.type == "character" and self.get_inventory(defines.inventory.editor_ammo))
+               (self.type == "character" and self.get_inventory(defines.inventory.character_ammo))
     
     elseif name == "fuel" then
         return self.get_fuel_inventory()
@@ -119,7 +123,8 @@ function control:inventory(name)
     end
     
     -- get specific inventory
-    return self.get_inventory(defines.inventory[name])
+    local index = defines.inventory[name]
+    if index then return self.get_inventory(index) end
 end
 
 function control:contents(name)
@@ -168,6 +173,44 @@ function control:qualityContents(name)
     return result
 end
 
+-- Balance only stock in roles that this transfer can fill. A returned catalyst in an
+-- excluded output is neither counted as a share nor removed to fund another target.
+function control:distributionInventories(item, allowed)
+    local prototype = prototypes.item[item]
+    local inventories = {}
+    local function add(role)
+        local inv = self:inventory(role)
+        if not (inv and inv.valid) then return end
+        for _, other in ipairs(inventories) do if other == inv then return end end
+        inventories[#inventories + 1] = inv
+    end
+    if allowed.fuel ~= false and prototype.fuel_categories then add("fuel") end
+    if allowed.ammo ~= false and prototype.type == "ammo" then add("ammo") end
+    if allowed.input ~= false then add("input") end
+    if allowed.output ~= false and self:recipe():hasProduct(item) then add("output") end
+    if allowed.modules ~= false and prototype.type == "module" then add("modules") end
+    if allowed.roboport ~= false and self.type == "roboport" then
+        add("roboport_robot")
+        add("roboport_material")
+    end
+    if allowed.main ~= false then add("main") end
+    return inventories
+end
+
+function control:distributionStock(item, quality, allowed, collect)
+    local inventories = self:distributionInventories(item, allowed)
+    local id = { name = item, quality = quality or "normal" }
+    local count, removed = 0, 0
+    for _, inv in ipairs(inventories) do
+        local stock = inv.get_item_count(id)
+        count = count + stock
+        if collect and stock > 0 then
+            removed = removed + inv.remove{ name = item, quality = quality, count = stock }
+        end
+    end
+    return count, removed, inventories
+end
+
 local function insert(self, name, item, amount, quality)
     if amount <= 0 then return 0 end
     local inv = self:inventory(name)
@@ -191,11 +234,14 @@ local function replaceInferior(self, inv, list, item, limit, player, takenFromCa
     if not list or limit <= 0 then return 0 end
 
     local present = {}
-    for __,content in pairs(inv.get_contents()) do
-        local qualities = present[content.name] or {}
-        qualities[#qualities + 1] = content.quality or "normal"
-        present[content.name] = qualities
+    for _, content in pairs(inv.get_contents()) do
+        if itemstate.canRedistribute(content.name, content.quality) then
+            local variants = present[content.name] or {}
+            variants[#variants + 1] = content.quality or "normal"
+            present[content.name] = variants
+        end
     end
+    local stack_size = prototypes.item[item].stack_size
 
     local insertedHere = 0
     for __,inferior in ipairs(list) do
@@ -208,7 +254,9 @@ local function replaceInferior(self, inv, list, item, limit, player, takenFromCa
             while limit > 0 do
                 local stack = inv.find_item_stack({ name = inferior, quality = inferiorQuality })
                 local returnCount = stack and stack.count or 0
-                if stack and stack.set_stack{ name = item, quality = quality or "normal", count = limit } then
+                local replacement = {name=item, quality=quality or "normal", count=math.min(limit, stack_size)}
+                if stack and stack.health == 1 and not stack.item_number and not stack.item
+                    and stack.can_set_stack(replacement) and stack.set_stack(replacement) then
                     limit = limit - stack.count
                     insertedHere = insertedHere + stack.count
                     returnToPlayer = returnToPlayer + returnCount
@@ -217,10 +265,11 @@ local function replaceInferior(self, inv, list, item, limit, player, takenFromCa
                 end
             end
 
+            local spills
             if returnToPlayer > 0 then
-                player:returnItems(inferior, returnToPlayer, takenFromCar, takenFromTrash, inferiorQuality)
+                spills = player:returnItems(inferior, returnToPlayer, takenFromCar, takenFromTrash, inferiorQuality)
             end
-            itemstate.finish(transfer, {player})
+            itemstate.finish(transfer, {player}, spills)
         end
     end
 
@@ -247,8 +296,16 @@ function control:customInsert(player, item, amount, takenFromCar, takenFromTrash
             limit = limit - insertedHere
 
             -- no space left --> replace inferior items
-            if replaceItems and limit > 0 then
-                insertedHere = insertedHere + replaceInferior(self, inv, protocache.fuelList(prototype.fuel_categories[1]), item, limit, player, takenFromCar, takenFromTrash, quality)
+            if replaceItems and limit > 0 and self.burner then
+                local accepted = self.burner.fuel_categories
+                for _, category in ipairs(prototype.fuel_categories) do
+                    if accepted[category] then
+                        local replaced = replaceInferior(self, inv, protocache.fuelList(category), item, limit,
+                            player, takenFromCar, takenFromTrash, quality)
+                        insertedHere, limit = insertedHere + replaced, limit - replaced
+                        if limit == 0 then break end
+                    end
+                end
             end
 
             inserted = inserted + insertedHere

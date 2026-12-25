@@ -1,11 +1,25 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.7
   Locale:
+    - Clarified setting tooltips against current code, corrected units, conditions and default labels, and added contextual images; setting values and gameplay are unchanged.
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
     - Russian shortcut warnings explain the 255-type filter limit and unknown command modes instead of exposing ERROR 3 / ERROR X codes.
     - Russian hardcoded player-facing text: 12 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 15.11.2024
+  Changes:
+    - Prevent disabled night vision from charging a second buffer while its original charge is parked. Keep the existing buffer capacity.
+    - Apply the native train-control permission to the manual-mode shortcut, including calls from other mods.
+    - Route custom inputs, shortcut clicks and Picker Tools through the same action checks. Keep technology changes local to the corresponding shortcuts.
+    - Keep minimap preferences separate from temporary hiding. Update vehicle passengers, track destroyed vehicles and bound the size of player-only grid overlays.
+    - Track artillery markers by entity, keep them force-scoped and report only affected targets. Use the physical position for the emergency beacon.
+    - Generate disabled equipment after collecting its prototypes. Preserve custom take results and associate stored charge with individual equipment. Report restoration failures separately from successful switches.
   Bugfixes:
+    - Share environment filter selection with Picker Tools, cache eligible types per category and keep an empty selection from issuing an unrestricted planner. Check the cursor and the swapped character's armor inventory before use.
+    - Clear the rail block visualization toggle when a player is deleted, so the first press by a new player reusing the index is not reversed.
+    - Armor caches and uninstall preparation use the real wearer's grid and preserve equipment quality and energy.
+    - The flashlight reads the current character, grid cleanup skips retired lines, and both vehicle logistics actions check for a requester point.
+    - Corrected the logistics robot item tag for the vehicle shortcut icon mode.
+    - Do not leave an empty name field in artillery, equipment, or emergency beacon messages.
     - Fixed breaking changes from base game version 2.0.18 related to new shortcut icons (thanks to hankthesnake and yavis1231).
     - Fixed that it was possible to set "zoom out of world limit" to very low values that didn't actually work anymore.
     - Fixed an error when closing a GUI of an entity with grid when the "Vehicle: Enable logistics while moving" setting was disabled (thanks to Factory077 and Hellpest).

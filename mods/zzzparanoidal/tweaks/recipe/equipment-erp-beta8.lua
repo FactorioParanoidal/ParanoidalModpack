@@ -1,6 +1,6 @@
 -- Beta 8 normal: оборудование/W93. Характеристики, категории и эффекты 2.0 не меняются.
 -- ПР-043: модульная часть старших щитов/брони принята 2.0.
--- ПР-044/047: ERP снова использует отдельный RCU; провода/мотор исправлены ранее.
+-- Цены ERP с RCU задаются после регистрации самого RCU в rcu-consumers-beta8.
 local patch = {
 	["night-vision-equipment"] = {
 		ingredients = {
@@ -40,20 +40,6 @@ local patch = {
 			{ type = "item", name = "bob-roboport-chargepad-2", amount = 2 },
 			{ type = "item", name = "bob-roboport-door-2", amount = 1 },
 			{ type = "item", name = "bob-aluminium-plate", amount = 5 },
-		},
-	},
-	["satellite-flight-computer"] = {
-		ingredients = {
-			{ type = "item", name = "bob-advanced-processing-unit", amount = 300 },
-			{ type = "item", name = "rocket-control-unit", amount = 100 },
-		},
-	},
-	["satellite-thruster"] = {
-		ingredients = {
-			{ type = "item", name = "low-density-structure", amount = 50 },
-			{ type = "item", name = "rocket-control-unit", amount = 10 },
-			{ type = "item", name = "rocket-fuel", amount = 200 },
-			{ type = "item", name = "bob-vehicle-motor-equipment", amount = 5 },
 		},
 	},
 	["w93-modular-turret-base"] = {
@@ -659,9 +645,4 @@ local patch = {
 		},
 	},
 }
-for name, fields in pairs(patch) do
-	local prototype = data.raw.recipe[name]
-	if prototype then
-		for field, value in pairs(fields) do prototype[field] = value end
-	end
-end
+require("tweaks.recipe.fixed-bill").batch(patch)

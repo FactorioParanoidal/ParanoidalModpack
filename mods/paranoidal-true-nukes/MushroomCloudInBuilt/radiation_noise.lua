@@ -27,7 +27,7 @@ data:extend({
     show_when_smoke_off = true,
     animation =
     {
-		filename = "__paranoidal-true-nukes__/MushroomCloudInBuilt/graphics/dummy.png",
+		filename = "__core__/graphics/empty.png",
 		priority = "low",
 		width = 32,
 		height = 32,

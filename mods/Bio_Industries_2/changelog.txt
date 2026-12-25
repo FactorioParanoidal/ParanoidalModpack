@@ -1,12 +1,56 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.34
+  Graphics:
+    - Removed retired rail ties and icons along with superseded artillery sheets and weapon icons.
+    - Removed six obsolete garden pipe images. The garden uses base assembler pipe pictures and the greenhouse has separate pipes.
+    - Removed the retired stone crusher sheets, remnant, icon and five stone/concrete recipe icons. The crushed stone item keeps its artwork.
+    - Paranoidal: separate the cokery body from its C1 motion region.
+  Features:
+    - Paranoidal: arboreta and fertilising seed bombs retain local meadow colours and tree populations where available. Fertility grades, planting attempts, seed quality and costs are unchanged. Direct fertiliser placement still uses green grass.
+    - Paranoidal: added native red and green wire connectors to Bio farms, greenhouses, cokery, bioreactor, all Bio gardens, both boilers, the dart turret and the wooden fence for adjacent gate control. Connector positions are fitted to each housing; the largest garden can reach a pole outside its footprint.
   Locale:
+    - Added English and Russian names for 20 remnant prototypes, covering production buildings, power equipment, the dart turret and wooden structures. This fills missing name references without changing which remnants appear or how they can be selected.
+    - Matched the names to the Terraformer, the three Bio garden tiers and the medium, large and huge wooden chests rather than using their internal size suffixes. Russian garden names use the same Mk 2 and Mk 3 labels as the buildings.
+    - Removed obsolete stone crusher descriptions and recipe labels in five languages. Kept the sand fallback and Industrial Revolution variants.
+    - Clarified the biomass feedback loop and distinguished the ash input in the English and Russian tooltips for biomass II and III.
+    - Clarified setting tooltips against current code, corrected units, conditions and default labels, and added contextual images; setting values and gameplay are unchanged.
+    - Clarified Bio Industries and Noxys Trees setting tooltips against current code, corrected unavailable zero-value examples for Bob modules, and added contextual images; setting values and mechanics are unchanged.
     - Russian hardcoded player-facing text: 5 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 24.02.2026
+  Bugfixes:
+    - Restore the large accumulator's opening and closing sounds. Keep solar mat footsteps separate and drop the obsolete solar boiler impact lookup.
+    - Keep regional meadow grades independent when green grass or a local tree pool is unavailable. Use the same species and weight checks for fallback and growth.
+    - Let combined terraformer modes plant on sufficiently fertile soil without stocked fertilizer. Still require the selected quality and water, and pay for every soil improvement.
+    - Apply the same paving and fertility protection to remaining Bob's fertilizer when it can be placed as a tile.
+    - Account for the full shared probability range when reclaiming guaranteed paving drops. Leave tiles already changed by another subscriber alone.
+    - Limit the local Recycler helper to matching single-input reverse routes and account for ingredient result counts.
+    - Associate growth deadlines with individual plants, transfer deadlines to clones and moved plants, and defer failed stage transitions without repeating a successful final roll.
+    - Track compound owners across replacement, cloning and silent deletion. Keep garden connections within a force and use the terraformer recipe quality for seedlings.
+    - Isolate hidden prototype fields, collision boxes and tree animation layers. Clarify pollution absorption and dart turret descriptions.
+    - Preserve typed ingredients, returned container statistics, distinct product rolls, formula research costs and Recycler layer geometry in the standalone library.
+    - Avoid duplicate fire resistances and shared target masks. Only randomize the supported wood yield; retain unrelated tree drops.
+    - Apply recipe productivity directly to BI products instead of scanning obsolete module lists. Transfer live coal unlocks and prerequisites when Py provides the entire replacement series.
+    - Discard orphaned terraformer radar links after a surface is cleared or deleted, even when both entities are already invalid.
+    - Bio farm roof panels follow the farm's quality on construction, adoption and repair; connectors keep their existing reach and wires.
+    - Tree growth keeps the quality of the planted seedling through to the adult tree, including direct growth from an actual bomb-planted seedling. New growth timers do not claim a replacement tree.
+    - Process overdue tree growth in deadline order, including stages scheduled while catching up. The normal growth timers and chances are unchanged.
+    - Match easy garden inputs, keep solar panel ownership independent of map visibility, bind seed deadlines to their plant, stop terminal trees growing again, use the staged particle and light fields, and count only successful hidden-part restorations.
+    - Notify other mods when a solar-mat panel is created, so its contribution is tracked without a surface rescan.
+    - Paranoidal: preserve better or equal soil when using fertilizers, seed bombs or an arboretum; seed planting still runs in the combined modes.
+    - Paranoidal: use the target translation diagnostics API, preserve all fertilizer fluid tints, and connect the three wooden chest sizes in every direction.
+    - Paranoidal: retain ingredient constraints, remove all adjacent matching recipe rows, and correct recycling yield encoding, per-output time and malformed-row diagnostics.
+    - Skip Angel's biomass recipe adjustments when Bio fuel is disabled.
   Changes:
+    - Restore dirt-level vehicle friction (1.4) on wood floors and solar mats without changing walking speed.
+    - Removed shadowed order fields in both air purification recipes. Sorting is unchanged.
+    - Removed unreferenced biological shell and biofuel remnants, unused local bindings and icon paths, and obsolete sound files. Active cannon projectiles and fuel recipes are unchanged.
+    - Remove migrations for saves from before the Factorio 2.1 port.
+    - Paranoidal: hand crafting can make the big wooden pole as an intermediate for its lighted and huge variants.
     - Paranoidal: reduced the large bio accumulator input/output limits from 25MW to 2.5MW; its 300MJ capacity and recipe are unchanged.
     - Paranoidal packaging: moved the wood-production spreadsheet to the local source-assets collection; game resources are unchanged.
   Graphics:
+    - Paranoidal: Retire the unused 62-file old icon directory and recompress one active icon losslessly.
+    - Paranoidal: Remove unused transparent rail remnants and icons, and retire the redundant empty icon used by the pack.
     - Paranoidal: replaced 2 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
     - Halved bio_garden_huge.png from 1792x1856 to 896x928, compensating sprite scale to preserve its world size; shadow and turbine layers are unchanged. Compressed the resized PNG with pingo -s4 -lossless -noalpha; visual and compression-result checks skipped at the user's request.
     - Paranoidal build: removed seven duplicate images already redirected to canonical files by zzzparanoidal's final graphics pass. Prototype and runtime code are unchanged; this trimmed copy targets the full modpack.
@@ -45,6 +89,9 @@ Date: 24.02.2026
     - Add migration for 2.0.33
     - Bio farm: the hidden connector pole has a wire reach of 10 again (was 5, barely past the 9x9 farm's own edge), so farms join neighbouring farms and the power poles around them instead of running on their built-in solar panel only; a migration recreates the connectors of existing farms so that they connect (Paranoidal local fix)
   Optimizations:
+    - Reuse the productivity patterns and skip pattern matching for recipe names without the required bi- substring.
+    - Avoid redundant prefix backtracking and matched substring creation when filtering tree names.
+    - Build each growth-stage stump once per source. Skip the space-placement diagnostic traversal outside debug mode.
     - The build handler no longer serialises every build event with serpent outside debug mode: the debug text was built before the debug check, on every entity built by hand, robot or script (Paranoidal local fix)
     - Build, mining, script destroy and radar scan events are filtered by name in the engine, like death and damage already were: only Bio Industries buildings, seedlings and growing trees reach the script. Before, every entity built or mined anywhere (also every natural tree cut) ran the handlers; mining ran them twice (before and after) (Paranoidal local optimization)
     - Events are registered directly; the kry_stdlib dispatcher (a new table, a metatable and a scan of the event fields per event) is no longer used. The dependency stays for the load order (Paranoidal local optimization)
@@ -61,8 +108,6 @@ Date: 24.02.2026
     - Big wooden poles: removed the 1.1 copper/green/red/shadow wire pictures (2.0 has no per-pole wire sprites; the files did not exist) and fixed double slashes in base paths (Paranoidal local fix)
     - Removed 58 leftover images of the 1.1 wooden rails (graphics/entities/wood_products/rails): the 2.0 mod has no rail prototypes (Paranoidal local cleanup)
   Compatibility:
-    - Paranoidal Space Age branch: the Space Age tree seed replaces the BI seed only when the mod sees Space Age; with paranoidal-space-age-filter it does not, so the seed recipes, seedlings and seed bombs keep the BI seed.
-    - Paranoidal Space Age branch: no optional dependency on space-age, so with Space Age enabled the mod loads in the same order as without it; paranoidal-space-age-filter hides the expansion from it in any case.
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
     - Paranoidal port to Factorio 2.1: assembler pipe pictures are taken from __base__/prototypes/entity/assembler-pictures.lua (2.1 removed the global assembler2pipepictures/assembler3pipepictures and assemblerpipes.lua).
     - Paranoidal port to Factorio 2.1: the nitrogen and liquid-air fluids are created in the data stage (prototypes/Bio_Farm/liquids.lua) instead of data-updates.lua, because the 2.1 recycler builds recycling recipes earlier and needs every fluid ingredient to exist.

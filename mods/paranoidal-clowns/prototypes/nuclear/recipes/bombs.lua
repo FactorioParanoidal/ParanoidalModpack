@@ -18,9 +18,9 @@ data:extend(
 				icon_size=64
 			},
 			{
-				icon = "__paranoidal-clowns__/graphics/nuclear/icons/plutonium-239.png",
-				icon_size=32,
-				scale = 0.4,
+				icon = "__paranoidal-clowns__/graphics/nuclear/technology/mixed-oxide.png",
+				icon_size = 128,
+				scale = 0.1,
 				shift = {-10, 10},
 			},
 		},
@@ -36,13 +36,6 @@ data:extend(
 			{type="item",name="atomic-bomb", amount=1}
 		},
 		results = {{type="item",name="thermonuclear-bomb",amount =1}},
-		icons =
-		{
-			{
-				icon = "__paranoidal-clowns__/graphics/nuclear/icons/thermonuclear-bomb.png",
-				icon_size = 32
-			},
-		},
 	},
 }
 )
@@ -65,7 +58,9 @@ else
 	table.insert(data.raw["recipe"]["thermonuclear-bomb"].ingredients, {type="item",name="fission-reactor-equipment",amount= 1})
 end
 
-if data.raw.item["advanced-processing-unit"] then
+if data.raw.item["bob-advanced-processing-unit"] then
+	table.insert(data.raw.recipe["thermonuclear-bomb"].ingredients, {type="item",name="bob-advanced-processing-unit", amount=200})
+elseif data.raw.item["advanced-processing-unit"] then
 	table.insert(data.raw["recipe"]["thermonuclear-bomb"].ingredients, {type="item",name="advanced-processing-unit", amount=200})
 else
 	table.insert(data.raw["recipe"]["thermonuclear-bomb"].ingredients, {type="item",name="processing-unit", amount=200})

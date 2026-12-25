@@ -9,10 +9,10 @@ if not (reskins.bobs and reskins.bobs.triggers.warfare.entities) then
 end
 
 local spidertrons = {
-	"antron",
-	"tankotron",
-	"logistic-spidertron",
-	"heavy-spidertron",
+	"bob-antron",
+	"bob-tankotron",
+	"bob-logistic-spidertron",
+	"bob-heavy-spidertron",
 }
 
 local function do_spidertron_icons(name)
@@ -34,17 +34,13 @@ local function do_spidertron_icons(name)
 
 	reskins.lib.icons.assign_deferrable_icon(deferrable_icon)
 
-	item_with_entity_data.icon_tintables = { {
-		icon = "__reskins-bobs__/graphics/icons/warfare/spidertron/" .. name .. "-tintable.png",
-		icon_size = 64,
-		scale = 0.5,
-	} }
-
-	item_with_entity_data.icon_tintable_masks = { {
-		icon = "__reskins-bobs__/graphics/icons/warfare/spidertron/" .. name .. "-tintable-mask.png",
-		icon_size = 64,
-		scale = 0.5,
-	} }
+	-- These are single 64px icons. The mask requires icon_tintable itself in 2.1.
+	local path = "__reskins-bobs__/graphics/icons/warfare/spidertron/" .. name
+	item_with_entity_data.icon_tintables, item_with_entity_data.icon_tintable_masks = nil, nil
+	item_with_entity_data.icon_tintable = path .. "-tintable.png"
+	item_with_entity_data.icon_tintable_size = 64
+	item_with_entity_data.icon_tintable_mask = path .. "-tintable-mask.png"
+	item_with_entity_data.icon_tintable_mask_size = 64
 end
 
 for _, name in pairs(spidertrons) do
@@ -52,7 +48,7 @@ for _, name in pairs(spidertrons) do
 end
 
 -- Add a tank cannon to the Tankotron
-local tankotron = data.raw["spider-vehicle"]["tankotron"]
+local tankotron = data.raw["spider-vehicle"]["bob-tankotron"]
 if tankotron then
 	table.insert(tankotron.graphics_set.animation.layers, 1, {
 		filename = "__base__/graphics/entity/tank/tank-turret-mask.png",
@@ -78,17 +74,17 @@ end
 
 -- Revise projectile locations for the various spidertrons
 local guns = {
-	["spidertron-gatling-gun"] = {
+	["bob-spidertron-gatling-gun"] = {
 		projectile_center = { 0, 2.3 },
 		projectile_creation_distance = 1.5,
 		projectile_orientation_offset = 1,
 	},
-	["spidertron-cannon-1"] = {
+	["bob-spidertron-cannon-1"] = {
 		projectile_center = { 0.3, 2 },
 		projectile_creation_distance = 1.65,
 		projectile_orientation_offset = 0, -- -1.65
 	},
-	["spidertron-cannon-2"] = {
+	["bob-spidertron-cannon-2"] = {
 		projectile_center = { -0.3, 2 },
 		projectile_creation_distance = 1.65, -- 1.65
 		projectile_orientation_offset = 0, -- -1.65

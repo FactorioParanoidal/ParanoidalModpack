@@ -1,14 +1,11 @@
 --By Mami
-combinator_recipe = flib.copy_prototype(data.raw["recipe"]["arithmetic-combinator"], COMBINATOR_NAME)
---- Recipe is set in data-fixes-final, but in vanilla it should match below
---combinator_recipe.ingredients = {
---	{"copper-cable", 20},
---	{"electronic-circuit", 10},aww
---}
+combinator_recipe = flib.copy_prototype(data.raw.recipe["arithmetic-combinator"], COMBINATOR_NAME, true, "item")
+combinator_recipe.icon = "__cybersyn__/graphics/icons/cybernetic-combinator.png"
+combinator_recipe.icon_size = 64
 combinator_recipe.enabled = false
 combinator_recipe.subgroup = data.raw["recipe"]["train-stop"].subgroup
 
-cybersyn_tech = flib.copy_prototype(data.raw["technology"]["automated-rail-transportation"], "cybersyn-train-network")
+cybersyn_tech = flib.copy_prototype(data.raw.technology["automated-rail-transportation"], "cybersyn-train-network", true)
 
 cybersyn_tech.icon = "__cybersyn__/graphics/icons/tech.png"
 cybersyn_tech.icon_size = 256
@@ -22,11 +19,14 @@ cybersyn_tech.effects = {
 		recipe = COMBINATOR_NAME,
 	},
 }
-cybersyn_tech.unit.ingredients = {
-	{ "automation-science-pack", 1 },
-	{ "logistic-science-pack", 1 },
+-- A modified donor can be trigger-based or have a count formula. This
+-- research has a finite cost of its own, regardless of the railway trigger.
+cybersyn_tech.research_trigger = nil
+cybersyn_tech.unit = {
+	time = cybersyn_tech.unit and cybersyn_tech.unit.time or 30,
+	count = 200,
+	ingredients = { { "automation-science-pack", 1 }, { "logistic-science-pack", 1 } },
 }
-cybersyn_tech.unit.count = 200
 cybersyn_tech.order = "c-g-c"
 
 if mods["pypostprocessing"] then
@@ -42,8 +42,8 @@ if mods["nullius"] then
 	combinator_recipe.always_show_made_in = true
 	combinator_recipe.energy_required = 3
 	combinator_recipe.ingredients = {
-		{ "arithmetic-combinator", 2 },
-		{ "copper-cable", 10 },
+		{ type = "item", name = "arithmetic-combinator", amount = 2 },
+		{ type = "item", name = "copper-cable", amount = 10 },
 	}
 	-- Enable technology
 	cybersyn_tech.order = "nullius-" .. cybersyn_tech.order
@@ -61,5 +61,5 @@ if mods["nullius"] then
 		time = 25,
 	}
 	cybersyn_tech.prerequisites = { "nullius-checkpoint-optimization", "nullius-traffic-control" }
-	cybersyn_tech.ignore_tech_tech_cost_multiplier = true
+	cybersyn_tech.ignore_tech_cost_multiplier = true
 end

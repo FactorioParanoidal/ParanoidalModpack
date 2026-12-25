@@ -1,106 +1,98 @@
--- Rocket silo overhaul
-
-bobmods.lib.recipe.set_ingredient("rocket-silo", { type = "item", name = "steel-plate", amount = 500 })
-bobmods.lib.recipe.set_ingredient("rocket-silo", { type = "item", name = "concrete", amount = 200 })
-bobmods.lib.recipe.set_ingredient("rocket-silo", { type = "item", name = "pipe", amount = 50 })
-bobmods.lib.recipe.set_ingredient("rocket-silo", { type = "item", name = "processing-unit", amount = 50 })
-bobmods.lib.recipe.set_ingredient("rocket-silo", { type = "item", name = "electric-engine-unit", amount = 100 })
-
-if data.raw.item["bob-titanium-pipe"] then
-  bobmods.lib.recipe.replace_ingredient("rocket-silo", "pipe", "bob-titanium-pipe")
+local raw = data.raw
+local api, tech = bobmods.lib.recipe, bobmods.lib.tech
+local routes = require("prototypes.routes")
+local active = routes.active
+local space = mods["space-age"]
+local silo, landing, part = "rocket-silo", "cargo-landing-pad", "rocket-part"
+local shield, tiles = "bob-heat-shield", "bob-heat-shield-tile"
+local function item(name, amount) return {type = "item", name = name, amount = amount} end
+local function patch(name, changes)
+  local recipe = raw.recipe[name]
+  local bill = api.prepare_changes(recipe, changes)
+  if not bill then return false end
+  recipe.ingredients = bill
+  return true
 end
-if not mods["space-age"] and data.raw.item["bob-nitinol-alloy"] then
-  bobmods.lib.tech.add_prerequisite("rocket-silo", "bob-nitinol-processing")
-  bobmods.lib.recipe.replace_ingredient("rocket-silo", "steel-plate", "bob-nitinol-alloy")
-elseif data.raw.item["bob-titanium-plate"] then
-  bobmods.lib.tech.add_prerequisite("rocket-silo", "bob-titanium-processing")
-  bobmods.lib.recipe.replace_ingredient("rocket-silo", "steel-plate", "bob-titanium-plate")
-  bobmods.lib.recipe.replace_ingredient("cargo-landing-pad", "steel-plate", "bob-titanium-plate")
-  bobmods.lib.recipe.replace_ingredient("space-platform-starter-pack", "steel-plate", "bob-titanium-plate")
-  bobmods.lib.recipe.replace_ingredient("space-platform-foundation", "steel-plate", "bob-titanium-plate")
+local function replace(name, old, new)
+  return raw.recipe[name] and raw.item[new] and api.replace_ingredient(name, old, new, "item")
 end
-
-bobmods.lib.recipe.add_ingredient("rocket-silo", { type = "item", name = "low-density-structure", amount = 50 })
-bobmods.lib.recipe.add_ingredient("rocket-silo", { type = "item", name = "bob-heat-shield-tile", amount = 100 })
-bobmods.lib.recipe.add_ingredient("cargo-landing-pad", { type = "item", name = "bob-heat-shield-tile", amount = 100 })
-bobmods.lib.recipe.add_ingredient("cargo-landing-pad", { type = "item", name = "electric-engine-unit", amount = 40 })
-
-if not mods["space-age"] and data.raw.item["bob-tungsten-pipe"] then
-  bobmods.lib.recipe.add_ingredient("rocket-part", { type = "item", name = "bob-tungsten-pipe", amount = 30 })
-elseif data.raw.item["bob-titanium-pipe"] then
-  bobmods.lib.recipe.add_ingredient("rocket-part", { type = "item", name = "bob-titanium-pipe", amount = 10 })
+local function gated(name, old, new, owner, gate, former)
+  if not (raw.technology[owner] and active(gate) and replace(name, old, new)) then return false end
+  tech.add_prerequisite(owner, gate)
+  if former then tech.remove_prerequisite(owner, former) end
+  return true
 end
 
-bobmods.lib.tech.add_prerequisite("rocket-silo", "bob-heat-shield")
-bobmods.lib.recipe.add_ingredient("rocket-part", { type = "item", name = "bob-heat-shield-tile", amount = 10 })
-if data.raw.item["bob-silicon-nitride"] then
-  bobmods.lib.recipe.replace_ingredient("bob-heat-shield-tile", "steel-plate", "bob-silicon-nitride")
-  bobmods.lib.tech.replace_prerequisite("bob-heat-shield", "steel-processing", "bob-ceramics")
-end
-if mods["space-age"] then
-  bobmods.lib.tech.remove_science_pack("bob-heat-shield", "production-science-pack")
-  bobmods.lib.tech.remove_prerequisite("bob-heat-shield", "production-science-pack")
-  if data.raw.item["bob-invar-alloy"] then
-    bobmods.lib.recipe.replace_ingredient("bob-heat-shield-tile", "plastic-bar", "bob-invar-alloy")
-    bobmods.lib.tech.replace_prerequisite("bob-heat-shield", "plastics", "bob-invar-processing")
+-- Only set the Revamp rows. Preserve separately installed components, e.g.
+-- the advanced processor, and do not leave half a silo bill on a failed merge.
+local fixed = {
+  {"set", item("steel-plate", 500)}, {"set", item("concrete", 200)}, {"set", item("pipe", 50)},
+  {"set", item("processing-unit", 50)}, {"set", item("electric-engine-unit", 100)},
+  {"add", item("low-density-structure", 50)}, {"add", item(tiles, 100)},
+}
+local heat = active(shield) and routes.produces(tiles, "item")
+if heat and raw.technology[silo] then
+  if patch(silo, fixed) then
+    replace(silo, "pipe", "bob-titanium-pipe")
+    if not space and raw.item["bob-nitinol-alloy"] and active("bob-nitinol-processing") then
+      gated(silo, "steel-plate", "bob-nitinol-alloy", silo, "bob-nitinol-processing")
+    elseif gated(silo, "steel-plate", "bob-titanium-plate", silo, "bob-titanium-processing") then
+      replace(landing, "steel-plate", "bob-titanium-plate")
+      if space then
+        replace("space-platform-starter-pack", "steel-plate", "bob-titanium-plate")
+        replace("space-platform-foundation", "steel-plate", "bob-titanium-plate")
+      end
+    end
+    tech.add_prerequisite(silo, shield)
   end
-elseif data.raw.item["tungsten-carbide"] then
-  bobmods.lib.recipe.replace_ingredient("bob-heat-shield-tile", "plastic-bar", "tungsten-carbide")
-  bobmods.lib.tech.replace_prerequisite("bob-heat-shield", "plastics", "bob-tungsten-processing")
+  local pad = patch(landing, {{"add", item(tiles, 100)}, {"add", item("electric-engine-unit", 40)}})
+  local parts = {}
+  if not space and raw.item["bob-tungsten-pipe"] then parts[1] = {"add", item("bob-tungsten-pipe", 30)}
+  elseif raw.item["bob-titanium-pipe"] then parts[1] = {"add", item("bob-titanium-pipe", 10)} end
+  parts[#parts + 1] = {"add", item(tiles, 10)}
+  if patch(part, parts) or pad then tech.add_prerequisite(silo, shield) end
 end
-
-if data.raw.item["bob-titanium-plate"] then
-  bobmods.lib.recipe.replace_ingredient("low-density-structure", "steel-plate", "bob-titanium-plate")
-  bobmods.lib.tech.add_prerequisite("low-density-structure", "bob-titanium-processing")
-end
-if data.raw.item["bob-aluminium-plate"] then
-  bobmods.lib.recipe.replace_ingredient("low-density-structure", "copper-plate", "bob-aluminium-plate")
-  bobmods.lib.tech.add_prerequisite("low-density-structure", "bob-aluminium-processing")
-end
-bobmods.lib.tech.remove_prerequisite("low-density-structure", "advanced-material-processing")
-
-if data.raw.recipe["satellite"] then
-  if data.raw.item["bob-rtg"] then
-    bobmods.lib.recipe.set_ingredient("satellite", { type = "item", name = "accumulator", amount = 50 })
-    bobmods.lib.recipe.remove_ingredient("satellite", "solar-panel")
-    bobmods.lib.tech.remove_prerequisite("rocket-silo", "solar-energy")
-    bobmods.lib.recipe.add_ingredient("satellite", { type = "item", name = "bob-rtg", amount = 10 })
-    bobmods.lib.tech.add_prerequisite("rocket-silo", "bob-rtg")
-  elseif data.raw.item["bob-solar-panel-3"] then
-    bobmods.lib.recipe.replace_ingredient("satellite", "solar-panel", "bob-solar-panel-3")
-    bobmods.lib.tech.add_prerequisite("rocket-silo", "bob-solar-energy-3")
-    bobmods.lib.tech.remove_prerequisite("rocket-silo", "solar-energy")
-  end
-
-  if data.raw.item["bob-battery-3"] then
-    bobmods.lib.recipe.replace_ingredient("satellite", "accumulator", "bob-battery-3")
-    bobmods.lib.tech.add_prerequisite("rocket-silo", "bob-battery-3")
-    bobmods.lib.tech.remove_prerequisite("rocket-silo", "electric-energy-accumulators")
-  end
-
-  if data.raw.item["bob-radar-5"] then
-    bobmods.lib.recipe.replace_ingredient("satellite", "radar", "bob-radar-5")
-    bobmods.lib.tech.replace_prerequisite("rocket-silo", "radar", "bob-radar-5")
-  end
-
-  if data.raw.item["bob-advanced-processing-unit"] then
-    bobmods.lib.recipe.replace_ingredient("satellite", "processing-unit", "bob-advanced-processing-unit")
-  end
-end
-
-if mods["quality"] then
-  bobmods.lib.recipe.update_recycling_recipe({
-    "bob-heat-shield-tile",
-    "cargo-landing-pad",
-    "low-density-structure",
-    "rocket-silo",
-  })
-  if mods["space-age"] then
-    bobmods.lib.recipe.update_recycling_recipe({
-      "space-platform-foundation",
-      "space-platform-starter-pack",
-    })
+if heat then
+  gated(tiles, "steel-plate", "bob-silicon-nitride", shield, "bob-ceramics", "steel-processing")
+  if space then
+    if tech.remove_science_pack(shield, "production-science-pack") then tech.remove_prerequisite(shield, "production-science-pack") end
+    gated(tiles, "plastic-bar", "bob-invar-alloy", shield, "bob-invar-processing", "plastics")
   else
-    bobmods.lib.recipe.update_recycling_recipe("satellite")
+    gated(tiles, "plastic-bar", "tungsten-carbide", shield, "bob-tungsten-processing", "plastics")
   end
+end
+local structure = "low-density-structure"
+if gated(structure, "steel-plate", "bob-titanium-plate", structure, "bob-titanium-processing") then
+  tech.remove_prerequisite(structure, "advanced-material-processing")
+end
+gated(structure, "copper-plate", "bob-aluminium-plate", structure, "bob-aluminium-processing")
+
+-- Do not remove solar power or accumulator research merely because an item
+-- prototype survived. The receiving recipe must accept its actual replacement.
+local satellite = raw.recipe.satellite
+if satellite and raw.technology[silo] then
+  local rtg = "bob-rtg"
+  if active(rtg) and routes.produces(rtg, "item") and patch(satellite.name, {
+      {"set", item("accumulator", 50)}, {"remove", "solar-panel"}, {"add", item(rtg, 10)},
+    }) then
+    tech.add_prerequisite(silo, rtg)
+    tech.remove_prerequisite(silo, "solar-energy")
+  elseif routes.produces("bob-solar-panel-3", "item") then
+    gated(satellite.name, "solar-panel", "bob-solar-panel-3", silo, "bob-solar-energy-3", "solar-energy")
+  end
+  if routes.produces("bob-battery-3", "item") then
+    gated(satellite.name, "accumulator", "bob-battery-3", silo, "bob-battery-3", "electric-energy-accumulators")
+  end
+  if routes.produces("bob-radar-5", "item") then
+    gated(satellite.name, "radar", "bob-radar-5", silo, "bob-radar-5", "radar")
+  end
+  replace(satellite.name, "processing-unit", "bob-advanced-processing-unit")
+end
+if mods.recycler then
+  local reverse = {tiles, landing, structure, silo}
+  if space then
+    reverse[#reverse + 1] = "space-platform-foundation"
+    reverse[#reverse + 1] = "space-platform-starter-pack"
+  elseif satellite then reverse[#reverse + 1] = satellite.name end
+  api.update_recycling_recipe(reverse)
 end

@@ -2,9 +2,11 @@
 Version: 9.0.0
 Date: 2026-11-15
   Locale:
-    - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
-    - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
+    - Removed obsolete German entries for retired test packs, carriers, equipment, settings and achievements, including the now empty equipment name section.
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - The cheat-mode achievement warning is Russian; achievement eligibility is unchanged.
+    - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
+    - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
   Major Features:
     - One mod instead of True Nukes Continued Continued 1.0.3 and its required library Warheads Continued Continued 1.0.2 (Drake4273; ports of True Nukes 0.3.33 and Warheads 0.0.19 by BicycleEater). Data stage order is kept: Warheads data, True Nukes data, Warheads generation in data-updates, then the test sites.
     - Prototype, setting and remote interface names are kept; only the mod path changed (__paranoidal-true-nukes__).
@@ -15,6 +17,12 @@ Date: 2026-11-15
     - The large thermobaric charge replaces Bob's fire artillery shell: Bob's alien fire in the recipe, unlocked by Bob's fire artillery shells research.
     - Russian translation of every string.
   Optimizations:
+    - Skip the flash updater on ticks with no active lights. When flashes overlap, the remaining lights still update every tick even if earlier entries have expired.
+    - Only the light update is skipped. Blast waves, heat damage, delayed detonations, terrain work and cleanup keep their existing schedules.
+    - Keep the default single-frame shadows at both test sites without reading an undefined repeat_count global. Remove obsolete generic impact sound lookups.
+    - Removed an unused icon builder and redundant sprite lookups from the weapon appearance pass.
+    - Removed unused module aliases and two unused flash calculations. Light and colour updates are unchanged.
+    - Both post-detonation achievement checks stop counting surviving production buildings at the disqualifying twentieth match.
     - Detonations no longer generate the map synchronously (force_generate_chunk_requests made up to ~4000 chunks, with every mod's chunk handlers, inside one tick). Chunks are requested asynchronously; chunks generated within 10 minutes get the heat and blast when they appear.
     - 100 kt and larger: the generated chunks within reach are handled nearest first, instead of every generated chunk of the surface in the detonation tick. Budget per tick, checked after each chunk: 300 deaths in the fireball (a destroyed tree counts as a tenth), 6 chunks with crater tiles, 1500 entities hit by the heat and blast, 32 chunks. On the test base (6500 buildings) the 100 kt detonation tick took 1.3 s (5500 deaths in 32 chunks), now 0.07 s, the worst tick 0.12 s; 1 Mt on 33 x 33 chunks: worst tick 0.17 s.
     - Heat wave: 16 cells of 100x100 tiles per tick (was up to 100), started the tick after the detonation; waves with a radius from 200 are sliced (was 500).
@@ -24,6 +32,20 @@ Date: 2026-11-15
     - Fireball, crater and fires of a normal detonation run over several ticks with a budget (deaths, crater tiles and fires per tick, nearest chunks first); fireballs below radius 15 stay instant. The crater keeps True Nukes' rules and order of tile changes.
     - Lighter engine effects: no area damage of 0.1-2 points over radius up to 500 (it only raised on_entity_damaged for every entity in range), at most 2500 smoke particles (was 10000), 40% of the fallout clouds (created by script, from mod-data paranoidal-true-nukes-fallout), a quarter of True Nukes' fires on the crater and in the thermobaric wave, at most 4000 scattered fires.
   Bugfixes:
+    - Queue newly flooded crater rows and columns outside the active iteration. Merge repeated border updates at the maximum water level.
+    - Name the generated 0.1 t to 15 kt fission tests in English, Russian and German, distinguishing standard, compact and very compact warheads.
+    - Credit stopping a running 1 Gt test by mining only when the same player actually mines the site, not on an unsuccessful attempt.
+    - Partition pressure rings into non-overlapping sectors, include the final partial ring and keep chunk catch-up behind the live pressure and heat fronts. Use rectangle distance and the actual radius at edges.
+    - Retire deleted chunks in both detonation queues and water fill. Give newly generated terrain a single crater writer, limit writes to the owning chunk and count boiling water towards the terrain budget. Expire normal records even without new chunk generation and index lazy work by surface.
+    - Catch up late thermobaric chunks on pressure and ignition behind the live front, without atomic heat or crater effects. Stop follow-up hits and stickers on targets moved to another surface.
+    - Expand a 100 kt test site's chunk request when optimisation is switched off mid-craft. Restore missing work tables on remote state import and clear the actual partially filled crater tile.
+    - Do not heal resistant entities with weak hits. Transfer delayed damage attribution on force merge, honour death statistics in deferred paths and handle invalid causes.
+    - Track cloned test sites, request chunks once per warm-up, and consume the detonation token and grant credit only after creating the launch projectile.
+    - Skip a missing replacement decorative after removing its source; keep the same random draw in both decorative conversion paths.
+    - Retire deferred wave, chunk and crater work when its surface is deleted or cleared (e.g. a blueprint lab reset), without affecting work on other surfaces.
+    - Apply the lowest neighbouring water class in slow crater fill and retire completed columns from fast fill accounting.
+    - Transfer test-site records to the surviving force on merge without exposing them to a new force using the same index.
+    - Lose-nuke now respects the same saved cheat-mode eligibility gate as the other True Nukes achievements. Its warhead prefix uses a literal hyphen: the old Lua pattern did not match the actual TN-warhead items.
     - Fusion weapons explicitly require space science research, matching their existing research ingredients.
     - Nuclear and thermobaric cannon shells use the cannon shell ammo category again: the 2.x port gave them "bullet", so gun turrets, machine guns and the submachine gun fired them.
     - Generated ammo and mines have the inventory sounds of their base item.
@@ -42,6 +64,8 @@ Date: 2026-11-15
     - Expanded atomics, californium processing and everything after them can be researched: they needed Kovarex enrichment, which Clowns switch off; they need MOX fuel instead (as Clowns do for Bob's fission equipment).
     - The atomic bomb technology unlocks the atomic bomb once (the 20 t big rocket combination is renamed to it and added it a second time).
   Graphics:
+    - Для светового слоя тритиевых топливных ячеек используется штатный спрайт свечения ячейки.
+    - Paranoidal: Use the Core empty image for the invisible cloud and technology underlay.
     - PNGs recompressed (17.7 MB -> 11.1 MB for the 145 files of the merge; 28 files of removed weapons, equipment and achievements removed afterwards): lossy (pingo -s4 -quality=45; -quality=75 for the two test site icons and the test site sprite) for sprites and icons, worst PSNR 33.9 dB (icons) and 45.6 dB (animation sheets); lossless for the 55 tinted warhead layers, light layers, power labels, mask and shadow, and for the two mushroom cloud sheets that pingo turned into dithered palettes. Names, dimensions and frame layout are unchanged.
   Changes:
     - No nuclear or thermobaric rounds, shotgun shells or capsules (user decision 2026-11-15); 0.1 t and 0.5 t warheads remain for shells, rockets and mines. The fire shield equipment is removed.

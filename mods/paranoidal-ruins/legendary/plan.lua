@@ -49,7 +49,9 @@ end
 ---Set one tile (the last write wins).
 function Plan:tile(name, x, y)
   if not self:inside(x, y) then return self end
-  local k = key(x, y)
+  -- A dense, temporary index for the bounded floor. Keep the saved work
+  -- list in first-visit order even when later passes repaint the same cell.
+  local k = (x + self.half) * (2 * self.half) + y + self.half + 1
   local i = self.tile_index[k]
   if i then
     self.tiles[i][1] = name
@@ -62,10 +64,12 @@ end
 
 ---Fill an inclusive tile rectangle; `name` may be a function(x, y) returning a name or nil.
 function Plan:fill(name, x1, y1, x2, y2)
+  local generate = type(name) == "function"
+  y1, y2 = math.max(y1, -self.half), math.min(y2, self.half - 1)
   for x = math.max(x1, -self.half), math.min(x2, self.half - 1) do
-    for y = math.max(y1, -self.half), math.min(y2, self.half - 1) do
+    for y = y1, y2 do
       local n = name
-      if type(name) == "function" then n = name(x, y) end
+      if generate then n = name(x, y) end
       if n then self:tile(n, x, y) end
     end
   end
@@ -88,7 +92,13 @@ function Plan:size(name, opts)
   if opts and opts.w then
     w, h = opts.w, opts.h or opts.w
   else
-    w, h = self.footprint(name)
+    self.sizes = self.sizes or {}
+    local size = self.sizes[name]
+    if not size then
+      size = { self.footprint(name) }
+      self.sizes[name] = size
+    end
+    w, h = size[1], size[2]
   end
   if opts and (opts.dir == "east" or opts.dir == "west") then w, h = h, w end
   return w, h

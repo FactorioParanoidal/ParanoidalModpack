@@ -26,7 +26,6 @@ function Logging:profilerStep(name, ...)
   if self.profiler == false then return end
   if profiler == nil then profiler = {} end
   if profiler[name] == nil then profiler[name] = helpers.create_profiler() end
-  local message = {...}
   log({"", "[PROFILER]", " | ", name, " | ", table.concat({...}," "), " | ", profiler[name]})
   profiler[name].reset()
 end

@@ -22,3 +22,5 @@ require("prototypes.mods.angels-smelting-extended.angels-smelting-extended-items
 
 -- Spaceblock matter furnace is setup in data-final-fixes
 require("prototypes.mods.spaceblock")
+
+if not mods["zzzparanoidal"] then require("__reskins-compatibility__/gfx-c1") end

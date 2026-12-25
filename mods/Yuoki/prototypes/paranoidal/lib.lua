@@ -13,7 +13,7 @@ end
 -- {"name", amount} -> item; {"name", amount, "fluid"} -> fluid; full tables are passed through.
 local function entry(e)
 	if e.name then
-		return e
+		return table.deepcopy(e)
 	end
 	return { type = e[3] or "item", name = e[1], amount = e[2] }
 end
@@ -76,8 +76,8 @@ function P.upsert_ingredient(name, e)
 	local recipe = P.recipe(name)
 	e = entry(e)
 	for _, ing in pairs(recipe.ingredients or {}) do
-		if ing.name == e.name then
-			ing.amount = e.amount
+		if ing.name == e.name and (ing.type or "item") == (e.type or "item") then
+			for key, value in pairs(e) do ing[key] = value end
 			return
 		end
 	end
@@ -88,7 +88,7 @@ end
 function P.result_amount(name, result_name, amount)
 	for _, r in pairs(P.recipe(name).results or {}) do
 		if r.name == result_name then
-			r.amount = amount
+			r.amount, r.amount_min, r.amount_max = amount, nil, nil
 			return
 		end
 	end
@@ -101,18 +101,6 @@ function P.entity(type_name, name)
 		error("Yuoki (Paranoidal): прототип не найден: " .. type_name .. "/" .. name)
 	end
 	return e
-end
-
--- First existing item of a list (data-final-fixes only: every mod is loaded by then).
-function P.first_item(names)
-	for _, n in ipairs(names) do
-		for _, t in pairs({ "item", "ammo", "gun", "armor", "repair-tool", "capsule", "module", "tool", "item-with-entity-data" }) do
-			if data.raw[t] and data.raw[t][n] then
-				return n
-			end
-		end
-	end
-	error("Yuoki (Paranoidal): не существует ни одного из этих предметов: " .. table.concat(names, ", "))
 end
 
 return P

@@ -372,6 +372,7 @@ local sFind = string.find
 -- list of names. Can't be enabled manually/by remote interface
 function constants.isExcludedSurface(surfaceName)
 	return (sFind(surfaceName, "Factory floor") or
+        sFind(surfaceName, "%-factory%-floor$") or
 		sFind(surfaceName, " Orbit") or
         sFind(surfaceName, "clonespace") or
         sFind(surfaceName, "BPL_TheLabplayer") or
@@ -418,7 +419,7 @@ function constants.SURFACE_IGNORED(surface, universe)
 			if autoplace_controls then
 				for autoplaceControlName, autoplaceSettings in pairs (autoplace_controls) do
 					local autoplaceControl = prototypes.autoplace_control[autoplaceControlName]
-					if autoplaceControl.category == "enemy" then
+					if autoplaceControl and autoplaceControl.category == "enemy" then
 						-- game.print(surfaceName..".autoplace_control:"..autoplaceControlName.."fr/rch/sz"..autoplaceSettings.frequency.."/"..autoplaceSettings.richness.."/"..autoplaceSettings.size)	-- debug
 						if (autoplaceSettings.frequency>0) and (autoplaceSettings.richness>0) and (autoplaceSettings.size>0) then
 							isExcludedSurface = false
@@ -468,26 +469,13 @@ function constants.IS_VANILLA_BITERS_SURFACE(surface)
 	return hasBiters
 end
 
+function constants.isFactorissimoName(name)
+    return name:sub(1, 8) == "factory-" or name:sub(1, 14) == "space-factory-"
+end
+
 function constants.FACTORISSIMO_ENTITY(entity)
-	local entityNames = {"factory-"}
-	if not entity or not entity.valid then
-		return false
-	end	
-	if not entity.type == "storage-tank" then	-- Factorissimo. Yes, this is a "storage-tank" enities
-		return false	
-	end
-	
-	local sLen = string.len
-	local returnValue = false
-	for _, entityName in pairs(entityNames) do
-		local lenSurface = sLen(entityName)
-		if (sLen(entity.name)>=lenSurface) and (string.sub(entity.name, 1, lenSurface) == entityName) then
-			returnValue = true
-			break
-		end		
-	end
-	--game.print(entity.name.." is factorissimo building: "..tostring(returnValue))
-	return returnValue
+    return entity ~= nil and entity.valid and entity.type == "storage-tank"
+        and constants.isFactorissimoName(entity.name)
 end
 
 constants.VANILLA_ENTITIES = {}
@@ -627,12 +615,11 @@ local tierEnd = settings.startup["rampantFixed--tierEnd"].value
 
 local tiers10AsIs = {}	-- + !КДА 2021.11
 local function buildTier(size, tiers, tiersAsIs)	-- + !КДА 2021.11 tiersAsIs
-    local step = (tierEnd - tierStart) / (size - 1)
-    local i = tierStart
-    for _=1,size do
-        tiers[#tiers+1] = roundToNearest(i, 1)
-        tiersAsIs[#tiersAsIs+1] = i
-        i = i + step
+    -- Use integer weights so descending scales end at exactly the requested tier.
+    for i = 1, size do
+        local level = (tierStart * (size - i) + tierEnd * (i - 1)) / (size - 1)
+        tiers[i] = roundToNearest(level, 1)
+        tiersAsIs[i] = level
     end
 end
 
@@ -999,10 +986,9 @@ if settings.startup["rampantFixed--fireEnemy"].value then
                 name = "biter-spawner",
 				immunity = {"fire"},
                 majorResistances = {"acid"},
-                minorResistances = {"physical"},
+                minorResistances = {},
                 minorWeaknesses = {"laser"},
                 acceptRate = {1, 10, 0.3, 0.5},
-                minorResistances = {},
                 attributes = {"fireDeathCloud"},
                 drops = {"redArtifact"},
                 buildSets = {
@@ -1517,8 +1503,9 @@ if settings.startup["rampantFixed--suicideEnemy"].value then
                 minorResistances = {"poison"},
                 majorWeaknesses = {"explosion"},
                 acceptRate = {1, 10, 0.4, 0.6},
-                attributes = {},				
-                drops = {"yellowArtifact", "quickSpawning", "lowUnits"},	
+                -- Keep the standard nest cadence/cap. quickSpawning applies to the unit above.
+                attributes = {},
+                drops = {"yellowArtifact"},
                 buildSets = {
                     {"biter", 1, 10}
                 }

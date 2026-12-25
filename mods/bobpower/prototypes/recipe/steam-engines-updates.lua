@@ -1,83 +1,22 @@
-if settings.startup["bobmods-power-steam"].value == true then
-  if data.raw.item["bob-steel-bearing"] then
-    bobmods.lib.recipe.add_ingredient("bob-steam-engine-2", { type = "item", name = "bob-steel-bearing", amount = 5 })
-  else
-    bobmods.lib.recipe.add_ingredient("bob-steam-engine-2", { type = "item", name = "iron-gear-wheel", amount = 5 })
-  end
-
-  if data.raw.item["bob-steel-gear-wheel"] then
-    bobmods.lib.recipe.replace_ingredient("bob-steam-engine-2", "iron-gear-wheel", "bob-steel-gear-wheel")
-  end
-
-  if data.raw.item["bob-steel-pipe"] then
-    bobmods.lib.recipe.replace_ingredient("bob-steam-engine-2", "pipe", "bob-steel-pipe")
-  end
-
-  if data.raw.item["bob-cobalt-steel-bearing"] then
-    bobmods.lib.recipe.add_ingredient(
-      "bob-steam-engine-3",
-      { type = "item", name = "bob-cobalt-steel-bearing", amount = 5 }
-    )
-    bobmods.lib.tech.add_prerequisite("bob-steam-engine-3", "bob-cobalt-processing")
-  else
-    bobmods.lib.recipe.add_ingredient("bob-steam-engine-3", { type = "item", name = "iron-gear-wheel", amount = 5 })
-  end
-
-  if data.raw.item["bob-cobalt-steel-gear-wheel"] then
-    bobmods.lib.recipe.replace_ingredient("bob-steam-engine-3", "iron-gear-wheel", "bob-cobalt-steel-gear-wheel")
-    bobmods.lib.tech.add_prerequisite("bob-steam-engine-3", "bob-cobalt-processing")
-  end
-
-  if data.raw.item["bob-aluminium-plate"] then
-    bobmods.lib.recipe.replace_ingredient("bob-steam-engine-3", "steel-plate", "bob-aluminium-plate")
-    bobmods.lib.tech.add_prerequisite("bob-steam-engine-3", "bob-aluminium-processing")
-  end
-
-  if data.raw.item["bob-aluminium-pipe"] then
-    bobmods.lib.recipe.replace_ingredient("bob-steam-engine-3", "pipe", "bob-aluminium-pipe")
-  end
-
-  if data.raw.item["bob-titanium-bearing"] then
-    bobmods.lib.recipe.add_ingredient(
-      "bob-steam-engine-4",
-      { type = "item", name = "bob-titanium-bearing", amount = 5 }
-    )
-  else
-    bobmods.lib.recipe.add_ingredient("bob-steam-engine-4", { type = "item", name = "iron-gear-wheel", amount = 5 })
-  end
-
-  if data.raw.item["bob-brass-gear-wheel"] then
-    bobmods.lib.recipe.replace_ingredient("bob-steam-engine-4", "iron-gear-wheel", "bob-brass-gear-wheel")
-    bobmods.lib.tech.add_prerequisite("bob-steam-engine-4", "bob-brass-processing")
-  end
-
-  if data.raw.item["bob-titanium-plate"] then
-    bobmods.lib.recipe.replace_ingredient("bob-steam-engine-4", "steel-plate", "bob-titanium-plate")
-    bobmods.lib.tech.add_prerequisite("bob-steam-engine-4", "bob-titanium-processing")
-  end
-
-  if data.raw.item["bob-brass-pipe"] then
-    bobmods.lib.recipe.replace_ingredient("bob-steam-engine-4", "pipe", "bob-brass-pipe")
-  end
-
-  if data.raw.item["bob-nitinol-bearing"] then
-    bobmods.lib.recipe.add_ingredient("bob-steam-engine-5", { type = "item", name = "bob-nitinol-bearing", amount = 5 })
-  else
-    bobmods.lib.recipe.add_ingredient("bob-steam-engine-5", { type = "item", name = "iron-gear-wheel", amount = 5 })
-  end
-
-  if data.raw.item["bob-nitinol-gear-wheel"] then
-    bobmods.lib.recipe.replace_ingredient("bob-steam-engine-5", "iron-gear-wheel", "bob-nitinol-gear-wheel")
-    bobmods.lib.tech.add_prerequisite("bob-steam-engine-5", "bob-nitinol-processing")
-  end
-
-  if data.raw.item["bob-nitinol-alloy"] then
-    bobmods.lib.recipe.replace_ingredient("bob-steam-engine-5", "steel-plate", "bob-nitinol-alloy")
-    bobmods.lib.tech.add_prerequisite("bob-steam-engine-5", "bob-nitinol-processing")
-  end
-
-  if data.raw.item["bob-copper-tungsten-pipe"] then
-    bobmods.lib.recipe.replace_ingredient("bob-steam-engine-5", "pipe", "bob-copper-tungsten-pipe")
-    bobmods.lib.tech.add_prerequisite("bob-steam-engine-5", "bob-tungsten-processing")
-  end
+if not settings.startup["bobmods-power-steam"].value then return end
+local names = require("prototypes.steam-series").engines
+local materials = require("prototypes.recipe.steam-materials")
+local tiers = {
+  [2] = {bearing = "steel", gear = "steel", pipe = "steel"},
+  [3] = {bearing = "cobalt-steel", bearing_gate = "cobalt", gear = "cobalt-steel", gear_gate = "cobalt",
+    plate = "bob-aluminium-plate", plate_gate = "aluminium", pipe = "aluminium"},
+  [4] = {bearing = "titanium", gear = "brass", gear_gate = "brass", plate = "bob-titanium-plate", plate_gate = "titanium", pipe = "brass"},
+  [5] = {bearing = "nitinol", gear = "nitinol", gear_gate = "nitinol", plate = "bob-nitinol-alloy", plate_gate = "nitinol",
+    pipe = "copper-tungsten", pipe_gate = "tungsten"},
+}
+local function gate(metal) return metal and "bob-" .. metal .. "-processing" end
+for tier = 2, #names do
+  local name, spec = names[tier], tiers[tier]
+  local bearing = "bob-" .. spec.bearing .. "-bearing"
+  -- Replace gears after the fallback addition so both quantities move together.
+  if data.raw.item[bearing] then materials.add(name, bearing, 5, gate(spec.bearing_gate))
+  else materials.add(name, "iron-gear-wheel", 5) end
+  materials.replace(name, "iron-gear-wheel", "bob-" .. spec.gear .. "-gear-wheel", gate(spec.gear_gate))
+  if spec.plate then materials.replace(name, "steel-plate", spec.plate, gate(spec.plate_gate)) end
+  materials.replace(name, "pipe", "bob-" .. spec.pipe .. "-pipe", gate(spec.pipe_gate))
 end

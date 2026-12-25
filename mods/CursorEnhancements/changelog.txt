@@ -1,11 +1,22 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.2.2
 Date: 2024-12-17
+  Changes:
+    - Match auto-ghost builds to consumed items or the free-build prototype and quality. Keep unrelated cursor records and real stacks intact.
+    - Recall numbered inventory items by identity. Never create an empty replacement for a missing numbered item.
+    - Try alternative placement items for quick craft, including tile selections.
+  Optimizations:
+    - Discard obsolete auto-ghost build attempts on the next attempt or player removal. Ignore unmatched builds before looking up the player.
+    - Build and index each subgroup on first scroll, with the same item order, flags and quality handling; skip unused subgroups on load.
+    - Reuse quick-craft recipe candidates per item without caching the player's recipe eligibility or craftable count.
+  Bugfixes:
+    - Quick craft sizes the queue for the selected product (including ranged yields); cursor recall validates saved items and qualities and retires removed players' history.
   Locale:
-    - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
+    - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Changes:
+    - Drop pre-port storage upgrade paths while retaining current initialization and configuration handling.
     - Changed default item group scroll hotkeys to shift + alt + scroll to fix conflict with quality cycling.
     - Reverted change to quick-crafting introduced in v2.2.1. (#32)
     - If hovering a resource entity, the item in cursor will take precedence for quick-crafting. (#28)

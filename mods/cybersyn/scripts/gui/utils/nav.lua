@@ -140,6 +140,8 @@ function nav.close_manager_window(player, player_data, refs)
 	player_data.return_to = nil
 	player_data.map_from = nil
 	player_data.hover = nil
+	player_data.confirm = nil
+	player_data.rendered_snapshot_tick = nil
 	-- Render signatures and row memos only skip redundant updates, and the memos reference snapshot records, so
 	-- they are not worth keeping in the save while closed; a container without them updates every child once on
 	-- the next render.

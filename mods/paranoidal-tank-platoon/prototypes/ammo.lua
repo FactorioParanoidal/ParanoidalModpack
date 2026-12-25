@@ -44,7 +44,7 @@ local function cannon_shell(name, caliber, base, order)
   local heavy = caliber == "H2"
   return shell({
     name = name, category = "cannon-" .. caliber .. "-shell", projectile = (name:gsub("%-shell$", "-projectile")),
-    icons = {{icon = base_icon .. base .. ".png"}, shared.caliber_icon[caliber]},
+    icons = {{icon = base_icon .. base .. ".png"}, table.deepcopy(shared.caliber_icon[caliber])},
     max_range = heavy and 35 or 30, order = order, stack_size = heavy and 50 or 100
   })
 end

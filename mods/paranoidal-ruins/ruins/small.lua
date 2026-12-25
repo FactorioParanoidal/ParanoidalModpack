@@ -229,8 +229,8 @@ end):weight(0.6)
 
 def("pd-burnt-truck", function(b)
   b:put("car", -1, -1, { dead = 0.8, dmg = DMG(100, 300) })
-  b:scatter_deco({ "medium-scorchmark", "big-scorchmark" }, 3)
   b:put("wooden-chest", 2, 2, { items = { ["engine-unit"] = R(0, 1), ["iron-gear-wheel"] = R(2, 8) }, dead = 0.3 })
+  b:scatter_deco({ "medium-scorchmark", "big-scorchmark" }, 3)
 end)
 
 def("pd-qc-post", function(b)
@@ -261,8 +261,8 @@ def("pd-rail-scrap", function(b)
 end)
 
 def("pd-smugglers-cache", function(b)
-  b:scatter_deco(lib.TREE, 7)
   b:put("wooden-chest", 0, 0, { items = { ["piercing-rounds-magazine"] = R(2, 10), ["submachine-gun"] = R(0, 1), ["firearm-magazine"] = R(0, 20) } })
+  b:scatter_deco(lib.TREE, 7)
 end):far(400)
 
 def("pd-armor-rack", function(b)
@@ -279,8 +279,8 @@ def("pd-fishing-spot", function(b)
 end)
 
 def("pd-hollow-tree", function(b)
-  b:scatter_deco(lib.TREE, 6)
   b:put("wooden-chest", -1, -1, { items = { resin = R(2, 10), wood = R(2, 8), ["bi-seed"] = R(0, 5) } })
+  b:scatter_deco(lib.TREE, 6)
 end)
 
 def("pd-airship-debris", function(b)
@@ -327,8 +327,8 @@ end)
 def("pd-mud-hole", function(b)
   b:tiles_blob("water-mud", 0, 0, 3)
   b:reserve(-3, -3, 2, 2)
-  b:scatter_deco(lib.DEAD_TREES, 3)
   b:put("wooden-chest", 3, 3, { items = { ["angels-solid-mud"] = R(10, 40) } })
+  b:scatter_deco(lib.DEAD_TREES, 3)
 end)
 
 def("pd-red-sand", function(b)
@@ -338,8 +338,8 @@ def("pd-red-sand", function(b)
 end)
 
 def("pd-pipe-dump", function(b)
-  b:scatter({ "bi-wood-pipe", "bob-copper-pipe", "pipe" }, 8, { dmg = DMG(5, 40) })
   b:put("wooden-chest", 0, 0, { items = { pipe = R(2, 10), ["bob-copper-pipe"] = R(2, 10), ["bi-wood-pipe"] = R(2, 10) } })
+  b:scatter({ "bi-wood-pipe", "bob-copper-pipe", "pipe" }, 8, { dmg = DMG(5, 40) })
 end)
 
 def("pd-defect-science", function(b)
@@ -397,7 +397,7 @@ def("pd-lone-worm", function(b)
   b:put("small-worm-turret", 1, -2, { force = "enemy" })
   b:put("wooden-chest", -3, 2, { items = { ["bob-alien-artifact"] = R(1, 3), ["iron-plate"] = R(10, 30) } })
   b:scatter_deco({ "small-biter-corpse", "medium-biter-corpse" }, 3)
-end):far(600):tag("danger")
+end):far(600):tag("danger"):requires_enemy_bases()
 
 def("pd-dart-sentry", function(b)
   b:put("bi-dart-turret", 0, 0, { force = "enemy", items = { ["bi-dart-magazine-basic"] = R(5, 15) } })
@@ -422,7 +422,7 @@ def("pd-worm-burrow", function(b)
   b:put("small-worm-turret", 1, -3, { force = "enemy" })
   b:put("medium-worm-turret", -1, 1, { force = "enemy" })
   b:scatter_deco({ "small-biter-corpse", "small-spitter-corpse" }, 3)
-end):weight(0.6):far(1200):tag("danger")
+end):weight(0.6):far(1200):tag("danger"):requires_enemy_bases()
 
 -- More curiosities ------------------------------------------------------------------------
 

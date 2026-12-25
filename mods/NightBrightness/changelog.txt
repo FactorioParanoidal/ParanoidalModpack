@@ -1,7 +1,13 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.0
 Date: 2026-10-08
+  Optimizations:
+    - Calculate calendar season spans directly from the integer day boundaries instead of walking the season for each query.
   Bugfixes:
+    - Release seasonal lighting and the solar factor when Nauvis is renamed. Adopt the new clock without counting intervening ticks as days on a replacement surface.
+    - Localise the debug season for each reader, including autumn. Keep the public fall identifier.
+    - Count complete short days between clock samples, ignore frozen-time edits and retain midnight crossings during settings changes. Estimate old calendars before restoring the default Clockwork day length.
+    - Split the oldest changelog entries into their documented version sections.
     - Russian debug output displays the season in Russian instead of the internal English season ID. Calendar and brightness calculations are unchanged.
     - The first day after the start or a settings change used the non-seasonal baseline; the current season is applied at once.
     - Day parameters are written in one go (LuaSurface.daytime_parameters) instead of four assignments through temporary values.
@@ -12,6 +18,7 @@ Date: 2026-10-08
     - Setting "Cold winter nights" (on): in winter brightness keeps a little more blue (brightness_visual_weights 1/1/0.96), dusk and nights are slightly colder; daylight is unchanged.
     - Remote interface: get_state gives the calendar (day, days passed, year, day of year), the season with its day, length and the next season, the solar factor and the daytime parameters; new get_season, get_season_name, get_season_color, clock.
   Locale:
+    - Explained the four startup night-colour modes; lighting, saved settings and restart requirements are unchanged.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Changes:
     - Maintained Paranoidal port of Beta 8 nights, seasons and solar-power formulas to Factorio 2.0.
@@ -49,22 +56,26 @@ Date: 2020-08-17
 Version: 0.0.6
 Date: older
   Changes:
-    0.0.6
     - added mod option to disable this mod, this option restores default values while enabled
-
-    0.0.5
+---------------------------------------------------------------------------------------------------
+Version: 0.0.5
+  Changes:
     - fixed reset of the year day after any mod settings update
-
-    0.0.4
+---------------------------------------------------------------------------------------------------
+Version: 0.0.4
+  Changes:
     - fixed crash that comes when dusk, evening, morning and dawn are overwritten in wrong sequence
     - on every season  starting comes information about it, year period must me bigger than 31 days
     - default year period is now 64 in-game days; maximum period is now 180 days
-
-    0.0.3
+---------------------------------------------------------------------------------------------------
+Version: 0.0.3
+  Changes:
     - now in sommer days are longer, solar panels get more sun light, in winter nights are longer, solar panels are not so effective
-
-    0.0.2
+---------------------------------------------------------------------------------------------------
+Version: 0.0.2
+  Changes:
     - removed extra spam
-
-    0.0.1
+---------------------------------------------------------------------------------------------------
+Version: 0.0.1
+  Changes:
     - first release

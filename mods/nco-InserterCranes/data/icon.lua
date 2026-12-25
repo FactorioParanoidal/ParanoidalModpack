@@ -1,35 +1,17 @@
-local function make_icon_layer(base,icon_size)
-	local layer = {
-		icon = base.icon,
-		icon_size = base.icon_size or icon_size,
-		scale = base.scale,
-		shift = base.shift,
-		tint = base.tint,
-	}
-	return layer
+-- All callers pass their own deep copy. Keep the entire inherited IconData,
+-- including floating and draw_background, in the original layer order.
+return function(base, wide)
+  local layers = {{
+    icon = "__nco-InserterCranes__/graphics/" .. (wide and "icon_texture.png" or "icon_texture_gray.png"),
+    icon_size = wide and 128 or 256,
+  }}
+  if base.icons then
+    for _, layer in ipairs(base.icons) do
+      layer.icon_size = layer.icon_size or base.icon_size
+      layers[#layers + 1] = layer
+    end
+  elseif base.icon then
+    layers[2] = {icon = base.icon, icon_size = base.icon_size}
+  end
+  base.icon, base.icon_size, base.icons = nil, nil, layers
 end
-
-local function make_layered_icon(base, wide)
-	local icon_size = base.icon_size
-	local icon_layers  = {}
-	local icon_file = "__nco-InserterCranes__/graphics/icon_texture_gray.png"
-	if wide then
-		icon_file = "__nco-InserterCranes__/graphics/icon_texture.png"
-	end
-	table.insert(icon_layers,{
-		icon = icon_file,
-		icon_size = wide and 128 or 256,
-	})
-	if base.icon then
-		table.insert(icon_layers,make_icon_layer(base,icon_size))
-	elseif base.icons then
-		for _, icon in pairs(base.icons) do
-			table.insert(icon_layers,make_icon_layer(icon,icon_size))
-		end
-	end
-	base.icon = nil
-	base.icon_size = nil
-	base.icons = icon_layers
-end
-
-return make_layered_icon

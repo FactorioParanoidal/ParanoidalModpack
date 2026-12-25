@@ -20,6 +20,7 @@ local CULL_CHUNKS = 32
 local JAM_MAX = 6
 
 local function heal(e, share)
+  if not e.valid then return end
   local max = e.max_health
   local h = e.health
   if h and max and h < max then e.health = math.min(max, h + max * share) end
@@ -34,8 +35,10 @@ function SUP.repair(c, surface)
     i = i % n + 1
     local o = c.modules[c.order[i]]
     if o and o.type == "repair-dock" and o.built and not o.ruined then
-      m = o
-      break
+      for _, e in pairs(o.keys) do
+        if forces.key(c, o, e) then m = o; break end
+      end
+      if m then break end
     end
   end
   c.dock_cursor = i
@@ -72,9 +75,14 @@ function SUP.cull(c, cfg, surface)
     i = i + 1
     for _, e in pairs(surface.find_entities_filtered({area = U.area(cx, cy), force = truce,
       type = {"unit-spawner", "turret"}, limit = CULL_KILLS - killed})) do
-      surface.create_entity({name = "big-explosion", position = e.position})
-      e.destroy({raise_destroy = true})
-      killed = killed + 1
+      if e.valid and e.surface == surface and forces.is_truce(e.force) then
+        local position = e.position
+        if e.destroy({raise_destroy = true}) then
+          killed = killed + 1
+          if not surface.valid or c.phase ~= "active" then return end
+          surface.create_entity({name = "big-explosion", position = position})
+        end
+      end
     end
     if killed >= CULL_KILLS then break end
   end
@@ -87,14 +95,23 @@ function SUP.jam(c, surface)
   local b = c.bbox
   if j == 0 or not b then return end
   local r = math.min(JAM_MAX, 1 + j + (c.alive.relay or 0))
-  for _, force in pairs(forces.players()) do
-    for x = b[1] - r, b[3] + r do
-      for y = b[2] - r, b[4] + r do
-        local chunk = {x, y}
-        if force.is_chunk_charted(surface, chunk) then force.unchart_chunk(chunk, surface) end
+  local players, chunk, cleared = forces.players(), {0, 0}, 0
+  local x1, x2, y1, y2 = b[1] - r, b[3] + r, b[2] - r, b[4] + r
+  -- Keep the pulse atomic. Reuse the coordinate pair; never clear an unchecked chunk.
+  for _, force in pairs(players) do
+    for x = x1, x2 do
+      chunk[1] = x
+      for y = y1, y2 do
+        chunk[2] = y
+        if force.is_chunk_charted(surface, chunk) then
+          force.unchart_chunk(chunk, surface)
+          cleared = cleared + 1
+        end
       end
     end
   end
+  c.last_jam = {tick = game.tick, forces = #players, checked = #players * (x2 - x1 + 1) * (y2 - y1 + 1),
+    cleared = cleared}
 end
 
 return SUP

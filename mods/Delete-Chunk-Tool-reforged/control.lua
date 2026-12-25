@@ -3,7 +3,7 @@
 Deleting chunks:
 * the selection tool (shortcut "chunk-eraser") picks the chunks of the selected area: a normal
   selection keeps chunks with buildings of player forces, ruins and legendary ruins, an alt
-  selection (Shift) deletes them too; chunks with a character are never deleted;
+  selection (Shift) deletes them too; characters and their recoverable corpses are protected;
 * map trimming (shortcut "chunk-trim", command /chunk-trim) picks every chunk of the surface that
   is empty and farther than the "dct-trim-distance" setting from player buildings, outside radar
   range, not visible and without pollution.
@@ -18,7 +18,7 @@ keeps what was cleared away from coming back:
   to it (mined ore does not grow back, ore mined out does not come back);
 * enemies: in chunks deleted with the tool the regenerated enemy bases are removed; trimmed chunks
   keep them, as generated.
-Remote "count_trimmed" lets paranoidal-achievements count only chunks deleted with the tool.
+Remote "count_manual" identifies tool deletions for achievements; "count_trimmed" remains available.
 ]]
 
 local MOD = "Delete-Chunk-Tool-reforged"
@@ -28,6 +28,7 @@ local GUI = "dct_confirm"
 
 local SCAN_PER_TICK = 128   -- chunks classified per tick
 local FILTER_PER_TICK = 256 -- trim candidates checked against buildings and radars per tick
+local COVER_PER_TICK = 128  -- building/radar squares added to the trim index per tick
 local DELETE_PER_TICK = 64  -- chunks deleted per tick
 local MAX_SELECTION = 16384 -- chunks in one selection of the tool
 local LINGER = 120          -- ticks the chunks of a finished trim stay known to count_trimmed
@@ -45,6 +46,7 @@ local FREE_TYPES = {
     "unit", "unit-spawner", "turret", "spider-unit", "spider-leg", "segmented-unit", "segment",
 }
 local ENEMY_TYPES = {"unit-spawner", "turret", "unit", "spider-unit", "segmented-unit"}
+local CHARACTERS = {"character", "character-corpse"}
 -- forces of ruins (AbandonedRuins_updated_fork defenders, legendary ruins of AbandonedRuins-paranoidal)
 local RUIN_FORCES = {["AbandonedRuins:enemy"] = true, ["pd-legend"] = true}
 
@@ -90,7 +92,7 @@ local function force_sets()
         local name = force.name
         if RUIN_FORCES[name] then
             ruins[#ruins + 1] = name
-        elseif name == "enemy" or force.ai_controllable then
+        elseif name == "enemy" or (force.ai_controllable and #force.players == 0) then
             enemies[#enemies + 1] = name
         elseif name ~= "neutral" then
             owned[#owned + 1] = name
@@ -118,21 +120,26 @@ local function in_rects(rects, x, y)
 end
 
 -- What keeps the chunk: "character", "owned", "legendary", "ruins" or nil.
-local function classify(surface, x, y, forces, rects)
+local function classify(surface, x, y, forces, rects, forced)
     local area = chunk_area(x, y)
-    local other = surface.count_entities_filtered{area = area, type = FREE_TYPES, invert = true, limit = 1} > 0
-    if other and surface.count_entities_filtered{area = area, type = "character", limit = 1} > 0 then
+    local limit
+    if not forced then limit = 1 end
+    local other = surface.count_entities_filtered{area = area, type = FREE_TYPES, invert = true, limit = limit}
+    if other > 0 and surface.count_entities_filtered{area = area, type = CHARACTERS, limit = 1} > 0 then
         return "character"
     end
-    if #forces.owned > 0 and surface.count_entities_filtered{area = area, force = forces.owned, limit = 1} > 0 then
-        return "owned"
+    local owned = #forces.owned > 0 and surface.count_entities_filtered{area = area, force = forces.owned, limit = limit} or 0
+    if owned > 0 and not forced then return "owned" end
+    local legendary = in_rects(rects, x, y)
+    local ruins = 0
+    if #forces.ruins > 0 and (forced or (not legendary and other == 0)) then
+        ruins = surface.count_entities_filtered{area = area, force = forces.ruins, limit = limit}
     end
-    if in_rects(rects, x, y) then return "legendary" end
-    if other then return "ruins" end
-    if #forces.ruins > 0 and surface.count_entities_filtered{area = area, force = forces.ruins, limit = 1} > 0 then
-        return "ruins"
+    local reason = owned > 0 and "owned" or legendary and "legendary" or (other > 0 or ruins > 0) and "ruins" or nil
+    if forced and reason then
+        return reason, {owned = owned, other = other, ruins = ruins, legendary = legendary}
     end
-    return nil
+    return reason
 end
 
 -- May the chunk be deleted in the mode?
@@ -149,6 +156,7 @@ local COLORS = {
     forced = {r = 0.55, g = 0.3, b = 0, a = 0.4},
     kept = {r = 0.5, g = 0, b = 0, a = 0.35},
 }
+local RENDER_MODES = {"game", "chart"}
 
 local function clear_preview(job)
     for _, object in pairs(job.renders or {}) do
@@ -166,26 +174,57 @@ local function draw_preview(job, list)
         if a.y ~= b.y then return a.y < b.y end
         return a.x < b.x
     end)
-    local renders = job.renders
+    local renders, players = job.renders, {player}
     local function draw(run)
-        for _, mode in ipairs({"game", "chart"}) do
+        for _, mode in ipairs(RENDER_MODES) do
             renders[#renders + 1] = rendering.draw_rectangle{
                 color = COLORS[run.color], filled = true, draw_on_ground = true, render_mode = mode,
-                left_top = {run.x1 * 32, run.y * 32}, right_bottom = {run.x2 * 32 + 32, run.y * 32 + 32},
-                surface = job.surface_index, players = {player},
+                left_top = {run.x1 * 32, run.y * 32}, right_bottom = {run.x2 * 32 + 32, (run.y2 or run.y) * 32 + 32},
+                surface = job.surface_index, players = players,
             }
+        end
+    end
+    local emit = draw
+    local previous, current, row
+    local function flush(bands)
+        for left, band in pairs(bands) do
+            draw(band)
+            bands[left] = nil
+        end
+    end
+    if job.mode == "trim" then
+        -- Identical neighbouring horizontal runs form one rectangle, with no gaps or extra area.
+        -- Keep only two rows of unfinished rectangles rather than buffering the whole preview again.
+        previous, current = {}, {}
+        emit = function(run)
+            if row ~= run.y then
+                flush(previous)
+                previous, current = current, previous
+                if row and row + 1 ~= run.y then flush(previous) end
+                row = run.y
+            end
+            local band = previous[run.x1]
+            if band and band.x2 == run.x2 and band.color == run.color then
+                band.y2 = run.y
+                previous[run.x1] = nil
+                current[run.x1] = band
+            else
+                current[run.x1] = run
+            end
         end
     end
     local run
     for _, c in ipairs(list) do
-        if run and run.y == c.y and run.x2 == c.x - 1 and run.color == c.color then
+        local color = c.color or "free" -- Trim shares coordinates with the ordered deletion list.
+        if run and run.y == c.y and run.x2 == c.x - 1 and run.color == color then
             run.x2 = c.x
         else
-            if run then draw(run) end
-            run = {x1 = c.x, x2 = c.x, y = c.y, color = c.color}
+            if run then emit(run) end
+            run = {x1 = c.x, x2 = c.x, y = c.y, color = color}
         end
     end
-    if run then draw(run) end
+    if run then emit(run) end
+    if previous then flush(previous); flush(current) end
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -204,7 +243,8 @@ local function summary(job)
         local surface = game.get_surface(job.surface_index)
         add("dct.trim-found", #job.chunks, job.distance, surface and surface.name or "?")
     else
-        add("dct.found", #job.chunks)
+        local surface = game.get_surface(job.surface_index)
+        add("dct.found", #job.chunks, surface and surface.name or "?")
     end
     if job.mode == "force" then
         if s.owned > 0 then add("dct.forced-owned", s.owned) end
@@ -215,7 +255,8 @@ local function summary(job)
         local kept = s.owned + s.ruins + s.legendary + s.character
         if kept > 0 then
             add("dct.kept", kept, s.owned + s.character, s.ruins, s.legendary)
-            add("dct.hint-force")
+            if kept > s.character then add("dct.hint-force") end
+            if s.character > 0 then add("dct.kept-character", s.character) end
         end
     end
     if job.chunks[1] then add(job.mode == "trim" and "dct.after-trim" or "dct.after-tool") end
@@ -249,11 +290,13 @@ end
 -- Jobs
 
 local update_tick_handler
+local ticking = false
 
 local function cancel_job(player_index)
     local job = storage.jobs[player_index]
     if not job then return end
     clear_preview(job)
+    if job.mode == "trim" and job.state == "delete" then storage.trimmed_until = game.tick + LINGER end
     storage.jobs[player_index] = nil
     local player = game.get_player(player_index)
     if player then close_dialog(player) end
@@ -275,7 +318,7 @@ end
 local function finish_scan(job)
     local player = game.get_player(job.player_index)
     job.state = "preview"
-    job.todo, job.rows, job.radars, job.visible = nil, nil, nil, nil
+    job.todo, job.rows, job.radars, job.visible, job.coverage = nil, nil, nil, nil, nil
     if not player then return cancel_job(job.player_index) end
     draw_preview(job, job.preview)
     job.preview = nil
@@ -284,8 +327,14 @@ end
 
 -- One chunk of the scan: counts the reason and adds the chunk to the preview and the result.
 local function scan_chunk(job, surface, c)
-    local reason = classify(surface, c.x, c.y, job.forces, job.rects)
+    local reason, risk = classify(surface, c.x, c.y, job.forces, job.rects, job.mode == "force")
     if reason then job.stats[reason] = job.stats[reason] + 1 end
+    if risk then
+        -- A building can stand on a legendary site. Show both loss warnings.
+        if risk.legendary and reason ~= "legendary" then job.stats.legendary = job.stats.legendary + 1 end
+        job.risks = job.risks or {}
+        job.risks[key(c.x, c.y)] = risk
+    end
     if job.mode == "trim" then
         if reason == "owned" or reason == "character" then
             job.seeds[#job.seeds + 1] = {x = c.x, y = c.y}
@@ -302,93 +351,270 @@ local function scan_chunk(job, surface, c)
     end
 end
 
--- Trim: is a free chunk near buildings or radars or seen by a force? Buildings are kept as merged
--- row intervals [x - d, x + d] of the chunks with buildings, so a check reads 2d + 1 rows.
-local function trim_keeps(job, surface, c)
-    local d = job.distance
-    local rows = job.rows
-    for y = c.y - d, c.y + d do
-        local row = rows[y]
-        if row then
-            for i = 1, #row, 2 do
-                if c.x >= row[i] and c.x <= row[i + 1] then return true end
-            end
+-- Index exact closed squares as a union of aligned power-of-two rectangles. Each axis needs
+-- only logarithmically many intervals, even for a modded radar with a huge chart range.
+-- Scales are stored as numbers; floor gives the same alignment on either side of zero.
+local function cover_square(index, x, y, radius)
+    radius = floor(radius)
+    local x1, x2, y1, y2 = x - radius, x + radius, y - radius, y + radius
+    while x1 <= x2 do
+        local sx = 1
+        while x1 % (2 * sx) == 0 and x1 + 2 * sx - 1 <= x2 do sx = sx * 2 end
+        local by_height = index[sx]
+        if not by_height then by_height = {}; index[sx] = by_height end
+        local left, top = x1 / sx, y1
+        while top <= y2 do
+            local sy = 1
+            while top % (2 * sy) == 0 and top + 2 * sy - 1 <= y2 do sy = sy * 2 end
+            local columns = by_height[sy]
+            if not columns then columns = {}; by_height[sy] = columns end
+            local column = columns[left]
+            if not column then column = {}; columns[left] = column end
+            column[top / sy] = true
+            top = top + sy
+        end
+        x1 = x1 + sx
+    end
+end
+
+local function covered(index, x, y)
+    for sx, by_height in pairs(index) do
+        local left = floor(x / sx)
+        for sy, columns in pairs(by_height) do
+            local column = columns[left]
+            if column and column[floor(y / sy)] then return true end
         end
     end
-    for _, r in ipairs(job.radars) do
-        if math.abs(c.x - r[1]) <= r[3] and math.abs(c.y - r[2]) <= r[3] then return true end
+    return false
+end
+
+local function force_viewers(forces)
+    local visible = {}
+    for _, name in ipairs(forces.owned) do
+        local force = game.forces[name]
+        if force and #force.players > 0 then visible[#visible + 1] = force end
     end
-    for _, force in ipairs(job.visible) do
+    return visible
+end
+
+local function is_visible(visible, surface, c)
+    for _, force in ipairs(visible) do
         if force.valid and force.is_chunk_visible(surface, c) then return true end
     end
     return false
 end
 
-local function start_filter(job, surface)
-    job.state = "filter"
-    job.todo = job.chunks
-    job.chunks = {}
-    job.i = 1
-    -- chunks with buildings: per row the merged intervals {x1, x2, x1, x2, ...} widened by d
-    local d, xs = job.distance, {}
-    for _, c in ipairs(job.seeds) do
-        local row = xs[c.y]
-        if not row then
-            row = {}
-            xs[c.y] = row
-        end
-        row[#row + 1] = c.x
-    end
-    local rows = {}
-    for y, row in pairs(xs) do
-        table.sort(row)
-        local merged = {}
-        for _, x in ipairs(row) do
-            local n = #merged
-            if n > 0 and x - d <= merged[n] + 1 then
-                merged[n] = x + d
-            else
-                merged[n + 1], merged[n + 2] = x - d, x + d
+local function trim_keeps(job, surface, c)
+    if job.coverage then
+        if covered(job.coverage, c.x, c.y) then return true end
+    else
+        -- Already-filtering jobs from old saves finish with their original snapshots.
+        local d = job.distance
+        for y = c.y - d, c.y + d do
+            local row = job.rows[y]
+            if row then
+                for i = 1, #row, 2 do
+                    if c.x >= row[i] and c.x <= row[i + 1] then return true end
+                end
             end
         end
-        rows[y] = merged
+        for _, r in ipairs(job.radars) do
+            if math.abs(c.x - r[1]) <= r[3] and math.abs(c.y - r[2]) <= r[3] then return true end
+        end
     end
-    job.rows = rows
-    job.seeds = nil
-    -- radars of player forces with the range they chart, in chunks
-    local radars = {}
+    return is_visible(job.visible, surface, c)
+end
+
+local radar_ranges = {}
+
+local function radar_radius(radar)
+    local name, quality = radar.name, radar.quality
+    local by_quality = radar_ranges[name]
+    if not by_quality then by_quality = {}; radar_ranges[name] = by_quality end
+    local grade = quality.name
+    local radius = by_quality[grade]
+    if not radius then
+        local proto = radar.prototype
+        radius = math.max(proto.get_max_distance_of_sector_revealed(quality) or 0,
+            proto.get_max_distance_of_nearby_sector_revealed(quality) or 0) + 1
+        by_quality[grade] = radius
+    end
+    return radius
+end
+
+local function start_filter(job, surface)
+    job.state, job.i = "cover", 1
+    job.todo, job.chunks, job.coverage = job.chunks, {}, {}
+    -- Removing or moving a radar during this job cannot shrink the original keep area.
     local found = #job.forces.owned > 0 and surface.find_entities_filtered{type = "radar", force = job.forces.owned} or {}
+    job.radars = {}
     for _, radar in pairs(found) do
-        local proto, quality = radar.prototype, radar.quality
-        local range = math.max(proto.get_max_distance_of_sector_revealed(quality) or 0,
-            proto.get_max_distance_of_nearby_sector_revealed(quality) or 0)
         local p = radar.position
-        radars[#radars + 1] = {floor(p.x / 32), floor(p.y / 32), range + 1}
+        job.radars[#job.radars + 1] = {floor(p.x / 32), floor(p.y / 32), radar_radius(radar)}
     end
-    job.radars = radars
-    job.visible = {}
-    for _, name in ipairs(job.forces.owned) do
+    job.visible = force_viewers(job.forces)
+end
+
+local function build_coverage(job)
+    local seeds, radars = job.seeds, job.radars
+    local last = math.min(job.i + COVER_PER_TICK - 1, #seeds + #radars)
+    for i = job.i, last do
+        if i <= #seeds then
+            local c = seeds[i]
+            cover_square(job.coverage, c.x, c.y, job.distance)
+        else
+            local r = radars[i - #seeds]
+            cover_square(job.coverage, r[1], r[2], r[3])
+        end
+    end
+    job.i = last + 1
+    if job.i > #seeds + #radars then
+        job.seeds, job.radars, job.state, job.i = nil, nil, "filter", 1
+    end
+end
+
+-- Older saves reserved a chunk with true and immediately wrote its mode into marks.
+local function pending_mode(index, k)
+    local queued = storage.deletions and storage.deletions[index]
+    local mode = queued and queued[k]
+    if mode == true then
+        local trimmed = storage.trimmed and storage.trimmed[index]
+        local marks = storage.marks and storage.marks[index]
+        return trimmed and trimmed[k] and AS_GENERATED or (marks and marks[k]) or AS_GENERATED
+    end
+    return mode
+end
+
+local function live_keep_margin(job, surface, c)
+    local d = job.distance
+    local area = {{(c.x - d) * 32, (c.y - d) * 32}, {(c.x + d + 1) * 32, (c.y + d + 1) * 32}}
+    -- Use the same entity roles as the seed scan, but at the time of deletion.
+    return (#job.forces.owned > 0 and surface.count_entities_filtered{area=area, force=job.forces.owned, limit=1} > 0)
+        or surface.count_entities_filtered{area=area, type=CHARACTERS, limit=1} > 0
+end
+
+local function batch_bounds(chunks, first, last)
+    if first > last then return end
+    local c = chunks[first]
+    local x1, x2, y1, y2 = c.x, c.x, c.y, c.y
+    for i = first + 1, last do
+        c = chunks[i]
+        x1, x2 = math.min(x1, c.x), math.max(x2, c.x)
+        y1, y2 = math.min(y1, c.y), math.max(y2, c.y)
+    end
+    return {x1 = x1, x2 = x2, y1 = y1, y2 = y2}
+end
+
+local radar_names, radar_snapshot
+
+local function scan_radars(surface, owned)
+    return surface.find_entities_filtered{type = "radar", force = owned}
+end
+
+local function live_radars(surface, owned)
+    if not radar_names then
+        radar_names = {}
+        for name in pairs(prototypes.get_entity_filtered{{filter = "type", type = "radar"}}) do
+            radar_names[#radar_names + 1] = name
+        end
+    end
+    if #radar_names == 0 then return scan_radars(surface, owned) end
+    local total, forces = 0, {}
+    for _, name in ipairs(owned) do
         local force = game.forces[name]
-        if force and #force.players > 0 then job.visible[#job.visible + 1] = force end
+        forces[force.index] = true
+        for _, radar in ipairs(radar_names) do total = total + force.get_entity_count(radar) end
     end
+
+    -- These are global engine counts, including other surfaces and unraised builds. A set of
+    -- distinct, live, matching radar references of the same size must be the whole set.
+    local snapshot = radar_snapshot
+    if snapshot and snapshot.surface == surface and #snapshot.radars == total then
+        local complete = true
+        for i, radar in ipairs(snapshot.radars) do
+            if not (radar.valid and radar.type == "radar" and radar.surface == surface
+                and forces[radar.force_index] and radar.unit_number == snapshot.units[i]) then
+                complete = false
+                break
+            end
+        end
+        if complete then return snapshot.radars end
+    end
+
+    radar_snapshot = nil
+    local found = scan_radars(surface, owned)
+    if #found == total then
+        local units, seen = {}, {}
+        for i, radar in ipairs(found) do
+            local unit = radar.unit_number
+            if not unit or seen[unit] then return found end
+            units[i], seen[unit] = unit, true
+        end
+        radar_snapshot = {surface = surface, radars = found, units = units}
+    end
+    return found
 end
 
-local function mark(surface_index, x, y, value)
-    local marks = per_surface(storage.marks, surface_index)
-    local k = key(x, y)
-    if (marks[k] or 0) < value then marks[k] = value end
+local function live_radar_coverage(surface, owned, bounds)
+    if not bounds or #owned == 0 then return end
+    local radars = live_radars(surface, owned)
+    -- Positions and quality are live, even when the complete membership proved unchanged.
+    local index
+    for _, radar in pairs(radars) do
+        local p, r = radar.position, radar_radius(radar)
+        local x, y = floor(p.x / 32), floor(p.y / 32)
+        if x + r >= bounds.x1 and x - r <= bounds.x2 and y + r >= bounds.y1 and y - r <= bounds.y2 then
+            index = index or {}
+            cover_square(index, x, y, r)
+        end
+    end
+    return index
 end
 
-local function delete_one(job, surface, c)
-    local reason = classify(surface, c.x, c.y, job.forces, job.rects)
+local function live_chart_tags(surface, bounds)
+    if not bounds then return end
+    local area = {{bounds.x1 * 32, bounds.y1 * 32}, {(bounds.x2 + 1) * 32, (bounds.y2 + 1) * 32}}
+    local tagged
+    -- Deletion uncharts all forces. Tags are not entities, and can be added or moved after preview.
+    for _, force in pairs(game.forces) do
+        for _, tag in pairs(force.find_chart_tags(surface, area)) do
+            if tag.valid then
+                local p = tag.position
+                local x, y = floor(p.x / 32), floor(p.y / 32)
+                if x >= bounds.x1 and x <= bounds.x2 and y >= bounds.y1 and y <= bounds.y2 then
+                    tagged = tagged or {}
+                    tagged[key(x, y)] = true
+                end
+            end
+        end
+    end
+    return tagged
+end
+
+local function delete_one(job, surface, c, radar_coverage, tagged)
+    if not surface.is_chunk_generated(c) then return false end
+    local queued = storage.deletions and storage.deletions[surface.index]
+    local k = key(c.x, c.y)
+    if queued and queued[k] then return false end
+    if job.mode == "trim" and ((tagged and tagged[key(c.x, c.y)])
+        or (radar_coverage and covered(radar_coverage, c.x, c.y))
+        or is_visible(job.visible, surface, c)) then return false end
+    local reason, risk = classify(surface, c.x, c.y, job.forces, job.rects, job.mode == "force")
     if not allowed(job.mode, reason) then return false end
-    if job.mode == "trim" then
-        if surface.get_pollution({c.x * 32 + 16, c.y * 32 + 16}) > 0 then return false end
-        mark(surface.index, c.x, c.y, AS_GENERATED)
-        per_surface(storage.trimmed, surface.index)[key(c.x, c.y)] = true
-    else
-        mark(surface.index, c.x, c.y, CLEAN)
+    if risk then
+        -- Shift confirms the risks shown, not a new loss on a formerly green chunk.
+        local shown = job.risks and job.risks[k]
+        if not shown or (risk.legendary and not shown.legendary) or risk.owned > shown.owned
+            or risk.other > shown.other or risk.ruins > shown.ruins then return false end
     end
+    if job.mode == "trim" then
+        if surface.get_pollution({c.x * 32 + 16, c.y * 32 + 16}) > 0 or live_keep_margin(job, surface, c) then return false end
+        per_surface(storage.trimmed, surface.index)[k] = true
+    end
+    -- delete_chunk is deferred. Do not schedule the same chunk for two admins
+    -- (or both trim and manual deletion) before on_chunk_deleted arrives.
+    storage.deletions = storage.deletions or {}
+    per_surface(storage.deletions, surface.index)[k] = job.mode == "trim" and AS_GENERATED or CLEAN
     surface.delete_chunk(c)
     for _, force in pairs(game.forces) do force.unchart_chunk(c, surface) end
     return true
@@ -404,34 +630,63 @@ local function finish_delete(job)
     if job.mode == "trim" then storage.trimmed_until = game.tick + LINGER end
 end
 
+local function is_admin(player)
+    if player.admin or not game.is_multiplayer() then return true end
+    player.print({"dct.not-admin"})
+    return false
+end
+
 local function process_job(job)
     local surface = game.get_surface(job.surface_index)
-    if not (surface and surface.valid) then
-        storage.jobs[job.player_index] = nil
-        return
-    end
-    if job.state == "scan" then
+    if not (surface and surface.valid) then return cancel_job(job.player_index) end
+    if job.state == "trim_scan" then
+        local iterator = job.iterator
+        if not iterator.valid then return cancel_job(job.player_index) end
+        for _ = 1, SCAN_PER_TICK do
+            local c = iterator()
+            if not c then
+                job.iterator = nil
+                start_filter(job, surface)
+                return
+            end
+            if surface.is_chunk_generated(c) then scan_chunk(job, surface, c) end
+        end
+    elseif job.state == "scan" then
         local todo, last = job.todo, math.min(job.i + SCAN_PER_TICK - 1, #job.todo)
         for i = job.i, last do scan_chunk(job, surface, todo[i]) end
         job.i = last + 1
         if job.i > #todo then
             if job.mode == "trim" then start_filter(job, surface) else finish_scan(job) end
         end
+    elseif job.state == "cover" then
+        build_coverage(job)
     elseif job.state == "filter" then
         local todo, last = job.todo, math.min(job.i + FILTER_PER_TICK - 1, #job.todo)
         for i = job.i, last do
             local c = todo[i]
             if not trim_keeps(job, surface, c) then
-                job.chunks[#job.chunks + 1] = {x = c.x, y = c.y}
-                job.preview[#job.preview + 1] = {x = c.x, y = c.y, color = "free"}
+                job.chunks[#job.chunks + 1] = c
+                job.preview[#job.preview + 1] = c
             end
         end
         job.i = last + 1
         if job.i > #todo then finish_scan(job) end
     elseif job.state == "delete" then
+        -- The original scan remains a keep floor; live protection only removes candidates.
         local chunks, last = job.chunks, math.min(job.i + DELETE_PER_TICK - 1, #job.chunks)
+        local player = game.get_player(job.player_index)
+        if not player or not is_admin(player) then return cancel_job(job.player_index) end
+        job.forces = force_sets()
+        job.rects = legendary_rects(job.surface_index)
+        local radar_coverage, tagged
+        if job.mode == "trim" then
+            job.visible = force_viewers(job.forces)
+            local bounds = batch_bounds(chunks, job.i, last)
+            radar_coverage = live_radar_coverage(surface, job.forces.owned, bounds)
+            tagged = live_chart_tags(surface, bounds)
+        end
         for i = job.i, last do
-            if delete_one(job, surface, chunks[i]) then job.deleted = job.deleted + 1 else job.skipped = job.skipped + 1 end
+            if delete_one(job, surface, chunks[i], radar_coverage, tagged) then job.deleted = job.deleted + 1 else job.skipped = job.skipped + 1 end
         end
         job.i = last + 1
         if job.i > #chunks then finish_delete(job) end
@@ -463,7 +718,11 @@ function update_tick_handler()
             if job.state ~= "preview" then busy = true break end
         end
     end
-    script.on_event(defines.events.on_tick, busy and on_tick or nil)
+    if not busy then radar_snapshot = nil end
+    if busy ~= ticking then
+        script.on_event(defines.events.on_tick, busy and on_tick or nil)
+        ticking = busy
+    end
 end
 
 -- Starts a job and runs its first batch at once: small selections are shown in the same tick.
@@ -475,12 +734,6 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Players
 
-local function is_admin(player)
-    if player.admin or not game.is_multiplayer() then return true end
-    player.print({"dct.not-admin"})
-    return false
-end
-
 local function on_selected_area(event, mode)
     if event.item ~= TOOL then return end
     local player = game.get_player(event.player_index)
@@ -488,8 +741,8 @@ local function on_selected_area(event, mode)
     local surface = event.surface
     local area = event.area
     local x1, y1 = floor(area.left_top.x / 32), floor(area.left_top.y / 32)
-    local x2 = math.max(x1, floor((area.right_bottom.x - 0.01) / 32))
-    local y2 = math.max(y1, floor((area.right_bottom.y - 0.01) / 32))
+    local x2 = math.max(x1, math.ceil(area.right_bottom.x / 32) - 1)
+    local y2 = math.max(y1, math.ceil(area.right_bottom.y / 32) - 1)
     if (x2 - x1 + 1) * (y2 - y1 + 1) > MAX_SELECTION then
         player.print({"dct.too-large", MAX_SELECTION})
         return
@@ -520,22 +773,23 @@ local function start_trim(player, distance)
     local job = new_job(player, surface, "trim")
     job.distance = distance or settings.global["dct-trim-distance"].value
     job.seeds = {}
-    for c in surface.get_chunks() do
-        if surface.is_chunk_generated(c) then job.todo[#job.todo + 1] = {x = c.x, y = c.y} end
-    end
-    player.print({"dct.trim-scan", #job.todo})
+    job.state, job.iterator = "trim_scan", surface.get_chunks()
+    player.print({"dct.trim-start"})
     run(job)
 end
 
 local function confirm(player)
     local job = storage.jobs[player.index]
-    close_dialog(player)
     if not (job and job.state == "preview") then return end
+    if player.surface_index ~= job.surface_index then
+        player.print({"dct.return-to-surface"})
+        return
+    end
+    close_dialog(player)
     if not is_admin(player) then return cancel_job(player.index) end
+    if job.mode == "trim" then radar_snapshot = nil end
     job.state = "delete"
     job.i, job.deleted, job.skipped = 1, 0, 0
-    job.forces = force_sets()
-    job.rects = legendary_rects(job.surface_index)
     run(job)
 end
 
@@ -559,6 +813,32 @@ local function snapshot_ore(surface, positions)
     end
 end
 
+-- Preserve as many generated tiles as can fit at their minima, without ever
+-- promoting a tile above its regenerated amount. Only then allocate extra stock.
+local function cap_infinite(list, limit, minimum)
+    local retained, excess = {}, 0
+    for i, entity in ipairs(list) do
+        local baseline = math.min(minimum, entity.amount)
+        if baseline > 0 and baseline <= limit then
+            retained[i] = baseline
+            limit = limit - baseline
+            excess = excess + entity.amount - baseline
+        end
+    end
+    for i, entity in ipairs(list) do
+        local baseline = retained[i]
+        if baseline then
+            local available = entity.amount - baseline
+            local extra = excess <= limit and available or (available == excess and limit or floor(available * (limit / excess)))
+            excess, limit = excess - available, limit - extra
+            local amount = baseline + extra
+            if amount < entity.amount then entity.amount = amount end
+        else
+            entity.destroy()
+        end
+    end
+end
+
 -- Cuts the regenerated ore of the chunk down to what it had before deletion.
 local function cap_ore(surface, x, y, totals)
     local by_name = {}
@@ -576,18 +856,18 @@ local function cap_ore(surface, x, y, totals)
     for name, list in pairs(by_name) do
         local limit = totals ~= 0 and totals[name] or 0
         if list.sum > limit then
-            local ratio = limit / list.sum
             local proto = prototypes.entity[name]
-            local infinite = proto.infinite_resource
-            local minimum = infinite and math.max(1, proto.minimum_resource_amount) or 1
-            for _, entity in ipairs(list) do
-                local amount = floor(entity.amount * ratio)
-                if infinite and limit > 0 then
-                    entity.amount = math.max(minimum, amount)
-                elseif amount >= 1 then
-                    entity.amount = amount
-                else
-                    entity.destroy()
+            if proto.infinite_resource then
+                cap_infinite(list, limit, math.max(1, proto.minimum_resource_amount))
+            else
+                -- Keep rounding remainders for the following tiles. Rounding down
+                -- independently could erase an entire vein of one-unit tiles.
+                local remaining = list.sum
+                for _, entity in ipairs(list) do
+                    local stock = entity.amount
+                    local amount = stock == remaining and limit or floor(stock * (limit / remaining))
+                    remaining, limit = remaining - stock, limit - amount
+                    if amount >= 1 then entity.amount = amount else entity.destroy() end
                 end
             end
         end
@@ -625,12 +905,36 @@ end
 
 -- Chunks deleted by other mods or the console are remembered too (without clearing enemies).
 local function on_chunk_deleted(event)
-    for _, c in pairs(event.positions) do mark(event.surface_index, c.x, c.y, AS_GENERATED) end
+    local index = event.surface_index
+    local queued = storage.deletions and storage.deletions[index]
+    local marks = per_surface(storage.marks, index)
+    local manual, trimmed
+    for _, c in pairs(event.positions) do
+        local k = key(c.x, c.y)
+        local mode = pending_mode(index, k)
+        if mode == CLEAN then
+            manual = manual or {tick = event.tick, surface_index = index, keys = {}}
+            manual.keys[k] = true
+        elseif mode == AS_GENERATED then
+            trimmed = trimmed or per_surface(storage.trimmed, index)
+            trimmed[k] = true
+        end
+        -- Keep the deletion history, but only the latest deletion determines enemy cleanup.
+        marks[k] = mode or AS_GENERATED
+        if queued then queued[k] = nil end
+    end
+    storage.manual_event = manual
+    if trimmed then
+        storage.trimmed_until = event.tick + LINGER
+        update_tick_handler()
+    end
 end
 
 local function forget_surface(event)
     local index = event.surface_index
     storage.marks[index], storage.ore[index], storage.trimmed[index] = nil, nil, nil
+    if storage.deletions then storage.deletions[index] = nil end
+    if storage.manual_event and storage.manual_event.surface_index == index then storage.manual_event = nil end
     for player_index, job in pairs(storage.jobs) do
         if job.surface_index == index then cancel_job(player_index) end
     end
@@ -644,22 +948,13 @@ script.on_init(function()
 end)
 
 script.on_configuration_changed(function()
+    radar_ranges = {}
+    radar_names, radar_snapshot = nil, nil
     init_storage()
     update_tick_handler()
 end)
 
-script.on_load(function()
-    if storage.trimmed_until then
-        script.on_event(defines.events.on_tick, on_tick)
-        return
-    end
-    for _, job in pairs(storage.jobs or {}) do
-        if job.state ~= "preview" then
-            script.on_event(defines.events.on_tick, on_tick)
-            return
-        end
-    end
-end)
+script.on_load(update_tick_handler)
 
 script.on_event(defines.events.on_player_selected_area, function(event) on_selected_area(event, "tool") end)
 script.on_event(defines.events.on_player_alt_selected_area, function(event) on_selected_area(event, "force") end)
@@ -675,7 +970,19 @@ script.on_event(defines.events.on_gui_click, function(event)
     if name ~= "dct_delete" and name ~= "dct_cancel" then return end
     local player = game.get_player(event.player_index)
     if not player then return end
+    local frame = player.gui.screen[GUI]
+    local buttons = event.element.parent
+    if not (frame and buttons and buttons.parent == frame) then return end
     if name == "dct_delete" then confirm(player) else cancel_job(player.index) end
+end)
+
+script.on_event(defines.events.on_forces_merged, function()
+    -- Saved name filters may no longer be valid inputs to native searches.
+    radar_snapshot = nil
+    for _, job in pairs(storage.jobs) do
+        job.forces = force_sets()
+        if job.visible then job.visible = force_viewers(job.forces) end
+    end
 end)
 
 script.on_event(defines.events.on_player_left_game, function(event)
@@ -715,18 +1022,30 @@ remote.add_interface(MOD, {
     ---@param surface_index uint
     ---@param position ChunkPosition
     is_regenerated = function(surface_index, position)
-        local marks = storage.marks[surface_index]
+        local marks = storage.marks and storage.marks[surface_index]
         return marks ~= nil and marks[key(position.x, position.y)] ~= nil
+    end,
+    -- Called from on_chunk_deleted. A subscriber may run before or after this mod.
+    count_manual = function(surface_index, positions)
+        local event = storage.manual_event
+        local confirmed = event and event.tick == game.tick and event.surface_index == surface_index and event.keys
+        local n = 0
+        for _, c in pairs(positions) do
+            local k = key(c.x, c.y)
+            local mode = pending_mode(surface_index, k)
+            if mode == CLEAN or (not mode and confirmed and confirmed[k]) then n = n + 1 end
+        end
+        return n
     end,
     -- How many of the positions were deleted by a map trim (not by the tool)?
     ---@param surface_index uint
     ---@param positions ChunkPosition[]
     count_trimmed = function(surface_index, positions)
-        local trimmed = storage.trimmed[surface_index]
-        if not trimmed then return 0 end
+        local trimmed = storage.trimmed and storage.trimmed[surface_index]
         local n = 0
         for _, c in pairs(positions) do
-            if trimmed[key(c.x, c.y)] then n = n + 1 end
+            local k = key(c.x, c.y)
+            if (trimmed and trimmed[k]) or pending_mode(surface_index, k) == AS_GENERATED then n = n + 1 end
         end
         return n
     end,

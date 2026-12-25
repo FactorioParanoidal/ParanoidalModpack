@@ -32,6 +32,14 @@ local function message(entity)
     return {"factory-connection-text.cannot-build-indoors", name}
 end
 
+-- A clone did not pay a placement stack. Remove the new copy only, without a refund.
+factorissimo.on_event(defines.events.on_entity_cloned, function(event)
+    local copy = event.destination
+    if copy and copy.valid and storage.surface_factories[copy.surface_index] and is_banned(copy) and not copy.destroy() then
+        log("Factorissimo: could not discard forbidden indoor clone " .. copy.name)
+    end
+end)
+
 factorissimo.on_event(factorissimo.events.on_built(), function(event)
     local entity = event.entity
     if not entity.valid then return end

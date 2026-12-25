@@ -2922,8 +2922,28 @@ if mods["bobwarfare"] then
   bobmods.lib.tech.remove_prerequisite("bob-artifact-radar", "military-2")
 end
 
-data.raw["active-defense-equipment"]["discharge-defense-equipment"].attack_parameters.ammo_type.action[1].trigger_target_mask =
-  { "not-electric-unit" }
+-- A weapon can have multiple source variants and a separate visual action.
+-- Only the actual discharge area should filter electric units.
+local function change_forms(weapon, apply)
+  if not (weapon and weapon.ammo_type) then return end
+  local forms = table.deepcopy(weapon.ammo_type)
+  for _, form in ipairs(forms[1] and forms or {forms}) do apply(form) end
+  weapon.ammo_type = forms
+end
+local discharge = data.raw["active-defense-equipment"]["discharge-defense-equipment"]
+if discharge and discharge.attack_parameters then
+  local attack = table.deepcopy(discharge.attack_parameters)
+  change_forms(attack, function(form)
+    local actions = form.action or {}
+    for _, action in ipairs(actions.type and {actions} or actions) do
+      if action.type == "area" then
+        action.trigger_target_mask = {"not-electric-unit"}
+        break
+      end
+    end
+  end)
+  discharge.attack_parameters = attack
+end
 
 if mods["combat-mechanics-overhaul"] then
   for _, mask in pairs({
@@ -2948,7 +2968,7 @@ if mods["combat-mechanics-overhaul"] then
     if prototype_table and mask_table then
       for _, prototype in pairs(prototype_table) do
         if not prototype.trigger_target_mask then
-          prototype.trigger_target_mask = mask_table
+          prototype.trigger_target_mask = table.deepcopy(mask_table)
         end
       end
     end
@@ -2986,16 +3006,19 @@ if bobmods.enemies.small_alien_artifacts ~= true then
   end
 end
 
-if mods["quality"] then
+if mods["recycler"] then
   bobmods.lib.recipe.update_recycling_recipe_single("bob-artifact-radar", false)
 end
 
-if mods["space-age"] then
-  data.raw.ammo["capture-robot-rocket"].localised_description = { "item-description.capture-robot-rocket-alt" }
-  data.raw.ammo["capture-robot-rocket"].ammo_type.target_filter = {}
-  for _, spawner in pairs(data.raw["unit-spawner"]) do
-    if spawner.captured_spawner_entity then
-      table.insert(data.raw.ammo["capture-robot-rocket"].ammo_type.target_filter, spawner.name)
-    end
+local capture = mods["space-age"] and data.raw.ammo["capture-robot-rocket"]
+if capture and capture.ammo_type then
+  local targets = {}
+  for _, spawner in pairs(data.raw["unit-spawner"] or {}) do
+    if spawner.captured_spawner_entity then targets[#targets + 1] = spawner.name end
+  end
+  if #targets > 0 then
+    table.sort(targets)
+    capture.localised_description = {"item-description.capture-robot-rocket-alt"}
+    change_forms(capture, function(form) form.target_filter = table.deepcopy(targets) end)
   end
 end

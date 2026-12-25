@@ -37,27 +37,33 @@ local function trigger(trap, player)
   local surface = trap.surface
   local area = { { trap.x - trap.half, trap.y - trap.half }, { trap.x + trap.half, trap.y + trap.half } }
 
-  local tanks = {}
+  local tanks, first_tank = {}, nil
   for _, tank in pairs(surface.find_entities_filtered { area = area, type = "storage-tank" }) do
     local content = FO.fluids.measure(tank)
-    if content and content.energy >= C.TANK_MIN_ENERGY and FO.tanks.is_tank(tank) then tanks[#tanks + 1] = tank end
+    if content and content.energy >= C.TANK_MIN_ENERGY and FO.tanks.is_tank(tank) then
+      first_tank = first_tank or tank
+      tanks[#tanks + 1] = tank.position
+    end
   end
   if #tanks == 0 then return end -- already drained or destroyed: the trap is disarmed
 
   -- the fuse starts at the oil pipe farthest from every tank
-  local start, start_distance
+  local start, start_distance, fuel
   for _, pipe in pairs(surface.find_entities_filtered { area = area, type = { "pipe", "pipe-to-ground" } }) do
     local content = FO.fluids.measure(pipe)
     if content and content.energy >= C.FUSE_MIN_ENERGY then
-      local nearest = math.huge
-      for _, tank in ipairs(tanks) do nearest = math.min(nearest, distance2(pipe.position, tank.position)) end
-      if not start_distance or nearest > start_distance then start, start_distance = pipe, nearest end
+      local nearest, p = math.huge, pipe.position
+      for _, tank in ipairs(tanks) do
+        nearest = math.min(nearest, distance2(p, tank))
+        if start_distance and nearest <= start_distance then break end
+      end
+      if not start_distance or nearest > start_distance then start, start_distance, fuel = pipe, nearest, content.fluid end
     end
   end
 
   FO.ach.player("flo-trap", player)
   if not start then
-    FO.tanks.ignite(tanks[1], { "flo-cause.trap" })
+    FO.tanks.ignite(first_tank, { "flo-cause.trap" })
     return
   end
   -- smouldering before it catches fire
@@ -65,53 +71,115 @@ local function trigger(trap, player)
   for _ = 1, 6 do
     surface.create_trivial_smoke { name = "flo-black-smoke", position = { pos.x + math.random() - 0.5, pos.y + math.random() - 0.5 } }
   end
-  FO.sched.schedule(C.TRAP_DELAY, { kind = "trap", entity = start })
+  FO.sched.schedule(C.TRAP_DELAY, { kind = "trap", entity = start,
+    edge = { index = 1, fluid = fuel, surface = surface.index, position = pos } })
 end
 
 FO.sched.register("trap", function(task)
   local entity = task.entity
   if not (entity and entity.valid) then return end
-  if entity.unit_number then
-    storage.fuse_seen = storage.fuse_seen or {}
-    storage.fuse_seen[entity.unit_number] = game.tick
-  end
-  FO.sched.schedule(1, { kind = "fuse", entity = entity, chain = 0, cause = { "flo-cause.trap" }, alert = true })
+  local run = {}
+  if entity.unit_number then run[entity.unit_number] = true end
+  FO.sched.schedule(1, { kind = "fuse", entity = entity, chain = 0, cause = { "flo-cause.trap" },
+    alert = true, run = run, edge = task.edge })
 end)
+
+local function visitors()
+  local by_surface = {}
+  for _, player in pairs(game.connected_players) do
+    local character = player.character
+    if character and character.valid then
+      local index = character.surface_index
+      local list = by_surface[index]
+      if not list then list = {}; by_surface[index] = list end
+      local p = character.position
+      list[#list + 1] = { x = p.x, y = p.y, player = player }
+    end
+  end
+  return by_surface
+end
+
+-- Remove tombstones in one stable pass, including traps appended during a trigger.
+local function compact(traps)
+  local n = 0
+  for i = 1, #traps do
+    if traps[i] then n = n + 1; traps[n] = traps[i] end
+  end
+  for i = n + 1, #traps do traps[i] = nil end
+  if n == 0 then storage.traps = nil; M.sync() end
+end
 
 local function check()
   local traps = storage.traps
-  if traps then
-    for i = #traps, 1, -1 do
-      local trap = traps[i]
-      if not trap.surface.valid then
-        table.remove(traps, i)
-      else
+  if not traps then M.sync(); return end
+  local players, changed = visitors(), false
+  -- Preserve reverse trigger order and the first player on overlapping approaches.
+  -- Tombstones keep the array dense even if a trigger causes another trap to be appended.
+  for i = #traps, 1, -1 do
+    local trap = traps[i]
+    if not trap.surface.valid then
+      traps[i], changed = false, true
+    else
+      local list = players[trap.surface.index]
+      if list then
         local reach = trap.half + C.TRAP_MARGIN
-        local index = trap.surface.index
-        for _, player in pairs(game.connected_players) do
-          local character = player.character
-          if character and character.valid and character.surface.index == index then
-            local pos = character.position
-            if math.abs(pos.x - trap.x) <= reach and math.abs(pos.y - trap.y) <= reach then
-              table.remove(traps, i)
-              trigger(trap, player)
-              break
-            end
+        for _, p in ipairs(list) do
+          if math.abs(p.x - trap.x) <= reach and math.abs(p.y - trap.y) <= reach then
+            traps[i], changed = false, true
+            trigger(trap, p.player)
+            break
           end
         end
       end
     end
-    if #traps == 0 then storage.traps = nil end
   end
-  M.sync()
+  if changed then compact(traps) end
 end
 
-function M.sync()
-  if storage.traps and next(storage.traps) ~= nil then
-    script.on_nth_tick(C.TRAP_INTERVAL, check)
-  else
-    script.on_nth_tick(C.TRAP_INTERVAL, nil)
+-- Match paranoidal-ruins' footprint, not just its centre. Regeneration must not
+-- arm a new factory with a trap belonging to the deleted ruin.
+local function overlaps(trap, chunks)
+  local h = trap.half
+  for x = math.floor((trap.x - h) / 32), math.floor((trap.x + h) / 32) do
+    local column = chunks[x]
+    if column then
+      for y = math.floor((trap.y - h) / 32), math.floor((trap.y + h) / 32) do
+        if column[y] then return true end
+      end
+    end
   end
+  return false
+end
+
+function M.forget_surface(index, chunks)
+  local traps = storage.traps
+  if not traps then return end
+  local changed = false
+  for i, trap in ipairs(traps) do
+    if trap and (not trap.surface.valid or (trap.surface.index == index and (not chunks or overlaps(trap, chunks)))) then
+      traps[i], changed = false, true
+    end
+  end
+  if changed then compact(traps) end
+end
+
+local function on_chunk_deleted(event)
+  local chunks = {}
+  for _, p in ipairs(event.positions) do
+    local column = chunks[p.x]
+    if not column then column = {}; chunks[p.x] = column end
+    column[p.y] = true
+  end
+  M.forget_surface(event.surface_index, chunks)
+end
+
+local subscribed = false
+function M.sync()
+  local want = storage.traps ~= nil and next(storage.traps) ~= nil
+  if want == subscribed then return end
+  subscribed = want
+  script.on_nth_tick(C.TRAP_INTERVAL, want and check or nil)
+  script.on_event(defines.events.on_chunk_deleted, want and on_chunk_deleted or nil)
 end
 
 return M

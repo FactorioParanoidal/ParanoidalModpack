@@ -63,6 +63,8 @@ end
 -- The best outpost on one surface: see find_outpost.
 local function best_on(surface, force, away, best)
   local min_drills, radius = config.get("min-outpost-drills"), config.get("outpost-radius")
+  -- Admin overrides can be arbitrary numbers; only pass a valid limit to the engine.
+  local count_limit = min_drills >= 1 and min_drills <= 100 and math.ceil(min_drills) or nil
   local min_distance = config.get("min-outpost-distance") ^ 2
   local spawn = force.get_spawn_position(surface)
   for _, drill in pairs(surface.find_entities_filtered{type = "mining-drill", force = force}) do
@@ -73,7 +75,7 @@ local function best_on(surface, force, away, best)
     if side < 0 then side = -1 end
     local better = not best.drill or side < best.side or (side == best.side and distance > best.distance)
     if distance >= min_distance and better and infection.can_infect(drill, true) then
-      local nearby = surface.count_entities_filtered{position = drill.position, radius = radius, type = "mining-drill", force = force}
+      local nearby = surface.count_entities_filtered{position = drill.position, radius = radius, type = "mining-drill", force = force, limit = count_limit}
       if nearby >= min_drills then
         best.drill, best.side, best.distance = drill, side, distance
       end
@@ -81,12 +83,11 @@ local function best_on(surface, force, away, best)
   end
 end
 
--- A map whose main surface is in peaceful mode (the map creation checkbox, a script or a command) or was generated
--- without enemy bases (enemy-base size "none", e.g. the preset "Paranoidal: no enemies") is a peaceful map: nothing
--- lands anywhere on it by itself (factory floors and other surfaces included).
+-- On maps with native No Enemies, peaceful mode on the main surface or a zero enemy base size there, nothing
+-- lands automatically, even on secondary surfaces.
 local function peaceful_map()
   local surface = game.surfaces["nauvis"] or game.get_surface(1)
-  if surface and surface.peaceful_mode then return true end
+  if surface and (surface.peaceful_mode or surface.no_enemies_mode) then return true end
   local controls = surface and surface.map_gen_settings.autoplace_controls
   local enemy_base = controls and controls["enemy-base"]
   return enemy_base ~= nil and enemy_base.size == 0
@@ -104,7 +105,8 @@ local function find_outpost(ignore_evolution)
   local best = {}
   if not ignore_evolution and peaceful_map() then return end
   for _, surface in pairs(game.surfaces) do
-    if not surface.platform and (ignore_evolution or min_evolution <= 0 or (enemy and enemy.get_evolution_factor(surface) >= min_evolution)) then
+    if not surface.platform and (ignore_evolution or (not surface.no_enemies_mode
+      and (min_evolution <= 0 or (enemy and enemy.get_evolution_factor(surface) >= min_evolution)))) then
       local away = replicators(surface)
       if away == "wait" and ignore_evolution then away = nil end
       if away ~= "wait" then best_on(surface, force, away, best) end
@@ -114,12 +116,17 @@ local function find_outpost(ignore_evolution)
 end
 
 local function announce(force, entity)
-  force.print({"the-beast.arrived"}, {color = {r = 1, g = 0.2, b = 0.3}})
+  local message = {"the-beast.arrived"}
+  force.print(message, {color = {r = 1, g = 0.2, b = 0.3}})
+  local valid = entity and entity.valid
   for _, player in pairs(force.players) do
-    if entity and entity.valid then
-      player.add_custom_alert(entity, {type = "virtual", name = "signal-skull"}, {"the-beast.arrived"}, true)
-    end
+    if valid then player.add_custom_alert(entity, {type = "virtual", name = "signal-skull"}, message, true) end
     player.play_sound{path = "utility/alert_destroyed"}
+  end
+  local sandbox = remote.interfaces["blueprint-sandboxes"]
+  if sandbox and sandbox.relay_base_alert then
+    remote.call("blueprint-sandboxes", "relay_base_alert", force.index, message,
+      valid and entity.surface.index or nil, valid and entity.position or nil, true, "utility/alert_destroyed")
   end
 end
 
@@ -132,7 +139,7 @@ local function draw_blob(surface, position, size, tint, layer)
 end
 
 -- A huge blob drops out of the sky onto the outpost, with a shadow growing under it.
-local function launch_blob(surface, position)
+local function launch_blob(surface, position, force)
   local light = rendering.draw_light
   {
     sprite = "utility/light_medium", target = position, surface = surface, color = {r = 1, g = 0.05, b = 0.3},
@@ -140,7 +147,8 @@ local function launch_blob(surface, position)
   }
   storage.arrival.blobs[#storage.arrival.blobs + 1] =
   {
-    surface = surface, position = position, start = game.tick, light = light,
+    surface = surface, position = position, start = game.tick, light = light, force = force,
+    previous_arrival = storage.arrival.arrived or false,
     shadow = draw_blob(surface, position, 1, {r = 0, g = 0, b = 0, a = 0.5}, "decals"),
     body = draw_blob(surface, position, blob_size, {r = 0.45, g = 0.04, b = 0.15}, "air-object"),
     core = draw_blob(surface, position, blob_size * 0.5, {r = 0.9, g = 0.2, b = 0.35, a = 0.8}, "air-object")
@@ -149,10 +157,11 @@ end
 
 -- Lands the blob on the drill's outpost.
 function arrival.arrive(drill)
+  if not (drill and drill.valid and arrival.can_arrive()) then return false end
+  launch_blob(drill.surface, drill.position, drill.force)
   storage.arrival.arrived = true
   storage.arrival.last_arrival = game.tick
-  storage.arrival.target_force = drill.force
-  launch_blob(drill.surface, drill.position)
+  return true
 end
 
 local function splash(surface, position)
@@ -183,7 +192,7 @@ local function fade_splats()
     local splat = splats[i]
     local left = 1 - (game.tick - splat.start - splat_hold) / splat_fade
     if left <= 0 or not splat.patch.valid then
-      splat.patch.destroy()
+      if splat.patch.valid then splat.patch.destroy() end
       table.remove(splats, i)
     elseif left < 1 then
       local tint = shared.creep_tint
@@ -192,36 +201,50 @@ local function fade_splats()
   end
 end
 
-local function impact(surface, position)
+local function impact(surface, position, force)
+  if not (force and force.valid) then force = game.forces[target_force] end
+  if not force or outbreak.active() then return false end
+  local drills = {}
+  for _, drill in pairs(surface.find_entities_filtered{position = position, radius = impact_radius, type = "mining-drill", force = force}) do
+    if infection.can_infect(drill, true) then drills[#drills + 1] = drill end
+  end
+  if #drills == 0 then return false end
+  table.sort(drills, function(a, b) return util.distance(a.position, position) < util.distance(b.position, position) end)
   splash(surface, position)
   local away = replicators(surface)
   outbreak.begin(surface, position, type(away) == "table" and away or nil)
-  local force = storage.arrival.target_force
-  if not (force and force.valid) then force = game.forces[target_force] end
-  local drills = surface.find_entities_filtered{position = position, radius = impact_radius, type = "mining-drill", force = force}
-  table.sort(drills, function(a, b) return util.distance(a.position, position) < util.distance(b.position, position) end)
-  for i = 1, math.min(#drills, config.get("first-infected-drills")) do
-    infection.infect(drills[i], true)
+  local first, count = nil, 0
+  for _, drill in ipairs(drills) do
+    if count >= config.get("first-infected-drills") then break end
+    if infection.infect(drill, true) then first, count = first or drill, count + 1 end
   end
-  announce(force, drills[1])
+  if first then announce(force, first) end
+  return first ~= nil
 end
 
 local function fall(blob)
-  if not blob.surface.valid then return false end
   local t = (game.tick - blob.start) / fall_ticks
-  if t >= 1 then
-    for _, key in pairs{"shadow", "body", "core", "light"} do blob[key].destroy() end
-    impact(blob.surface, blob.position)
+  if not blob.surface.valid or t >= 1 then
+    for _, key in pairs{"shadow", "body", "core", "light"} do
+      if blob[key].valid then blob[key].destroy() end
+    end
+    local landed = blob.surface.valid and impact(blob.surface, blob.position, blob.force or storage.arrival.target_force)
+    if not landed then
+      storage.arrival.arrived = blob.previous_arrival or false
+      storage.arrival.next_check = game.tick + config.get("retry-minutes") * minute
+    end
     return false
   end
   local position = blob.position
   local lifted = {x = position.x, y = position.y - fall_height * (1 - t * t)}
-  blob.body.target = lifted
-  blob.core.target = lifted
-  blob.light.target = lifted
-  local shadow_size = blob_size * (0.3 + 0.9 * t)
-  blob.shadow.x_scale = shadow_size
-  blob.shadow.y_scale = shadow_size
+  if blob.body.valid then blob.body.target = lifted end
+  if blob.core.valid then blob.core.target = lifted end
+  if blob.light.valid then blob.light.target = lifted end
+  if blob.shadow.valid then
+    local shadow_size = blob_size * (0.3 + 0.9 * t)
+    blob.shadow.x_scale = shadow_size
+    blob.shadow.y_scale = shadow_size
+  end
   blob.surface.create_trivial_smoke{name = "beast-spores", position = lifted}
   return true
 end
@@ -251,7 +274,7 @@ local function check_arrival()
   if not config.get("auto-arrival") then return end
   local state = storage.arrival
   -- Once per map: there are no further landings.
-  if state.arrived or game.tick < state.next_check then return end
+  if state.arrived or game.tick < state.next_check or not arrival.can_arrive() then return end
   if game.tick < state.start_tick + config.get("first-arrival-minutes") * minute then return end
   if not game.forces[target_force] or not technology_ready(state) then return end
   state.next_check = game.tick + config.get("retry-minutes") * minute

@@ -1,7 +1,34 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.2
 Date: 2026-09-10
+  Changes:
+    - Removed unused identifiers, energy and tint constants while retaining both fuel integrations.
+    - Preserve replacement ownership separately from the oldest decay record. Use current output for incomplete curves, ignore repeated threshold values and leave sites with outstanding item requests alone.
+    - Remove the global missing-ingredient scrubber; leave other mods’ recipes to their owners.
+    - Paranoidal: define fuel variants once. Initialize interface production from the decay curve at build time instead of using a high-output warm-up period.
+    - Bind automatic replacement to the actual force, surface and ghost. Follow force merges and revisit cancellations raised while publishing a mark or ghost. Apply the decay ceiling on attachment and moves too.
+    - Withdraw the automatic deconstruction order if another script takes over its ghost with new tags or requests. Leave the edited ghost alone.
+    - Keep a pending order or manual hold when only the decay curve needs rebuilding. Leave a matching replacement alone on a zero-distance move. Register filters only for installed variants.
+    - Limit spent-item health changes by the mined generator's quality and expected counts.
+    - Track cancellation of automatic replacements separately from player deconstruction. An explicit cancellation suspends replacement of that unit until the threshold changes. Retain the decay clock while waiting for robots.
+    - Preserve clone age and service moved generators, heat interfaces and lights. Register destruction by unit and limit mining-buffer edits to the correct spent items.
+    - Limit initial recipe activation to the applicable unlock effects. Do not reset unrelated research effects.
+  Graphics:
+    - Removed the obsolete low-resolution entity images for the regular, breeder and cyan generators. Kept their HR sheets and icons.
+    - Paranoidal: Recompress the glow PNG losslessly.
+  Bugfixes:
+    - Reviving a generator starts its normal decay service; repeated notifications keep its age, power and existing light.
+    - Kept live generator age and energy through configuration changes without duplicating glow or heating parts.
+    - Preserved quality in spent-generator ghosts and kept refused replacements pending.
+    - Advanced the service cursor past individually paused generators.
+  Locale:
+    - Clarified setting tooltips against current code, corrected units, conditions and default labels, and added contextual images; setting values and gameplay are unchanged.
   Optimizations:
+    - Remove the unused name-check helper. Build filters and generator discovery still use the same ordered names.
+    - Index live unit numbers locally during construction bursts instead of rescanning every generator. Keep the saved list and decay order.
+    - Recalculate placed RTG health thresholds only when their own runtime setting changes.
+    - Cache item-type lookups, including missing items, during recipe cleanup.
+    - Paranoidal: check orphan heaters against a set of retained IDs when reconciling; reuse the current tick in power calculations without changing decay timing.
     - Paranoidal: disable the tick handler while no RTGs are tracked; restore it on build, load and configuration change without changing active decay timing.
   By:
     - darkfrei

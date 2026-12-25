@@ -28,21 +28,11 @@ local prerequisites = {
 	["bob-laser-robot"] = { "destroyer", "bob-robotics-4", "bob-nitinol-processing" },
 	["bob-artillery-wagon-2"] = { "artillery", "military-4" },
 }
-for name, list in pairs(prerequisites) do
-	local technology = data.raw.technology[name]
-	if technology and technology.max_level ~= "infinite" then
-		technology.prerequisites = list
-	end
-end
-
+local technologies = data.raw.technology
+local research = require("tweaks.technology.finite-research")
+local units = {}
 local function set_unit(name, count, time, science)
-	local technology = data.raw.technology[name]
-	if not technology or technology.max_level == "infinite" then return end
-	local ingredients = {}
-	for _, pack in ipairs(science) do
-		ingredients[#ingredients + 1] = type(pack) == "table" and pack or { pack, 1 }
-	end
-	technology.unit = { count = count, time = time, ingredients = ingredients }
+	units[name] = research.unit(count, time, science)
 end
 set_unit("power-armor", 200, 30, { "automation-science-pack", "logistic-science-pack", "chemical-science-pack" })
 set_unit("power-armor-mk2", 400, 30, {
@@ -63,20 +53,23 @@ set_unit("aai-ultimate-loader", 5000, 60, {
 	{ "bob-advanced-logistic-science-pack", 2 }, "utility-science-pack",
 })
 
+research.batch(prerequisites, units)
+
 -- ПР-034 уже снял эту зависимость у бура; теперь разобран последний активный потребитель — AAI.
 -- В другом модсете не закрывать узел, пока от него зависит хотя бы одна действующая технология.
 local obsolete = data.raw.technology["automation-science-pack"]
 if obsolete then
-	local active_consumer = false
-	for _, technology in pairs(data.raw.technology) do
+	for _, technology in pairs(technologies) do
 		if not technology.hidden and technology.enabled ~= false then
 			for _, prerequisite in ipairs(technology.prerequisites or {}) do
-				if prerequisite == "automation-science-pack" then active_consumer = true end
+				if prerequisite == obsolete.name then return end
 			end
 		end
 	end
-	if not active_consumer then
-		obsolete.hidden = true
-		obsolete.enabled = false
+	-- Do not remove the last grant of a locked recipe in a different profile.
+	for _, effect in ipairs(obsolete.effects or {}) do
+		local recipe = effect.type == "unlock-recipe" and data.raw.recipe[effect.recipe]
+		if recipe and not recipe.hidden and recipe.enabled == false then return end
 	end
+	obsolete.hidden, obsolete.enabled = true, false
 end

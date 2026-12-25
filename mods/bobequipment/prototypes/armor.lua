@@ -151,7 +151,7 @@ if not mods["bobwarfare"] then
         filename = "__base__/sound/item/armor-large-inventory-move.ogg",
         volume = 0.7,
       },
-      inventory_size_bonus = {
+      inventory_move_sound = {
         filename = "__base__/sound/item/armor-large-inventory-move.ogg",
         volume = 0.7,
       },
@@ -222,7 +222,7 @@ if not mods["bobwarfare"] then
         filename = "__base__/sound/item/armor-large-inventory-move.ogg",
         volume = 0.7,
       },
-      inventory_size_bonus = {
+      inventory_move_sound = {
         filename = "__base__/sound/item/armor-large-inventory-move.ogg",
         volume = 0.7,
       },
@@ -293,7 +293,7 @@ if not mods["bobwarfare"] then
         filename = "__base__/sound/item/armor-large-inventory-move.ogg",
         volume = 0.7,
       },
-      inventory_size_bonus = {
+      inventory_move_sound = {
         filename = "__base__/sound/item/armor-large-inventory-move.ogg",
         volume = 0.7,
       },

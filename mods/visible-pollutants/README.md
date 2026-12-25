@@ -4,19 +4,35 @@ Maintained in Paranoidal, based on somethingtohide's version 1.4.4 (MIT).
 The mod ID and settings are retained for existing saves. Version 1.4.5 rebuilds
 its derived caches through the existing configuration-change handler.
 
-The fork caches see-through regions per surface, avoids unrelated player scans,
+The fork updates overlapping see-through neighbourhoods by reference count,
 reuses chunk layouts and solar queues, and incrementally cleans expired render
 references. Solar totals are rebased over the existing update batches rather
-than through a full scan every cycle; topology changes still rebuild the queue
-at a cycle boundary. Full synchronization when enabling solar occlusion or
-changing the mod configuration still scans existing panels.
+than through a full scan every cycle. At a cycle boundary only changed surfaces
+need new lists of panel chunks. Each batch reconciles the actual surface multiplier;
+NightBrightness refreshes the seasonal factor when it changes. Full synchronization
+when enabling solar occlusion or changing configuration still repairs panel registrations.
+The surface-wide pollution factor weights each panel by nominal power while retaining
+its quality bonus. Older registries are rebuilt once without changing saved settings.
+The effective maximum of the shared curve is at least one unit above its minimum.
 
-Multiplayer queues, diagonal movement, cross-surface see-through, and solar
-panel teleport/clone bookkeeping are corrected. Texture, coverage, lifetime,
-opacity/solar formulas, RNG-based rotation and blend coefficients are unchanged.
-The upstream inclusive batch bounds and cycle-end pause are retained: the
-configured batch size N can process N+1 entries, as before.
-No FPS/UPS improvement percentage is claimed without a representative benchmark.
+Cloud discovery and updates use bounded cursors over the camera and keep the
+original world texture and size. The ordinary character viewport accounts for physical
+DPI; remote views keep the larger conservative bounds. Small pans prioritize exposed
+strips without starving periodic sweeps. Empty regions skip update lookups without
+stopping discovery. Each live cloud reuses a visual pollution sample for 30 ticks; interaction-area
+opacity limits still apply at each service. Clean clouds fade out and are then
+retired after a fresh sample. Runtime settings reuse the existing render objects
+rather than restarting visual discovery from scratch. Stable opacity skips redundant
+render reads; rotation and solar pollution sampling remain separate.
+No FPS/UPS improvement is claimed without a representative benchmark.
+
+**Dense smog at screen edges** is a per-player setting enabled by default.
+Click-through gradients sample the air about one chunk from the character in each
+direction, independent of world zoom. Neighbouring chunks blend by coverage; the
+strips fade in over up to 1.5 s and out over up to 2 s at 60 UPS after the new target is sampled. The centre stays
+clear. This is concealment, not a scene blur. The mask is limited to the character
+view and yields immediately on selection over a strip, when holding an item or
+using a window. World DPI still applies to selection projection, separately from GUI scale.
 
 Do you feel like your factory is _too clean_? A gross, smoggy atmosphere might be what you need. This mod adds a visible pollution cloud, based on the actual pollution in the area. It can also reduce the effectiveness of solar panels based on how occluded they are by pollution. It's quite configurable, and very efficient, compared to similar but older mods.
 

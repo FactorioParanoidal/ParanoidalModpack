@@ -17,14 +17,6 @@ function SolverMatrixAlgebra:get_col(matrix, xrow, invert)
     local zrow = matrix.rows[#matrix.rows]
     local xcol = 0
     local max = 0
-    local col_master = -1
-    local col_exclude = -1
-    -- if row[self.col_Cn] > 0 then
-    --     col_master = row[self.col_Cn]
-    -- end
-    -- if row[self.col_Cn] < 0 then
-    --     col_exclude = -row[self.col_Cn]
-    -- end
     ---on cherche la plus grande demande
     for icol, column in pairs(matrix.columns) do
         local cell_value = row[icol] or 0
@@ -68,7 +60,6 @@ function SolverMatrixAlgebra:line_compute(matrix, xrow, xcol)
     local parameters = matrix.parameters[xrow]
     local zrow = matrix.rows[#matrix.rows]
     local P = parameters.recipe_production
-    local E = parameters.recipe_energy  ---energy
     local Z = zrow[xcol]                ---valeur demandee Z
     local V = row[xcol]                 ---valeur produite
     local C = -Z / V                    ---coefficient
@@ -97,7 +88,6 @@ function SolverMatrixAlgebra:line_compute_by_factory(matrix, xrow, time)
 
     local F = parameters.factory_count
     local S = parameters.factory_speed
-    local P = parameters.recipe_production
     local E = parameters.recipe_energy  ---energy
     local C = 1                         ---coefficient
     local R = time * F * S / E          ---nombre de recette/seconde

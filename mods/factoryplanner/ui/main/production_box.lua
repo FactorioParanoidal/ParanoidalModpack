@@ -1,3 +1,4 @@
+local Object = require("backend.data.Object")
 local Floor = require("backend.data.Floor")
 local Line = require("backend.data.Line")
 local FactoryItem = require("backend.data.FactoryItem")
@@ -31,9 +32,12 @@ end
 ---@param player LuaPlayer
 local function handle_convert_subfloor(player)
     local floor = lib.context.get(player, "Floor")  ---@as Floor
-    -- Preserve full net outputs, independently of their use in the parent floor
-    local products = #floor.products > 0 and floor.products or floor.first--[[@cast -nil]].products
-    local first_product = products[1]  ---@as SimpleItem always one at least
+    if not floor or floor.level == 1 or not floor.first then return end
+    -- Preserve full net outputs, independently of their use in the parent floor.
+    local products = #floor.products > 0 and floor.products or floor.first.products
+    local first_product = products[1]
+    if not first_product then return end
+    local copy = Object.detached(Floor.unpack, floor:pack(false), 1)
     local factory = factory_list.add_factory(player, nil, first_product.proto)
 
     for _, floor_product in pairs(products) do  ---@cast floor_product SimpleItem
@@ -42,11 +46,11 @@ local function handle_convert_subfloor(player)
         factory:insert(product)
     end
 
-    local floor_copy = floor:pack(false)
-    floor_copy.level = 1
-    factory.top_floor.parent = nil  -- detach the floor the factory was created with
-    factory.top_floor = Floor.unpack(floor_copy)
-    factory.top_floor.parent = factory
+    Object.unindex(factory.top_floor)
+    factory.top_floor.parent = nil
+    factory.top_floor = copy
+    copy.parent = factory
+    Object.publish(copy)
 
     factory:validate(player)
     lib.context.set(player, factory.top_floor)
@@ -85,6 +89,7 @@ end
 ---@param player LuaPlayer
 local function paste_line(player, _, _)
     local floor = lib.context.get(player, "Floor")  ---@as Floor
+    if not floor then return end
     local dummy_line = Line.init()
     lib.clipboard.dummy_paste(player, dummy_line, floor)
 end

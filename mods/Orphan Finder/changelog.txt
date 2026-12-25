@@ -1,8 +1,19 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.2.2
 Date: 25. 01. 2025
+  Locale:
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
   Changes:
+    - Use Control+Shift+O by default so searching for orphans does not change a Bob's inserter drop range.
     - Rewrote control script to better support modded underground pipes with multiple connections
+  Optimizations:
+    - Skip underground connection checks on builds and rotations when no search markers are tracked.
+  Bugfixes:
+    - Update both marked ends on rotations, flips, reported teleports and cloning. Follow underground fluid connections only, discard copied arrows and release new markers on silent target destruction.
+    - Clear markers on reported script builds and destruction, platform builds and mining, and player removal. Drop invalid marker references after surface cleanup.
+    - A second underground belt or pipe end completed by a script now clears resolved markers just like a robot build.
+    - A failed mining attempt no longer clears orphan markers; a successful mine removes the target from every player's search.
+    - Resolving an orphan clears the markers for that target from every player's search.
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
     - Factorio 2.1 runtime API: underground belt ends are read through underground_belt_neighbour, underground pipe connections through get_fluid_box_pipe_connections and fluidbox_neighbours (LuaEntity::neighbours and fluidbox were removed).

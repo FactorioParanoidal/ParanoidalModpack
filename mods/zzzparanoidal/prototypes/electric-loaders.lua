@@ -21,14 +21,13 @@ local function sprite(file, y)
 end
 
 local function structure_layers(tint, y)
-    local base = sprite("loader-structure-base", y)
+    local base = sprite("loader-structure-baked", y)
     local mask = sprite("loader-structure-mask", y)
     mask.tint = tint
-    local highlights = sprite("loader-structure-highlights", y)
-    highlights.blend_mode = "additive"
+    mask.blend_mode = "additive"
     local shadow = sprite("loader-structure-shadow", y)
     shadow.draw_as_shadow = true
-    return { sheets = { base, mask, highlights, shadow } }
+    return { sheets = { base, mask, shadow } }
 end
 
 -- kW -> localised power string in the unit the engine would pick.
@@ -71,7 +70,7 @@ for i, tier in ipairs(tiers) do
     local buffer = math.max(power, per_item * 2)
     -- The shell has no energy source, so the engine's electricity block is absent.
     -- Shown instead as tooltip fields; values are the native loader's real figures.
-    local description = { "" }
+    local description = { "paranoidal-loader-tooltip.lane-filters" }
     local fields = {
         { name = { "paranoidal-loader-tooltip.speed" },
           value = { "paranoidal-loader-tooltip.items-per-second", string.format("%.6g", throughput) } },
@@ -96,9 +95,19 @@ for i, tier in ipairs(tiers) do
     -- Former AAI 1x1 values.
     entity.minable = { mining_time = 0.25, result = tier.name }
     entity.max_health = 300
-    entity.filter_count = 5
+    entity.filter_count = 2
+    entity.per_lane_filters = true
     entity.next_upgrade = tiers[i + 1] and tiers[i + 1].name or nil
     entity.speed = belt.speed
+    -- These machines replace the original loaders after Enhanced Map Colors.
+    -- Do not propagate the yellow template to every tier (including shells).
+    local color = mods["Wr_Enhanced_Map_Colors"] and belt.friendly_map_color
+    if color then
+        local r, g, b = color.r or color[1], color.g or color[2], color.b or color[3]
+        if r and g and b then
+            entity.friendly_map_color = {r = r * 0.9, g = g * 0.9, b = b * 0.9, a = color.a or color[4]}
+        end
+    end
     entity.belt_animation_set = table.deepcopy(belt.belt_animation_set)
     entity.structure_render_layer = "object"
     entity.structure = {
@@ -121,9 +130,8 @@ for i, tier in ipairs(tiers) do
         particles = { medium = 1, big = 4 }, make_remnants = false, make_icons = false,
     })
     local icons = {
-        { icon = root .. "icons/loader-icon-base.png", icon_size = 64 },
-        { icon = root .. "icons/loader-icon-mask.png", icon_size = 64, tint = tint },
-        { icon = root .. "icons/loader-icon-highlights.png", icon_size = 64, tint = { 1, 1, 1, 0 } },
+        { icon = root .. "icons/loader-icon-baked.png", icon_size = 64 },
+        { icon = root .. "icons/loader-icon-mask.png", icon_size = 64, tint = util.get_color_with_alpha(tint, 0) },
     }
     item.pictures = reskins.lib.sprites.create_sprite_from_icons(icons, 1.0)
     if reskins.lib.settings.get_value("reskins-bobs-do-belt-entity-tier-labeling") ~= false then
@@ -160,6 +168,6 @@ for i, tier in ipairs(tiers) do
         if icon.shift then icon.shift = { icon.shift[1] * 8, icon.shift[2] * 8 } end
     end
     technology.localised_name = name
-    technology.localised_description = table.deepcopy(description)
+    technology.localised_description = { "paranoidal-research-description.electric-loaders" }
     technology.custom_tooltip_fields = table.deepcopy(fields)
 end

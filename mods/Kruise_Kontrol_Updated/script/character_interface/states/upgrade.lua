@@ -2,99 +2,76 @@ local Upgrade = {}
 
 Upgrade.metatable = { __index = Upgrade }
 
-function Upgrade.new(Character, target)
-    local state =
-    {
-        type = "upgrade",
-        character = Character,
-        target = target or error("Нет цели?"),
-        check_index = nil
-    }
-    return setmetatable(state, Upgrade.metatable)
-end
-
-local items_to_place = {}
-
-local function get_items_to_place(entity)
-    local upgrade_prototype = entity.get_upgrade_target()
-    local name = upgrade_prototype.name
-    if items_to_place[name] then
-        return items_to_place[name]
-    end
-    items_to_place[name] = upgrade_prototype.items_to_place_this
-    return items_to_place[name]
-end
-
-function Upgrade:fail()
-    self.character:pop_state()
-end
-
-function Upgrade:succeed()
-    self.character:pop_state()
-    self.character:wait(15)
-end
-
-function Upgrade:upgrade_target()
-    local type = nil
-    if self.target.type == "underground-belt" then
-        type = self.target.belt_to_ground_type
-    end
-
-    local created = self.character.entity.surface.create_entity
-        {
-            name = self.target.get_upgrade_target().name,
-            position = self.target.position,
-            force = self.target.force,
-            direction = self.target.direction,
-            player = self.character.entity.player,
-            fast_replace = true,
-            raise_built = true,
-            type = type
-        }
-    if created then
-        self.character:remove_item(self.item.name, self.item.count)
-    end
+function Upgrade.new(Character, target, force_index)
+    return setmetatable({ type = "upgrade", character = Character, target = assert(target),
+        force_index = force_index or Character.entity.force.index }, Upgrade.metatable)
 end
 
 function Upgrade:update()
-    if not self.target.valid then
-        --ghost is gone or something
-        self:fail()
+    local character, target = self.character, self.target
+    local body = character.entity
+    self.force_index = self.force_index or body.force.index
+    if not target.valid or target.surface ~= body.surface or target.force.index ~= self.force_index or
+        body.force.index ~= self.force_index or target.to_be_deconstructed(body.force) then
+        character:pop_state()
         return
     end
 
-    if not self.target.to_be_upgraded() then
-        self:fail()
+    local prototype, quality = target.get_upgrade_target()
+    if not (prototype and quality) then
+        character:pop_state()
+        return
+    end
+    if self.upgrade_name ~= prototype.name or self.upgrade_quality ~= quality.name then
+        self.upgrade_name, self.upgrade_quality = prototype.name, quality.name
+        self.searched_placement_items = nil
+    end
+
+    local item, searching = character:placement_item(self, prototype.items_to_place_this, quality.name)
+    if not item then
+        if not searching then character:pop_state() end
         return
     end
 
-
-    if not self.item or not self.character:has_item(self.item.name, self.item.count) then
-        self.check_index, self.item = next(get_items_to_place(self.target), self.check_index)
-    end
-
-    if not self.item then
-        --no items to build
-        self:fail()
+    local distance = character:get_build_distance()
+    if character:distance(target) > distance then
+        if not character:approach(target, distance - target.get_radius() - 0.5) then character:pop_state() end
         return
     end
 
-    if not self.character:has_item(self.item.name, self.item.count) then
-        self.character:find_item(self.item.name, self.item.count)
-        return
+    character:look_at(target)
+    local created = character:with_item_payment(item, function(paid)
+        if not target.valid or target.surface ~= body.surface or target.force ~= body.force
+            or target.to_be_deconstructed(body.force) then return end
+        local current, current_quality = target.get_upgrade_target()
+        if not current or current.name ~= self.upgrade_name or not current_quality
+            or current_quality.name ~= self.upgrade_quality then return end
+        local condition = paid and paid.health or 1
+        local replacement = target.surface.create_entity {
+            name = prototype.name,
+            position = target.position,
+            force = self.force_index,
+            direction = target.direction,
+            player = character.entity.player,
+            fast_replace = true,
+            item = paid,
+            quality = quality.name,
+            type = target.type == "underground-belt" and target.belt_to_ground_type or nil
+        }
+        if not replacement then return end
+        if replacement.valid then
+            if condition < 1 and replacement.health and replacement.health > 0 then
+                replacement.health = math.min(replacement.health, math.max(1, condition * replacement.max_health))
+            end
+            script.raise_script_built{entity = replacement}
+        end
+        -- A subscriber may immediately replace or remove the paid entity.
+        return replacement
+    end)
+    if character.state_stack[1] == self then
+        character:pop_state(created ~= nil)
+        if created then character:wait(15) end
     end
-
-    if self.character:distance(self.target) > self.character:get_build_distance() then
-        --We are out of range, move to range
-        self.character:move_to(self.target, self.character:get_build_distance() - (self.target.get_radius() + 0.5))
-        return
-    end
-
-    self.character.entity.direction = self.character:get_direction_to(self.target)
-
-    local success = self:upgrade_target()
-
-    self:succeed()
 end
 
 return setmetatable(Upgrade, { __call = function(this, ...) return Upgrade.new(...) end })

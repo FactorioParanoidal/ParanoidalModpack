@@ -4,7 +4,7 @@
 -- telescope falls, it is rebuilt by the ancients a minute later and the ritual starts over.
 local C = require("legendary.config")
 
-local KIND = { name = "observatory", tier = "citadel", size = 128, weight = 1, relic = "pd-relic-star-telescope" }
+local KIND = { name = "observatory", tier = "citadel", size = 128, weight = 1, relic = "pd-relic-star-telescope", requires_enemy_bases = true }
 
 local ISLAND, MOAT = 38, 50
 local ENDS = { { 0, -58 }, { 58, 0 }, { 0, 57 }, { -58, 0 } }
@@ -15,7 +15,7 @@ KIND.allow_build = function(name, type)
 end
 
 function KIND.layout(plan, site)
-  local rng, d = plan.rng, site.data
+  local rng = plan.rng
   plan:fill(function(x, y)
     local r = math.sqrt((x + 0.5) ^ 2 + (y + 0.5) ^ 2)
     if r < ISLAND then return rng.chance(0.2) and "grass-2" or "grass-1" end
@@ -65,8 +65,12 @@ end
 function KIND.tick(site, ctx, K)
   local d = site.data
   if d.rebuild_at and ctx.tick >= d.rebuild_at then
+    local rebuilt = K.place(site, "radar", -0.5, -0.5, { force = "neutral", key = "telescope", invincible = true, locked = true, sealed = true, quality = C.boss_tier(8) })
+    if not rebuilt then
+      d.rebuild_at = ctx.tick + 60
+      return
+    end
     d.rebuild_at = nil
-    K.place(site, "radar", -0.5, -0.5, { force = "neutral", key = "telescope", invincible = true, locked = true, sealed = true, quality = C.boss_tier(8) })
     K.relever(site, "attune", 3.5, 3.5)
     K.say(site, { "pd-legendary-observatory.rebuilt" })
   end

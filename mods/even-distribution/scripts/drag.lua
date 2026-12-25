@@ -1,477 +1,369 @@
 local this = {}
-local util = scripts.util
-local visuals = scripts.visuals
-local metatables = scripts.metatables
+local util, visuals, metatables = scripts.util, scripts.visuals, scripts.metatables
 local protocache = require("scripts.protocache")
 local itemstate = require("scripts.itemstate")
 local config = require("config")
+local _ = scripts.helpers.on
+local events = defines.events
+-- A pre-mine attempt can leave the selected target in place.
+local REMOVAL_EVENTS = {events.on_player_mined_entity, events.on_robot_mined_entity,
+    events.on_space_platform_mined_entity, events.on_entity_died, events.script_raised_destroy}
+local DRAG_SLOTS = {output=false}
+local registered, nextDue
+-- A selection baseline is useful only for the next native transfer in the
+-- same tick. It never needs to survive a save or a different selection.
+local selectedEvents = {}
 
--- Paranoidal: the dragged item has a quality (cache.quality, nil in caches of older saves = normal); the
--- original skipped every item that was not of normal quality ("TODO: Add support for quality").
-
-local helpers = scripts.helpers
-local _ = helpers.on
-
--- Paranoidal: on_tick and the entity-removal events are registered only while a distribution is
--- pending (about distributionDelay seconds after a CTRL+click drag). Upstream kept on_tick running
--- forever and handled every on_entity_died (every killed biter) by probing all players' caches.
-local REMOVAL_EVENTS = {
-	defines.events.on_pre_player_mined_item,
-	defines.events.on_robot_pre_mined,
-	defines.events.on_entity_died,
-	defines.events.script_raised_destroy,
-}
-local registered = nil
-
-local function unwrap(cache) -- pending events of old saves hold helper wrappers
-	return type(cache) == "table" and rawget(cache, "__on") or cache
+local function unwrap(cache)
+    return type(cache) == "table" and rawget(cache, "__on") or cache
 end
 
-local function hasPendingEvents()
-	return storage.distrEvents ~= nil and next(storage.distrEvents) ~= nil
+local function sameContext(player, entity)
+    return entity and entity.valid and entity.surface == player.physical_surface and entity.force == player.force
+        and entity.operable and not entity.to_be_deconstructed()
 end
 
-function this.updateRegistration()
-	local active = hasPendingEvents()
-	if active == registered then return end
-	registered = active
-
-	if active then
-		script.on_event(defines.events.on_tick, this.handleTick)
-		for __,event in ipairs(REMOVAL_EVENTS) do
-			script.on_event(event, this.handleEntityRemoved)
-		end
-	else
-		script.on_event(defines.events.on_tick, nil)
-		for __,event in ipairs(REMOVAL_EVENTS) do
-			script.on_event(event, nil)
-		end
-	end
+local function vehicle(entity)
+    return entity.type == "car" or entity.type == "spider-vehicle"
 end
 
-function this.on_load()
-	registered = nil
-	this.updateRegistration()
-end
-
-function this.on_init()
-	registered = nil
-	this.updateRegistration()
-end
-
-this.on_configuration_changed = this.on_init
-
-function this.handleTick(event) -- handles distribution events
-	local distrEvents = storage.distrEvents
-	local tick = event.tick
-
-	local due = distrEvents[tick]
-	if due then
-		distrEvents[tick] = nil
-		for player_index, cache in pairs(due) do
-			cache = unwrap(cache)
-			local player = _(game.get_player(player_index))
-
-			if player:is("valid player") then
-				if player:setting("distributionMode") == "distribute" then
-					this.distributeItems(player, cache)
-				else
-					this.balanceItems(player, cache)
-				end
-			end
-
-			this.resetCache(cache)
-		end
-	end
-
-	-- drop stale/empty buckets (e.g. left by player death or old saves) so the handler can stop
-	for eventTick, bucket in pairs(distrEvents) do
-		if eventTick < tick or next(bucket) == nil then
-			for __,cache in pairs(bucket) do this.resetCache(unwrap(cache)) end
-			distrEvents[eventTick] = nil
-		end
-	end
-
-	this.updateRegistration()
-end
-
-function this.distributeItems(player, cache)
-	local useFuelLimit = player:setting("dragUseFuelLimit")
-	local useAmmoLimit = player:setting("dragUseAmmoLimit")
-	local takeFromInv  = player:setting("takeFromInventory")
-	local takeFromCar  = player:setting("takeFromCar")
-	local replaceItems = player:setting("replaceItems")
-	local item         = cache.item
-	local quality      = cache.quality or "normal"
-	local totalItems   = player:itemcount(item, takeFromInv, takeFromCar, quality)
-
-	if cache.half then totalItems = math.ceil(totalItems / 2) end
-
-	util.distribute(cache.entities, totalItems, function(entity, amount)
-
-		local itemsInserted = 0
-		local color
-		local transfer = itemstate.begin(item, quality, {player, entity})
-		
-		if amount > 0 then
-			local takenFromPlayer = player:removeItems(item, amount, takeFromInv, takeFromCar, false, quality)
-			
-			if takenFromPlayer < amount then color = config.colors.insufficientItems end
-			
-			if takenFromPlayer > 0 then
-				itemsInserted = entity:customInsert(player, item, takenFromPlayer, takeFromCar, false, replaceItems, useFuelLimit, useAmmoLimit, false, {
-					-- if modules are recipe ingredients, dont put into module slots
-					-- modules = not entity:is("crafting machine") or not _(entity.get_recipe()):hasIngredient(item),
-					output = false,
-				}, quality)
-
-				local failedToInsert = takenFromPlayer - itemsInserted
-				if failedToInsert > 0 then
-					player:returnItems(item, failedToInsert, takeFromCar, false, quality)
-					color = config.colors.targetFull
-				end
-			end
-		else
-			color = config.colors.insufficientItems
-		end
-		itemstate.finish(transfer, {entity, player})
-		
-		-- feedback
-		entity:spawnDistributionText(player,item, itemsInserted, 0, color, quality)
-		-- player.play_sound{ path = "utility/inventory_move" }
-
-	end)
-end
-
-function this.balanceItems(player, cache)
-	local useFuelLimit      = player:setting("dragUseFuelLimit")
-	local useAmmoLimit      = player:setting("dragUseAmmoLimit")
-	local takeFromInv       = player:setting("takeFromInventory")
-	local takeFromCar       = player:setting("takeFromCar")
-	local replaceItems      = player:setting("replaceItems")
-	local item              = cache.item
-	local quality           = cache.quality or "normal"
-	local entitiesToProcess = metatables.new("entityAsIndex")
-	local itemCounts        = metatables.new("entityAsIndex")
-
-	-- durability/rounds of the item over the player and every target, kept through the whole balance
-	local involved = {player}
-	_(cache.entities):where("valid", function(entity) involved[#involved + 1] = entity end)
-	local transfer = itemstate.begin(item, quality, involved)
-
-	local totalItems  = player:itemcount(item, takeFromInv, takeFromCar, quality)
-	if cache.half then totalItems = math.ceil(totalItems / 2) end
-	if totalItems > 0 then
-		totalItems = player:removeItems(item, totalItems, takeFromInv, takeFromCar, false, quality)
-	end
-
-	-- collect all items from all entities
-	_(cache.entities):where("valid", function(entity)
-		local count = _(entity):itemcount(item, nil, nil, quality)
-		local removed = 0
-		if count > 0 then
-			removed = entity.remove_item{ name = item, quality = quality, count = count }
-			totalItems = totalItems + removed
-		end
-
-		-- save entities in new list
-		entitiesToProcess[entity] = entity
-		itemCounts[entity] = {
-			original = count,
-			remaining = count - removed,  -- amount above balanced level (unable to take out)
-			current = count - removed,
-		}
-	end)
-
-	-- distribute collected items evenly
-	local i = 0
-	while totalItems > 0 and #entitiesToProcess > 0 do -- retry if some containers full
-		if i == 1000 then dlog("WARNING: Balance item loop did not finish!"); break end -- safeguard
-		i = i + 1
-
-		util.distribute(entitiesToProcess, totalItems, function(entity, amount)
-
-			local itemCount = itemCounts[entity]
-			
-			amount = amount - itemCount.remaining
-			if amount > 0 then
-				local itemsInserted = entity:customInsert(player, item, amount, takeFromCar, false, replaceItems, useFuelLimit, useAmmoLimit, false, {
-					-- if modules are recipe ingredients, dont put into module slots
-					-- modules = not entity:is("crafting machine") or not _(entity.get_recipe()):hasIngredient(item),
-					output = false,
-				}, quality)
-
-				itemCount.current = itemCount.current + itemsInserted
-				totalItems = totalItems - itemsInserted
-
-				local failedToInsert = amount - itemsInserted
-				if failedToInsert > 0 then
-					entity:spawnDistributionText(player,item, itemCount.current - itemCount.original, 0, config.colors.targetFull, quality)
-					entitiesToProcess[entity] = nil -- set nil while iterating bad?
-					return
-				end
-
-				amount = 0
-			end
-
-			itemCount.remaining = -amount -- update remaining item count (amount above balanced level)
-			-- add entity to new list?
-		end)
-	end
-
-	_(entitiesToProcess):each(function(entity)
-		local itemCount = itemCounts[entity]
-		local amount = itemCount.current - itemCount.original
-		_(entity):spawnDistributionText(player,item, amount, 0, (itemCount.current == 0) and config.colors.insufficientItems 
-																				   or config.colors.default, quality)
-	end)
-
-	if totalItems > 0 then
-		player:returnItems(item, totalItems, takeFromCar, false, quality)
-	end
-
-	local drainOrder = {}
-	for index = 2, #involved do drainOrder[#drainOrder + 1] = involved[index] end
-	drainOrder[#drainOrder + 1] = player
-	itemstate.finish(transfer, drainOrder)
-end
-
-function this.on_fast_entity_transfer_hook(event) -- fires on every CTRL+click: keep it trivial
-	local cache = storage.cache[event.player_index]
-	if cache then cache.half = false end
-end
-
-function this.on_fast_entity_split_hook(event)
-	local cache = storage.cache[event.player_index]
-	if cache then cache.half = true end
-end
-
--- Fires for every hovered entity of every player: cheapest checks first, no wrappers until the
--- hover can actually start a drag transfer (item in cursor over an eligible entity).
-function this.on_selected_entity_changed(event)
-	local index    = event.player_index
-	local player   = game.get_player(index); if not player then return end
-	local selected = player.selected        ; if not selected then return end
-	local cursor_stack = player.cursor_stack
-	if not (cursor_stack and cursor_stack.valid_for_read) then return end
-	if not protocache.isAllowedEntity(selected.name) then return end
-
-	local cache = storage.cache[index]; if not cache then return end
-	player = _(player)
-	if not util.isValidPlayer(player:toPlain()) or not player:setting("enableDragDistribute") then return end
-	if _(selected):isIgnored(player) then return end
-
-	local item = cursor_stack.name
-	local quality = cursor_stack.quality.name
-	cache.selectedEvent = {
-		tick             = event.tick,
-		item             = item,
-		quality          = quality,
-		itemCount        = selected.get_item_count({ name = item, quality = quality }),
-		cursorStackCount = cursor_stack.count,
-	}
-end
-
-function this.on_player_fast_transferred(event)
-	if not event.from_player then return end -- only player -> entity transfers are distributed
-	local index = event.player_index
-	local cache = storage.cache[index]
-	local selectedEvent = cache and cache.selectedEvent
-	if not (selectedEvent and selectedEvent.tick == event.tick and selectedEvent.item) then return end
-
-	local player   = _(game.get_player(index)); if player:isnot("valid player") or not player:setting("enableDragDistribute") then return end
-	local selected = _(player.selected)       ; if selected:isnot("valid") or selected:isIgnored(player) then return end
-	if event.entity ~= selected:toPlain() then return end
-
-	local quality = selectedEvent.quality or "normal"
-	cache.item             = selectedEvent.item
-	cache.quality          = quality
-	cache.itemCount        = selected.get_item_count({ name = selectedEvent.item, quality = quality }) - selectedEvent.itemCount
-	cache.cursorStackCount = selectedEvent.cursorStackCount
-
-	this.onStackTransferred(selected, player, cache) -- handle stack transfer
-end
-
-function this.onStackTransferred(entity, player, cache) -- handle vanilla drag stack transfer
-	local takeFromInv      = player:setting("takeFromInventory")
-	local takeFromCar      = player:setting("takeFromCar")
-	local distributionMode = player:setting("distributionMode")
-	local item = cache.item
-	local quality = cache.quality or "normal"
-	local first = #cache.entities > 0 and util.epairs(cache.entities)() or nil
-
-	if _(entity):is("valid") and not _(entity):isIgnored(player) and this.isEntityEligible(entity, item, quality) and
-	   (_(first):isnot("valid") or ((first.type == "car" or  first.type == "spider-vehicle") and (entity.type == "car" or  entity.type == "spider-vehicle"))
-	   				 		    or ((first.type ~= "car" and first.type ~= "spider-vehicle") and (entity.type ~= "car" and entity.type ~= "spider-vehicle"))) then
-	
-		local distrEvents = storage.distrEvents -- register new distribution event
-		local oldBucket = cache.applyTick and distrEvents[cache.applyTick]
-		if oldBucket then
-			oldBucket[player.index] = nil
-			if next(oldBucket) == nil then distrEvents[cache.applyTick] = nil end
-		end
-		
-		-- wait before applying distribution (seconds defined in mod config)
-		cache.applyTick = game.tick + math.max(math.ceil(60 * _(player):setting("distributionDelay")), 1)
-		
-		distrEvents[cache.applyTick] = distrEvents[cache.applyTick] or {}
-		distrEvents[cache.applyTick][player.index] = unwrap(cache)
-		this.updateRegistration()
-
-		if not cache.entities[entity] then
-			cache.markers[entity] = entity:mark(player, item, nil, quality)
-			cache.entities[entity] = entity -- helper wrapper: distribution callbacks use its methods
-		end
-
-		if cache.itemCount == 0 then
-			player.play_sound{ path = "utility/inventory_move" }
-		end
-	end
-
-	-- give back transferred items (their durability/rounds go back to the cursor first)
-	local collected = 0
-	local cursor_stack = player.cursor_stack
-	local transfer = itemstate.begin(item, quality, {player, entity})
-
-	if cache.itemCount > 0 then
-		collected = entity.remove_item{ name = item, quality = quality, count = cache.itemCount }
-	end
-
-	if cursor_stack.valid_for_read and (cursor_stack.name ~= item or cursor_stack.quality.name ~= quality) then
-		-- other items in cursor
-		player:inventory().insert{ name = item, quality = quality, count = collected }
-
-	else -- same items
-		-- collect cursor and transferred items temporarily
-		if cursor_stack.valid_for_read then
-			collected = collected + cursor_stack.count
-		end
-
-		-- fill cursor to previous amount
-		if collected < cache.cursorStackCount then
-			collected = collected + player:inventory().remove{ name = item, quality = quality, count = cache.cursorStackCount - collected }
-		end
-		
-		if collected > 0 then
-			if collected < cache.cursorStackCount then
-				cursor_stack.set_stack{ name = item, quality = quality, count = collected }
-			else
-				cursor_stack.set_stack{ name = item, quality = quality, count = cache.cursorStackCount }
-				collected = collected - cache.cursorStackCount
-				if collected > 0 then
-					player:inventory().insert{ name = item, quality = quality, count = collected }
-				end
-			end
-		end
-	end
-	itemstate.finish(transfer, {player, entity})
-
-	---- visuals ----
-	local totalItems  = player:itemcount(item, takeFromInv, takeFromCar, quality)
-	if cache.half then totalItems = math.ceil(totalItems / 2) end
-
-	if distributionMode == "balance" then
-		_(cache.entities):where("valid", function(entity)
-			totalItems = totalItems + _(entity):itemcount(item, nil, nil, quality)
-		end)
-	end
-
-	util.distribute(cache.entities, totalItems, function(entity, amount)
-		-- if distributionMode == "balance" then
-		-- 	local count = _(entity):itemcount(item)
-		-- 	if count > amount then
-		-- 		visuals.update(cache.markers[entity], item, count, config.colors.targetFull)
-		-- 		return
-		-- 	end
-		-- end
-
-		visuals.update(cache.markers[entity], item, amount)
-	end)
-	
-	player.clear_local_flying_texts()
-end
-
--- Factorio 2.1: LuaItemPrototype::fuel_category was removed; fuel_categories is a list (nil when empty).
 local function burnerAccepts(burner, prototype)
-	local accepted = burner.fuel_categories
-	for _, category in pairs(prototype.fuel_categories or {}) do
-		if accepted[category] then return true end
-	end
-	return false
+    local accepted = burner.fuel_categories
+    for _, category in pairs(prototype.fuel_categories or {}) do
+        if accepted[category] then return true end
+    end
+    return false
 end
 
 function this.isEntityEligible(entity, item, quality)
-	local prototype = prototypes.item[item]
-	entity = _(entity)
-	
-	if entity.can_insert({ name = item, quality = quality or "normal" }) then
-		return true
-	elseif entity.burner and burnerAccepts(entity.burner, prototype) then
-		return true
-	elseif entity:is("crafting machine") and entity:recipe():hasIngredient(item) then
-		return true
-	elseif entity.type == "furnace" and not entity.get_recipe() and entity:canSmelt(item) then -- cached per furnace type + item
-		return true
-	elseif entity.type == "rocket-silo" then
-		return true
-	elseif entity.type == "lab" and entity:inventory("lab_input").can_insert(item) then
-		return true
-	elseif (entity.type == "ammo-turret" or entity.type == "artillery-turret" or entity.type == "artillery-wagon") and entity:supportsAmmo(prototype) then
-		return true
-	elseif entity.type == "roboport" and (prototype.type == "repair-tool" or (prototype.place_result and prototype.place_result.max_payload_size ~= nil)) then
-		return true
-	elseif entity.prototype.module_inventory_size and entity.prototype.module_inventory_size > 0 and prototype.type == "module" then
-		return true
-	elseif entity:inventory("main") then
-		return true
-	end
-	
-	return false
+    local prototype = prototypes.item[item]
+    if not prototype then return false end
+    entity = _(entity)
+    local id = {name=item, quality=quality or "normal"}
+    if entity.can_insert(id) then return true end
+    if entity.burner and burnerAccepts(entity.burner, prototype) then return true end
+    if entity:is("crafting machine") and entity:recipe():hasIngredient(item) then return true end
+    if entity.type == "furnace" and not entity.get_recipe() and entity:canSmelt(item) then return true end
+    if entity.type == "rocket-silo" then return true end
+    if entity.type == "lab" then
+        local inv = entity:inventory("lab_input")
+        if inv and inv.valid and (inv.can_insert(id) or inv.get_item_count(id) > 0) then return true end
+    end
+    if (entity.type == "ammo-turret" or entity.type == "artillery-turret" or entity.type == "artillery-wagon")
+        and entity:supportsAmmo(prototype) then return true end
+    if entity.type == "roboport" and (prototype.type == "repair-tool" or
+        (prototype.place_result and prototype.place_result.max_payload_size ~= nil)) then return true end
+    if prototype.type == "module" and (entity.prototype.module_inventory_size or 0) > 0 then return true end
+    return not not entity:inventory("main")
 end
+
+function this.updateRegistration()
+    nextDue = nil
+    local active = storage.distrEvents ~= nil and next(storage.distrEvents) ~= nil
+    if active == registered then return end
+    registered = active
+    script.on_event(events.on_tick, active and this.handleTick or nil)
+    for _, event in ipairs(REMOVAL_EVENTS) do script.on_event(event, active and this.handleEntityRemoved or nil) end
+end
+
+function this.on_load()
+    registered = nil
+    this.updateRegistration()
+end
+this.on_init = this.on_load
+this.on_configuration_changed = this.on_load
 
 function this.resetCache(cache)
-	cache.item = nil
-	cache.quality = nil
-	cache.half = false
-	cache.entities = metatables.new("entityAsIndex")
-	visuals.unmark(cache)
+    cache.item, cache.quality, cache.selectedEvent, cache.applyTick = nil, nil, nil, nil
+    cache.cursorStackCount, cache.itemCount, cache.half = nil, nil, false
+    cache.body, cache.surface, cache.force = nil, nil, nil
+    cache.entities = metatables.new("entityAsIndex")
+    visuals.unmark(cache)
 end
 
--- Registered only while distributions are pending (see updateRegistration).
--- Only caches with a pending event can hold entities, so other players are not probed.
+local function unschedule(index, cache)
+    local tick = cache.applyTick
+    local bucket = tick and storage.distrEvents[tick]
+    if bucket and unwrap(bucket[index]) == cache then
+        bucket[index] = nil
+        if not next(bucket) then storage.distrEvents[tick] = nil end
+    end
+    cache.applyTick = nil
+end
+
+local function matchesOwner(player, cache)
+    return not cache.surface or (cache.surface.valid and cache.surface == player.physical_surface
+        and cache.force == player.force and cache.body == player.character)
+end
+
+local function apply(index, cache)
+    local raw = game.get_player(index)
+    if not util.isValidPlayer(raw) or not matchesOwner(raw, cache) or not itemstate.canRedistribute(cache.item, cache.quality) then return end
+    local player = _(raw)
+    if not player:setting("enableDragDistribute") then return end
+    local targets, controls = metatables.new("entityAsIndex"), {player}
+    for entity in util.epairs(cache.entities) do
+        if sameContext(player, entity) and not _(entity):isIgnored(player)
+            and this.isEntityEligible(entity, cache.item, cache.quality) then
+            local wrapped = _(entity)
+            targets[wrapped] = wrapped
+            controls[#controls+1] = wrapped
+        end
+    end
+    if #targets == 0 or not itemstate.canPool(cache.item, cache.quality, controls) then return end
+    cache.entities = targets
+    if player:setting("distributionMode") == "distribute" then this.distributeItems(player, cache)
+    else this.balanceItems(player, cache, controls) end
+end
+
+function this.handleTick(event)
+    local buckets, tick = storage.distrEvents, event.tick
+    local due = buckets[tick]
+    if not due and nextDue and tick < nextDue then return end
+    if due then
+        buckets[tick] = nil
+        for index, value in pairs(due) do
+            local cache = unwrap(value)
+            if cache.applyTick == tick and unwrap(storage.cache[index]) == cache then
+                apply(index, cache)
+                if cache.applyTick == tick then this.resetCache(cache) end
+            end
+        end
+    end
+    local earliest
+    for scheduled, bucket in pairs(buckets) do
+        if scheduled < tick or not next(bucket) then
+            for _, value in pairs(bucket) do
+                local cache = unwrap(value)
+                if cache.applyTick == scheduled then this.resetCache(cache) end
+            end
+            buckets[scheduled] = nil
+        elseif not earliest or scheduled < earliest then earliest = scheduled end
+    end
+    this.updateRegistration()
+    nextDue = earliest
+end
+
+local function options(player, cache)
+    local useInv, useCar = player:setting("takeFromInventory"), player:setting("takeFromCar")
+    local count = player:itemcount(cache.item, useInv, useCar, cache.quality)
+    return {inv=useInv, car=useCar, fuel=player:setting("dragUseFuelLimit"), ammo=player:setting("dragUseAmmoLimit"),
+        replace=player:setting("replaceItems"), total=cache.half and math.ceil(count / 2) or count}
+end
+
+local function insert(entity, player, cache, opt, amount)
+    if not sameContext(player, entity) then return 0 end
+    return entity:customInsert(player, cache.item, amount, opt.car, false, opt.replace, opt.fuel, opt.ammo,
+        false, DRAG_SLOTS, cache.quality or "normal")
+end
+
+function this.distributeItems(player, cache)
+    local item, quality, opt = cache.item, cache.quality or "normal", options(player, cache)
+    util.distribute(cache.entities, opt.total, function(entity, amount)
+        local color, spills
+        local put = 0
+        if amount > 0 then
+            local transfer = itemstate.begin(item, quality, {player, entity})
+            local taken, cursorDebit = player:removeItems(item, amount, opt.inv, opt.car, false, quality)
+            if taken < amount then color = config.colors.insufficientItems end
+            if taken > 0 then
+                put = insert(entity, player, cache, opt, taken)
+                if taken > put then
+                    spills = player:returnItems(item, taken-put, opt.car, false, quality, cursorDebit)
+                    color = config.colors.targetFull
+                end
+            end
+            itemstate.finish(transfer, {entity, player}, spills)
+        else color = config.colors.insufficientItems end
+        if entity.valid then entity:spawnDistributionText(player, item, put, 0, color, quality) end
+    end)
+end
+
+function this.balanceItems(player, cache, controls)
+    local item, quality, opt = cache.item, cache.quality or "normal", options(player, cache)
+    local transfer = itemstate.begin(item, quality, controls)
+    local pool, cursorDebit = 0, 0
+    if opt.total > 0 then pool, cursorDebit = player:removeItems(item, opt.total, opt.inv, opt.car, false, quality) end
+    local rows, drainOrder = {}, {}
+    for entity in util.epairs(cache.entities) do
+        if sameContext(player, entity) then
+            local count, removed, inventories = entity:distributionStock(item, quality, DRAG_SLOTS, true)
+            pool = pool + removed
+            rows[#rows+1] = {entity=entity, original=count, current=count-removed, assigned=count-removed}
+            drainOrder[#drainOrder+1] = {inventories=inventories}
+        end
+    end
+    pool = util.allocate(rows, pool, function(row, amount) return insert(row.entity, player, cache, opt, amount) end)
+    for _, row in ipairs(rows) do
+        if row.entity.valid then
+            local color = row.full and config.colors.targetFull or row.current == 0 and config.colors.insufficientItems or config.colors.default
+            row.entity:spawnDistributionText(player, item, row.current-row.original, 0, color, quality)
+        end
+    end
+    local spills
+    if pool > 0 then spills = player:returnItems(item, pool, opt.car, false, quality, cursorDebit) end
+    drainOrder[#drainOrder+1] = player
+    itemstate.finish(transfer, drainOrder, spills)
+end
+
+function this.on_selected_entity_changed(event)
+    local index = event.player_index
+    selectedEvents[index] = nil
+    local raw = game.get_player(index)
+    if not raw then return end
+    local selected, cursor = raw.selected, raw.cursor_stack
+    if not (selected and selected.valid and cursor and cursor.valid_for_read and cursor.health == 1) then return end
+    if not protocache.isAllowedEntity(selected.name) or not util.isValidPlayer(raw) or not sameContext(raw, selected) then return end
+    local player, target = _(raw), _(selected)
+    if not storage.cache[index] or not player:setting("enableDragDistribute") or target:isIgnored(player) then return end
+    local item, quality = cursor.name, cursor.quality.name
+    if not itemstate.canRedistribute(item, quality) then return end
+    local id = {name=item, quality=quality}
+    local roles = {}
+    for _, inv in ipairs(target:distributionInventories(item, DRAG_SLOTS)) do
+        roles[#roles+1] = {inventory=inv, before=inv.get_item_count(id)}
+    end
+    if #roles == 0 then return end
+    selectedEvents[index] = {tick=event.tick, target=selected, body=raw.character, item=item, quality=quality,
+        total=selected.get_item_count(id), cursor=cursor.count, roles=roles}
+end
+
+-- Only reverse a net increase in *the receiving inventories*. In particular,
+-- do not remove a returned catalyst from an output or stock from another role.
+local function reverseTransfer(player, entity, before)
+    local cursor = player.cursor_stack
+    if not (cursor and cursor.valid) or player.cursor_record then return false end
+    local item, quality = before.item, before.quality
+    if cursor.valid_for_read and (cursor.name ~= item or cursor.quality.name ~= quality) then return false end
+    local id = {name=item, quality=quality}
+    local total = entity.get_item_count(id) - before.total
+    if total < 0 then return false end
+    local gains = 0
+    for _, role in ipairs(before.roles) do
+        local inv = role.inventory
+        if not inv.valid then return false end
+        role.gain = inv.get_item_count(id) - role.before
+        if role.gain < 0 then return false end
+        gains = gains + role.gain
+    end
+    if gains ~= total then return false end
+    if total == 0 then return true end
+    local transfer = itemstate.begin(item, quality, {player, entity})
+    local refund, spills, incomplete = 0, nil, false
+    for _, role in ipairs(before.roles) do
+        local inv, left = role.inventory, role.gain
+        -- Native movement preserves the actual cursor stack. Never top it up
+        -- out of unrelated player stock when the original transfer was short.
+        local missing = before.cursor - (cursor.valid_for_read and cursor.count or 0)
+        while left > 0 and missing > 0 do
+            local source = inv.find_item_stack(id)
+            if not source then break end
+            local n = cursor.valid_for_read and cursor.count or 0
+            local prior = inv.get_item_count(id)
+            cursor.transfer_stack(source, math.min(missing, left, source.count))
+            local moved = prior - inv.get_item_count(id)
+            if moved <= 0 then break end
+            left = left - moved
+            local current = cursor.valid_for_read and cursor.count or 0
+            if current <= n then break end
+            missing = before.cursor - current
+        end
+        if left > 0 then
+            local removed = inv.remove{name=item, quality=quality, count=left}
+            refund = refund + removed
+            if removed ~= left then incomplete = true end
+        end
+    end
+    if refund > 0 then
+        local main = player:inventory()
+        if main and main.valid then refund = refund - main.insert{name=item, quality=quality, count=refund} end
+        if refund > 0 then spills = player:returnItems(item, refund, false, false, quality) end
+    end
+    itemstate.finish(transfer, {player, entity}, spills)
+    -- A partial reversal is not a fresh drag baseline. Leave the native
+    -- remainder in place instead of scheduling this target for another share.
+    return not incomplete
+end
+
+function this.on_player_fast_transferred(event)
+    local index = event.player_index
+    local before = selectedEvents[index]
+    selectedEvents[index] = nil
+    if not (event.from_player and before and before.tick == event.tick and before.target == event.entity) then return end
+    local raw, cache = game.get_player(index), storage.cache[index]
+    if not (cache and util.isValidPlayer(raw) and raw.character == before.body and raw.selected == event.entity
+        and sameContext(raw, event.entity)) then return end
+    local player, entity = _(raw), _(event.entity)
+    local item, quality = before.item, before.quality
+    if not player:setting("enableDragDistribute") or entity:isIgnored(player)
+        or not this.isEntityEligible(entity, item, quality) or not itemstate.canPool(item, quality, {player, entity}) then return end
+    local different = cache.item and (cache.item ~= item or (cache.quality or "normal") ~= quality
+        or cache.half ~= event.is_split or not matchesOwner(raw, cache))
+    if not different then
+        local first = util.firstEntity(cache.entities)
+        if first and first.valid and vehicle(first) ~= vehicle(entity) then return end
+    end
+    if not reverseTransfer(player, entity, before) then return end
+    unschedule(index, cache)
+    if different then this.resetCache(cache) end
+    cache.item, cache.quality, cache.half = item, quality, event.is_split
+    cache.surface, cache.force, cache.body = raw.physical_surface, raw.force, raw.character
+    if not cache.entities[entity] then
+        cache.markers[entity] = entity:mark(player, item, nil, quality)
+        cache.entities[entity] = entity
+    end
+    local tick = game.tick + math.max(math.ceil(60 * player:setting("distributionDelay")), 1)
+    cache.applyTick = tick
+    local bucket = storage.distrEvents[tick] or {}
+    bucket[index], storage.distrEvents[tick] = cache, bucket
+    this.updateRegistration()
+    local count = options(player, cache).total
+    if player:setting("distributionMode") == "balance" then
+        for target in util.epairs(cache.entities) do
+            if target.valid then count = count + target:distributionStock(item, quality, DRAG_SLOTS, false) end
+        end
+    end
+    util.distribute(cache.entities, count, function(target, amount) visuals.update(cache.markers[target], item, amount) end)
+    if before.total == entity.get_item_count{name=item, quality=quality} and before.roles[1].gain == 0 then
+        player.play_sound{path="utility/inventory_move"}
+    end
+end
+
 function this.handleEntityRemoved(event)
-	local entity = event.entity
-	if not (entity and entity.valid) then return end
-
-	for __,bucket in pairs(storage.distrEvents) do
-		for __,cache in pairs(bucket) do
-			cache = unwrap(cache)
-			if cache.entities and cache.entities[entity] then
-				_(cache.markers[entity]):unmark() -- remove markers
-				cache.markers[entity] = nil
-				cache.entities[entity] = nil
-			end
-		end
-	end
+    local entity = event.entity
+    if not (entity and entity.valid) then return end
+    for _, bucket in pairs(storage.distrEvents) do
+        for _, value in pairs(bucket) do
+            local cache = unwrap(value)
+            if cache.entities and cache.entities[entity] then
+                local marker = cache.markers[entity]
+                if marker then _(marker):unmark() end
+                cache.markers[entity], cache.entities[entity] = nil, nil
+            end
+        end
+    end
 end
 
-function this.on_player_died(event) -- resets distribution cache and events for that player
-	local cache = storage.cache[event.player_index]
-	
-	if cache then
-		this.resetCache(cache)
-		
-		local distrEvents = storage.distrEvents -- remove distribution event
-		local bucket = cache.applyTick and distrEvents[cache.applyTick]
-		if bucket then
-			bucket[event.player_index] = nil
-			if next(bucket) == nil then distrEvents[cache.applyTick] = nil end
-		end
-		cache.applyTick = nil
-		this.updateRegistration()
-	end
+function this.on_player_died(event)
+    local index = event.player_index
+    selectedEvents[index] = nil
+    local cache = storage.cache[index]
+    if cache then
+        unschedule(index, cache)
+        this.resetCache(cache)
+        this.updateRegistration()
+    end
 end
-
 this.on_player_left_game = this.on_player_died
+this.on_player_controller_changed = this.on_player_died
+this.on_player_changed_surface = this.on_player_died
+this.on_player_changed_force = this.on_player_died
+
+function this.on_player_removed(event)
+    this.on_player_died(event)
+    local index = event.player_index
+    storage.cache[index], storage.settings[index] = nil, nil
+    for _, players in pairs(storage.guiEvents or {}) do players[index] = nil end
+end
 
 return this

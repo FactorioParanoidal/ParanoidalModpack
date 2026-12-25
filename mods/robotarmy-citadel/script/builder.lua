@@ -35,22 +35,66 @@ local function set_handler(on)
   script.on_nth_tick(B.PERIOD, on and step or nil)
 end
 
+function B.pause()
+  set_handler(false)
+end
+
+-- A dense array from an older save has no head/tail. Never use # on the
+-- sparse queue once a job is consumed. In particular this is read-only on load.
+function B.busy(c)
+  return c.work[c.work_head or 1] ~= nil
+end
+
+function B.size(c)
+  return (c.work_tail or #c.work) - (c.work_head or 1) + 1
+end
+
+local function can_work(c)
+  return c and not c.surface_retired and B.busy(c)
+    and (c.phase == "destroyed" or (c.phase == "active" and state.cfg.enabled))
+end
+
+function B.sync(c)
+  set_handler(not not can_work(c))
+end
+
 function B.queue(c, job)
-  c.work[#c.work + 1] = job
-  set_handler(true)
+  if c.phase ~= "active" then return end
+  c.work_tail = (c.work_tail or #c.work) + 1
+  c.work[c.work_tail] = job
+  B.sync(c)
+end
+
+local function collapse_job(c)
+  local keys = {}
+  for i, k in ipairs(c.order) do keys[i] = k end
+  return {t = "cascade", keys = keys}
+end
+
+function B.collapse(c)
+  c.work, c.work_head, c.work_tail = {collapse_job(c)}, 1, 1
+  B.sync(c)
+end
+
+--- Ignore the job whose completion callback is currently running, if any.
+function B.foundry_pending(c, finishing)
+  for i = c.work_head or 1, c.work_tail or #c.work do
+    local job = c.work[i]
+    if job.k and job.k ~= finishing then
+      local m = c.modules[job.k]
+      -- A restoration cannot revive a ruined module. A rebuild (finish)
+      -- can, and protects the city even before the first key is placed.
+      if m and M.types[m.type].cat == "production" and
+        (job.t == "finish" or (job.t == "rewire" and not m.ruined)) then return true end
+    end
+  end
+  return false
 end
 
 --- After a load: the handler follows the queue (storage is read-only here).
 function B.on_load(c)
   registered = false
-  if c and c.work and c.work[1] then
-    registered = true
-    script.on_nth_tick(B.PERIOD, step)
-  end
-end
-
-function B.busy(c)
-  return c.work[1] ~= nil
+  B.sync(c)
 end
 
 local RAISE = {[E.shield_tower] = true}
@@ -65,6 +109,7 @@ end
 -- Job steps: return true when the job is done.
 ---------------------------------------------------------------------------------------------------
 local run = {}
+local TERRAIN = {tree = true, cliff = true, ["simple-entity"] = true, corpse = true, plant = true}
 
 run.clear = function(c, job, surface)
   local m = c.modules[job.k]
@@ -76,14 +121,21 @@ run.clear = function(c, job, surface)
   local list = {"neutral"}
   for _, name in pairs(forces.truce_names()) do list[#list + 1] = name end
   for _, e in pairs(surface.find_entities_filtered({area = area, force = list})) do
-    if e.valid and e.type ~= "resource" and e.type ~= "character" then
-      if e.type == "cliff" then
-        e.destroy({do_cliff_correction = true})
-      else
-        local nest = e.type == "unit-spawner" or e.type == "turret"
-        if nest then effect(surface, e.position) end
-        -- other mods (Rampant) follow nests and units; trees, rocks and remnants need no event
-        e.destroy({raise_destroy = nest or e.type == "unit"})
+    if e.valid and e.surface == surface then
+      -- Do not erase dropped stacks, cargo, parked vehicles or character
+      -- corpses just because their current force is neutral. Recheck after
+      -- every callback instead of relying on the original search filter.
+      local kind = e.type
+      local x, y = U.chunk_of(e.position)
+      if x == m.x and y == m.y then
+        if e.force.name == "neutral" and TERRAIN[kind] then
+          e.destroy({do_cliff_correction = kind == "cliff"})
+        elseif forces.is_truce(e.force) and (kind == "unit" or kind == "unit-spawner" or kind == "turret") then
+          local p = e.position
+          local removed = e.destroy({raise_destroy = true})
+          if c.phase ~= "active" or not surface.valid then return true end
+          if removed and kind ~= "unit" then effect(surface, p) end
+        end
       end
     end
   end
@@ -118,7 +170,8 @@ local function make_room(surface, name, position, force)
   for _, e in pairs(surface.find_entities_filtered({area = box, type = {"item-entity", "unit"}})) do
     if e.valid and (e.type == "item-entity" or e.force == force) then
       local p = surface.find_non_colliding_position(e.name, {position.x, position.y + hh + 1.5}, 12, 0.5)
-      if p and e.teleport(p) then moved = true end
+      if p and (math.abs(p.x - position.x) >= hw + 0.25 or math.abs(p.y - position.y) >= hh + 0.25)
+        and e.teleport(p) then moved = true end
     end
   end
   return moved
@@ -127,7 +180,7 @@ end
 --- Places one building of a module and registers it (key buildings, hub).
 local function place(c, m, surface, force, entry, keys)
   local name = entry[1]
-  if not prototypes.entity[name] then return nil end
+  if not prototypes.entity[name] or (name == E.shield_tower and not c.shields) then return nil end
   local position = L.position(entry, m.x, m.y)
   local spec = {name = name, position = position, force = force}
   if not surface.can_place_entity(spec) then
@@ -142,7 +195,7 @@ local function place(c, m, surface, force, entry, keys)
   }
   if name == E.pylon then params.auto_connect = false end -- the hubs are wired by script/citadel.lua
   local e = surface.create_entity(params)
-  if not (e and e.valid) then return nil end
+  if c.phase ~= "active" or not forces.in_module(c, m, e, name) then return nil end
   if keys[name] then
     m.keys[e.unit_number] = e
     m.nkeys = m.nkeys + 1
@@ -159,6 +212,10 @@ end
 run.place = function(c, job, surface)
   local m = c.modules[job.k]
   if not m then return true end
+  local after = c.work[(c.work_head or 1) + 1]
+  -- Restoration was for a standing module. If its last key fell meanwhile, only the normal
+  -- rebuild or hive relocation can recover it. Identify the pair in existing saved queues too.
+  if m.ruined and after and after.t == "rewire" and after.k == job.k then return true end
   local force = forces.get()
   if not job.list then
     job.list = L.entries(m.type)
@@ -177,6 +234,7 @@ run.place = function(c, job, surface)
       job.missed = job.missed or {}
       job.missed[#job.missed + 1] = entry[1]
     end
+    if c.phase ~= "active" then return true end
   end
   if job.list[job.i] ~= nil then return false end
   -- what the last placement achieved (inspection, remote modules())
@@ -191,14 +249,12 @@ local function sync_walls(c, m, surface, force)
   local x0, y0 = m.x * 32, m.y * 32
   local have = {}
   for _, e in pairs(surface.find_entities_filtered({area = U.area(m.x, m.y), name = {E.wall, E.gate}, force = force})) do
-    local rx, ry = math.floor(e.position.x) - x0, math.floor(e.position.y) - y0
-    local k = rx * 32 + ry
-    local what = want[k]
-    local kind = e.name == E.wall and "wall" or (e.direction == defines.direction.north and "gate-v" or "gate-h")
-    if what == kind and not have[k] then
-      have[k] = true
-    else
-      e.destroy()
+    if forces.in_module(c, m, e) then
+      local rx, ry = math.floor(e.position.x) - x0, math.floor(e.position.y) - y0
+      local k = rx * 32 + ry
+      local what = want[k]
+      local kind = e.name == E.wall and "wall" or (e.direction == defines.direction.north and "gate-v" or "gate-h")
+      if what == kind and not have[k] then have[k] = true else e.destroy() end
     end
   end
   for k, what in pairs(want) do
@@ -239,12 +295,11 @@ run.demolish = function(c, job, surface)
   local m = c.modules[job.k]
   if not m then return true end
   local force = forces.get()
-  local n = 0
   for _, e in pairs(surface.find_entities_filtered({area = U.area(m.x, m.y), force = force})) do
-    if e.valid and e.name ~= E.wall and e.name ~= E.gate and e.type ~= "unit" then
+    if forces.in_module(c, m, e) and S.size[e.name] and e.name ~= E.wall and e.name ~= E.gate then
       c.key_of[e.unit_number or 0] = nil
       e.destroy({raise_destroy = true})
-      n = n + 1
+      if c.phase ~= "active" or not surface.valid then return true end
     end
   end
   m.keys, m.nkeys, m.hub, m.tower = {}, 0, nil, nil
@@ -259,7 +314,10 @@ run.towers = function(c, job, surface)
     if not k then return true end
     job.i = job.i + 1
     local m = c.modules[k]
-    if m and m.built and not (m.tower and m.tower.valid) then place(c, m, surface, force, L.TOWER, {}) end
+    if m and m.built and not m.ruined and not forces.in_module(c, m, m.tower, E.shield_tower) then
+      place(c, m, surface, force, L.TOWER, {})
+    end
+    if c.phase ~= "active" then return true end
   end
   return job.keys[job.i] == nil
 end
@@ -281,8 +339,9 @@ run.cascade = function(c, job, surface)
       return job.keys[job.ki] == nil
     end
     job.i = job.i + 1
-    if e.valid then
+    if forces.owns(c, e) and c.modules[U.key(U.chunk_of(e.position))] then
       if e.type == "unit" or e.name == E.wall or e.name == E.gate or e.name == E.crate then e.destroy() else e.die() end
+      if not surface.valid or c.phase ~= "destroyed" then return true end
     end
   end
   return false
@@ -290,17 +349,35 @@ end
 
 step = function()
   local c = state.get()
-  if not c or not c.work[1] then
+  if not can_work(c) then
     set_handler(false)
     return
   end
-  local job = c.work[1]
-  local surface = state.surface(c)
-  local done = (not surface) or run[job.t](c, job, surface)
-  if done then
-    table.remove(c.work, 1)
-    if not c.work[1] then set_handler(false) end
+  local surface = state.pin(c)
+  if not surface or not forces.get() then set_handler(false); return end
+  local head = c.work_head or 1
+  local job = c.work[head]
+  c.work_tail = c.work_tail or #c.work
+  if c.phase == "destroyed" and (job.t ~= "cascade" or head ~= c.work_tail) then
+    -- Retain the progress of a cascade in a dense pre-FIFO save.
+    for i = head, c.work_tail do
+      if c.work[i].t == "cascade" then job = c.work[i]; break end
+    end
+    if job.t ~= "cascade" then job = collapse_job(c) end
+    head, c.work, c.work_head, c.work_tail = 1, {job}, 1, 1
   end
+  local done = run[job.t](c, job, surface)
+  -- Finish and raised events can replace the whole queue. Never pop a
+  -- newly installed cascade or skip a retained job after suspension.
+  if done and c.work[head] == job and c.phase ~= "suspended_merge" and not c.surface_retired then
+    c.work[head] = nil
+    if head == c.work_tail then
+      c.work, c.work_head, c.work_tail = {}, nil, nil
+    else
+      c.work_head = head + 1
+    end
+  end
+  B.sync(state.get())
 end
 
 --- Puts back the missing buildings of a standing module (its hub first) and wires it again.

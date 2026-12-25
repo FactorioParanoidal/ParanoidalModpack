@@ -2,6 +2,7 @@
 -- whole game, recalculated every 61 ticks. There it was the temperature of fake steam in a generator
 -- that only used 15..100 °C; here the same value sets the share of full power and the shown wind speed.
 local tiers = require("tiers")
+local companions = require("scripts.companions")
 
 local UPDATE_TICKS = 61
 local PERIODS = { 2, 3, 5, 7, 11, 13, 17, 19, 23, 29 }
@@ -22,14 +23,8 @@ local function season_multiplier()
     return ok and SEASON_MULTIPLIERS[season] or 1
 end
 
-local turbine_names, owners = {}, {}
-for name, tier in pairs(tiers) do
-    turbine_names[#turbine_names + 1] = name
-    owners[tier.pole] = name
-    owners[tier.base] = name
-end
-local companion_names = {}
-for name in pairs(owners) do companion_names[#companion_names + 1] = name end
+local turbine_names = {}
+for name in pairs(tiers) do turbine_names[#turbine_names + 1] = name end
 
 local function step(wind)
     wind.x = wind.x + math.random() / 2
@@ -41,6 +36,9 @@ local function step(wind)
     local temperature = 14 * (y + 0.8 * wind.z + 3)
     wind.share = math.min(math.max((temperature - 15) / 85, 0), 1)
     -- Display scale: 3 m/s starts the turbine, 12 m/s gives full power.
+    -- Every change of the underlying wind is observed here, including dips between UI polls.
+    if wind.share >= 0.999 then wind.full_since = wind.full_since or game.tick
+    else wind.full_since = nil end
     wind.speed = math.max(0, 3 + (temperature - 15) * 9 / 85)
     wind.multiplier = season_multiplier()
     wind.output = wind.share * wind.multiplier
@@ -74,37 +72,57 @@ local function max_power(turbine)
     return tiers[turbine.name].kw * 1000 / 60 * multiplier
 end
 
--- Registers the turbine and makes sure its hidden pole and base exist. Safe to call again.
-local function attach(turbine)
-    local tier = tiers[turbine.name]
-    local surface, position = turbine.surface, turbine.position
-    local max = max_power(turbine)
-    -- The buffer holds one tick of the strongest seasonal output, otherwise it would cut it.
-    turbine.electric_buffer_size = max * MAX_MULTIPLIER
-    turbine.power_production = output(storage.wind) * max
-    local record = { entity = turbine, name = turbine.name, surface = surface, position = position, max = max,
-        seasonal_buffer = true, quality_rule = QUALITY_RULE }
-    for _, name in ipairs({ tier.pole, tier.base }) do
-        local companion = surface.find_entity(name, position)
-            or surface.create_entity({ name = name, position = position, force = turbine.force })
-        if companion then
-            companion.destructible = false
-            if name == tier.pole then record.pole = companion end
-        end
+local function inside_factory(entity)
+    local api = remote.interfaces["factorissimo"]
+    return api and api.is_factorissimo_surface and remote.call("factorissimo", "is_factorissimo_surface", entity.surface) or false
+end
+
+local indoor_status = { diode = diode.red, label = { "twr.no-wind-indoors" } }
+local function set_output(record, share, status)
+    local entity = record.entity
+    if record.indoors then
+        entity.power_production = 0
+        entity.custom_status = indoor_status
+    else
+        entity.power_production = share * record.max
+        entity.custom_status = status
     end
-    storage.turbines[script.register_on_object_destroyed(turbine)] = record
+end
+
+-- Registers the turbine and adopts helpers from an area clone or an old save.
+local function attach(turbine, index, indoors)
+    local id = script.register_on_object_destroyed(turbine)
+    local record = storage.turbines[id]
+    local relocated
+    if not record then
+        local max = max_power(turbine)
+        turbine.electric_buffer_size = max * MAX_MULTIPLIER
+        record = { entity = turbine, name = turbine.name, surface = turbine.surface,
+            position = turbine.position, max = max, seasonal_buffer = true, quality_rule = QUALITY_RULE }
+        storage.turbines[id] = record
+    elseif not index then
+        relocated = companions.relocate(record)
+    end
+    record.indoors = indoors
+    set_output(record, output(storage.wind))
+    if not relocated then companions.ensure(record, index) end
+    return record
 end
 
 -- Rebuilds the registry from the map: turbines from older saves, migrations or other mods.
 local function reconcile()
-    storage.turbines = {}
+    storage.turbines, storage.base_owners = {}, {}
+    storage.pending_clones, storage.pending_wind_parts = nil, nil
     for _, surface in pairs(game.surfaces) do
-        for _, turbine in pairs(surface.find_entities_filtered({ name = turbine_names })) do
-            attach(turbine)
+        local index = companions.index(surface)
+        local turbines = surface.find_entities_filtered({ name = turbine_names })
+        -- The surface policy is common to all turbines here. A rebuild must not
+        -- destroy a paid-for turbine that another mod already moved indoors.
+        if turbines[1] then
+            local indoors = inside_factory(turbines[1])
+            for _, turbine in pairs(turbines) do attach(turbine, index, indoors) end
         end
-        for _, companion in pairs(surface.find_entities_filtered({ name = companion_names })) do
-            if not surface.find_entity(owners[companion.name], companion.position) then companion.destroy() end
-        end
+        companions.discard_orphans(index)
     end
 end
 
@@ -116,22 +134,29 @@ end
 
 local function refresh(player_index)
     local gui = storage.guis[player_index]
-    local record = gui.entity.valid and gui.frame.valid and storage.turbines[gui.registration]
+    local record = gui and gui.entity.valid and gui.frame.valid and storage.turbines[gui.registration]
     if not record then return close(player_index) end
     local wind = storage.wind
-    gui.labels.wind.caption = { "twr.wind", speed_text(wind) }
-    gui.labels.output.caption = { "twr.output", percent(wind), power_text(output(wind) * record.max) }
-    gui.labels.max.caption = { "twr.max", power_text(record.max) }
+    gui.labels.wind.caption = record.indoors and { "twr.no-wind-indoors" } or { "twr.wind", speed_text(wind) }
+    gui.labels.output.caption = { "twr.output", record.indoors and 0 or percent(wind),
+        power_text(record.indoors and 0 or output(wind) * record.max) }
+    if gui.shown_max ~= record.max then
+        gui.labels.max.caption = { "twr.max", power_text(record.max) }
+        gui.shown_max = record.max
+    end
     local season = gui.labels.season
     if not (season and season.valid) then
         -- A window saved open by a version without the season line: add the line under the others.
         season = gui.labels.max.parent.add({ type = "label" })
-        gui.labels.season = season
+        gui.labels.season, gui.shown_season = season, nil
     end
-    local multiplier = wind.multiplier or 1
-    season.visible = multiplier ~= 1
-    local whole, fraction = string.format("%.2f", multiplier):match("^(%d+)%.(%d+)$")
-    season.caption = { "twr.season", whole, fraction }
+    local multiplier = record.indoors and 1 or wind.multiplier or 1
+    if gui.shown_season ~= multiplier then
+        season.visible = multiplier ~= 1
+        local whole, fraction = string.format("%.2f", multiplier):match("^(%d+)%.(%d+)$")
+        season.caption = { "twr.season", whole, fraction }
+        gui.shown_season = multiplier
+    end
 end
 
 local function open(player, turbine)
@@ -151,11 +176,10 @@ local function open(player, turbine)
     refresh(player.index)
 end
 
-local function update()
-    local wind = storage.wind
-    step(wind)
+local function update_turbines(wind)
+    local share = output(wind)
     local status = {
-        diode = output(wind) >= 0.5 and diode.green or wind.share > 0 and diode.yellow or diode.red,
+        diode = share >= 0.5 and diode.green or wind.share > 0 and diode.yellow or diode.red,
         label = { "twr.status", speed_text(wind), percent(wind) },
     }
     for _, record in pairs(storage.turbines) do
@@ -172,62 +196,91 @@ local function update()
                 turbine.electric_buffer_size = record.max * MAX_MULTIPLIER
                 record.quality_rule = QUALITY_RULE
             end
-            turbine.power_production = output(wind) * record.max
-            turbine.custom_status = status
-            local pole = record.pole
-            if not (pole and pole.valid) then
-                attach(turbine)
-            elseif pole.force_index ~= turbine.force_index then
-                pole.force = turbine.force -- e.g. a ruin turbine claimed by a player
+            -- A script can teleport without raising script_raised_teleported.
+            -- Compare just the saved anchor here; re-query Factorissimo only on a move or a legacy entry.
+            if companions.relocate(record) or record.indoors == nil then record.indoors = inside_factory(turbine) end
+            set_output(record, share, status)
+            if not (record.pole and record.pole.valid and record.base and record.base.valid and record.base_registration)
+                or record.force_index ~= turbine.force_index then
+                companions.ensure(record)
             end
         end
     end
+end
+
+local function update()
+    local pending = storage.pending_clones
+    if pending then
+        storage.pending_clones = nil
+        for _, turbine in pairs(pending) do
+            if turbine.valid then attach(turbine, nil, inside_factory(turbine)) end
+        end
+    end
+    companions.finish_clones()
+    local wind = storage.wind
+    step(wind) -- keep the same clock and RNG draws, including maps with no turbines
+    if next(storage.turbines) then update_turbines(wind) end
     for player_index in pairs(storage.guis) do refresh(player_index) end
 end
 
 -- Inside Factorissimo buildings there is no wind: the turbine goes back to whoever built it.
-local function inside_factory(entity)
-    local api = remote.interfaces["factorissimo"]
-    return api and api.is_factorissimo_surface and remote.call("factorissimo", "is_factorissimo_surface", entity.surface) or false
-end
-
 local function refuse(event, turbine)
     local stack = { name = turbine.name, count = 1, quality = turbine.quality.name, health = turbine.health / turbine.max_health }
     local surface, position, force = turbine.surface, turbine.position, turbine.force
-    turbine.destroy()
+    -- An instant player build can have no consumed item. It is not a paid placement.
+    local paid = not event.consumed_items or event.consumed_items.find_item_stack{name = stack.name, quality = stack.quality}
+    if not turbine.destroy() then return end
     local inserted = 0
     local player = event.player_index and game.get_player(event.player_index)
     local robot = event.robot
     if player then
-        local inventory = player.get_main_inventory()
+        local inventory = paid and player.get_main_inventory()
         if inventory then inserted = inventory.insert(stack) end
         player.create_local_flying_text({ text = { "twr.no-wind-indoors" }, position = position })
     elseif robot and robot.valid then
         local cargo = robot.get_inventory(defines.inventory.robot_cargo)
         if cargo then inserted = cargo.insert(stack) end
     end
-    if inserted < 1 then
+    if paid and inserted < 1 then
         surface.spill_item_stack({ position = position, stack = stack, enable_looted = true, force = force, allow_belts = false })
     end
 end
 
 local function on_built(event)
     local turbine = event.entity
+    if not (turbine and turbine.valid and tiers[turbine.name]) then return end
     if inside_factory(turbine) then return refuse(event, turbine) end
-    attach(turbine)
+    attach(turbine, nil, false)
+end
+
+local function on_cloned(event)
+    local turbine = event.destination
+    if not (turbine and turbine.valid) then return end
+    if companions.owners[turbine.name] then return companions.clone(turbine) end
+    if not tiers[turbine.name] then return end
+    -- An area clone may create the helpers after the turbine. Adopt them after the
+    -- whole operation, rather than duplicating poles or discarding copied wires.
+    if inside_factory(turbine) then
+        -- A clone did not pay for placement, so there is no item to return.
+        turbine.destroy()
+        return
+    end
+    turbine.power_production = 0
+    local pending = storage.pending_clones or {}
+    storage.pending_clones = pending
+    pending[script.register_on_object_destroyed(turbine)] = turbine
 end
 
 local function on_destroyed(event)
-    local record = storage.turbines[event.registration_number]
+    local id = event.registration_number
+    if companions.base_removed(id) then return end
+    if storage.pending_clones then storage.pending_clones[id] = nil end
+    local record = storage.turbines[id]
     if not record then return end
-    storage.turbines[event.registration_number] = nil
-    local surface = record.surface
-    -- After a fast replace the new turbine already uses the same pole and base.
-    if not surface.valid or surface.find_entity(record.name, record.position) then return end
-    local tier = tiers[record.name]
-    for _, name in ipairs({ tier.pole, tier.base }) do
-        local companion = surface.find_entity(name, record.position)
-        if companion then companion.destroy() end
+    storage.turbines[id] = nil
+    companions.release(record)
+    for index, gui in pairs(storage.guis) do
+        if gui.registration == id then close(index) end
     end
 end
 
@@ -248,7 +301,7 @@ remote.add_interface("Wind-Turbines-Reforged", {
     get_wind = function()
         local wind = storage.wind
         if not wind then return nil end
-        return { share = wind.share, multiplier = wind.multiplier or 1, output = output(wind), speed = wind.speed }
+        return { share = wind.share, full_since = wind.full_since, multiplier = wind.multiplier or 1, output = output(wind), speed = wind.speed }
     end,
 })
 
@@ -257,12 +310,26 @@ for _, name in ipairs(turbine_names) do filters[#filters + 1] = { filter = "name
 for _, id in ipairs({
     defines.events.on_built_entity,
     defines.events.on_robot_built_entity,
+    defines.events.on_space_platform_built_entity,
     defines.events.script_raised_built,
     defines.events.script_raised_revive,
 }) do
     script.on_event(id, on_built, filters)
 end
+script.on_event(defines.events.script_raised_teleported, function(event)
+    local turbine = event.entity
+    if not (turbine and turbine.valid and tiers[turbine.name]) then return end
+    -- Teleportation moves an existing asset: never give out an extra item.
+    attach(turbine, nil, inside_factory(turbine))
+end, filters)
+local clone_filters = {}
+for i, filter in ipairs(filters) do clone_filters[i] = filter end
+for _, name in ipairs(companions.names) do clone_filters[#clone_filters + 1] = {filter = 'name', name = name} end
+script.on_event(defines.events.on_entity_cloned, on_cloned, clone_filters)
 script.on_event(defines.events.on_object_destroyed, on_destroyed)
+script.on_event({defines.events.on_player_removed, defines.events.on_player_left_game}, function(event)
+    if storage.guis[event.player_index] then close(event.player_index) end
+end)
 
 script.on_event("twr-open-turbine", function(event)
     local player = game.get_player(event.player_index)
@@ -271,5 +338,6 @@ script.on_event("twr-open-turbine", function(event)
 end)
 
 script.on_event(defines.events.on_gui_closed, function(event)
-    if event.element and event.element.valid and event.element.name == GUI then close(event.player_index) end
+    local gui = storage.guis[event.player_index]
+    if gui and event.element == gui.frame then close(event.player_index) end
 end)

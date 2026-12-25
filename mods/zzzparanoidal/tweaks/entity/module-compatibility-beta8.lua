@@ -49,8 +49,8 @@ for _, entity_type in ipairs({ "assembling-machine", "furnace", "mining-drill", 
     end
 end
 
--- Final slot counts from Beta 8. These machines still define only the obsolete
--- module_specification field; Factorio 2.0 reads module_slots directly.
+-- Fallback for older donors that still use module_specification. Never replace
+-- explicit slots here. quality-ladder-module-slots sets the pack's final caps.
 local slots = {
     ["assembling-machine-7"] = 7,
     ["assembling-machine-8"] = 8,

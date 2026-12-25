@@ -10,6 +10,14 @@ local pictures = {
   straight = {"straight_vertical", "straight_horizontal", "straight_vertical", "straight_horizontal"}
 }
 local ports = {elbow = {2, 3}, junction = {2, 3, 4}, straight = {1, 3}}
+local picture_directions = {"north", "east", "south", "west"}
+local inherited_fields = {
+  "max_health", "resistances", "collision_box", "selection_box",
+  "fast_replaceable_group", "corpse", "dying_explosion", "damaged_trigger_effect",
+  "collision_mask", "heating_energy", "surface_conditions", "repair_speed_modifier",
+  "healing_per_tick", "impact_category", "open_sound", "close_sound",
+  "map_color", "friendly_map_color", "enemy_map_color", "se_allow_in_space"
+}
 local registry = {families = {}, items = {}}
 local additions = {}
 
@@ -20,6 +28,7 @@ local function ordinary_connections(pipe)
   for _, connection in ipairs(connections) do
     local position = connection.position
     if (connection.connection_type and connection.connection_type ~= "normal")
+      or connection.positions or connection.alt_position or connection.alt_direction
       or not position or (position[1] or position.x) ~= 0
       or (position[2] or position.y) ~= 0 then return end
     for i, direction in ipairs(directions) do
@@ -39,10 +48,37 @@ local function ordinary_connections(pipe)
   return result
 end
 
+local function ordinary_item(item)
+  if item.hidden or item.spoil_ticks or not item.place_result or not data.raw.pipe[item.place_result] then return false end
+  for _, flag in pairs(item.flags or {}) do
+    if flag == "only-in-cursor" then return false end
+  end
+  return true
+end
+
+local function family_available(base)
+  for _, shape in ipairs(shapes) do
+    local name = "flow-control-" .. base .. "-" .. shape
+    if data.raw.item[name] or data.raw["storage-tank"][name] or not data.raw["storage-tank"]["pipe-" .. shape] then
+      return false
+    end
+  end
+  return true
+end
+
+local function mines_one(minable, base)
+  if not minable then return false end
+  if not minable.results then return minable.result == base and (minable.count or 1) == 1 end
+  if #minable.results ~= 1 then return false end
+  local result = minable.results[1]
+  return (result.type or "item") == "item" and result.name == base and result.amount == 1
+    and not result.amount_min and not result.amount_max and (result.probability or 1) == 1
+    and not result.extra_count_fraction and not result.percent_spoiled
+end
+
 local names = {}
 for name, item in pairs(data.raw.item) do
-  if not item.hidden and item.place_result and data.raw.pipe[item.place_result]
-    and not item.spoil_ticks then names[#names + 1] = name end
+  if ordinary_item(item) then names[#names + 1] = name end
 end
 table.sort(names)
 
@@ -50,9 +86,7 @@ for _, base in ipairs(names) do
   local original_item = data.raw.item[base]
   local original = data.raw.pipe[original_item.place_result]
   local connections = ordinary_connections(original)
-  if connections and not original.hidden and original.minable
-    and original.minable.result == base and not original.minable.results
-    and (original.minable.count or 1) == 1 then
+  if connections and not original.hidden and mines_one(original.minable, base) and family_available(base) then
     local family = {base}
     registry.items[base] = {base = base, shape = 0}
     for index, shape in ipairs(shapes) do
@@ -62,18 +96,18 @@ for _, base in ipairs(names) do
       entity.localised_name = {"flow-control-cursor." .. shape,
         original.localised_name or {"entity-name." .. original.name}}
       entity.localised_description = {"flow-control-cursor.description"}
-      entity.minable = copy(original.minable or {mining_time = 0.1})
-      entity.minable.results = nil
-      entity.minable.result = base
+      entity.minable = copy(original.minable)
       entity.placeable_by = {item = base, count = 1}
-      entity.flags = copy(original.flags)
+      entity.flags = {}
+      for _, flag in ipairs(original.flags or {}) do
+        if flag ~= "not-rotatable" and flag ~= "building-direction-8-way" and flag ~= "building-direction-16-way"
+          and flag ~= "filter-directions" then entity.flags[#entity.flags + 1] = flag end
+      end
       entity.next_upgrade = nil
-      for _, key in ipairs({"max_health", "resistances", "collision_box", "selection_box",
-        "fast_replaceable_group", "corpse", "dying_explosion", "damaged_trigger_effect",
-        "collision_mask", "heating_energy", "surface_conditions", "repair_speed_modifier",
-        "healing_per_tick", "impact_category", "open_sound", "close_sound",
-        "map_color", "friendly_map_color", "enemy_map_color", "se_allow_in_space"}) do
-        entity[key] = copy(original[key])
+      for _, key in ipairs(inherited_fields) do
+        local value = original[key]
+        if type(value) == "table" then value = copy(value) end
+        entity[key] = value
       end
       entity.fluid_box = copy(original.fluid_box)
       entity.fluid_box.pipe_connections = {}
@@ -83,7 +117,7 @@ for _, base in ipairs(names) do
         entity.fluid_box.pipe_connections[#entity.fluid_box.pipe_connections + 1] = connection
       end
       entity.pictures.picture = {}
-      for i, direction in ipairs({"north", "east", "south", "west"}) do
+      for i, direction in ipairs(picture_directions) do
         entity.pictures.picture[direction] = copy(original.pictures[pictures[shape][i]])
       end
       -- Private cursor aliases also cover iron pipes: never normalize a player's
@@ -95,6 +129,7 @@ for _, base in ipairs(names) do
       item.localised_description = entity.localised_description
       item.hidden = true
       item.hidden_in_factoriopedia = true
+      item.auto_recycle = false
       -- Physical 1:1 aliases, not disposable cursor tools or reserved stock.
       item.flags = {}
       for _, flag in ipairs(original_item.flags or {}) do

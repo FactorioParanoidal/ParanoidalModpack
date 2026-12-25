@@ -1,8 +1,17 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.1.4
+  Optimizations:
+    - Split the first air filter into C1 layers while retaining its animation repeats.
+    - Keep a single sampling subscription through registry rebuilds and read each machine position once per status or chunk check.
   Changes:
+    - Remove migrations for saves from before the Factorio 2.1 port.
     - Paranoidal packaging: moved standalone regression fixtures out of the distributed mod into the local test collection.
   Bugfixes:
+    - Reassign filters moved without an event, including surviving machines when the source surface is removed. Retain the destination's pollution thresholds.
+    - Avoid consuming filters for other pollutants and releasing unrelated script holds.
+    - Preserve the lair's script hold on assimilated air filters during rescans and chunk updates.
+    - Keep the pollution hysteresis of a still-tracked chunk on configuration changes.
+    - Load saves with outdated AbandonedRuins event IDs by subscribing to the current claim event without unregistering the saved ID.
     - Air filtering 6 explicitly requires space science research, matching its existing research ingredients.
     - Script-raised teleports rebind machines to their destination chunks without carrying the previous gate or duplicating destruction registration.
     - Configuration changes reconcile the AbandonedRuins event subscription; waiting status no longer claims the air is necessarily clean.

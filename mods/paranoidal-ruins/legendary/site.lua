@@ -6,6 +6,7 @@ local P = require("legendary.plan")
 local loot = require("legendary.loot")
 local kinds = require("legendary.kinds")
 local F = require("legendary.feats")
+local enemy_mode = require("scripts.enemy-mode")
 
 local S = {}
 
@@ -15,7 +16,7 @@ local TICKING = { dormant = true }                       -- kind logic runs whil
 function S.state()
   local L = storage.legend
   if not L then
-    L = { next_id = 1, sites = {}, index = {}, spawned = {}, awake = {}, watch = {} }
+    L = { next_id = 1, sites = {}, index = {}, spawned = {}, awake = {}, watch = {}, build_pending = false }
     storage.legend = L
   end
   return L
@@ -42,6 +43,7 @@ local function index_site(L, site, add)
       if add then per[k] = site.id elseif per[k] == site.id then per[k] = nil end
     end
   end
+  if not add and not next(per) then L.index[site.surface] = nil end
 end
 
 ---Site whose area (plus margin) contains the position, or nil.
@@ -65,19 +67,35 @@ local function core_allows()
   return C.setting("current-ruin-set") == "paranoidal"
 end
 
-local function choose_kind(L)
-  local repeats = C.setting("pd-legendary-repeat") == true
-  local candidates, total = {}, 0
+local function without_fauna(kind)
+  return not kind.requires_enemy_bases or (kind.fauna_free_guardian and prototypes.entity[kind.fauna_free_guardian] ~= nil)
+end
+
+function S.kind_allowed(surface, kind)
+  return without_fauna(kind) or enemy_mode.enabled(surface)
+end
+
+local function choose_kind(L, surface)
+  local candidates, eligible, total = {}, {}, 0
+  local with_fauna = enemy_mode.enabled(surface)
+  local function admit(kind)
+    candidates[#candidates + 1] = kind
+    total = total + (kind.weight or 1)
+  end
   for _, kind in ipairs(kinds.list) do
-    if (L.spawned[kind.name] or 0) == 0 then
-      candidates[#candidates + 1] = kind
-      total = total + (kind.weight or 1)
+    if with_fauna or without_fauna(kind) then
+      eligible[#eligible + 1] = kind
+      if (L.spawned[kind.name] or 0) == 0 then admit(kind) end
     end
   end
-  if #candidates == 0 and repeats then
-    -- every type has appeared: a new cycle
-    L.spawned = {}
-    return choose_kind(L)
+  if #candidates == 0 and C.setting("pd-legendary-repeat") then
+    -- Only reachable kinds participate in a new cycle on this surface.
+    for _, kind in ipairs(eligible) do
+      L.reserve_epoch = L.reserve_epoch or {}
+      L.reserve_epoch[kind.name] = (L.reserve_epoch[kind.name] or 0) + 1
+      L.spawned[kind.name] = nil
+      admit(kind)
+    end
   end
   if #candidates == 0 then return nil end
   local roll = math.random() * total
@@ -103,6 +121,7 @@ end
 
 ---Plans a site of `kind` around the chunk; returns the site or nil.
 function S.plan(surface, chunk, kind, forced)
+  if not S.kind_allowed(surface, kind) then return nil end
   local L = S.state()
   local n = math.floor(kind.size / 32)
   local tlx, tly = chunk.x - math.floor(n / 2), chunk.y - math.floor(n / 2)
@@ -117,7 +136,9 @@ function S.plan(surface, chunk, kind, forced)
     state = "waiting", seed = math.random(1, 2147483646), planned = game.tick,
     data = {}, found = {}, tags = {}, forced = forced or nil,
   }
+  site.reserve_epoch = L.reserve_epoch and L.reserve_epoch[kind.name] or 0
   L.sites[id] = site
+  L.wait_pending = true
   L.spawned[kind.name] = (L.spawned[kind.name] or 0) + 1
   index_site(L, site, true)
   surface.request_to_generate_chunks({ x = x, y = y }, math.ceil(n / 2) + 1)
@@ -139,7 +160,7 @@ function S.on_chunk_generated(event, deleted_before)
   local spawn = game.forces.player.get_spawn_position(surface)
   if K.dist(center, spawn) < C.min_distance(surface) then return end
   local L = S.state()
-  local kind = choose_kind(L)
+  local kind = choose_kind(L, surface)
   if not kind then return end
   S.plan(surface, event.position, kind, false)
 end
@@ -170,12 +191,23 @@ end
 local function drop_journal(site)
   local pending = storage.pending
   if not pending then return end
-  for k, bucket in pairs(pending) do
-    for i = #bucket, 1, -1 do
-      local ruin = bucket[i]
-      if ruin.surface == site.surface and K.inside(site, ruin, 0) then table.remove(bucket, i) end
+  -- Journal keys use the center chunk. K.inside includes the far boundary.
+  for x = site.chunks[1], site.chunks[3] + 1 do
+    local prefix = site.surface .. ":" .. x .. ":"
+    for y = site.chunks[2], site.chunks[4] + 1 do
+      local key = prefix .. y
+      local bucket = pending[key]
+      if bucket then
+        for i = #bucket, 1, -1 do
+          local ruin = bucket[i]
+          if K.inside(site, ruin, 0) then
+            table.remove(bucket, i)
+            S.clear_signals(ruin, key, bucket)
+          end
+        end
+        if #bucket == 0 then pending[key] = nil end
+      end
     end
-    if #bucket == 0 then pending[k] = nil end
   end
 end
 
@@ -191,11 +223,14 @@ local function player_buildings(surface, site)
   return false
 end
 
-local function start_build(site)
+local function start_build(L, site, surface)
   local kind = kinds.by_name[site.kind]
+  if not S.kind_allowed(surface, kind) then
+    S.lose(site)
+    return
+  end
   -- A natural site never covers somebody's outpost: it is given up and may appear elsewhere.
-  local surface = K.surface(site)
-  if not site.forced and surface and player_buildings(surface, site) then
+  if not site.forced and player_buildings(surface, site) then
     log(string.format("[legendary] %s #%d given up: player buildings in the area", site.kind, site.id))
     S.lose(site)
     return
@@ -203,16 +238,25 @@ local function start_build(site)
   local plan = P.new(site.half, site.seed, footprint)
   kind.layout(plan, site, K)
   site.build = { phase = "clear", row = -site.half, tiles = plan.tiles, ti = 1, entities = plan.entities, ei = 1 }
+  site.player_tiles = nil -- old waiting-stage marks cannot license the authored floor
   site.state = "building"
+  L.build_pending = true
 end
 
 local function build_step(site)
   local surface = K.surface(site)
   if not surface then
-    site.state = "lost"
+    S.lose(site)
     return
   end
   local b = site.build
+  -- A plan from an old build may already be queued. Stop before placing a disabled encounter;
+  -- do not delete entities of a site that has already begun placing them.
+  if (b.phase == "clear" or b.phase == "tiles" or (b.phase == "entities" and b.ei == 1))
+    and not S.kind_allowed(surface, kinds.by_name[site.kind]) then
+    S.lose(site)
+    return
+  end
   if b.phase == "clear" then
     local y1 = site.y + b.row
     local y2 = math.min(y1 + C.CLEAR_ROWS, site.y + site.half)
@@ -245,6 +289,7 @@ local function build_step(site)
     if b.ei > #b.entities then b.phase = "finish" end
   elseif b.phase == "finish" then
     site.build = nil
+    site.player_tiles = nil
     site.state = "dormant"
     local kind = kinds.by_name[site.kind]
     for _, vault in ipairs(K.list(site, "vault")) do
@@ -258,22 +303,25 @@ local function build_step(site)
 end
 
 local function check_waiting(L)
+  if L.wait_pending == false then return end -- nil in earlier saves: allow the first sweep
+  L.wait_pending = false
   for _, site in pairs(L.sites) do
     if site.state == "waiting" then
       local surface = K.surface(site)
-      if not surface then
-        site.state = "lost"
+      if not surface or not S.kind_allowed(surface, kinds.by_name[site.kind]) then
+        S.lose(site)
       elseif all_generated(surface, site) then
         if not site.ready then
           site.ready = game.tick + C.SETTLE_TICKS
         elseif game.tick >= site.ready then
-          start_build(site)
+          start_build(L, site, surface)
         end
       elseif game.tick - site.planned > 36000 then
         -- the map generator did not get there in 10 minutes: ask again
         site.planned = game.tick
         surface.request_to_generate_chunks({ x = site.x, y = site.y }, math.ceil(site.half / 32) + 1)
       end
+      if site.state == "waiting" then L.wait_pending = true end
     end
   end
 end
@@ -305,15 +353,49 @@ local function tag_for(site, force, icon)
   else
     force.chart(surface, K.area(site, 32))
     site.tag_wait[force.index] = icon
+    storage.legend.tags_pending = true
+  end
+end
+
+function S.merge_discovery(a, force)
+  local b = force.index
+  for _, site in pairs(storage.legend and storage.legend.sites or {}) do
+    local found, tags, wait = site.found or {}, site.tags or {}, site.tag_wait or {}
+    if found[a] then found[b], found[a] = math.min(found[a], found[b] or found[a]), nil end
+    if tags[a] or wait[a] then
+      local old, dest = tags[a], tags[b]
+      tags[a], wait[a] = nil, nil
+      if old and old.valid and old.force == force and not (dest and dest.valid) then tags[b] = old
+      elseif old and old.valid and old ~= dest then old.destroy() end
+      if tags[b] and tags[b].valid then wait[b] = nil
+      elseif found[b] and site.state ~= "lost" then
+        tag_for(site, force, site.state == "ruined" and "signal-skull" or site.state == "solved" and "signal-unlock" or "signal-lock")
+      end
+    end
+  end
+end
+
+local function clear_tags(site)
+  site.tag_wait = nil
+  local tags = site.tags
+  if not tags then return end
+  for force_index, tag in pairs(tags) do
+    if tag.valid then tag.destroy() end
+    tags[force_index] = nil
   end
 end
 
 local function retry_tags(L)
+  if L.tags_pending == false then return end -- nil: scan once on older maps
+  L.tags_pending = false
   for _, site in pairs(L.sites) do
-    if site.tag_wait and next(site.tag_wait) then
+    if site.state == "lost" then
+      -- Old saves can contain a tag recreated by this retry after the site was lost.
+      if site.tag_wait or (site.tags and next(site.tags)) then clear_tags(site) end
+    elseif site.tag_wait and next(site.tag_wait) then
       for force_index, icon in pairs(site.tag_wait) do
         local force = game.forces[force_index]
-        if force then tag_for(site, force, icon) else site.tag_wait[force_index] = nil end
+        if force and force.valid then tag_for(site, force, icon) else site.tag_wait[force_index] = nil end
       end
     end
   end
@@ -324,8 +406,10 @@ local function discover(site, player)
   if site.found[force.index] then return end
   site.found[force.index] = game.tick
   local kind = kinds.by_name[site.kind]
-  game.print({ "pd-legendary.discovered", player.name, S.caption(site), { "pd-legendary-tier." .. kind.tier } },
-    { color = { 1, 0.75, 0.2 } })
+  local name, caption, tier = player.name, S.caption(site), { "pd-legendary-tier." .. kind.tier }
+  local message = name ~= "" and { "pd-legendary.discovered", name, caption, tier }
+    or { "pd-legendary.discovered-anonymous", caption, tier }
+  game.print(message, { color = { 1, 0.75, 0.2 } })
   force.print({ "pd-legendary-lore." .. site.kind })
   force.print({ "pd-legendary-hint." .. site.kind }, { color = { 0.6, 0.9, 1 } })
   if C.ferocity().truce then force.print({ "pd-legendary.truce-note" }) end
@@ -342,10 +426,10 @@ end
 local function scan(L)
   for _, player in pairs(game.connected_players) do
     local char = player.character
-    if char and char.valid and L.index[player.surface_index] then
+    if char and char.valid and L.index[char.surface_index] then
       local pos = char.position
       local cx, cy = math.floor(pos.x / 32), math.floor(pos.y / 32)
-      local per = L.index[player.surface_index]
+      local per = L.index[char.surface_index]
       local seen = {}
       for dx = -1, 1 do
         for dy = -1, 1 do
@@ -391,16 +475,27 @@ local function push_out(site, p)
   else
     target = { x = vehicle.position.x, y = site.y + (ry >= 0 and margin or -margin) }
   end
-  vehicle.teleport(target)
+  if not vehicle.teleport(target) then return end
   p.player.print({ "pd-legendary.updraft" }, { color = { 1, 0.5, 0.3 } })
   F.player(p.player, "updraft")
+  return true
 end
 
 local function tick_site(L, site)
   local kind = kinds.by_name[site.kind]
   local ctx = { tick = game.tick, players = K.players(site), surface = K.surface(site) }
   if not ctx.surface then return end
-  for _, p in ipairs(ctx.players) do push_out(site, p) end
+  local moved
+  for _, p in ipairs(ctx.players) do
+    local id = p.vehicle and p.vehicle.valid and p.vehicle.unit_number
+    if not (id and moved and moved[id]) and push_out(site, p) then
+      moved = moved or {}
+      if id then moved[id] = true end
+    end
+  end
+  -- A pilot and passengers leave together. Do not solve a step or take damage
+  -- at the old coordinates after the updraft has already moved them.
+  if moved then ctx.players = K.players(site) end
   if kind.tick then kind.tick(site, ctx, K) end
 end
 
@@ -419,9 +514,12 @@ function S.solve(site, player)
   end
   K.clear_renders(site)
   if kind.solved then kind.solved(site, K) end
-  for _, unit in ipairs(K.list(site, "guardian")) do unit.die() end
-  local who = player and player.name or { "pd-legendary.someone" }
-  game.print({ "pd-legendary.solved", who, S.caption(site) }, { color = { 0.4, 1, 0.4 } })
+  for _, unit in ipairs(K.list(site, "guardian")) do if unit.valid then unit.die() end end
+  local who = player and player.valid and player.name
+  local caption = S.caption(site)
+  local message = who and who ~= "" and { "pd-legendary.solved", who, caption }
+    or { "pd-legendary.solved-anonymous", caption }
+  game.print(message, { color = { 0.4, 1, 0.4 } })
   K.sound(site, "utility/research_completed", { x = site.x, y = site.y })
   for force_index in pairs(site.found) do
     local force = game.forces[force_index]
@@ -449,17 +547,25 @@ end
 function S.lose(site)
   local L = S.state()
   -- a site that never stood may appear again elsewhere
-  if (site.state == "waiting" or site.state == "building") and (L.spawned[site.kind] or 0) > 0 then
+  if (site.state == "waiting" or site.state == "building") and (L.spawned[site.kind] or 0) > 0
+    and (site.reserve_epoch or 0) == (L.reserve_epoch and L.reserve_epoch[site.kind] or 0) then
     L.spawned[site.kind] = L.spawned[site.kind] - 1
   end
   site.state = "lost"
   site.build = nil
+  -- Watched entities may outlive their site when only one chunk goes away.
+  for reg, watch in pairs(L.watch) do
+    if watch.site == site.id then L.watch[reg] = nil end
+  end
   L.awake[site.id] = nil
   K.clear_renders(site)
-  for _, tag in pairs(site.tags or {}) do
-    if tag.valid then tag.destroy() end
-  end
+  clear_tags(site)
+  local kind = kinds.by_name[site.kind]
+  if kind and kind.lost and site.data then kind.lost(site, K) end
   index_site(L, site, false)
+  -- Discovery times and identity remain available to the journal. Nothing
+  -- ticks a lost encounter again, so release its layout and entity references.
+  site.ents, site.lists, site.player_tiles, site.lever_pos, site.data = nil, nil, nil, nil, nil
 end
 
 -- Event handlers -------------------------------------------------------------------------
@@ -468,8 +574,15 @@ function S.on_tick(event)
   local L = storage.legend
   if not L then return end
   local tick = event.tick
-  for _, site in pairs(L.sites) do
-    if site.state == "building" then build_step(site) end
+  -- A missing flag in an older save still allows the first sweep to resume construction.
+  if L.build_pending ~= false then
+    L.build_pending = false
+    for _, site in pairs(L.sites) do
+      if site.state == "building" then
+        build_step(site)
+        if site.state == "building" then L.build_pending = true end
+      end
+    end
   end
   K.process_relevers(L, tick)
   if tick % C.WAIT_INTERVAL == 0 then check_waiting(L) end
@@ -506,9 +619,9 @@ end
 
 function S.on_built(event)
   local entity = event.entity
-  if not (entity and entity.valid) then return end
+  if not (entity and entity.valid) then return false end
   local site = S.site_at(entity.surface_index, entity.position, 0)
-  if not S.protected(site) or allowed(site, entity) then return end
+  if not S.protected(site) or allowed(site, entity) then return true end
   local player = event.player_index and game.get_player(event.player_index)
   if entity.type == "entity-ghost" or entity.type == "tile-ghost" then
     entity.destroy()
@@ -521,6 +634,7 @@ function S.on_built(event)
     player.create_local_flying_text({ text = { "pd-legendary.no-build" }, position = event.entity.valid and entity.position or player.position, color = { 1, 0.4, 0.3 } })
     F.player(player, "refused-build")
   end
+  return false
 end
 
 function S.on_built_tile(event)
@@ -532,20 +646,48 @@ function S.on_built_tile(event)
     local site = S.site_at(event.surface_index, pos, 0)
     if S.protected(site) then
       revert[#revert + 1] = { name = t.old_tile.name, position = t.position }
-    elseif site and site.state ~= "lost" then
-      -- after the victory players may pave the site; their own tiles can be taken up again
+    elseif site and (site.state == "solved" or site.state == "ruined") then
       site.player_tiles = site.player_tiles or {}
-      site.player_tiles[t.position.x .. "," .. t.position.y] = true
+      local key = t.position.x .. "," .. t.position.y
+      local old = site.player_tiles[key]
+      local tile = surface.get_tile(t.position)
+      local below = tile.hidden_tile
+      local owned = {}
+      if tile.name == event.tile.name then
+        owned[1] = tile.name
+        if below and old then
+          -- A replaceable pavement may disappear rather than becoming a layer.
+          if type(old) == "table" and below == t.old_tile.name and old[1] == below then
+            owned[2] = below
+            if type(old) == "table" and old[2] and tile.double_hidden_tile == old[2] then owned[3] = old[2] end
+          elseif type(old) == "table" and old[1] == t.old_tile.name and old[2] == below then
+            owned[2], owned[3] = below, old[3] == tile.double_hidden_tile and old[3] or nil
+          end
+        end
+      end
+      site.player_tiles[key] = owned[1] and owned or nil
     end
   end
   if #revert == 0 then return end
   surface.set_tiles(revert, true, true, true, false)
   local player = event.player_index and game.get_player(event.player_index)
-  if player and event.item then
-    player.insert({ name = event.item.name, count = #revert, quality = event.quality and event.quality.name or nil })
+  if not event.item then return end
+  local stack = { name = event.item.name, count = #revert, quality = event.quality and event.quality.name }
+  local inventory = event.inventory
+  if inventory and inventory.valid then
+    stack.count = stack.count - inventory.insert(stack)
+  elseif player and player.valid then
+    stack.count = stack.count - player.insert(stack)
+  end
+  if stack.count > 0 then
+    local robot = event.robot
+    local pos = robot and robot.valid and robot.surface_index == event.surface_index and robot.position
+      or player and player.valid and player.physical_surface == surface and player.physical_position
+      or revert[1].position
+    surface.spill_item_stack({ position = pos, stack = stack, allow_belts = false, use_start_position_on_failure = true })
+  end
+  if player and player.valid then
     player.create_local_flying_text({ text = { "pd-legendary.no-build" }, position = player.position, color = { 1, 0.4, 0.3 } })
-  elseif event.robot and event.robot.valid and event.item then
-    surface.spill_item_stack({ position = event.robot.position, stack = { name = event.item.name, count = #revert } })
   end
 end
 
@@ -573,9 +715,15 @@ function S.on_mined_tile(event)
     local site = S.site_at(event.surface_index, pos, 0)
     if site and site.state ~= "lost" and site.state ~= "waiting" then
       local key = t.position.x .. "," .. t.position.y
-      if site.player_tiles and site.player_tiles[key] then
-        site.player_tiles[key] = nil
+      local owned = site.player_tiles and site.player_tiles[key]
+      if (site.state == "solved" or site.state == "ruined") and
+        (owned == true or (type(owned) == "table" and owned[1] == t.old_tile.name)) then
+        -- A legacy boolean authorizes only the one observed top, never the tile beneath it.
+        local tile = surface.get_tile(t.position)
+        site.player_tiles[key] = type(owned) == "table" and owned[2] == tile.name and
+          {tile.name, owned[3] == tile.hidden_tile and owned[3] or nil} or nil
       else
+        if site.player_tiles then site.player_tiles[key] = nil end
         revert[#revert + 1] = { name = t.old_tile.name, position = t.position }
         for _, p in ipairs(tile_products(t.old_tile)) do taken[p.name] = (taken[p.name] or 0) + p.count end
       end
@@ -640,19 +788,20 @@ function S.on_object_destroyed(event)
   if kind.destroyed then kind.destroyed(site, w.tag, event.useful_id, K) end
 end
 
-function S.on_player_changed_position(event)
+function S.on_player_changed_position(event, player)
   local L = storage.legend
   if not L then return end
-  local player = game.get_player(event.player_index)
-  if not (player and player.character and L.index[player.surface_index]) then return end
-  local pos = player.character.position
-  local site = S.site_at(player.surface_index, pos, 2)
+  player = player or game.get_player(event.player_index)
+  local char = player and player.character
+  if not (char and char.valid and L.index[char.surface_index]) then return end
+  local pos = char.position
+  local site = S.site_at(char.surface_index, pos, 2)
   if not (site and site.state == "dormant") then return end
   local kind = kinds.by_name[site.kind]
   if kind.step then
     kind.step(site, {
-      player = player, char = player.character, pos = pos, rx = pos.x - site.x, ry = pos.y - site.y,
-      inside = K.inside(site, pos, 0), vehicle = player.vehicle,
+      player = player, char = char, pos = pos, rx = pos.x - site.x, ry = pos.y - site.y,
+      inside = K.inside(site, pos, 0), vehicle = player.physical_vehicle,
     }, K)
   end
 end
@@ -692,6 +841,7 @@ function S.on_surface_removed(surface_index)
   if not L then return end
   for id, site in pairs(L.sites) do
     if site.surface == surface_index then
+      if site.state ~= "lost" then S.lose(site) end
       L.sites[id] = nil
       L.awake[id] = nil
     end
@@ -722,10 +872,24 @@ end
 
 -- Statistics and debugging ---------------------------------------------------------------
 
-function S.found_count(found_force)
+function S.collection()
+  local eligible = {}
+  for name in pairs(C.SURFACES) do
+    local surface = game.surfaces[name]
+    if surface then
+      local with_fauna = enemy_mode.enabled(surface)
+      for _, kind in ipairs(kinds.list) do
+        if with_fauna or without_fauna(kind) then eligible[kind.name] = kind.tier end
+      end
+    end
+  end
+  return eligible
+end
+
+function S.found_count(found_force, eligible)
   local n = 0
-  for key in pairs(found_force or {}) do
-    if key:sub(1, 10) == "legendary/" then n = n + 1 end
+  for name in pairs(eligible) do
+    if found_force["legendary/" .. name] then n = n + 1 end
   end
   return n
 end

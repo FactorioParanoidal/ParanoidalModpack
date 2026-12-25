@@ -2,14 +2,17 @@
 Version: 1.11.0
 Date: 2026-10-10
   Graphics:
+    - Paranoidal: Use the Core transparent sprite for all distribution boards while keeping their visible floor patches and empty picture slots.
     - thumbnail.png is redrawn at 144x144 after the old smaller picture: text and simple shapes are drawn again, the rest is resampled and sharpened.
   Locale:
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Changes:
     - Local Paranoidal port of upstream 1.10.61 (Factorio 1.1) to Factorio 2.0; not an upstream release.
     - 2.0 prototype format: recipe results/ingredients, boolean enabled, collision layers, drawing_box_vertical_extension.
     - Board values, recipes, technologies and the Paranoidal structure-components ingredient are kept as in Beta 8.
   Bugfixes:
+    - Detach placement items and names from donor poles and keep three structure components in the large board recipe even after ingredient substitutions.
     - Entities use the board icons instead of icons inherited from base poles.
     - Russian locale: the long distance board is named "Опорный подземный электрощит" (long-distance link board).
   Compatibility:

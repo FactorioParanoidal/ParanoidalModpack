@@ -15,6 +15,15 @@ end
 ---```
 ---@class Reskins.Lib.Tiers
 local _tiers = {}
+local util = require("util")
+
+local function valid_tier(tier)
+	return type(tier) == "number" and tier >= 0 and tier <= 6 and tier % 1 == 0
+end
+
+local function require_tier(tier)
+	assert(valid_tier(tier), "Недопустимый параметр: 'tier' должен быть целым числом от 0 до 6.")
+end
 
 ---@type Reskins.Lib.Icons
 local _icons = require("__reskins-library__.api.icons")
@@ -120,7 +129,7 @@ local basic_belt_color_override = _settings.get_value("reskins-bobs-basic-belts-
 ---### Exceptions
 ---*@throws* `string` — Thrown when `tier` is not an integer between 0 and 6.
 function _tiers.get_tint(tier)
-	assert(tier and tier >= 0 and tier <= 6 and tier % 1 == 0, "Недопустимый параметр: 'tier' должен быть целым числом от 0 до 6.")
+	require_tier(tier)
 
 	if is_using_custom_tier_colors then
 		return util.copy(custom_tier_colors[tier])
@@ -136,10 +145,10 @@ end
 ---@param prog_tier? integer # The progression tier to get a color for; must be between 0 and 6.
 ---@return integer # The tier appropriate for the current settings.
 local function get_tier_from_parameters(tier, prog_tier)
-	assert(tier and tier >= 0 and tier <= 6 and tier % 1 == 0, "Недопустимый параметр: 'tier' должен быть целым числом от 0 до 6.")
-	assert(not prog_tier or (prog_tier and prog_tier >= 0 and prog_tier <= 6 and prog_tier % 1 == 0), "Недопустимый параметр: 'prog_tier' должен быть целым числом от 0 до 6.")
+	require_tier(tier)
+	assert(prog_tier == nil or valid_tier(prog_tier), "Недопустимый параметр: 'prog_tier' должен быть целым числом от 0 до 6.")
 
-	if reskins.lib.settings.get_value("reskins-lib-tier-mapping") == "progression-map" then
+	if _settings.get_value("reskins-lib-tier-mapping") == "progression-map" then
 		return prog_tier or tier
 	end
 
@@ -188,15 +197,13 @@ end
 ---### Exceptions
 ---*@throws* `string` — Thrown when `tier` is not an integer between 0 and 6.
 function _tiers.get_belt_tint(tier)
-	assert(tier and tier >= 0 and tier <= 6 and tier % 1 == 0, "Недопустимый параметр: 'tier' должен быть целым числом от 0 до 6.")
+	require_tier(tier)
 
 	---@type data.Color
 	local tint
 	if tier == 0 and is_using_basic_belt_override then
 		tint = util.copy(basic_belt_color_override)
-	end
-
-	if is_using_custom_tier_colors then
+	elseif is_using_custom_tier_colors then
 		tint = util.copy(custom_tier_colors[tier])
 	elseif is_using_angels_belt_tier_colors then
 		tint = util.copy(angels_tier_colors[tier])
@@ -220,7 +227,7 @@ end
 ---
 ---@param icon_datum data.IconData # An `IconData` object to check for tier labels.
 local function is_icon_tier_labeled(icon_datum)
-	return icon_datum and icon_datum.icon:find("__reskins%-library__%/graphics%/icons%/tiers%/") ~= nil
+	return icon_datum and icon_datum.icon and icon_datum.icon:find("__reskins-library__/graphics/icons/tiers/", 1, true) == 1
 end
 
 ---
@@ -242,8 +249,7 @@ end
 ---### Parameters
 ---@param icon_data data.IconData[] # An array of `IconData` objects.
 function _tiers.is_icons_tier_labeled(icon_data)
-	-- A labeled icon will have minimum three layers.
-	if icon_data and #icon_data >= 3 then
+	if icon_data then
 		for i = #icon_data, 1, -1 do
 			if is_icon_tier_labeled(icon_data[i]) then
 				return true
@@ -277,10 +283,11 @@ end
 ---### Parameters
 ---@param icon_data data.IconData[] # An array of `IconData` objects.
 function _tiers.get_tier_from_icons(icon_data)
-	if icon_data and #icon_data >= 3 then
+	if icon_data then
 		for i = #icon_data, 1, -1 do
 			if is_icon_tier_labeled(icon_data[i]) then
-				return tonumber(icon_data[i].icon:match("(%d+)%.png"))
+				local tier = icon_data[i].icon:match("/(%d+)%.png$")
+				if tier then return tonumber(tier) end
 			end
 		end
 	end
@@ -310,23 +317,28 @@ end
 function _tiers.remove_tier_labels_from_icons(icon_data)
 	assert(icon_data, "Недопустимый параметр: 'icon_data' не должен быть nil.")
 
-	local icon_data_copy = util.copy(icon_data)
-
-	---@type data.IconData[]
-	local removed_layers = {}
-
-	if #icon_data >= 2 then
-		for i = #icon_data_copy, 1, -1 do
-			if is_icon_tier_labeled(icon_data_copy[i]) then
-				table.insert(removed_layers, 1, table.remove(icon_data_copy, i))
-			end
-		end
+	local kept, removed = {}, {}
+	for _, layer in ipairs(icon_data) do
+		local target = is_icon_tier_labeled(layer) and removed or kept
+		target[#target + 1] = util.copy(layer)
 	end
-
-	return icon_data_copy, removed_layers
+	return kept, removed
 end
 
 ---
+---Append to a newly constructed private stack. Do not mutate caller-owned layers.
+function _tiers.append_tier_labels(tier, layers)
+	require_tier(tier)
+	if tier == 0 or not _tiers.is_tier_labeling_enabled then return layers end
+	local file = "__reskins-library__/graphics/icons/tiers/" .. _tiers.tier_labeling_style .. "/" .. tier .. ".png"
+	layers[#layers + 1] = { icon = file, icon_size = 64, scale = 0.5 }
+	layers[#layers + 1] = {
+		icon = file, icon_size = 64, scale = 0.5,
+		tint = util.get_color_with_alpha(_tiers.get_tint(tier), 0.75),
+	}
+	return layers
+end
+
 ---Adds tier labels representing the given `tier` to a copy of the given `icon_data`.
 ---
 ---### Returns
@@ -369,41 +381,14 @@ end
 ---*@throws* `string` — Thrown when `icon_data[n].icon_size` is not a positive integer.<br/>
 ---@nodiscard
 function _tiers.add_tier_labels_to_icons(tier, icon_data)
-	assert(tier and tier >= 0 and tier <= 6 and tier % 1 == 0, "Недопустимый параметр: 'tier' должен быть целым числом от 0 до 6.")
+	require_tier(tier)
 	assert(icon_data, "Недопустимый параметр: 'icon_data' не должен быть nil.")
 
 	if not _tiers.is_tier_labeling_enabled then
 		return util.copy(icon_data)
 	end
 
-	local icon_data_copy = _icons.add_missing_icons_defaults(icon_data)
-
-	-- There is not a 0th tier pip.
-	if tier > 0 then
-		local labeling_style = _tiers.tier_labeling_style
-		local icon_file_name = "__reskins-library__/graphics/icons/tiers/" .. labeling_style .. "/" .. tier .. ".png"
-
-		-- Add base layer.
-		table.insert(
-			icon_data_copy,
-			_icons.add_missing_icon_defaults({
-				icon = icon_file_name,
-				icon_size = 64,
-			})
-		)
-
-		-- Add tinted layer.
-		table.insert(
-			icon_data_copy,
-			_icons.add_missing_icon_defaults({
-				icon = icon_file_name,
-				icon_size = 64,
-				tint = util.get_color_with_alpha(reskins.lib.tiers.get_tint(tier), 0.75),
-			})
-		)
-	end
-
-	return icon_data_copy
+	return _tiers.append_tier_labels(tier, _icons.add_missing_icons_defaults(icon_data))
 end
 
 ---
@@ -442,6 +427,7 @@ end
 ---*@throws* `string` — Thrown when `icon_datum.icon_size` is not a positive integer.<br/>
 ---@nodiscard
 function _tiers.add_tier_labels_to_icon(tier, icon_datum)
+	assert(icon_datum, "Недопустимый параметр: 'icon_datum' не должен быть nil.")
 	return _tiers.add_tier_labels_to_icons(tier, { icon_datum })
 end
 
@@ -506,10 +492,8 @@ end
 ---*@throws* `string` — Thrown when `prototype` has an icon with field `icon` that is not an absolute file path with a valid extension.<br/>
 ---*@throws* `string` — Thrown when `prototype` has an icon with field `icon_size` that is not a positive integer.<br/>
 function _tiers.get_deferrable_icon_for_prototype_with_added_tier_labels(tier, prototype)
-	assert(tier and tier >= 0 and tier <= 6 and tier % 1 == 0, "Недопустимый параметр: 'tier' должен быть целым числом от 0 до 6.")
-
-	-- There is not a 0th tier pip.
-	if tier == 0 then
+	require_tier(tier)
+	if not prototype or tier == 0 or not _tiers.is_tier_labeling_enabled then
 		return nil
 	end
 
@@ -518,21 +502,25 @@ function _tiers.get_deferrable_icon_for_prototype_with_added_tier_labels(tier, p
 		return nil
 	end
 
-	-- A list of types that should not have their pictures field set.
-	local filtered_types = {
-		["corpse"] = true, -- Not a droppable prototype.
-		["explosion"] = true, -- Not a droppable prototype.
-		["item-with-entity-data"] = true, -- pictures field is non-functional on this type.
-		["recipe"] = true, -- Not a droppable prototype.
-		["technology"] = true, -- Not a droppable prototype.
-	}
+	-- A second pass replaces existing pips instead of stacking them or drawing
+	-- them on the ground. Preserve existing item variations and light layers.
+	if _tiers.is_icons_tier_labeled(source_icon_data) then
+		source_icon_data = _tiers.remove_tier_labels_from_icons(source_icon_data)
+	end
+	if not source_icon_data[1] then return nil end
+	local kind = prototype.type
+	local show_on_ground = kind ~= "corpse" and kind ~= "explosion" and kind ~= "item-with-entity-data"
+		and kind ~= "recipe" and kind ~= "technology"
+	local item = show_on_ground and data.raw.item[prototype.name]
+	local pictures = item and item.pictures and util.copy(item.pictures)
+	if not pictures and show_on_ground then pictures = _sprites.create_sprite_from_icons(source_icon_data) end
 
 	---@type DeferrableIconData
 	local deferrable_icon = {
 		name = prototype.name,
 		type_name = prototype.type,
-		icon_data = _tiers.add_tier_labels_to_icons(tier, source_icon_data),
-		pictures = not filtered_types[prototype.type] and _sprites.create_sprite_from_icons(source_icon_data, 1.0) or nil,
+		icon_data = _tiers.append_tier_labels(tier, source_icon_data),
+		pictures = pictures,
 	}
 
 	return deferrable_icon
@@ -604,7 +592,8 @@ function _tiers.add_tier_labels_to_prototype_by_name(tier, name, type_name)
 	assert(name and name ~= "", "Недопустимый параметр: 'name' не должен быть nil или пустой строкой.")
 	assert(type_name and type_name ~= "", "Недопустимый параметр: 'type_name' не должен быть nil или пустой строкой.")
 
-	_tiers.add_tier_labels_to_prototype_by_reference(tier, data.raw[type_name][name])
+	local group = data.raw[type_name]
+	_tiers.add_tier_labels_to_prototype_by_reference(tier, group and group[name])
 end
 
 return _tiers

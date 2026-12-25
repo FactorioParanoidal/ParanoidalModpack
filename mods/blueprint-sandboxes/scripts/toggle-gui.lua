@@ -168,7 +168,8 @@ end
 ---@param name string
 ---@return LuaGuiElement | nil
 function ToggleGUI.FindByName(player, name)
-    return ToggleGUI.FindDescendantByName(player.gui.left[ToggleGUI.name], name)
+    local root = player.gui.left[ToggleGUI.name]
+    if root then return ToggleGUI.FindDescendantByName(root, name) end
 end
 
 ---@param player LuaPlayer
@@ -179,7 +180,9 @@ function ToggleGUI.Update(player)
 
     -- Paranoidal: GUIs from older saves lack the checkbox; rebuild them once
     local allTechCheckbox = ToggleGUI.FindByName(player, ToggleGUI.allowAllTechCheckbox)
-    if not allTechCheckbox then
+    if not allTechCheckbox or not ToggleGUI.FindByName(player, ToggleGUI.entranceButton)
+        or not ToggleGUI.FindByName(player, ToggleGUI.entitySelectionPlannerGenerator)
+        or not ToggleGUI.FindByName(player, ToggleGUI.tileSelectionPlannerGenerator) then
         ToggleGUI.Destroy(player)
         ToggleGUI.Init(player)
         return
@@ -189,7 +192,7 @@ function ToggleGUI.Update(player)
     if not Isolation.IsFull() then
         allTechCheckbox.enabled = false
         allTechCheckbox.tooltip = { "gui-description." .. ToggleGUI.allowAllTechCheckbox .. "-no-isolation" }
-    elseif game.is_multiplayer and not player.admin then
+    elseif game.is_multiplayer() and not player.admin then
         allTechCheckbox.enabled = false
         allTechCheckbox.tooltip = { "gui-description." .. ToggleGUI.allowAllTechCheckbox .. "-only-admins" }
     else
@@ -200,30 +203,28 @@ function ToggleGUI.Update(player)
     ToggleGUI.FindByName(player, ToggleGUI.selectedSandboxDropdown).selected_index = Sandbox.GetSandboxChoiceFor(player, player.surface) or storage.players[player.index].selectedSandbox
 
     if Sandbox.IsPlayerInsideSandbox(player) then
-        local playerData = storage.players[player.index]
-
         player.set_shortcut_toggled(ToggleGUI.toggleShortcut, true)
         player.gui.left[ToggleGUI.name].visible = true
 
         local resetButton = ToggleGUI.FindByName(player, ToggleGUI.resetButton)
-        if game.is_multiplayer
-                and not player.admin
-                and playerData.selectedSandbox ~= Sandbox.player
-                and settings.global[Settings.onlyAdminsForceReset].value
-        then
-            resetButton.enabled = false
-            resetButton.tooltip = { "gui-description." .. ToggleGUI.resetButton .. "-only-admins" }
-        else
-            resetButton.enabled = true
-            resetButton.tooltip = { "gui-description." .. ToggleGUI.resetButton }
-        end
+        local canReset, reason = Lab.CanReset(player, player.surface)
+        resetButton.enabled = canReset
+        resetButton.tooltip = { "gui-description." .. ToggleGUI.resetButton .. (reason and "-" .. reason or "") }
+        local propsButton = ToggleGUI.FindByName(player, ToggleGUI.surfacePropsButton)
+        local canEdit = Lab.GetActorRole(player, player.surface) ~= nil
+        propsButton.enabled = canEdit
+        propsButton.tooltip = { "gui-description." .. ToggleGUI.surfacePropsButton .. (canEdit and "" or "-lab-only") }
 
-        ToggleGUI.FindByName(player, ToggleGUI.entranceButton).visible = Sandbox.CanEnter(player)
-        ToggleGUI.FindByName(player, ToggleGUI.entranceButton).enabled = Sandbox.CanEnter(player)
+        local entrance = ToggleGUI.FindByName(player, ToggleGUI.entranceButton)
+        local mayEnter = canEdit and Sandbox.CanEnter(player)
+        entrance.visible, entrance.enabled = mayEnter, mayEnter
+        ToggleGUI.FindByName(player, ToggleGUI.entitySelectionPlannerGenerator).enabled = canEdit
+        ToggleGUI.FindByName(player, ToggleGUI.tileSelectionPlannerGenerator).enabled = canEdit
     else
         player.set_shortcut_toggled(ToggleGUI.toggleShortcut, false)
         player.gui.left[ToggleGUI.name].visible = false
         ToggleGUI.FindByName(player, ToggleGUI.resetButton).enabled = false
+        ToggleGUI.FindByName(player, ToggleGUI.surfacePropsButton).enabled = false
         ToggleGUI.FindByName(player, ToggleGUI.entranceButton).enabled = false
     end
 end
@@ -231,10 +232,13 @@ end
 ---@param event EventData.on_gui_selection_state_changed
 function ToggleGUI.OnGuiDropdown(event)
     local player = game.players[event.player_index]
-    if event.element.name == ToggleGUI.selectedSandboxDropdown then
+    if event.element.name == ToggleGUI.selectedSandboxDropdown
+        and event.element == ToggleGUI.FindByName(player, ToggleGUI.selectedSandboxDropdown) then
         local choice = event.element.selected_index
-        if Sandbox.IsEnabled(choice) then
-            storage.players[player.index].selectedSandbox = event.element.selected_index
+        local root, session = player.gui.left[ToggleGUI.name], storage.players[player.index]
+        if not session or not root.visible or not Sandbox.IsPlayerInsideSandbox(player) then return true end
+        if choice and choice > 0 and Sandbox.IsEnabled(choice) then
+            session.selectedSandbox = choice
             Sandbox.Toggle(event.player_index)
         else
             event.element.selected_index = storage.players[player.index].selectedSandbox
@@ -253,8 +257,9 @@ function ToggleGUI.OnGuiChecked(event)
     end
     local player = game.players[event.player_index]
     local newValue = element.state
-    if not Isolation.IsFull() or (game.is_multiplayer and not player.admin) then
-        element.state = not newValue
+    if element ~= ToggleGUI.FindByName(player, ToggleGUI.allowAllTechCheckbox) then return false end
+    if not Isolation.IsFull() or not Sandbox.IsPlayerInsideSandbox(player) or (game.is_multiplayer() and not player.admin) then
+        element.state = settings.global[Settings.allowAllTech].value
         return true
     end
     if settings.global[Settings.allowAllTech].value ~= newValue then
@@ -270,12 +275,16 @@ end
 
 ---@param event EventData.on_gui_click
 function ToggleGUI.OnGuiClick(event)
-    local player = game.players[event.player_index]
-    if event.element.name == ToggleGUI.toggleShortcut then
-        Sandbox.Toggle(event.player_index)
-        return true
-    elseif event.element.name == ToggleGUI.entranceButton then
-        Sandbox.SwapToGod(player)
+    local player, element = game.players[event.player_index], event.element
+    local name = element.name
+    if name ~= ToggleGUI.entranceButton and name ~= ToggleGUI.surfacePropsButton and name ~= ToggleGUI.resetButton then
+        return false -- the shortcut has its own input/shortcut events, not a GUI button
+    end
+    local root = player and player.gui.left[ToggleGUI.name]
+    if not (root and root.visible and element.enabled and ToggleGUI.FindByName(player, name) == element) then return false end
+    if not Sandbox.IsPlayerInsideSandbox(player) then return true end
+    if name == ToggleGUI.entranceButton then
+        if Sandbox.CanEnter(player) and Lab.GetActorRole(player, player.surface) then Sandbox.SwapToGod(player) end
         return true
     elseif event.element.name == ToggleGUI.surfacePropsButton then
         SurfacePropsGUI.Init(player)

@@ -54,20 +54,49 @@ local function name_of(item, robot_name)
   return item.localised_name or {"?", {"item-name." .. item.name}, {"entity-name." .. robot_name}}
 end
 
+local item_types = defines.prototypes.item
 local placing = {}
-for item_name, item in pairs(data.raw.item) do
-  local robot = item.place_result and data.raw["logistic-robot"][item.place_result]
-  if robot and (not placing[robot.name] or item_name == robot.name) then placing[robot.name] = item end
+local function rank(item, robot)
+  if item.name == robot then return 1 end
+  return item.type == "item" and 2 or 3
+end
+for kind in pairs(item_types) do
+  for _, item in pairs(data.raw[kind] or {}) do
+    local robot = item.place_result
+    if robot and data.raw["logistic-robot"][robot] then
+      local old = placing[robot]
+      if not old or rank(item, robot) < rank(old, robot)
+        or (rank(item, robot) == rank(old, robot) and item.name < old.name) then
+        placing[robot] = item
+      end
+    end
+  end
 end
 
--- Recipes (not recycling) that make an item, and the technologies that unlock each recipe.
-local makers = {}
+-- Only the chosen placing items need producer and unlock indexes.
+local makers, robot_recipes = {}, {}
+for _, item in pairs(placing) do makers[item.name] = {} end
+local function recycling(recipe)
+  if recipe.category == "recycling" then return true end
+  for _, category in ipairs(recipe.categories or {}) do
+    if category == "recycling" then return true end
+  end
+  return false
+end
+local signals = settings.startup["paranoidal-recipe-signals-visible"]
+local hide_signals = signals and not signals.value
 for recipe_name, recipe in pairs(data.raw.recipe) do
-  if (recipe.categories or {"crafting"})[1] ~= "recycling" and type(recipe.results) == "table" then -- Factorio 2.1
+  if hide_signals then recipe.hide_from_signal_gui = true end
+  if type(recipe.results) == "table" and not recycling(recipe) then
     for _, product in pairs(recipe.results) do
-      if product.name and (product.type or "item") == "item" then
-        makers[product.name] = makers[product.name] or {}
-        makers[product.name][recipe_name] = recipe
+      local sources = makers[product.name]
+      local shared_probability = product.shared_probability
+      if sources and (product.type or "item") == "item"
+        and (product.independent_probability or product.probability or 1) > 0
+        and (not shared_probability or shared_probability.max > shared_probability.min)
+        and ((product.amount or product.amount_max or 1) > 0 or (product.extra_count_fraction or 0) > 0) then
+        sources[recipe_name] = recipe
+        robot_recipes[recipe_name] = true
       end
     end
   end
@@ -75,7 +104,7 @@ end
 local unlocked_by = {}
 for tech_name, technology in pairs(data.raw.technology) do
   for _, effect in pairs(technology.effects or {}) do
-    if effect.type == "unlock-recipe" and effect.recipe then
+    if effect.type == "unlock-recipe" and robot_recipes[effect.recipe] then
       unlocked_by[effect.recipe] = unlocked_by[effect.recipe] or {}
       table.insert(unlocked_by[effect.recipe], tech_name)
     end
@@ -113,12 +142,13 @@ for _, robot_name in ipairs(robot_names) do
   if pack_prototype then
     for _, layer in ipairs(icons_of(pack_prototype)) do
       layer.scale = (layer.scale or (64 / 2) / (layer.icon_size or 64)) * 0.5
-      layer.shift = {-8, 8}
+      local shift = layer.shift or {}
+      layer.shift = {-8 + (shift[1] or shift.x or 0) * 0.5, 8 + (shift[2] or shift.y or 0) * 0.5}
       repair_icons[#repair_icons + 1] = layer
     end
   end
   local enabled, technologies = false, {}
-  for recipe_name, recipe in pairs(makers[item.name] or {}) do
+  for recipe_name, recipe in pairs(makers[item.name]) do
     if recipe.enabled ~= false and not recipe.hidden then enabled = true end
     for _, tech_name in ipairs(unlocked_by[recipe_name] or {}) do technologies[tech_name] = true end
   end
@@ -134,6 +164,7 @@ for _, robot_name in ipairs(robot_names) do
     subgroup = item.subgroup,
     order = (item.order or robot_name) .. "-x",
     enabled = enabled,
+    hide_from_signal_gui = hide_signals or nil,
     energy_required = shared.repair_time,
     ingredients = {
       {type = "item", name = wreck_name, amount = 1},
@@ -152,7 +183,7 @@ for _, robot_name in ipairs(robot_names) do
     table.insert(data.raw.technology[tech_name].effects, {type = "unlock-recipe", recipe = recipe_name})
   end
 end
-data:extend(new)
+if #new > 0 then data:extend(new) end
 
 ---------------------------------------------------------------------------------------------------
 -- Dangerous cargo classes for the control stage.
@@ -163,8 +194,6 @@ local function explosive_category(category)
     or (category:find("shell", 1, true) and not category:find("shotgun", 1, true))
 end
 
-local item_types = defines and defines.prototypes and defines.prototypes.item
-  or {item = 0, ammo = 0, capsule = 0, tool = 0, module = 0, ["repair-tool"] = 0, ["item-with-entity-data"] = 0}
 local explosive, flammable = {}, {}
 local counts = {explosive = 0, flammable = 0}
 for item_type in pairs(item_types) do
@@ -210,12 +239,4 @@ for _, technology in pairs(data.raw.technology) do
     table.insert(technology.effects, {type = "nothing", icon = robot_icon,
       effect_description = {"modifier-description.pra-speed-risk"}})
   end
-end
-
--- Paranoidal: recipes stay out of the signal selection window (setting paranoidal-recipe-signals-visible of zzzparanoidal).
-local show_recipe_signals = settings.startup["paranoidal-recipe-signals-visible"]
-if show_recipe_signals and not show_recipe_signals.value then
-	for _, recipe in pairs(data.raw.recipe) do
-		recipe.hide_from_signal_gui = true
-	end
 end

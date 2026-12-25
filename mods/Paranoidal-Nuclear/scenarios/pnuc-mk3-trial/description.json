@@ -1,0 +1,5 @@
+{
+  "order": "z[pnuc]-4",
+  "name": {"en": "Active Zone: two deuterium reactors", "ru": "Активная зона: два дейтериевых реактора"},
+  "description": {"en": "Explore two reactors joined at the corners and adjust the three rod banks.", "ru": "Изучите два реактора с угловым соединением и настройте три группы стержней."}
+}

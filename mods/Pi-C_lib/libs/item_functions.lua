@@ -1,348 +1,213 @@
-PClib_log("Entered file " .. debug.getinfo(1).source)
-
-return function(mod_args)
-  local common = _ENV[mod_args.mod_shortname]
-
-  --~ common.entered_file()
-
-  --~ AD_lib.item = AD_lib.item or {}
-  local item_stuff = {}
-
-  --~ local item_types = {
-    --~ "ammo",
-    --~ "armor",
-    --~ "capsule",
-    --~ "fluid",
-    --~ "gun",
-    --~ "item",
-    --~ "mining-tool",
-    --~ "module",
-    --~ "tool",
-    --~ "item-with-entity-data"
-  --~ }
-  local item_types = defines.prototypes.item
-common.show("item_types", item_types)
-
-  -- We add '[item_name] = item_type' whenever we've checked an item!
-  local types_by_item = {}
-  local fluids = {}
-
-  -- Get item name from string or table in data.raw[type] or LuaItemPrototype
-  local function get_name(name_or_item)
-    common.entered_function({name_or_item})
-    local t = type(name_or_item)
-    -- As of Factorio 2.0, type of LuaObjects will be "userdata"!
-    local name
-    if (t == "string") then
-      name = name_or_item
-    elseif (data and t == "table") or (t == "userdata" and name_or_item.valid) then
-      name = name_or_item.name
-    end
-    return name
+local util = require("util")
+local function name_of(value)
+  local t = type(value)
+  if t == "string" then return value end
+  if t == "table" then return value.name or value[1] end
+  if t == "userdata" and value.valid then
+    if value.object_name == "LuaItemStack" and not value.valid_for_read then return end
+    return value.name
   end
+end
 
-
-  item_stuff.get_type = function(name_or_item)
-    common.entered_function({name_or_item})
-
-    local name = get_name(name_or_item)
-    local item_type
-
-    if types_by_item[name] then
-      item_type = types_by_item[name]
-    else
-      if data then
-        for t, type_name in pairs(item_types) do
-          if data.raw[type_name][name] then
-            item_type = type_name
-            break
-          end
-        end
-      elseif game then
-        item_type = game.item_prototypes[name] and game.item_prototypes[name].type
-      end
-      types_by_item[name] = item_type
-    end
-
-    common.entered_function("leave")
-    return item_type
+local function kind_of(value)
+  if type(value) == "table" then
+    if value.type == "fluid" then return "fluid" end
+    if value.type == "item" or (value.type and defines.prototypes.item[value.type]) then return "item" end
+  elseif type(value) == "userdata" then
+    if value.object_name == "LuaFluidPrototype" then return "fluid" end
+    if value.object_name == "LuaItemPrototype" or value.object_name == "LuaItemStack" then return "item" end
   end
+end
 
+local function equal(a, b)
+  return a == b or (type(a) == "table" and type(b) == "table" and util.table.compare(a, b))
+end
 
-  item_stuff.get_basic_type = function(name_or_item)
-    common.entered_function({name_or_item})
+local additive = {amount = true, catalyst_amount = true, ignored_by_stats = true, ignored_by_productivity = true}
+local function fixed(entry)
+  return type(entry.amount) == "number" and entry.amount >= 0 and entry.amount < math.huge
+    and not entry.amount_min and not entry.amount_max
+    and (entry.independent_probability or 1) == 1 and not entry.shared_probability
+    and (entry.extra_count_fraction or 0) == 0
+end
 
-    local name = get_name(name_or_item)
-    local basic_type
-    if types_by_item[name] then
-      basic_type = "item"
-    elseif fluids[name] then
-      basic_type = "fluid"
-    else
-      if (data and data.raw.fluid[name]) or
-          (game and game.fluid_prototypes[name]) then
-        fluids[name] = true
-        basic_type = "fluid"
+-- Never turn two random draws into one or average two different constraints.
+-- Shared properties have to match in both directions. Exclusions above the
+-- per-row quantity are capped by the engine before any aggregation.
+local function combine_fixed(left, right)
+  if not (fixed(left) and fixed(right)) then return end
+  for key, value in pairs(left) do
+    if not additive[key] and not equal(value, right[key]) then return end
+  end
+  for key in pairs(right) do
+    if not additive[key] and left[key] == nil then return end
+  end
+  local total = left.amount + right.amount
+  if total >= math.huge or (left.type == "item" and (total > 65535 or total % 1 ~= 0)) then return end
+  local result = table.deepcopy(left)
+  result.amount = total
+  for key in pairs(additive) do
+    if key ~= "amount" and (left[key] ~= nil or right[key] ~= nil) then
+      local a, b = left[key] or 0, right[key] or 0
+      if type(a) ~= "number" or type(b) ~= "number" or not (a >= 0 and a <= left.amount)
+          or not (b >= 0 and b <= right.amount) then return end
+      result[key] = a + b
+    end
+  end
+  return result
+end
+
+return function(mod_args, common)
+  common = common or _ENV[mod_args.mod_shortname]
+  local api, types = {}, {}
+
+  -- Public get_type returns the concrete item family (ammo, tool, ...), not
+  -- the ingredient type. A fluid with the same name is a distinct prototype.
+  function api.get_type(input)
+    local name = name_of(input)
+    if not name or kind_of(input) == "fluid" then return end
+    if not data then
+      local prototype = prototypes and prototypes.item[name]
+      return prototype and prototype.type
+    end
+    local cached = types[name]
+    if cached and data.raw[cached] and data.raw[cached][name] then return cached end
+    for family in pairs(defines.prototypes.item) do
+      local entries = data.raw[family]
+      if entries and entries[name] then
+        types[name] = family
+        return family
       end
     end
-
-    --~ return data.raw.fluid[name] and "fluid" or "item"
-    common.entered_function("leave")
-    return basic_type
+    types[name] = nil
   end
 
+  function api.get_basic_type(input)
+    local name, kind = name_of(input), kind_of(input)
+    if not name then return end
+    if kind ~= "fluid" and api.get_type(name) then return "item" end
+    if kind ~= "item" then
+      local fluids = data and data.raw.fluid or (prototypes and prototypes.fluid)
+      if fluids and fluids[name] then return "fluid" end
+    end
+  end
 
-  -- Returns basic item/fluid (name, amount, type)
-  item_stuff.basic_item = function(inputs)
-    common.entered_function({inputs})
-
-    common.assert(inputs, "table", "таблица с полями 'name' и 'amount'")
-    local item = {
-      name = inputs.name or inputs[1],
-      amount = inputs.amount or inputs[2],
-    }
-
-    if not item.amount then
-      -- Only for results!
-      if inputs.amount_min or inputs.amount_max then
-        if inputs.amount_min and inputs.amount_max then
-          item.amount = math.floor(0.5 + (inputs.amount_min + inputs.amount_max) / 2)
-        else
-          item.amount = inputs.amount_min or inputs.amount_max
-        end
-      -- Ingredients don't have amount_min/amount_max!
+  function api.basic_item(input)
+    common.assert(input, "table", "таблица с полями 'name' и 'amount'")
+    local name = name_of(input)
+    local kind = kind_of(input) or api.get_basic_type(name)
+    local amount = input.amount or input[2]
+    if amount == nil then
+      local lo, hi = input.amount_min, input.amount_max
+      if lo and hi then
+        amount = (lo + hi) / 2
+        if kind == "item" then amount = math.floor(amount + 0.5) end
       else
-        item.amount = 1
+        amount = lo or hi or 1
       end
     end
-
-    item.type = inputs.type or item_stuff.get_basic_type(item.name)
-
-    -- Amount of "item" must be an integer because there can be no fractional
-    -- items in the player's inventory!
-    if item.type == "item" then
-      if item.amount > 0 and item.amount < 1 then
-        item.amount = 1
-      else
-        item.amount = math.floor(item.amount)
-      end
+    if kind == "item" then
+      amount = amount > 0 and math.max(1, math.floor(amount)) or math.floor(amount)
     end
-
-    common.entered_function("leave")
-    return item
+    return {name = name, type = kind, amount = amount}
   end
 
-
-  item_stuff.item = function(inputs)
-    common.entered_function({inputs})
-
-    common.assert(inputs, table, "таблица с данными предмета/жидкости")
-
-
-    local item = {
-      name = inputs.name or inputs[1],
-      amount = inputs.amount or inputs[2],
-    }
-    item.type = inputs.type or item_stuff.get_basic_type(item.name)
-
-    -- Only for results, and only if named keys are used!
-    if inputs.name and (not item.amount) then
-      item.amount_min = inputs.amount_min or inputs.amount_max
-      item.amount_max = inputs.amount_max or inputs.amount_min
-
-      -- Only keep amount_min/amount_max if they have reasonable values!
-      if item.amount_min and (item.amount_max <= item.amount_min) then
-        item.amount = item.amount_min
-        item.amount_min, item.amount_max = nil, nil
-      end
+  -- Canonicalize without rebuilding from a whitelist: 2.1 quality bounds,
+  -- fluidbox options, spoilage, tooltip flags and future fields survive.
+  function api.item(input)
+    common.assert(input, "table", "таблица с данными предмета/жидкости")
+    local entry = table.deepcopy(input)
+    entry.name = name_of(input)
+    entry.type = kind_of(input) or input.type or api.get_basic_type(entry.name)
+    entry.amount = input.amount or input[2]
+    entry[1], entry[2] = nil, nil
+    if entry.amount ~= nil then
+      entry.amount_min, entry.amount_max = nil, nil
+    elseif entry.amount_min == nil or entry.amount_max == nil then
+      entry.amount = entry.amount_min or entry.amount_max or 1
+      entry.amount_min, entry.amount_max = nil, nil
     end
-
-    -- Results and ingredients:
-    item.catalyst_amount = inputs.catalyst_amount
-
-    -- Results:
-    -- Factorio 2.1: product probability -> independent_probability (the 2.0 name is accepted as input)
-    item.independent_probability = inputs.independent_probability or inputs.probability
-    item.shared_probability = inputs.shared_probability
-    item.show_details_in_recipe_tooltip = inputs.show_details_in_recipe_tooltip
-
-    -- Fluids only!
-    if item.type == "fluid" then
-      -- Results and ingredients:
-      item.temperature = inputs.temperature
-      item.fluidbox_index = inputs.fluidbox_index
-
-      -- Ingredients:
-      if not item.temperature and
-          (inputs.minimum_temperature or inputs.maximum_temperature) then
-
-        -- These will always be nil for results!
-        item.minimum_temperature = inputs.minimum_temperature or inputs.maximum_temperature
-        item.maximum_temperature = inputs.maximum_temperature or inputs.minimum_temperature
-
-        -- Use temperature if minimum/maximum temperature set no reasonable range!
-        if item.minimum_temperature and item.maximum_temperature and
-            item.maximum_temperature <= item.minimum_temperature then
-
-          item.temperature = item.minimum_temperature
-          item.minimum_temperature, item.maximum_temperature = nil, nil
-        end
-      end
-    end
-
-    -- Custom BI-property needed for calculating fuel_values
-    item.amount_per_sec = inputs.amount_per_sec
-
-    common.entered_function("leave")
-    return item
+    if entry.independent_probability == nil then entry.independent_probability = entry.probability end
+    entry.probability = nil
+    return entry
   end
 
-
-  item_stuff.combine = function(item1_in, item2_in)
-    common.entered_function({item1_in, item2_in})
-    local item = {}
-    local item1 = item_stuff.item(item1_in)
-    local item2 = item_stuff.item(item2_in)
-
-    item.name = item1.name
-    item.type = item1.type
-
-    if item1.amount and item2.amount then
-      item.amount = item1.amount + item2.amount
-    elseif item1.amount_min and item1.amount_max and item2.amount_min and item2.amount_max then
-      item.amount_min = item1.amount_min + item2.amount_min
-      item.amount_max = item1.amount_max + item2.amount_max
-    else
-      if item1.amount_min and item1.amount_max and item2.amount then
-        item.amount_min = item1.amount_min + item2.amount
-        item.amount_max = item1.amount_max + item2.amount
-      elseif item1.amount and item2.amount_min and item2.amount_max then
-        item.amount_min = item1.amount + item2.amount_min
-        item.amount_max = item1.amount + item2.amount_max
-      end
-    end
-
-    local p1, p2 = item1.independent_probability, item2.independent_probability -- Factorio 2.1
-    if p1 and p2 then
-      item.independent_probability = (p1 + p2) / 2
-    elseif p1 then
-      item.independent_probability = (p1 + 1) / 2
-    elseif p2 then
-      item.independent_probability = (p2 + 1) / 2
-    end
-
-    common.entered_function("leave")
-    return item
+  function api.combine(a, b)
+    return combine_fixed(api.item(a), api.item(b))
   end
 
-
-  -- Modified by Pi-C
-  item_stuff.add = function(list, item_in) --increments amount if exists
-    common.entered_function({list, item_in})
-    local item = item_stuff.item(item_in)
-
-    local addit = true
-    for o, object in pairs(list or common.EMPTY_TAB) do
-      if object[1] == item.name or object.name == item.name then
-        addit = false
-        list[o] = item_stuff.combine(object, item)
+  -- A string selector prefers the declared prototype family; for a removed
+  -- prototype the raw name can still be used to clean up stale references.
+  function api.matches(entry, selector)
+    local name = name_of(selector)
+    if not name or name_of(entry) ~= name then return false end
+    -- Research progress is a product but never an item, even if an item and
+    -- a technology happen to have identical names.
+    if type(entry) == "table" and entry.type == "research-progress" then
+      return type(selector) == "table" and selector.type == "research-progress"
+    end
+    if type(selector) == "table" and selector.type == "research-progress" then return false end
+    local kind = kind_of(selector) or api.get_basic_type(name)
+    if kind and kind ~= (kind_of(entry) or api.get_basic_type(name) or "item") then return false end
+    if type(selector) == "table" then
+      for _, key in ipairs({"quality", "quality_min", "quality_max", "quality_change", "fluidbox_index"}) do
+        if selector[key] ~= nil and not equal(selector[key], entry[key]) then return false end
       end
     end
-    if addit then
-      table.insert(list, item)
-    end
-
-    common.entered_function("leave")
-    return addit
+    return true
   end
 
-  -- Modified by Pi-C
-  item_stuff.add_new = function(list, item_in) --ignores if exists
-    common.entered_function({list, item_in})
-
-    local item = item_stuff.item(item_in)
-    local addit = true
-    for o, object in pairs(list or common.EMPTY_TAB) do
-      if item.name == item_stuff.basic_item(object).name then
-        addit = false
-        break
+  -- The return value distinguishes an appended row (true) from an increment
+  -- or an already present entry (false), as in the original API.
+  function api.add(list, input)
+    if not list then return false end
+    local item = api.item(input)
+    if not item.name then return false end
+    for index, row in ipairs(list) do
+      if name_of(row) == item.name then
+        local combined = combine_fixed(api.item(row), item)
+        if combined then list[index] = combined; return false end
       end
     end
-    if addit then
-      table.insert(list, item)
-    end
-
-    common.entered_function("leave")
-    return addit
+    list[#list + 1] = item
+    return true
   end
 
-  -- Modified by Pi-C
-  --~ item_stuff.remove = function(list, item)
-    --~ common.entered_function({list, item})
+  function api.add_new(list, input)
+    if not list then return false end
+    local item = api.item(input)
+    if not item.name then return false end
+    for _, row in ipairs(list) do
+      if api.matches(row, item) then return false end
+    end
+    list[#list + 1] = item
+    return true
+  end
 
-    --~ local name = type(item) == "string" and item or
-                  --~ type(item) == "table" and item.name or
-                  --~ error(string.format("\"%s\" is not a valid item or item name!", item))
-    --~ local removed_it = false
-    --~ local run_again
-    --~ -- Removing an element from a list in a for-loop may lead to wrong results!
-    --~ repeat
-      --~ run_again = false
-      --~ for i, object in ipairs(list or AD.EMPTY_TAB) do
-        --~ if object[1] == name or object.name == name then
-          --~ table.remove(list, i)
-          --~ removed_it = true
-          --~ run_again = true
-          --~ break
-        --~ end
-      --~ end
-    --~ until not run_again
+  function api.remove(list, selector)
+    if not list then return false end
+    for i = #list, 1, -1 do
+      if api.matches(list[i], selector) then table.remove(list, i); return true end
+    end
+    return false
+  end
 
-    --~ return removed_it
-  --~ end
-  item_stuff.remove = function(list, name_or_item)
-    common.entered_function({list, name_or_item})
-
-    local name = get_name(name_or_item)
-    local removed_it = false
-    --~ local run_again
-
-    -- Removing an element from a list in a for-loop may lead to wrong results!
-    if list and next(list) then
-      for i = #list, 1, -1 do
-        if list[i][1] == name or list[i].name == name then
-          table.remove(list, i)
-          removed_it = true
-          break
-        end
+  function api.set(list, input)
+    if not list then return false end
+    local item = api.item(input)
+    for i, row in ipairs(list) do
+      if api.matches(row, item) then
+        local updated = api.item(row)
+        updated.amount, updated.amount_min, updated.amount_max = nil, nil, nil
+        if item.temperature then updated.minimum_temperature, updated.maximum_temperature = nil, nil
+        elseif item.minimum_temperature or item.maximum_temperature then updated.temperature = nil end
+        for k, v in pairs(item) do updated[k] = v end
+        list[i] = updated
+        return true
       end
     end
-
-    common.entered_function("leave")
-    return removed_it
+    return false
   end
 
-
-  -- Modified by Pi-C
-  item_stuff.set = function(list, item_in)
-    common.entered_function({list, item_in})
-
-    local item = item_stuff.item(item_in)
-    local set_it = false
-
-    for o, object in pairs(list or common.EMPTY_TAB) do
-      if object[1] == item.name or object.name == item.name then
-        list[o] = item
-        set_it = true
-        break
-      end
-    end
-
-    return set_it
-  end
-
-
-  ------------------------------------------------------------------------------------
-  PClib_log("Leaving file "..debug.getinfo(1).source)
-  return item_stuff
+  return api
 end

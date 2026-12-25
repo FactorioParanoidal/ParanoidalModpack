@@ -243,13 +243,20 @@ if mods["BottleneckLite"] then
     set_settings_default_value("bool-setting", "bnl-include-mining-drills", false)
 end
 if mods["bobassembly"] then
-    set_settings_default_value("bool-setting", "bobmods-assembly-centrifuge", false)
+    -- Petrochem has already chosen the centrifuges and the providers of
+    -- chemical plants and electrolysers. Do not advertise contrary defaults
+    -- for a hidden, forced switch. Keep the standalone defaults otherwise.
+    local function assembly_default(suffix, value)
+        local id = "bobmods-assembly-" .. suffix
+        local setting = data.raw["bool-setting"][id]
+        if setting and setting.hidden and setting.forced_value ~= nil then value = setting.forced_value end
+        set_settings_default_value("bool-setting", id, value)
+    end
+    assembly_default("centrifuge", false)
     set_settings_default_value("bool-setting", "bobmods-assembly-oilfurnaces", false)
-    set_settings_default_value("bool-setting", "bobmods-assembly-chemicalplants", true)
+    assembly_default("chemicalplants", true)
     set_settings_default_value("bool-setting", "bobmods-assembly-distilleries", false)
-    set_settings_default_value("bool-setting", "bobmods-assembly-electrolysers", true)
-    set_settings_default_value("bool-setting", "bobmods-assembly-electronicmachines", true)
-    set_settings_default_value("bool-setting", "bobmods-assembly-furnaces", true)
+    assembly_default("electrolysers", true)
     set_settings_default_value("bool-setting", "bobmods-assembly-limits", false)
     set_settings_default_value("bool-setting", "bobmods-assembly-multipurposefurnaces", true)
 end
@@ -265,6 +272,10 @@ if mods["bobores"] then
     set_settings_default_value("double-setting", "bobmods-gems-topazratio", 0.15)
 end
 if mods["boblogistics"] then
+    -- Preserve the existing inserter recipe chain when Refining's Industries guard is off.
+    if not mods["angelsindustries"] then
+        angelsmods.settings.hide_setting("bool-setting", "bobmods-logistics-inserterrequireprevious")
+    end
     set_settings_default_value("int-setting", "bobmods-logistics-fluidwagonbase", 25)
     set_settings_default_value("bool-setting", "bobmods-logistics-beltoverhaulspeed", true)
     set_settings_default_value("int-setting", "bobmods-logistics-beltperlevel", 6)
@@ -305,6 +316,10 @@ if mods["bobmodules"] then
 end
 if mods["bobplates"] then
     set_settings_default_value("bool-setting", "bobmods-plates-bluedeuterium", true)
+    -- Keep the palette previously selected by Reskins Angels for the same pack setup.
+    if mods["reskins-angels"] and not mods["angelsindustries"] then
+        angelsmods.settings.hide_setting("bool-setting", "bobmods-plates-bluedeuterium", true)
+    end
     set_settings_default_value("bool-setting", "bobmods-plates-cheapersteel", false)
     set_settings_default_value("int-setting", "bobmods-plates-inventorysize", 60)
 end
@@ -374,15 +389,6 @@ if mods["Rocket-Silo-Construction"] then
     set_settings_default_value("bool-setting", "rsc-st-not-removable-silo", true)
     set_settings_default_value("bool-setting", "rsc-st-not-removable-site", true)
 end
-if mods["SpaceModFeorasFork"] then
-    set_settings_default_value("double-setting", "SpaceX-launch-multiplier", 25) -- 1.1: Meglo-mania(x25)
-    -- скрыть множитель цены исследований + снять список значений (под .dat)
-    local rc = data.raw["double-setting"] and data.raw["double-setting"]["SpaceX-research"]
-    if rc then
-        rc.hidden = true
-        rc.allowed_values = nil
-    end
-end
 if mods["Warehousing"] then
     set_settings_default_value("bool-setting", "Warehousing-sixteen-mode", true)
 end
@@ -447,5 +453,49 @@ if mods["HeroTurretRedux"] then
 		"heroturrets-csv-turret-rotation-buff",
 	}) do hide_hero_setting("string-setting", name) end
 end
+-- These Bob and Bio Industries families supply required recipes, crane bases and power infrastructure.
+-- Keep the settings readable by their owners. Hiding alone does not override a saved value.
+local required_startup = {
+    ["bobmods-assembly-electronicmachines"] = true,
+    ["bobmods-assembly-furnaces"] = true,
+    ["bobmods-enemies-enableartifacts"] = true,
+    ["bobmods-logistics-beltoverhaul"] = true,
+    ["bobmods-logistics-disableroboports"] = false, -- keep full roboports
+    ["bobmods-logistics-inserteroverhaul"] = true,
+    ["bobmods-logistics-trains"] = true,
+    ["bobmods-mining-miningdrills"] = true,
+    ["bobmods-power-accumulators"] = true,
+    ["bobmods-power-poles"] = true,
+    ["bobmods-power-solar"] = true,
+    ["bobmods-power-steam"] = true,
+}
+if mods["Bio_Industries_2"] then
+    required_startup.BI_Bio_Fuel = true
+    required_startup.BI_Solar_Additions = true
+end
+for name, value in pairs(required_startup) do
+    local setting = data.raw["bool-setting"][name]
+    assert(setting and setting.setting_type == "startup", "Missing required Paranoidal startup setting: " .. name)
+    setting.default_value = value
+    setting.forced_value = value
+    setting.hidden = true
+end
 -- end startup
 require("tweaks.custom.locale-settings")
+
+-- Describe the pack's final writers for the settings that remain in the menu.
+local function pack_setting(kind, id, key)
+    local setting = (data.raw[kind] or {})[id]
+    if setting then setting.localised_description = {"mod-setting-description.paranoidal-pack-" .. key} end
+    return setting
+end
+pack_setting("bool-setting", "angels-enablefluidreq", "infinite-ore-fluid")
+pack_setting("bool-setting", "bobmods-logistics-beltoverhaulspeed", "belt-speed")
+pack_setting("double-setting", "bobmods-logistics-beltspeedperlevel", "belt-speed")
+for _, stage in ipairs({"start", "perlevel"}) do
+    for _, effect in ipairs({"speed", "productivity"}) do
+        pack_setting("double-setting", "bobmods-modules-" .. stage .. "-bonus-" .. effect, "module-" .. effect)
+    end
+end
+local legacy_god = pack_setting("bool-setting", "bobmods-modules-enablegodmodules", "legacy-god")
+if legacy_god then legacy_god.localised_name = {"mod-setting-name.paranoidal-pack-legacy-god"} end

@@ -1,5 +1,5 @@
--- Paranoidal 2.0 port: common builder for the three distribution boards.
--- Values are those of the 1.1 mod (Beta 8); only the prototype format follows Factorio 2.0.
+-- Common builder for the three floor boards. Keep the Beta 8 distances,
+-- source pole collision boxes and the dedicated board placement items.
 local util = require("util")
 
 local GRAPHICS = "__underground-energy-distribution__/graphics/"
@@ -8,6 +8,13 @@ local function make_board(def)
 	local board = table.deepcopy(data.raw["electric-pole"][def.base])
 
 	board.name = def.name
+	-- A donor can itself be a hidden or reskinned variant. In particular a
+	-- foreign placeable_by would make a ghost request poles rather than boards.
+	board.placeable_by = nil
+	board.localised_name, board.localised_description = nil, nil
+	board.factoriopedia_alternative, board.hidden_in_factoriopedia = nil, nil
+	board.hidden = false
+	board.additional_pastable_entities = nil
 	-- Base poles may carry `icons`, which would override `icon`.
 	board.icons = nil
 	board.icon = GRAPHICS .. def.icon
@@ -36,10 +43,11 @@ local function make_board(def)
 	board.integration_patch_render_layer = "decorative"
 	board.pictures = {
 		layers = {
-			{filename = GRAPHICS .. "empty.png", priority = "low", width = 256, height = 256, scale = def.scale, direction_count = 1},
+			{filename = "__core__/graphics/empty.png", priority = "low", width = 1, height = 1, scale = def.scale, direction_count = 1},
 		}
 	}
 	board.water_reflection = nil
+	-- Keep the donor's supply-area overlay for placement and network inspection.
 
 	board.connection_points = {{
 		shadow = {copper = util.by_pixel_hr(0, 0), red = util.by_pixel_hr(0, 0), green = util.by_pixel_hr(0, 0)},

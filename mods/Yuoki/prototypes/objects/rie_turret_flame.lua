@@ -1,4 +1,5 @@
-turret_flame = {
+local graphics = require("prototypes.entity.turret-graphics")
+local turret_flame = {
 	layers = {
 		{
 			filename = "__Yuoki__/graphics/entity/defense/turm_flamer_place.png",
@@ -93,19 +94,6 @@ data:extend({
 					scale = 0.5,
 					shift = { 0.0, -0.325 },
 				},
-				--[[
-					{
-						filename = "__Yuoki__/graphics/entity/defense/turm_flamer_layer.png",
-						line_length = 1,
-						width = 96,
-						height = 96,
-						frame_count = 1,
-						axially_symmetrical = false,
-						apply_runtime_tint = true,
-						direction_count = 1,
-						shift = { 0.5, -0.375 },
-					},
-					]]
 			},
 		},
 		folding_animation = (function()
@@ -113,7 +101,7 @@ data:extend({
 			res.run_mode = "backward"
 			return res
 		end)(),
-		graphics_set = blank_sprite,
+		graphics_set = graphics.base(),
 
 		attack_parameters = {
 			type = "projectile",

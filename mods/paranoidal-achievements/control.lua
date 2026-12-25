@@ -12,6 +12,7 @@
 local events = require("scripts.events")
 local identity = require("milestones.identity")
 local force_merge = require("milestones.force_merge")
+local unavailable = require("milestones.unavailable")
 
 require("milestones.commands")
 require("milestones.remote_interface")
@@ -24,6 +25,7 @@ require("milestones.storage_init")
 
 -- After milestones.tracker: registers its handlers and the statistics consumers.
 local achievements = require("scripts.achievements")
+local atlas = require("scripts.atlas")
 
 ---------------------------------------------------------------------------------------------------
 -- Milestones
@@ -67,7 +69,7 @@ local function milestones_on_init()
     if backfilled_anything then
         table.insert(storage.delayed_chat_messages, {"milestones.message_loaded_into_exiting_game"})
     end
-    remove_invalid_milestones_all_forces()
+    -- Newly initialised forces already filtered their records before backfilling.
 
     -- Initialize for existing players in existing save file
     for _, player in pairs(game.players) do
@@ -84,9 +86,16 @@ local function delete_invalid_flow_statistics(flow_statistics_table)
     end
 end
 
+-- Before the initial preset is ready the final on_init sweep owns all
+-- existing surfaces, forces and players, including those created by other mods.
+local function milestones_ready()
+    return storage.forces and storage.players and storage.loaded_milestones
+end
+
 events.on(defines.events.on_surface_created, function(event)
+    if not milestones_ready() then return end
     local surface = game.get_surface(event.surface_index)
-    if surface and is_ignored_surface_name(surface.name) then return end
+    if not surface or is_ignored_surface_name(surface.name) then return end
     for _, force in pairs(game.forces) do
         local storage_force = storage.forces[force.name]
         if storage_force then
@@ -98,7 +107,16 @@ events.on(defines.events.on_surface_created, function(event)
     reset_milestones_tracker()
 end)
 
+events.on(defines.events.on_surface_renamed, function(event)
+    if not milestones_ready() then return end
+    if is_ignored_surface_name(event.old_name) ~= is_ignored_surface_name(event.new_name) then
+        remove_ignored_surface_statistics()
+        reset_milestones_tracker()
+    end
+end)
+
 events.on(defines.events.on_surface_deleted, function(event)
+    if not milestones_ready() then return end
     -- We can't check which LuaFlowStatistics belonged to that surface id
     -- Iterating through everything is wasteful, but it shouldn't happen very often so it's fine
     for _, storage_force in pairs(storage.forces) do
@@ -110,11 +128,13 @@ events.on(defines.events.on_surface_deleted, function(event)
 end)
 
 events.on(defines.events.on_force_created, function(event)
-    initialize_force_if_needed(event.force)
+    if milestones_ready() and event.force.valid then initialize_force_if_needed(event.force) end
 end)
 
 events.on(defines.events.on_player_changed_force, function(event)
+    if not milestones_ready() then return end
     local player = game.get_player(event.player_index)
+    if not (player and player.valid) then return end
     if not storage.players[event.player_index] then -- Can happen if a mod changes a player's force during on_init
         initialize_player(player)
     end
@@ -125,11 +145,18 @@ events.on(defines.events.on_player_changed_force, function(event)
 end)
 
 events.on(defines.events.on_forces_merged, function(event)
+    if not milestones_ready() then return end
+    local source = storage.forces[event.source_name]
     force_merge.merge(event.source_name, event.destination)
+    if source and not is_ignored_force_name(event.source_name) and not is_ignored_force_name(event.destination.name) then
+        unavailable.merge(source, storage.forces[event.destination.name])
+    end
 end)
 
 events.on(defines.events.on_player_created, function(event)
-    local player = game.players[event.player_index]
+    if not milestones_ready() then return end
+    local player = game.get_player(event.player_index)
+    if not (player and player.valid) then return end
     if not storage.players[event.player_index] then -- storage.players could already exist if on_player_changed_force created it already
         initialize_player(player)
     end
@@ -139,27 +166,40 @@ events.on(defines.events.on_player_created, function(event)
 end)
 
 events.on(defines.events.on_player_removed, function(event)
-    clear_player(event.player_index)
+    if storage.players then clear_player(event.player_index) end
 end)
 
 events.on(defines.events.on_runtime_mod_setting_changed, function(event)
     local setting_name = event.setting
     if setting_name == "milestones_check_frequency" then
         storage.milestones_check_frequency_setting = settings.global["milestones_check_frequency"].value
+        reset_milestones_tracker()
+        for _, player in pairs(game.connected_players) do refresh_gui_for_player(player) end
     elseif setting_name == "milestones_compact_list"
         or setting_name == "milestones_list_by_group"
         or setting_name == "milestones_show_estimations"
         or setting_name == "milestones_show_incomplete" then
-        refresh_gui_for_player(game.get_player(event.player_index))
+        if event.player_index then
+            refresh_gui_for_player(game.get_player(event.player_index))
+        else
+            for _, player in pairs(game.connected_players) do refresh_gui_for_player(player) end
+        end
     end
 end)
 
 local function milestones_on_configuration_changed(event)
     -- No version migrations: the storage of this mod is created by on_init in the current layout
     -- (the Milestones migrations up to 9.4.8 belonged to the old mod name).
+    storage.milestones_check_frequency_setting = settings.global["milestones_check_frequency"].value
     remove_ignored_forces()
     remove_ignored_surface_statistics()
-
+    initialize_alias_table() -- includes providers/qualities newly available in an unchanged preset
+    local recovered = {}
+    for name, own in pairs(storage.forces) do
+        if unavailable.reconcile(own) then recovered[name] = true end
+    end
+    remove_invalid_milestones_all_forces()
+    local revision = storage.milestones_revision or 0
     if next(event.mod_changes) ~= nil then
         fetch_remote_presets()
         -- on_load is called before on_configuration_changed so we have to redo add_remote_presets_to_preset_tables here
@@ -167,11 +207,16 @@ local function milestones_on_configuration_changed(event)
         local added_presets = reload_presets()
         upgrade_unmodified_preset(added_presets)
     end
-    remove_invalid_milestones_all_forces()
-    remove_invalid_aliases()
-    for _, storage_force in pairs(storage.forces) do identity.ensure(storage_force) end
+    for name, own in pairs(storage.forces) do
+        identity.ensure(own)
+        if revision ~= (storage.milestones_revision or 0) then
+            own.unavailable = nil -- replacement preset already merged and backfilled
+        elseif recovered[name] and game.forces[name] then
+            backfill_completion_times(game.forces[name])
+        end
+    end
     for _, player in pairs(game.players) do
-        if storage.players[player.index] and storage.players[player.index].gui_version ~= 1 then
+        if not storage.players[player.index] or storage.players[player.index].gui_version ~= 1 then
             reinitialize_player(player.index)
         else
             refresh_gui_for_player(player)
@@ -186,6 +231,7 @@ end
 script.on_init(function()
     milestones_on_init()
     achievements.on_init()
+    atlas.on_init()
 end)
 
 script.on_load(function()
@@ -196,11 +242,13 @@ end)
 script.on_configuration_changed(function(event)
     milestones_on_configuration_changed(event)
     achievements.on_configuration_changed()
+    atlas.on_configuration_changed()
 end)
 
 events.on(defines.events.on_tick, function(event)
     track_item_creation(event)
     local tick = event.tick
+    if tick % 15 == 0 then atlas.poll(tick) end
     if tick % 60 == 0 then
         achievements.poll(tick)
         if tick % DELAYED_CHAT_DELAY == 0 then print_chat_delayed(event) end

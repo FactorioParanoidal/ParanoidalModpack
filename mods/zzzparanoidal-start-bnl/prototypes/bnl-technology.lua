@@ -1,5 +1,5 @@
--- Decoding the flight recorder: the recorder itself is the only research ingredient (labs that
--- take red science also take the recorder, see bnl-final.lua). scripts/recorder.lua gives the
+-- Decoding the flight recorder: the recorder is the only ingredient, and only the salvaged lab
+-- accepts it (see bnl-final.lua). scripts/recorder.lua gives the
 -- flight log, the coordinates and the red science packs when it finishes.
 data:extend({
     {

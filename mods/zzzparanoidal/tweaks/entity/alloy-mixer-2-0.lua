@@ -17,6 +17,14 @@ local tiers = {
 	{ name = "alloy-mixer-4", furnace = "angels-induction-furnace-4", pollution = 3.6, tint = { r = 0.706, g = 0.349, b = 1, a = 1 } },
 }
 
+-- The pack's mixer housing is mirrored relative to the furnace. Mount on its side rail in both poses.
+local function connector_set(variation, x)
+	local connector = circuit_connector_definitions.create_single(universal_connector_template,
+		{variation = variation, main_offset = util.by_pixel(x, -30), shadow_offset = util.by_pixel(x + 5, -24)})
+	return {connector, table.deepcopy(connector), table.deepcopy(connector), table.deepcopy(connector)}
+end
+local mirror_connector, ordinary_connector = connector_set(18, 53), connector_set(22, -53)
+
 local working_sound = {
 	sound = { filename = "__angelssmeltinggraphics__/sound/casting-machine.ogg" },
 	idle_sound = { filename = "__base__/sound/idle1.ogg", volume = 0.6 },
@@ -52,26 +60,46 @@ for tier, spec in ipairs(tiers) do
 	local machine = data.raw["assembling-machine"][spec.name]
 	local furnace = data.raw["assembling-machine"][spec.furnace]
 	if machine and furnace then
-		machine.energy_source = machine.energy_source or { type = "electric", usage_priority = "secondary-input" }
-		machine.energy_source.emissions = nil
-		machine.energy_source.emissions_per_minute = { pollution = spec.pollution }
+		local source = table.deepcopy(machine.energy_source or { type = "electric", usage_priority = "secondary-input" })
+		source.emissions = nil
+		local emissions = source.emissions_per_minute
+		if type(emissions) ~= "table" then emissions = {} end
+		emissions.pollution = spec.pollution
+		source.emissions_per_minute = emissions
+		machine.energy_source = source
 		machine.next_upgrade = spec.next and data.raw["assembling-machine"][spec.next] and spec.next or nil
-		for _, box in pairs(machine.fluid_boxes or {}) do
-			box.volume = 1000
-			box.base_area = nil
-			box.base_level = nil
+		-- The packaged constructor already uses the 2.1 buffer. Detach older
+		-- donors before changing a box; do not copy all pipe sprites on the common path.
+		local boxes = machine.fluid_boxes
+		local owned
+		for index, box in ipairs(boxes or {}) do
+			if box.volume ~= 1000 or box.base_area or box.base_level then
+				if not owned then
+					owned = {}
+					for key, value in pairs(boxes) do owned[key] = value end
+				end
+				local copy = {}
+				for key, value in pairs(box) do copy[key] = value end
+				copy.volume, copy.base_area, copy.base_level = 1000, nil, nil
+				owned[index] = copy
+			end
 		end
+		if owned then machine.fluid_boxes = owned end
 
 		machine.animation = nil
 		machine.drawing_box = nil
+		machine.circuit_wire_max_distance = default_circuit_wire_max_distance
 		if furnace.graphics_set_flipped then
 			machine.graphics_set = table.deepcopy(furnace.graphics_set_flipped)
 			machine.graphics_set_flipped = table.deepcopy(furnace.graphics_set)
+			machine.circuit_connector = table.deepcopy(mirror_connector)
+			machine.circuit_connector_flipped = table.deepcopy(ordinary_connector)
 			add_badge(machine.graphics_set, -1.15, spec.tint)
 			add_badge(machine.graphics_set_flipped, 1.15, spec.tint)
 		else
 			machine.graphics_set = table.deepcopy(furnace.graphics_set)
 			machine.graphics_set_flipped = nil
+			machine.circuit_connector = table.deepcopy(ordinary_connector)
 			add_badge(machine.graphics_set, 1.15, spec.tint)
 		end
 		machine.working_sound = table.deepcopy(working_sound)

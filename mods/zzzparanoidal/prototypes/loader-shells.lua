@@ -16,7 +16,8 @@ local function frame(machine, mode, index)
         s.x = (index - 1) * s.width
         layers[#layers + 1] = s
     end
-    add(machine.structure.back_patch.sheet)
+    -- The north and south cells of the back patch are fully transparent.
+    if index % 2 == 0 then add(machine.structure.back_patch.sheet) end
     for _, sheet in ipairs(machine.structure["direction_" .. (mode == "input" and "in" or "out")].sheets) do add(sheet) end
     add(machine.structure.front_patch.sheet)
     return { layers = layers }
@@ -116,7 +117,10 @@ if linked_template then
         linked.belt_length = nil
         linked.collision_mask = { layers = { transport_belt = true } }
         linked.collision_box = { { -0.4, -0.4 }, { 0.4, 0.4 } }
+        -- A wall port is a linked belt, not a filtering loader.
         linked.filter_count = nil
+        linked.per_lane_filters = nil
+        linked.localised_description = { "" }
         linked.structure_render_layer = nil
         linked.container_distance = nil
         -- Loader-only fields: a linked belt has no energy source.

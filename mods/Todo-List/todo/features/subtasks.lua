@@ -12,11 +12,12 @@ function todo.on_save_new_subtask_click(player, task_id)
     end
 
     local task_table = todo.get_task_table(player)
-    local textfield = task_table["todo_main_subtask_new_text_" .. task_id]
-
+    local textfield = task_table and task_table["todo_main_subtask_new_text_" .. task_id]
+    if not (textfield and textfield.valid) or textfield.text:match("^%s*$") then return false end
     todo.save_subtask_to_task(task, textfield.text)
-
+    todo.set_subtask_draft(player, task_id, nil)
     todo.update_main_task_list_for_everyone()
+    return true
 end
 
 function todo.save_subtask_to_task(task, text)
@@ -64,24 +65,22 @@ end
 
 function todo.on_edit_subtask_save_click(player, task_id, subtask_id)
     local dialog = todo.get_edit_subtask_dialog(player)
-
-    local new_text = dialog.todo_edit_subtask_text.text
-
+    if not dialog then return end
+    local base, new_text = dialog.tags, dialog.todo_edit_subtask_text.text
     local task = todo.get_task_by_id(task_id)
-    if not task then
-        player.print({"todo.error_task_deleted"})
-        dialog.destroy()
-        todo.update_main_task_list_for_everyone()
+    local subtask, completed = todo.get_subtask_by_id(task, subtask_id)
+    if not subtask then
+        todo.set_transfer_status(dialog, {task and "todo.error_subtask_deleted" or "todo.error_task_deleted"})
         return
     end
-
-    local ok = todo.update_subtask(task_id, subtask_id, new_text)
-    if not ok then
-        player.print({"todo.error_subtask_deleted"})
+    if base.task_id ~= task_id or base.subtask_id ~= subtask_id or completed or
+        (subtask.task ~= base.text and subtask.task ~= new_text and new_text ~= base.text) then
+        todo.set_transfer_status(dialog, {"todo-action.edit-conflict"})
+        return
     end
-
     dialog.destroy()
-
+    if new_text == base.text or new_text == subtask.task then return end
+    subtask.task, task.updated_by = new_text, player.name
     todo.update_main_task_list_for_everyone()
 end
 
@@ -95,7 +94,7 @@ function todo.update_subtask(task_id, subtask_id, new_text)
     return true
 end
 
-function todo.on_subtask_checkbox_click(task_id, subtask_id)
+function todo.on_subtask_checkbox_click(task_id, subtask_id, checked)
     local task = todo.get_task_by_id(task_id)
     if not task then
         todo.update_main_task_list_for_everyone()
@@ -107,6 +106,7 @@ function todo.on_subtask_checkbox_click(task_id, subtask_id)
         return
     end
 
+    if checked == is_completed then return end
     if (is_completed) then
         todo.mark_subtask_open(task, subtask_id)
     else
@@ -156,10 +156,11 @@ end
 
 function todo.move_subtask(task_id, subtask_id, modifier)
     local task = todo.get_task_by_id(task_id)
-    if not task then return end
-    for i, subtask in pairs(task.subtasks.open) do
+    if not (task and task.subtasks) then return end
+    for i, subtask in ipairs(task.subtasks.open) do
         if (subtask.id == subtask_id) then
             local copy = task.subtasks.open[i + modifier]
+            if not copy then return end
             task.subtasks.open[i + modifier] = subtask
             task.subtasks.open[i] = copy
             break

@@ -73,6 +73,9 @@ super_charger.graphics_set.animation = {
 	animation_speed = 0.01,
 }
 super_charger.graphics_set.working_visualisations = nil
+local super_connector = circuit_connector_definitions.create_single(universal_connector_template,
+	{variation = 18, main_offset = util.by_pixel(31, 26), shadow_offset = util.by_pixel(35, 29)})
+super_charger.circuit_connector = {super_connector, super_connector, super_connector, super_connector}
 
 data:extend({
 	super_charger,
@@ -198,35 +201,24 @@ data:extend({
 					},
 
 					{
-						scale = 0.5,
+						scale = 1,
 						priority = "very-low",
 						dice = 4,
 						flags = { "shadow" },
-						width = 480,
-						height = 448,
+						width = 240,
+						height = 224,
 						direction_count = 256,
 						draw_as_shadow = true,
 						allow_low_quality_rotation = true,
+						-- 64 consecutive directions per sheet, in row order.
 						filenames = {
-							"__zzzparanoidal__/graphics/train/hiend/ht-locomotive/hr-sh-1.png",
-							"__zzzparanoidal__/graphics/train/hiend/ht-locomotive/hr-sh-2.png",
-							"__zzzparanoidal__/graphics/train/hiend/ht-locomotive/hr-sh-3.png",
-							"__zzzparanoidal__/graphics/train/hiend/ht-locomotive/hr-sh-4.png",
-							"__zzzparanoidal__/graphics/train/hiend/ht-locomotive/hr-sh-5.png",
-							"__zzzparanoidal__/graphics/train/hiend/ht-locomotive/hr-sh-6.png",
-							"__zzzparanoidal__/graphics/train/hiend/ht-locomotive/hr-sh-7.png",
-							"__zzzparanoidal__/graphics/train/hiend/ht-locomotive/hr-sh-8.png",
-							"__zzzparanoidal__/graphics/train/hiend/ht-locomotive/hr-sh-9.png",
-							"__zzzparanoidal__/graphics/train/hiend/ht-locomotive/hr-sh-10.png",
-							"__zzzparanoidal__/graphics/train/hiend/ht-locomotive/hr-sh-11.png",
-							"__zzzparanoidal__/graphics/train/hiend/ht-locomotive/hr-sh-12.png",
-							"__zzzparanoidal__/graphics/train/hiend/ht-locomotive/hr-sh-13.png",
-							"__zzzparanoidal__/graphics/train/hiend/ht-locomotive/hr-sh-14.png",
-							"__zzzparanoidal__/graphics/train/hiend/ht-locomotive/hr-sh-15.png",
-							"__zzzparanoidal__/graphics/train/hiend/ht-locomotive/hr-sh-16.png",
+							"__zzzparanoidal__/graphics/train/hiend/ht-locomotive/shadow-1.png",
+							"__zzzparanoidal__/graphics/train/hiend/ht-locomotive/shadow-2.png",
+							"__zzzparanoidal__/graphics/train/hiend/ht-locomotive/shadow-3.png",
+							"__zzzparanoidal__/graphics/train/hiend/ht-locomotive/shadow-4.png",
 						},
-						line_length = 4,
-						lines_per_file = 4,
+						line_length = 8,
+						lines_per_file = 8,
 						shift = util.by_pixel(48, 12),
 					},
 				},
@@ -425,7 +417,6 @@ data:extend({
 		open_sound = sounds.cargo_wagon_open,
 		close_sound = sounds.cargo_wagon_close,
 		sound_minimum_speed = 1,
-		vehicle_impact_sound = sounds.generic_impact,
 		equipment_grid = "large-equipment-grid",
 		water_reflection = locomotive_reflection(),
 	},
@@ -554,7 +545,6 @@ data:extend({
 		open_sound = sounds.cargo_wagon_open,
 		close_sound = sounds.cargo_wagon_close,
 		sound_minimum_speed = 1,
-		vehicle_impact_sound = sounds.generic_impact,
 		water_reflection = locomotive_reflection(),
 		equipment_grid = "large-equipment-grid",
 	},

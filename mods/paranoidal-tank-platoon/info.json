@@ -11,6 +11,7 @@
     "base >= 2.0.0",
     "! SchallTankPlatoon",
     "? bobvehicleequipment",
+    "(?) bobwarfare",
     "(?) angelspetrochem",
     "(?) angelsindustries",
     "(?) paranoidal-sound"

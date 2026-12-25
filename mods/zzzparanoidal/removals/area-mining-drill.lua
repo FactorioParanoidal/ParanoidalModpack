@@ -13,12 +13,5 @@ for _, kind in ipairs({ "item", "recipe", "technology", "mining-drill" }) do
     end
 end
 
-for _, technology in pairs(data.raw.technology or {}) do
-    local effects = technology.effects or {}
-    for index = #effects, 1, -1 do
-        local effect = effects[index]
-        if effect.type == "unlock-recipe" and is_disabled(effect.recipe) then
-            table.remove(effects, index)
-        end
-    end
-end
+-- A donor may still share its effect array with a derived technology.
+require("tweaks.technology.unlock-batch").remove_where(is_disabled)

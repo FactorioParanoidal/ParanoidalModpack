@@ -3,44 +3,23 @@ require("prototypes.areadrill-updates")
 require("prototypes.pumpjack-updates")
 require("prototypes.water-miner-updates")
 
-if mods["aai-industry"] then
-  if settings.startup["bobmods-mining-waterminers"].value == true and data.raw["resource-category"]["water"] then
-    bobmods.lib.tech.add_prerequisite("bob-water-miner-1", "electronics")
+local installed = require("prototypes.series").installed
+local water = settings.startup["bobmods-mining-waterminers"].value
+local first = "bob-water-miner-1"
+if water and mods["aai-industry"] and installed(first, first) and data.raw.technology.electronics then
+  bobmods.lib.tech.add_prerequisite(first, "electronics")
+end
+if not mods.recycler then return end
+local recipes = {}
+local function append(prefix, count, owner, offset, base)
+  if base and data.raw.recipe[base] then recipes[#recipes + 1] = base end
+  for tier = 1, count do
+    local name = prefix .. tier
+    if installed(name, owner .. (tier + offset)) then recipes[#recipes + 1] = name end
   end
 end
-
-if mods["quality"] then
-  if settings.startup["bobmods-mining-areadrills"].value == true then
-    bobmods.lib.recipe.update_recycling_recipe({
-      "bob-area-mining-drill-1",
-      "bob-area-mining-drill-2",
-      "bob-area-mining-drill-3",
-      "bob-area-mining-drill-4",
-    })
-  end
-  if settings.startup["bobmods-mining-miningdrills"].value == true then
-    bobmods.lib.recipe.update_recycling_recipe({
-      "electric-mining-drill",
-      "bob-mining-drill-1",
-      "bob-mining-drill-2",
-      "bob-mining-drill-3",
-      "bob-mining-drill-4",
-    })
-  end
-  if settings.startup["bobmods-mining-pumpjacks"].value == true then
-    bobmods.lib.recipe.update_recycling_recipe({
-      "pumpjack",
-      "bob-pumpjack-1",
-      "bob-pumpjack-2",
-      "bob-pumpjack-3",
-    })
-  end
-  if settings.startup["bobmods-mining-waterminers"].value == true and data.raw["resource-category"]["water"] then
-    bobmods.lib.recipe.update_recycling_recipe({
-      "bob-water-miner-1",
-      "bob-water-miner-2",
-      "bob-water-miner-3",
-      "bob-water-miner-4",
-    })
-  end
-end
+if settings.startup["bobmods-mining-areadrills"].value then append("bob-area-mining-drill-", 4, "bob-area-drills-", 0) end
+if settings.startup["bobmods-mining-miningdrills"].value then append("bob-mining-drill-", 4, "bob-drills-", 1, "electric-mining-drill") end
+if settings.startup["bobmods-mining-pumpjacks"].value then append("bob-pumpjack-", 3, "bob-pumpjacks-", 1, "pumpjack") end
+if water then append("bob-water-miner-", 4, "bob-water-miner-", 0) end
+if recipes[1] then bobmods.lib.recipe.update_recycling_recipe(recipes) end

@@ -4,6 +4,7 @@ end
 local chunkPropertyUtils = {}
 
 local constants = require("Constants")
+local chunkQueue = require("ChunkQueue")
 
 -- constants
 
@@ -132,27 +133,122 @@ function chunkPropertyUtils.setNestCount(map, chunk, count)
     end
 end
 
-function chunkPropertyUtils.getChunkBase(map, chunk)
-   return map.chunkToBase[chunk]
+-- Only scanGenerated lends the exact, still unpublished object to initialScan.
+-- An empty slot alone is never permission to reattach a retired chunk.
+function chunkPropertyUtils.canAssign(map, chunk, preparing)
+    if not chunk or chunk == -1 or not map.surface.valid or map.universe.maps[map.surface.index] ~= map then
+        return false
+    end
+    local column = map[chunk.x]
+    local live = column and column[chunk.y]
+    if preparing then return preparing == chunk and not live end
+    return live == chunk
 end
 
-function chunkPropertyUtils.setChunkBase(map, chunk, base)
-    map.chunkToBase[chunk] = base
-	base.chunks[chunk] = true
+local function currentBase(map, base)
+    return base and base.mapGeneration == map.baseGeneration and base.mapIndex == map.surface.index
+        and map.universe.bases[base.id] == base
+end
+
+function chunkPropertyUtils.getChunkBase(map, chunk)
+    local base = map.chunkToBase[chunk]
+    if currentBase(map, base) then return base end
+end
+
+-- A legacy base must finish its ordinary centre scans before its totals
+-- can drive a mutation. A scanned chunk with no spawners is complete too.
+function chunkPropertyUtils.finishCentreScan(base, chunk)
+    local pending = base.pendingCentres
+    if pending and pending[chunk] then
+        pending[chunk] = nil
+        if not next(pending) then base.pendingCentres = nil end
+    end
 end
 
 function chunkPropertyUtils.removeChunkBase(map, chunk, base)
-	if base then
-		base.chunks[chunk] = nil
-		base.chunkFactions[chunk] = nil			-- we know for sure that there is nothing in the chunk
-	else
-		local baseFromChunk = map.chunkToBase[chunk]
-		if baseFromChunk then
-			baseFromChunk.chunks[chunk] = nil
-			baseFromChunk.chunkFactions[chunk] = nil	
-		end
-	end
-    map.chunkToBase[chunk] = nil	
+    local owner = map.chunkToBase[chunk]
+    base = base or owner
+    if not base then return end
+    base.chunks[chunk] = nil
+    chunkPropertyUtils.finishCentreScan(base, chunk)
+    if base.chunkFactions then base.chunkFactions[chunk] = nil end
+    base.factionsTotal = nil
+    if owner == base then
+        map.chunkToBase[chunk] = nil
+        -- A queued mutation cannot survive an A -> B -> A round trip.
+        chunk.ownerEpoch = (chunk.ownerEpoch or 0) + 1
+        chunk.nextMutationTick = nil
+    end
+end
+
+local function oweCentre(base, chunk)
+    base.pendingCentres = base.pendingCentres or {}
+    base.pendingCentres[chunk] = true
+    base.factionsTotal = nil
+end
+
+-- Only createBase can supply a not-yet-published base. Repair, growth and
+-- events must use a registered owner and a published chunk.
+function chunkPropertyUtils.setChunkBase(map, chunk, base, preparing, creating)
+    if not chunkPropertyUtils.canAssign(map, chunk, preparing) then return end
+    if creating then
+        if creating ~= base or base.id ~= map.universe.baseId or map.universe.bases[base.id]
+                or base.mapIndex ~= map.surface.index or base.mapGeneration ~= map.baseGeneration then return end
+    elseif not currentBase(map, base) then return end
+    local previous = map.chunkToBase[chunk]
+    if previous == base then
+        if base.chunks[chunk] then return base end
+        -- Restoring a missing reverse link is not a census of an empty centre.
+        if base.thisIsRampantEnemy and not chunkPropertyUtils.primaryCounts(base)[chunk] then
+            oweCentre(base, chunk)
+        end
+    elseif previous then
+        local unknown = not currentBase(map, previous) or not previous.chunks[chunk]
+            or not previous.countsByCentre or not previous.thisIsRampantEnemy
+            or (previous.pendingCentres and previous.pendingCentres[chunk])
+        local counts = not unknown and previous.chunkFactions[chunk]
+        chunkPropertyUtils.removeChunkBase(map, chunk, previous)
+        if base.thisIsRampantEnemy then
+            local primary = chunkPropertyUtils.primaryCounts(base)
+            primary[chunk] = counts or nil
+            base.factionsTotal = nil
+            if unknown then oweCentre(base, chunk) else chunkPropertyUtils.finishCentreScan(base, chunk) end
+        end
+    end
+    map.chunkToBase[chunk] = base
+    base.chunks[chunk] = true
+    return base
+end
+
+-- Only centres count for faction statistics. Old intersection counts are derived
+-- data; retire them per base on first use, not in a map-wide migration.
+function chunkPropertyUtils.primaryCounts(base)
+    if not base.countsByCentre then
+        base.chunkFactions, base.factionsTotal = {}, nil
+        if base.thisIsRampantEnemy and next(base.chunks) then
+            local pending = {}
+            for chunk in pairs(base.chunks) do pending[chunk] = true end
+            base.pendingCentres = pending
+        end
+        base.countsByCentre = true
+    end
+    return base.chunkFactions
+end
+
+function chunkPropertyUtils.adjustFaction(base, chunk, faction, amount)
+    if not (base and faction and base.thisIsRampantEnemy and base.chunks[chunk]) then return end
+    local primary = chunkPropertyUtils.primaryCounts(base)
+    if base.pendingCentres and base.pendingCentres[chunk] then return end
+    local counts = primary[chunk]
+    if not counts then
+        if amount < 0 then return end
+        counts = {}
+        primary[chunk] = counts
+    end
+    local count = (counts[faction] or 0) + amount
+    counts[faction] = count > 0 and count or nil
+    if not next(counts) then primary[chunk] = nil end
+    base.factionsTotal = nil
 end
 
 
@@ -226,10 +322,6 @@ function chunkPropertyUtils.setRaidNestActiveness(map, chunk, value)
     end
 end
 
-function chunkPropertyUtils.getNestActiveTick(map, chunk)
-    return map.tickActiveNest[chunk] or 0
-end
-
 function chunkPropertyUtils.setNestActiveTick(map, chunk, tick)
     if (tick == 0) then
         map.tickActiveNest[chunk] = nil
@@ -280,6 +372,8 @@ function chunkPropertyUtils.setPathRating(map, chunk, value)
 end
 
 function chunkPropertyUtils.addDeathGenerator(map, chunk, value)
+    -- A saved route or a disbanding group can outlive its last known square.
+    if not chunkQueue.isLive(map, chunk) then return end
     map.chunkToDeathGenerator[chunk] = (map.chunkToDeathGenerator[chunk] or 0) + value
 end
 
@@ -313,7 +407,7 @@ end
 function chunkPropertyUtils.addSquadToChunk(map, chunk, squad)
     local chunkToSquad = map.chunkToSquad
 
-    if (chunk ~= -1) and (squad.chunk ~= chunk) then
+    if squad.chunk ~= chunk and chunkQueue.isLive(map, chunk) then
         chunkPropertyUtils.removeSquadFromChunk(map, squad)
         local squads = chunkToSquad[chunk]
         if not squads then
@@ -329,9 +423,9 @@ function chunkPropertyUtils.removeSquadsFromChunk(map, chunk)
     local chunkToSquad = map.chunkToSquad
     local squads = chunkToSquad[chunk]
 	if squads then
-		for groupNumber, squad in pairs(squads) do
-			squad.chunk = nil
-		end
+        for _, squad in pairs(squads) do
+            if squad.chunk == chunk then squad.chunk = nil end
+        end
 		chunkToSquad[chunk] = nil
 	end	
 end
@@ -339,11 +433,50 @@ end
 function chunkPropertyUtils.removeSquadFromChunk(map, squad)
     local chunkToSquad = map.chunkToSquad
     local chunk = squad.chunk
+    squad.chunk = nil
     local squads = chunkToSquad[chunk]
-    if squads then
+    if squads and squads[squad.groupNumber] == squad then
         squads[squad.groupNumber] = nil
-        if (table_size(squads) == 0) then
+        if next(squads) == nil then
             chunkToSquad[chunk] = nil
+        end
+    end
+end
+
+-- Older saves can have traces under -1 or a removed object, outside every
+-- live queue. Walk those two indices once, on the map's own resource turn.
+-- A saved cursor is a candidate, never permission to call next on a dead key.
+function chunkPropertyUtils.repairTraces(map)
+    local sweep = map.traceSweep or {}
+    map.traceSweep = sweep
+    local index = sweep.squads and map.chunkToSquad or map.chunkToDeathGenerator
+    for _ = 1, 16 do
+        local c = sweep.key
+        if not c or not index[c] then c = next(index) end
+        local following
+        if c then
+            following = next(index, c)
+            if not chunkQueue.isLive(map, c) then
+                if sweep.squads then
+                    -- Charge even a large bucket one member at a time. Never
+                    -- cancel the mission or erase an already updated binding.
+                    local bucket = index[c]
+                    local id, squad = next(bucket)
+                    if id then
+                        if squad.chunk == c then squad.chunk = nil end
+                        bucket[id] = nil
+                    end
+                    if next(bucket) then following = c else index[c] = nil end
+                else
+                    index[c] = nil
+                end
+            end
+        end
+        sweep.key = following
+        if not following then
+            if sweep.squads then map.traceSweep = true; return end
+            sweep.squads = true
+            index = map.chunkToSquad
         end
     end
 end

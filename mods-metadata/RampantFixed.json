@@ -1,5 +1,0 @@
-{
-  "mod": "RampantFixed",
-  "source": "local",
-  "changeReason": "Собственный мод проекта: мост сохранений без содержимого. Хранит состояние Rampant в сейвах, сделанных до переименования RampantFixed в Paranoidal-Rampant, и передаёт его в Paranoidal-Rampant при первой загрузке такого сейва. Это не RampantFixed с Mod Portal: от него остались только имя и storage."
-}

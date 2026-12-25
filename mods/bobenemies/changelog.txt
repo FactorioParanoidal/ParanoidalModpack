@@ -1,26 +1,43 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.0
+  Bugfixes:
+    - Apply the death blast chance defined for each explosive biter and spitter tier instead of always triggering the blast.
+    - Restore the base worm death animation offsets for the raised idle and end-of-attack phases.
+    - Count only known enemy nests on Nauvis, including early Bob variants. Stage the replacement before deleting a donor and reconcile deaths, clones and silent destruction by unit number.
+    - Preserve mixed basic flags and the randomized map order, handle repeated remote unlocks and avoid choosing locked factions by population.
+    - Discard pending artifact radar strips from before a surface clear without rescheduling other surfaces or marking newly placed items.
+  Optimizations:
+    - Index territory flags in local spatial buckets and advance the saved radar FIFO by cursor. Skip enemy handlers and population scans under external enemy management.
   Compatibility:
     - Paranoidal: the Rampant new enemies check (stop_all) follows the rename of RampantFixed to Paranoidal-Rampant.
+    - Paranoidal: refresh the artifact radar reverse recipe with Recycler, not Quality.
   Locale:
+    - Paranoidal: corrected the Russian names of the purple and small purple alien artifacts.
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Russian hardcoded player-facing text: 17 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 01. 06. 2026
   Optimizations:
+    - Paranoidal: compact the radar queue once per batch; avoid repeated position reads and stop counting at two spawners for the fallen-faction check.
     - Paranoidal: subscribe to ticks only while ground radar requests are queued, restoring the subscription on load; preserve FIFO, scan strips and the per-tick backlog budget.
   Bugfixes:
+    - Paranoidal: queued ground radar scans retain the original surface and force and respect the configured item limit.
+    - Paranoidal: handle lone builders and scripted nest removals, and keep inherited faction flags independent.
     - Enemy spawn table adjustments #537
     - Fixed artifacts on ground being covered by worm / spawner remains #568
   Changes:
+    - Remove migrations for saves from before the Factorio 2.1 port.
     - Set item weights #553
     - Paranoidal: removed settings-updates.lua: it only forced the enemy settings of rso-mod, which is now RSO-reforged and places all enemy bases itself.
     - Make Ground Radar adjust with quality #564
     - Allowed Alien artifact from small recipes to be selected as signals #592
   Compatibility:
-    - Paranoidal Space Age branch: no optional dependency on space-age, so with Space Age enabled the mod loads in the same order as without it; paranoidal-space-age-filter hides the expansion from it in any case.
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
     - Paranoidal port to Factorio 2.1: recipes use categories (RecipePrototype::category and additional_categories were merged into categories; the first entry keeps the meaning of the former main category, a changed main category keeps the other entries).
     - Paranoidal port to Factorio 2.1: loot entries use the 2.1 format (type, name, amount_min, amount_max, independent_probability instead of item, count_min, count_max, probability).
     - Factorio 2.1 runtime API: the main menu scenes no longer write game.map_settings.steering (removed in 2.1, steering is part of the unit prototypes now), as vanilla 2.1 did in the same scenes.
+  Graphics:
+    - Paranoidal: Recompress six PNGs losslessly.
+    - Paranoidal: Use the Core empty image for invisible sticker and smoke graphics.
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.4
 Date: 15. 01. 2026

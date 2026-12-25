@@ -1,4 +1,4 @@
-local modutils = require("prototypes.modutils")
+require("prototypes.modutils")
 
 data:extend({
   {

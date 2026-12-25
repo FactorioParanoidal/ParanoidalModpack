@@ -1,86 +1,26 @@
-if settings.startup["bobmods-power-steam"].value == true then
-  if data.raw.item["bob-cobalt-steel-bearing"] then
-    bobmods.lib.recipe.add_ingredient(
-      "steam-turbine",
-      { type = "item", name = "bob-cobalt-steel-bearing", amount = 10 }
-    )
-    bobmods.lib.tech.add_prerequisite("bob-steam-turbine-1", "bob-cobalt-processing")
-  end
-
-  if data.raw.item["bob-cobalt-steel-gear-wheel"] then
-    bobmods.lib.recipe.replace_ingredient("steam-turbine", "iron-gear-wheel", "bob-cobalt-steel-gear-wheel")
-    bobmods.lib.tech.add_prerequisite("bob-steam-turbine-1", "bob-cobalt-processing")
-  end
-
-  if data.raw.item["bob-aluminium-plate"] then
-    bobmods.lib.recipe.replace_ingredient("steam-turbine", "copper-plate", "bob-aluminium-plate")
-    bobmods.lib.tech.add_prerequisite("bob-steam-turbine-1", "bob-aluminium-processing")
-  end
-
+if not settings.startup["bobmods-power-steam"].value then return end
+local names = require("prototypes.steam-series").turbines
+local materials = require("prototypes.recipe.steam-materials")
+local tiers = {
+  {metal = "cobalt-steel", gate = "bob-cobalt-processing", plate = "bob-aluminium-plate", plate_gate = "bob-aluminium-processing",
+    old = "electronic-circuit", circuit = "advanced-circuit"},
+  {metal = "titanium", gate = "bob-titanium-processing", plate = "bob-titanium-plate", pipe = "bob-titanium-pipe",
+    old = "advanced-circuit", circuit = "processing-unit"},
+  {metal = "nitinol", gate = "bob-nitinol-processing", plate = "bob-nitinol-alloy", pipe = "bob-copper-tungsten-pipe",
+    pipe_gate = "bob-tungsten-processing", old = "processing-unit", circuit = "bob-advanced-processing-unit"},
+}
+for tier, spec in ipairs(tiers) do
+  local name, owner = names[tier], "bob-steam-turbine-" .. tier
+  local bearing = "bob-" .. spec.metal .. "-bearing"
+  if data.raw.item[bearing] then
+    materials.add(name, bearing, tier == 1 and 10 or 15, tier == 1 and spec.gate or nil, owner)
+  elseif tier > 1 then materials.add(name, "iron-gear-wheel", 25) end
+  materials.replace(name, "iron-gear-wheel", "bob-" .. spec.metal .. "-gear-wheel", spec.gate, owner)
+  materials.replace(name, tier == 1 and "copper-plate" or "steel-plate", spec.plate, spec.plate_gate or spec.gate, owner)
+  if spec.pipe then materials.add(name, spec.pipe, 5, spec.pipe_gate, owner) end
   if data.raw.item["bob-advanced-processing-unit"] then
-    bobmods.lib.recipe.replace_ingredient("steam-turbine", "electronic-circuit", "advanced-circuit")
-    bobmods.lib.tech.add_prerequisite("bob-steam-turbine-1", "advanced-circuit")
-  end
-
-  if data.raw.item["bob-titanium-bearing"] then
-    bobmods.lib.recipe.add_ingredient(
-      "bob-steam-turbine-2",
-      { type = "item", name = "bob-titanium-bearing", amount = 15 }
-    )
-  else
-    bobmods.lib.recipe.add_ingredient("bob-steam-turbine-2", { type = "item", name = "iron-gear-wheel", amount = 25 })
-  end
-
-  if data.raw.item["bob-titanium-gear-wheel"] then
-    bobmods.lib.recipe.replace_ingredient("bob-steam-turbine-2", "iron-gear-wheel", "bob-titanium-gear-wheel")
-    bobmods.lib.tech.add_prerequisite("bob-steam-turbine-2", "bob-titanium-processing")
-  end
-
-  if data.raw.item["bob-titanium-plate"] then
-    bobmods.lib.recipe.replace_ingredient("bob-steam-turbine-2", "steel-plate", "bob-titanium-plate")
-    bobmods.lib.tech.add_prerequisite("bob-steam-turbine-2", "bob-titanium-processing")
-  end
-
-  if data.raw.item["bob-titanium-pipe"] then
-    bobmods.lib.recipe.add_ingredient("bob-steam-turbine-2", { type = "item", name = "bob-titanium-pipe", amount = 5 })
-  end
-
-  if data.raw.item["bob-advanced-processing-unit"] then
-    bobmods.lib.recipe.replace_ingredient("bob-steam-turbine-2", "advanced-circuit", "processing-unit")
-    bobmods.lib.tech.add_prerequisite("bob-steam-turbine-2", "processing-unit")
-  end
-
-  if data.raw.item["bob-nitinol-bearing"] then
-    bobmods.lib.recipe.add_ingredient(
-      "bob-steam-turbine-3",
-      { type = "item", name = "bob-nitinol-bearing", amount = 15 }
-    )
-  else
-    bobmods.lib.recipe.add_ingredient("bob-steam-turbine-3", { type = "item", name = "iron-gear-wheel", amount = 25 })
-  end
-
-  if data.raw.item["bob-nitinol-gear-wheel"] then
-    bobmods.lib.recipe.replace_ingredient("bob-steam-turbine-3", "iron-gear-wheel", "bob-nitinol-gear-wheel")
-    bobmods.lib.tech.add_prerequisite("bob-steam-turbine-3", "bob-nitinol-processing")
-  end
-
-  if data.raw.item["bob-nitinol-alloy"] then
-    bobmods.lib.recipe.replace_ingredient("bob-steam-turbine-3", "steel-plate", "bob-nitinol-alloy")
-    bobmods.lib.tech.add_prerequisite("bob-steam-turbine-3", "bob-nitinol-processing")
-  end
-
-  if data.raw.item["bob-copper-tungsten-pipe"] then
-    bobmods.lib.recipe.add_ingredient(
-      "bob-steam-turbine-3",
-      { type = "item", name = "bob-copper-tungsten-pipe", amount = 5 }
-    )
-    bobmods.lib.tech.add_prerequisite("bob-steam-turbine-3", "bob-tungsten-processing")
-  end
-
-  if data.raw.item["bob-advanced-processing-unit"] then
-    bobmods.lib.recipe.replace_ingredient("bob-steam-turbine-3", "processing-unit", "bob-advanced-processing-unit")
-    bobmods.lib.tech.add_prerequisite("bob-steam-turbine-3", "bob-advanced-processing-unit")
-  else
-    bobmods.lib.tech.add_prerequisite("bob-steam-turbine-3", "processing-unit")
+    materials.replace(name, spec.old, spec.circuit, spec.circuit, owner)
+  elseif tier == 3 then
+    bobmods.lib.tech.add_prerequisite(owner, "processing-unit")
   end
 end

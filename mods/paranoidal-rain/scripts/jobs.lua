@@ -37,21 +37,34 @@ function M.run(tick)
   end
 end
 
--- Drop jobs of a deleted surface and jobs left in the past (older saves, settings changes).
-function M.purge(surface_index)
+local EFFECTS = { wash = true, quench = true, chain = true }
+
+-- Keep releases of temporary loads and disabled radars even when weather is off.
+-- An overdue quench still owns a cell; abandoning the job would stall that cell forever.
+function M.purge(surface_index, cancel_effect)
   local jobs = storage.jobs
   if not jobs then return end
-  local now = game.tick
+  local now, due = game.tick, nil
   for tick, list in pairs(jobs) do
-    if tick < now then
-      jobs[tick] = nil
-    elseif surface_index then
-      for i = #list, 1, -1 do
-        if list[i].surface_index == surface_index then table.remove(list, i) end
+    local n = 0
+    for i = 1, #list do
+      local job = list[i]
+      local removed = surface_index and job.surface_index == surface_index
+      local cancelled = cancel_effect and EFFECTS[job.kind] and cancel_effect(job)
+      if not removed and not cancelled then
+        if tick >= now then
+          n = n + 1
+          list[n] = job
+        elseif job.kind == "radar-end" or job.kind == "brownout-end" or job.kind == "quench" or job.kind == "wash" then
+          due = due or {}
+          due[#due + 1] = job
+        end
       end
-      if #list == 0 then jobs[tick] = nil end
     end
+    if n == 0 then jobs[tick] = nil
+    else for i = #list, n + 1, -1 do list[i] = nil end end
   end
+  if due then for _, job in ipairs(due) do M.after(1, job) end end
 end
 
 return M

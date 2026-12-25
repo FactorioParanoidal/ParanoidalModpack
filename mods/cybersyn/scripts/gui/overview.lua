@@ -1126,7 +1126,8 @@ local function row_entry(row, acked, ctx)
 		local a = diag.is_acked("request", r_id, hash)
 		local who = a and a.player_index and game.get_player(a.player_index)
 		local until_text = a and a.until_tick and logic.format_duration(a.until_tick - now) or nil
-		return { "cybersyn-gui.unserved-ack-tooltip-acked", who and who.name or "-",
+		local name = who and who.name
+		return { "cybersyn-gui.unserved-ack-tooltip-acked", name and name ~= "" and name or "-",
 			until_text and { "cybersyn-gui.unserved-ack-for", until_text } or { "cybersyn-gui.unserved-ack-reason" } },
 			until_text ~= nil
 	end

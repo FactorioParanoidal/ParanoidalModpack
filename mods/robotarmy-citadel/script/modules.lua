@@ -10,6 +10,9 @@
 --   demand   power the module draws in a fight, MW (the power plants are planned against it)
 local S = require("lib.shared")
 local U = require("script.util")
+local state = require("script.state")
+local forces = require("script.forces")
+local UP = require("script.upgrades")
 local E = S.entity
 
 local M = {}
@@ -71,15 +74,48 @@ end
 M.is_key = seen
 M.towers = TOWERS
 
---- Power the citadel needs and has, MW.
+--- Planning estimate in MW, not a reading of output or electrical connectivity.
 function M.power(c)
   local demand, supply = 0, 0
   for name, n in pairs(c.alive) do
     local t = M.types[name]
     if t then demand = demand + n * ((t.demand or 0) + M.TOWER_DEMAND + (c.shields and M.SHIELD_DEMAND or 0)) end
   end
-  supply = M.REACTOR_MW * (2 * (c.alive["power-plant"] or 0) + ((c.alive.core or 0) > 0 and 1 or 0))
+  local surface = state.surface(c)
+  if surface then
+    -- The engine counts living entities by prototype and force, including a hive reactor that
+    -- is still standing after the hive dies. No saved counter to drift or migrate.
+    supply = M.REACTOR_MW * surface.count_entities_filtered({name = E.reactor, force = S.force})
+  end
   return demand, supply
+end
+
+function M.powered_radars(c, surface)
+  if (c.alive.radar or 0) == 0 then return 0 end
+  -- Only the radar plan registers E.radar as a key. Slots survive ruins/restoration;
+  -- add_module appends new radar slots. Old cities rebuild the index once before using it.
+  local keys = c.radar_keys
+  if not keys then
+    keys = {}
+    for _, k in ipairs(c.order) do
+      if c.modules[k].type == "radar" then keys[#keys + 1] = k end
+    end
+    c.radar_keys = keys
+  end
+  local n = 0
+  for _, k in ipairs(keys) do
+    local m = c.modules[k]
+    if m and m.built and not m.ruined then
+      for _, e in pairs(m.keys) do
+        if forces.key(c, m, e) and e.surface == surface and e.name == E.radar
+          and e.status == defines.entity_status.working then
+          n = n + 1
+          if n == 4 then return n end
+        end
+      end
+    end
+  end
+  return n
 end
 
 local function cap_of(t, c)
@@ -107,6 +143,7 @@ function M.choose(c, shields_available)
       elseif (t.min or 0) <= c.count and not (t.shields and not (c.shields and shields_available)) then
         local have = c.alive[name] or 0
         local cap = cap_of(t, c)
+        if t.shields then cap = math.min(cap, UP.shield_limit(name)) end
         if not cap or have < cap then
           w = (t.weight or 1) * (CATEGORY_WEIGHT[t.cat] or 1) / (1 + 0.35 * have)
           if t.cat == "production" and production < 0.3 * all then w = w * 2 end

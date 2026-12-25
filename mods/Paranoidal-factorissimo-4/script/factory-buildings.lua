@@ -1,5 +1,8 @@
 local get_factory_by_building = remote_api.get_factory_by_building
 local find_surrounding_factory = remote_api.find_surrounding_factory
+local same_settings = require("util").table.compare
+local Passages = require("script.passages")
+local Adjacent = require("script.connections.adjacent")
 
 local has_layout = has_layout
 local floor, ceil = math.floor, math.ceil
@@ -14,7 +17,7 @@ local building_filters = factorissimo.entity_filters {BUILDING_TYPE}
 
 -- Paranoidal: factories are immune to quality and defects. The quality of the building does not change
 -- its ports or the quality of its internal entities (fluid ports, power pole, indicators, roboport).
--- Factories placed before keep their ports and internal entities until they are moved.
+-- Existing interiors keep their saved layout; moving one does not delete legacy ports.
 local function factory_quality()
     return prototypes.quality.normal
 end
@@ -23,12 +26,57 @@ end
 
 -- Derived index, not saved. The two quarter-rate jobs visit only their quarter instead of scanning all IDs.
 local factory_groups = {{}, {}, {}, {}}
+local custom_upgrades, free_positions, aliases = {}, {}, {}
+-- Old saves can contain several keys for one table, even without its original key.
+-- Keep a single fallback for derived work; never rekey the save during load.
+local fallback_keys = {}
+local function work_key(factory)
+    return fallback_keys[factory] or factory.id
+end
+
+-- Compared only within one statistics pass, never saved or compared across peers.
+local placement_revision = 0
+function factorissimo.factory_placement_revision()
+    return placement_revision
+end
+function factorissimo.invalidate_factory_placement()
+    placement_revision = placement_revision + 1
+end
+local function floor_slot(factory)
+    if factory.inside_x and factory.inside_y then return 1 + (factory.inside_x + 8 * factory.inside_y) / 512 end
+end
 function factorissimo.factory_group(group)
     return factory_groups[group + 1]
 end
 local function index_factory_groups()
     factory_groups = {{}, {}, {}, {}}
-    for id, factory in pairs(storage.factories or {}) do factory_groups[id % 4 + 1][id] = factory end
+    custom_upgrades, free_positions, aliases, fallback_keys = {}, {}, {}, {}
+    placement_revision = placement_revision + 1
+    for id, factory in pairs(storage.factories or {}) do
+        if id ~= factory.id then
+            aliases[factory] = true
+            if storage.factories[factory.id] ~= factory and not fallback_keys[factory] then
+                fallback_keys[factory] = id
+            end
+        end
+        if id == work_key(factory) then
+            factory_groups[id % 4 + 1][id] = factory
+            if factory.layout and factory.layout.upgrades then custom_upgrades[id] = factory end
+        end
+    end
+    for id, factory in pairs(storage.saved_factories or {}) do
+        if id ~= factory.id then aliases[factory] = true end
+    end
+    for unit, factory in pairs(storage.factories_by_entity or {}) do
+        local hull = factory.building
+        if not (hull and hull.valid and hull.unit_number == unit) then aliases[factory] = true end
+    end
+    for index, list in pairs(storage.surface_factories or {}) do
+        for key, factory in pairs(list) do
+            if key ~= floor_slot(factory) or not (factory.inside_surface and factory.inside_surface.valid
+                and factory.inside_surface.index == index) then aliases[factory] = true end
+        end
+    end
     factorissimo.index_roboport_factories()
 end
 factorissimo.index_factory_groups = index_factory_groups
@@ -46,6 +94,7 @@ local function highest_factory_id()
 end
 
 factorissimo.on_event(factorissimo.events.on_init(), function()
+    storage.last_floor_reset = nil
     -- List of all factories
     storage.factories = storage.factories or {}
     -- Map: Id from item-with-tags -> Factory
@@ -179,18 +228,20 @@ local function placement_problem(factory, building)
 end
 
 --- Updates factory.inactive. Returns true when an inactive factory became active again.
---- An inactive factory loses all its connections. The warning is shown when the factory becomes
---- inactive, or always when `announce` is set (a building was just placed).
+--- Inactive factories lose ports, passages and their external power link, not local generation.
+--- Warn when the factory becomes inactive or when it has just been placed.
 local function set_factory_active_or_inactive(factory, announce)
     local was_inactive = factory.inactive
     local building = factory.building
     if not building or not building.valid then
         factory.inactive = false
+        factorissimo.clear_factory_specialization(factory)
         return false
     end
 
     local msg = placement_problem(factory, building)
     factory.inactive = msg ~= nil
+    factorissimo.sync_factory_specialization(factory)
     if not msg then return was_inactive == true end
 
     -- TODO: vanilla bug; `player.mine_entity` does not respect event.buffer
@@ -198,7 +249,10 @@ local function set_factory_active_or_inactive(factory, announce)
         factorissimo.create_flying_text {position = building.position, text = msg}
     end
 
+    factorissimo.stop_factory_requests(factory)
     factorissimo.disconnect_factory_connections(factory)
+    Passages.remove(factory)
+    factorissimo.disconnect_exterior_power(factory)
     return false
 end
 
@@ -208,6 +262,22 @@ local DEFAULT_FACTORY_UPGRADES = {
     {"factorissimo", "build_display_upgrade"},
     {"factorissimo", "build_roboport_upgrade"}
 }
+
+-- A saved layout can outlive its provider. Keep the list and retry on the next
+-- normal upgrade pass. A present callback may have side effects: never replay or mask its errors.
+local missing_upgrades = {}
+local function run_custom_upgrade(factory, mod, method)
+    local interface = remote.interfaces[mod]
+    if interface and interface[method] then
+        remote.call(mod, method, factory)
+        return
+    end
+    local key = mod .. "\0" .. method
+    if not missing_upgrades[key] then
+        missing_upgrades[key] = true
+        log("Factorissimo: unavailable layout upgrade " .. mod .. "." .. method .. " for factory #" .. tostring(factory.id))
+    end
+end
 
 --- Runs the upgrade functions of a factory. `custom_only` limits this to factories whose layout
 --- (added by another mod) defines its own upgrades.
@@ -222,7 +292,7 @@ local function build_factory_upgrades(factory, custom_only)
         if mod == "factorissimo" then
             factorissimo[upgrade_function](factory)
         else
-            remote.call(mod, upgrade_function, factory)
+            run_custom_upgrade(factory, mod, upgrade_function)
         end
     end
 end
@@ -231,16 +301,27 @@ end
 --- This function reactivates these factories once the research is complete.
 --- With `recheck`, reactivated factories immediately restore their connections.
 local function activate_factories(recheck)
-    for _, factory in pairs(storage.factories) do
+    for id, factory in pairs(storage.factories) do
+        if id ~= work_key(factory) then goto continue end
         local reactivated = set_factory_active_or_inactive(factory)
-        if reactivated and recheck and factory.built then
-            factorissimo.recheck_factory_connections(factory)
+        if reactivated and factory.built then
+            factorissimo.update_power_connection(factory)
+            if recheck then
+                factorissimo.recheck_factory_connections(factory)
+                Passages.add(factory)
+            end
         end
         build_factory_upgrades(factory)
+        ::continue::
     end
 end
 -- Connections of all built factories are rechecked by connections.lua in the same on_init/on_configuration_changed.
-factorissimo.on_event(factorissimo.events.on_init(), function() activate_factories(false) end)
+factorissimo.on_event(factorissimo.events.on_init(), function()
+    factorissimo.prepare_floor_lighting()
+    activate_factories(false)
+    storage.greenhouse_base_solar_ready = true
+end)
+
 
 local RECURSION_TECHNOLOGIES = {
     ["factory-recursion-t1"] = true,
@@ -261,13 +342,15 @@ factorissimo.on_event({defines.events.on_research_finished, defines.events.on_re
         activate_factories(true)
     elseif UPGRADE_TECHNOLOGIES[name] then
         local force_index = research.force.index
-        for _, factory in pairs(storage.factories) do
+        for id, factory in pairs(storage.factories) do
             local force = factory.force
-            if force and force.valid and force.index == force_index then build_factory_upgrades(factory) end
+            if id == work_key(factory) and force and force.valid and force.index == force_index then
+                build_factory_upgrades(factory)
+            end
         end
     else
         -- Upgrades added by other mods through custom layouts may depend on any technology.
-        for _, factory in pairs(storage.factories) do build_factory_upgrades(factory, true) end
+        for _, factory in pairs(custom_upgrades) do build_factory_upgrades(factory, true) end
     end
 end)
 
@@ -283,6 +366,14 @@ local function update_recursion_techs(force)
         force.technologies["factory-recursion-t2"].enabled = true
     end
 end
+
+factorissimo.on_event(defines.events.on_force_reset, function(event)
+    if not storage.factories then return end
+    update_recursion_techs(event.force)
+    -- Recursion is governed by the parent, which can belong to another force.
+    activate_factories(true)
+    factorissimo.dispatch_changed()
+end)
 
 local RECURSION_SETTINGS = {
     ["Factorissimo2-free-recursion"] = true,
@@ -326,19 +417,12 @@ end)
 --- searches a factory floor for "holes" where a new factory could be created
 --- else returns the next position
 local function find_first_unused_position(surface)
-    local used_indexes = {}
-    for k in pairs(storage.surface_factories[surface.index] or {}) do
-        used_indexes[#used_indexes + 1] = k
-    end
-    table.sort(used_indexes)
-
-    for i, index in ipairs(used_indexes) do
-        if i ~= index then -- found a gap
-            return (used_indexes[i - 1] or 0) + 1
-        end
-    end
-
-    return #used_indexes + 1
+    local factories = storage.surface_factories[surface.index]
+    if not factories then return 1 end
+    local index = free_positions[surface.index] or 1
+    while factories[index] do index = index + 1 end
+    free_positions[surface.index] = index
+    return index
 end
 
 local function surface_sanity_checks(surface)
@@ -360,11 +444,13 @@ local function surface_sanity_checks(surface)
         surface.localised_name = surface_localised_name(surface)
     end
 
-    surface.daytime = 0.5
-    surface.freeze_daytime = true
-
-    -- Ensure grass does not generate.
+    -- Reapplying even identical settings is costly. Remember only
+    -- the last floor, in storage so a joining peer makes the same decision. Compare
+    -- the full readback after the hooks: a 2x2 floor can still have altered settings.
+    local last = storage.last_floor_reset
+    if last and last.surface == surface and same_settings(last.settings, surface.map_gen_settings) then return end
     surface.map_gen_settings = {width = 2, height = 2}
+    storage.last_floor_reset = {surface = surface, settings = surface.map_gen_settings}
 end
 
 local function create_factory_surface(surface_name)
@@ -401,6 +487,10 @@ local function create_factory_position(layout, building)
 
     if not surface then
         surface = create_factory_surface(surface_name)
+    end
+    if not storage.surface_factories[surface.index] then
+        surface.daytime = 0.5
+        surface.freeze_daytime = true
     end
 
     surface_sanity_checks(surface)
@@ -506,12 +596,80 @@ local function add_tile_mosaic(tiles, tile_name, xmin, ymin, xmax, ymax, pattern
     end
 end
 
+-- A refused helper must not discard the paid hull or an existing interior. Keep
+-- successful components and retry only missing ones, with a bounded backoff.
+function factorissimo.retry_infrastructure(factory)
+    if not factory.id or factory.repair_scheduled then return end
+    factory.repair_scheduled = true
+    factory.repair_delay = math.min((factory.repair_delay or 15) * 2, 3600)
+    factorissimo.execute_later("factory_retry_infrastructure", factory.repair_delay, factory.id)
+end
+
+local function ensure_interior(factory)
+    factorissimo.get_or_create_inside_power_pole(factory)
+    if factory.radar and factory.radar.valid then
+        if factory.radar.force ~= factory.force then factory.radar.force = factory.force end
+        return
+    end
+    local radar = factory.inside_surface.create_entity {
+        name = factory.layout.hidden_radar or "factory-hidden-radar",
+        position = {factory.inside_x, factory.inside_y}, force = factory.force,
+    }
+    if not radar then factorissimo.retry_infrastructure(factory); return end
+    radar.destructible = false
+    factory.radar = radar
+end
+
+local function ensure_exterior(factory)
+    local surface, layout = factory.outside_surface, factory.layout
+    local function ensure(key, name)
+        if factory[key] and factory[key].valid then
+            if factory[key].force ~= factory.force then factory[key].force = factory.force end
+            return
+        end
+        local entity = surface.create_entity {name = name, position = {factory.outside_x, factory.outside_y}, force = factory.force}
+        if not entity then factorissimo.retry_infrastructure(factory); return end
+        entity.destructible, entity.operable, entity.rotatable = false, false, false
+        factory[key] = entity
+    end
+    ensure("outside_energy_receiver", layout.outside_energy_receiver_type)
+    if surface.has_global_electric_network then ensure("global_electric_network_pole", "factory-global-electric-network-pole") end
+end
+
+factorissimo.register_delayed_function("factory_retry_infrastructure", function(id)
+    local factory = storage.factories[id]
+    if not (factory and factory.repair_scheduled) then return end
+    factory.repair_scheduled = nil
+    if not (factory.layout and not factory.removing and factory.force and factory.force.valid
+        and factory.inside_surface and factory.inside_surface.valid) then return end
+    local hull = factory.building
+    if factory.built and not (hull and hull.valid and hull.force == factory.force and hull.surface == factory.outside_surface
+        and hull.position.x == factory.outside_x and hull.position.y == factory.outside_y) then return end
+    ensure_interior(factory)
+    if factory.built then
+        ensure_exterior(factory)
+        factorissimo.update_power_connection(factory)
+    end
+    -- Replay only the two idempotent native builders that can report missing components.
+    for _, upgrade in pairs(factory.layout.upgrades or DEFAULT_FACTORY_UPGRADES) do
+        if upgrade[1] == "factorissimo" then
+            if upgrade[2] == "build_roboport_upgrade" then factorissimo.build_roboport_upgrade(factory)
+            elseif upgrade[2] == "build_display_upgrade" and not (factory.inside_overlay_controller and factory.inside_overlay_controller.valid) then
+                factorissimo.build_display_upgrade(factory)
+                if factory.built then factorissimo.update_overlay(factory) end
+            end
+        end
+    end
+    if not factory.repair_scheduled then factory.repair_delay = nil end
+end)
+
 local function create_factory_interior(layout, building)
     local force = building.force
 
     local factory = create_factory_position(layout, building)
     factory.building = building
     factory.layout = layout
+    if layout.upgrades then custom_upgrades[factory.id] = factory end
     factory.force = force
     factory.quality = factory_quality()
     factory.inside_door_x = layout.inside_door_x + factory.inside_x
@@ -524,7 +682,7 @@ local function create_factory_interior(layout, building)
         local tile_name = tile_name_mapping[rect.tile] or rect.tile
         add_tile_rect(tiles, tile_name, rect.x1 + factory.inside_x, rect.y1 + factory.inside_y, rect.x2 + factory.inside_x, rect.y2 + factory.inside_y)
     end
-    for _, mosaic in pairs(layout.mosaics) do
+    for _, mosaic in pairs(layout.mosaics or {}) do
         local tile_name = tile_name_mapping[mosaic.tile] or mosaic.tile
         add_tile_mosaic(tiles, tile_name, mosaic.x1 + factory.inside_x, mosaic.y1 + factory.inside_y, mosaic.x2 + factory.inside_x, mosaic.y2 + factory.inside_y, mosaic.pattern)
     end
@@ -535,16 +693,8 @@ local function create_factory_interior(layout, building)
     factory.inside_surface.set_tiles(tiles)
     add_hidden_tile_rect(factory)
 
-    factorissimo.get_or_create_inside_power_pole(factory)
+    ensure_interior(factory)
     factorissimo.spawn_cerys_entities(factory)
-
-    local radar = factory.inside_surface.create_entity {
-        name = layout.hidden_radar or "factory-hidden-radar", -- Paranoidal: building 4 needs a larger one
-        position = {factory.inside_x, factory.inside_y},
-        force = force,
-    }
-    radar.destructible = false
-    factory.radar = radar
     factory.inside_overlay_controllers = {}
 
     factory.connections = {}
@@ -556,26 +706,13 @@ end
 
 local function create_factory_exterior(factory, building)
     local layout = factory.layout
-    local force = factory.force
     factory.outside_x = building.position.x
     factory.outside_y = building.position.y
     factory.outside_door_x = factory.outside_x + layout.outside_door_x
     factory.outside_door_y = factory.outside_y + layout.outside_door_y
     factory.outside_surface = building.surface
 
-    local oer = factory.outside_surface.create_entity {name = layout.outside_energy_receiver_type, position = {factory.outside_x, factory.outside_y}, force = force}
-    oer.destructible = false
-    oer.operable = false
-    oer.rotatable = false
-    factory.outside_energy_receiver = oer
-
-    if factory.outside_surface.has_global_electric_network then
-        local genp = factory.outside_surface.create_entity {name = "factory-global-electric-network-pole", position = {factory.outside_x, factory.outside_y}, force = force}
-        genp.destructible = false
-        genp.operable = false
-        genp.rotatable = false
-        factory.global_electric_network_pole = genp
-    end
+    ensure_exterior(factory)
 
     factory.outside_overlay_displays = {}
     factory.outside_port_markers = {}
@@ -586,11 +723,17 @@ local function create_factory_exterior(factory, building)
     factory.building = building
     factory.building_quality = building.quality.name -- only to return the same item if the building vanishes
     factory.built = true
+    placement_revision = placement_revision + 1
+    factory.cut_ticket = nil
+    factory.rebuild_unit = nil
+    factory.platform_target = nil
 
     -- Decide first whether the factory may work here, so that an invalid placement never connects.
     set_factory_active_or_inactive(factory, true)
     factorissimo.recheck_factory_connections(factory)
-    factorissimo.recheck_adjacent_factory_connections(factory)
+    local neighbors = Adjacent.neighbor_buildings(factory) or {}
+    factorissimo.recheck_adjacent_factory_connections(factory, neighbors)
+    Passages.add(factory, neighbors)
     factorissimo.update_power_connection(factory)
     factorissimo.update_overlay(factory)
     build_factory_upgrades(factory)
@@ -610,6 +753,8 @@ local function destroy_render_objects(ids)
 end
 
 local function cleanup_factory_exterior(factory)
+    Passages.remove(factory)
+    factorissimo.clear_factory_specialization(factory)
     factorissimo.cleanup_outside_energy_receiver(factory)
     factorissimo.cleanup_factory_roboport_exterior_chest(factory)
 
@@ -619,24 +764,36 @@ local function cleanup_factory_exterior(factory)
     factory.overlay_signature = nil
     destroy_render_objects(factory.outside_port_markers)
     factory.outside_port_markers = {}
+    if factory.building and factory.building.valid then factory.last_hull_unit = factory.building.unit_number end
     factory.building = nil
     factory.built = false
+    placement_revision = placement_revision + 1
     factorissimo.dispatch_changed()
 end
 
 local sprite_path_translation = {
     virtual = "virtual-signal",
 }
+local function display_settings(factory, create)
+    local controller = factory.inside_overlay_controller
+    if controller and controller.valid then
+        if create then return controller.get_or_create_control_behavior() end
+        return controller.get_control_behavior(), controller.combinator_description
+    end
+    local pending = factory.display_repair
+    if pending and pending.force and pending.force.valid and pending.force == factory.force then return pending, pending.description end
+end
+
 local function generate_factory_item_description(factory)
     local bound_to = {"item-description.bound-to", surface_localised_name(factory.inside_surface)}
 
-    local overlay = factory.inside_overlay_controller
     local params = {}
-    if overlay and overlay.valid then
-        for _, section in pairs(overlay.get_or_create_control_behavior().sections) do
+    local display = display_settings(factory, true)
+    if display then
+        for _, section in pairs(display.sections) do
             for _, filter in pairs(section.filters) do
                 if filter.value and filter.value.name then
-                    local sprite_type = sprite_path_translation[filter.value.type] or filter.value.type
+                    local sprite_type = sprite_path_translation[filter.value.type] or filter.value.type or "item"
                     table.insert(params, "[" .. sprite_type .. "=" .. filter.value.name .. "]")
                 end
             end
@@ -681,6 +838,24 @@ local function layout_tile_names(factory)
 end
 
 local function is_completely_empty(factory)
+    -- An empty floor can still carry a named/configured room or a pending cut.
+    if factory.name or factory.cut_ticket or (factory.stored_pollution or 0) > 0 then return false end
+    for _, by_type in pairs(factory.connection_settings or {}) do
+        for _, settings in pairs(by_type) do
+            if next(settings) then return false end
+        end
+    end
+    local behavior, description = display_settings(factory, false)
+    if description and description ~= "" then return false end
+    if behavior then
+        if not behavior.enabled or behavior.sections_count > 1 then return false end
+        for _, section in ipairs(behavior.sections) do
+            if not section.active or section.group ~= "" or section.multiplier ~= 1 then return false end
+            for _, filter in pairs(section.filters) do
+                if filter.value then return false end
+            end
+        end
+    end
     local roboport_upgrade = factory.roboport_upgrade
     if roboport_upgrade then
         for _, entity in pairs {roboport_upgrade.storage, roboport_upgrade.roboport} do
@@ -735,7 +910,28 @@ end
 
 --- Removes every reference to the factory, remembers its id as deleted and clears the table.
 local function forget_factory(factory, context)
-    if factory.id then factory_groups[factory.id % 4 + 1][factory.id] = nil end
+    placement_revision = placement_revision + 1
+    factorissimo.clear_factory_lights(factory)
+    local id, slot, surface = factory.id, floor_slot(factory), factory.inside_surface
+    local index = surface and surface.valid and surface.index
+    local floor_list = index and storage.surface_factories[index]
+    if aliases[factory] then
+        free_positions = {} -- legacy records may occupy more than one slot
+    elseif index and slot and slot >= 1 and slot % 1 == 0 then
+        free_positions[index] = math.min(free_positions[index] or 1, slot)
+    end
+    local key = work_key(factory)
+    if key then
+        local group = factory_groups[key % 4 + 1]
+        if group[key] == factory then group[key] = nil end
+        if custom_upgrades[key] == factory then custom_upgrades[key] = nil end
+    end
+    -- An inconsistent legacy ID must not evict the unrelated canonical room.
+    local owns_id = id and (not storage.factories[id] or storage.factories[id] == factory)
+    if owns_id then
+        factorissimo.revoke_factory_views(id)
+        factorissimo.dispatch_forget(id)
+    end
     factorissimo.index_roboport_factory(factory, true)
     if context then
         -- One reverse index for the whole removal batch, including legacy aliases.
@@ -743,6 +939,11 @@ local function forget_factory(factory, context)
             if reference.list[reference.key] == factory then reference.list[reference.key] = nil end
         end
         context.references[factory] = nil
+    elseif not aliases[factory] and id and storage.factories[id] == factory and floor_list and floor_list[slot] == factory then
+        storage.factories[id], floor_list[slot] = nil, nil
+        if storage.saved_factories[id] == factory then storage.saved_factories[id] = nil end
+        local unit = factory.last_hull_unit
+        if unit and storage.factories_by_entity[unit] == factory then storage.factories_by_entity[unit] = nil end
     else
         local factory_lists = {storage.factories, storage.saved_factories, storage.factories_by_entity}
         for _, factory_list in pairs(storage.surface_factories) do factory_lists[#factory_lists + 1] = factory_list end
@@ -754,53 +955,95 @@ local function forget_factory(factory, context)
     end
 
     -- https://github.com/notnotmelon/factorissimo-2-notnotmelon/issues/211
-    if factory.id then
+    if owns_id then
         storage.was_deleted = storage.was_deleted or {}
-        storage.was_deleted[factory.id] = true
+        storage.was_deleted[id] = true
     end
 
+    aliases[factory], fallback_keys[factory] = nil, nil
     for k in pairs(factory) do factory[k] = nil end
 end
 
+local function occupied(entity)
+    local kind = entity.type
+    if kind == "character" then return true end
+    if kind == "cargo-pod" then return entity.get_passenger() end
+    if kind == "car" or kind == "spider-vehicle" then return entity.get_driver() or entity.get_passenger() end
+    if kind == "locomotive" or kind == "cargo-wagon" or kind == "fluid-wagon" or kind == "artillery-wagon" then
+        return entity.get_driver()
+    end
+end
+
+local function has_player(surface, room)
+    for _, player in pairs(game.players) do
+        if player.physical_surface == surface and (not room or find_surrounding_factory(surface, player.physical_position) == room) then
+            return true
+        end
+    end
+    return false
+end
+
 local function cleanup_factory_interior(factory, context)
+    factorissimo.clear_factory_specialization(factory)
     local surface = factory.inside_surface
     if surface and surface.valid then
         local area, x, y, D = interior_area(factory)
-
+        -- A logged-off body may not be returned by an entity search, even on
+        -- ordinary mining of a seemingly empty factory.
+        if has_player(surface, factory) then return false end
         for _, e in pairs(surface.find_entities_filtered {area = area}) do
-            if e.valid then e.destroy() end
-        end
-
-        local out_of_map_tiles = {}
-        for xx = floor(x - D), ceil(x + D) do
-            for yy = floor(y - D), ceil(y + D) do
-                out_of_map_tiles[#out_of_map_tiles + 1] = {position = {xx, yy}, name = "out-of-map"}
+            if e.valid and (occupied(e) or not e.destroy()) then
+                log("Factorissimo: retaining obstructed plot #" .. factory.id)
+                return false
             end
         end
+        if surface.count_entities_filtered {area = area, limit = 1} ~= 0 then return false end
+
+        local out_of_map_tiles = {}
+        add_tile_rect(out_of_map_tiles, "out-of-map", floor(x - D), floor(y - D), ceil(x + D) + 1, ceil(y + D) + 1)
         surface.set_tiles(out_of_map_tiles)
 
         -- Forget the chart of this factory's chunks only, instead of recharting the whole floor.
         local cx, cy = floor(x / 32), floor(y / 32)
+        local chunk = {0, 0}
         for _, force in pairs(game.forces) do
             for dx = -2, 2 do
                 for dy = -2, 2 do
-                    force.unchart_chunk({cx + dx, cy + dy}, surface)
+                    chunk[1], chunk[2] = cx + dx, cy + dy
+                    force.unchart_chunk(chunk, surface)
                 end
             end
         end
     end
 
     forget_factory(factory, context)
+    return true
 end
 
---- Drops the packed factory item on the ground. Returns the spill result of the item.
-local function spill_packed_factory(factory, surface, position, quality)
+local function packed_tags(factory)
+    return {id = factory.id, factorissimo_pack = factory.pack_generation}
+end
+
+local function current_pack(factory, tags)
+    return tags and tags.id == factory.id and tags.factorissimo_pack == factory.pack_generation
+end
+
+local function mark_packed(factory)
+    -- Retire earlier tags even if the engine copied the LuaItem while moving the mining buffer.
+    -- Legacy tokens and records both have no generation, so still match each other.
+    factory.pack_generation = (factory.pack_generation or 0) + 1
+    storage.saved_factories[factory.id] = factory
+end
+
+--- Drops the packed factory item on the ground. On refusal the saved room remains recoverable.
+local function spill_packed_factory(factory, surface, position, quality, health)
     local items = surface.spill_item_stack {
         position = position,
         stack = {
             name = factory.layout.name .. "-instantiated",
-            tags = {id = factory.id},
+            tags = packed_tags(factory),
             quality = quality,
+            health = health,
             count = 1,
             custom_description = generate_factory_item_description(factory)
         },
@@ -810,11 +1053,13 @@ local function spill_packed_factory(factory, surface, position, quality)
         max_radius = 0,
         use_start_position_on_failure = true
     }
-    assert(table_size(items) == 1, "Не удалось создать предмет фабрики. Используется ли мод quantum-fabricator? См. https://github.com/notnotmelon/factorissimo-2-notnotmelon/issues/203")
-    local item = items[1].stack.item
-    assert(item and item.valid)
-    factory.item = item
-    return items[1]
+    local ground = items[1]
+    local item = ground and ground.valid and ground.stack.item
+    if item and item.valid then
+        factory.item = item
+        return ground
+    end
+    log("Factorissimo: packed item could not be dropped for factory #" .. factory.id .. "; room kept for recovery")
 end
 
 -- How players pick up factories
@@ -833,31 +1078,30 @@ factorissimo.on_event({
 
     local buffer = event.buffer
     buffer.clear()
+    local plain = factory.layout.name
     if is_completely_empty(factory) then
-        buffer.insert {
-            name = factory.layout.name,
-            count = 1,
-            quality = entity.quality,
-            health = entity.health / entity.max_health
-        }
-        cleanup_factory_interior(factory)
-        return
+        -- Do not forget the last recoverable record until the mining buffer has accepted the hull.
+        local stack = {name = plain, count = 1, quality = entity.quality, health = entity.health / entity.max_health}
+        if buffer.insert(stack) == 1 then
+            if cleanup_factory_interior(factory) then return end
+            buffer.clear() -- cleanup refused: pay exactly one packed hull instead
+        end
     end
 
-    storage.saved_factories[factory.id] = factory
-    buffer.insert {
+    mark_packed(factory)
+    local inserted = buffer.insert {
         name = factory.layout.name .. "-instantiated",
         count = 1,
-        tags = {id = factory.id},
+        tags = packed_tags(factory),
         custom_description = generate_factory_item_description(factory),
         quality = entity.quality,
         health = entity.health / entity.max_health
     }
-    local item_stack = buffer[1]
-    assert(item_stack.valid_for_read and item_stack.is_item_with_tags)
-    local item = item_stack.item
-    assert(item and item.valid)
-    factory.item = item
+    if inserted == 0 then
+        spill_packed_factory(factory, entity.surface, entity.position, entity.quality.name, entity.health / entity.max_health)
+    else
+        factory.item = buffer[1].item
+    end
 end, building_filters)
 
 local function prevent_factory_mining(entity)
@@ -878,6 +1122,7 @@ local function prevent_factory_mining(entity)
     storage.factories_by_entity[replacement.unit_number] = factory
     script.register_on_object_destroyed(replacement)
     factory.building = replacement
+    factory.cut_ticket = nil
     factory.overlay_signature = nil
     factorissimo.update_overlay(factory)
     factorissimo.update_name_labels(factory)
@@ -886,19 +1131,25 @@ local function prevent_factory_mining(entity)
         factorissimo.toggle_port_markers(factory)
     end
     factorissimo.create_flying_text {position = replacement.position, text = {"factory-cant-be-mined"}}
+    return true
 end
 
 local fake_robots = {["repair-block-robot"] = true} -- Modded construction robots with heavy control scripting
 factorissimo.on_event(defines.events.on_robot_pre_mined, function(event)
     local entity = event.entity
     if not entity.valid then return end
-    if has_layout(entity.name) and fake_robots[event.robot.name] then
-        prevent_factory_mining(entity)
-        entity.destroy()
-    elseif entity.type == "item-entity" and entity.stack.valid_for_read and has_layout(entity.stack.name) then
-        event.robot.destructible = false
+    if has_layout(entity.name) and event.robot.valid and fake_robots[event.robot.name] then
+        if prevent_factory_mining(entity) then entity.destroy() end
     end
-end, factorissimo.entity_filters {BUILDING_TYPE, "item-entity"})
+end, building_filters)
+
+-- Cancelling a cut revokes the transfer, even if the same factory is packed later.
+factorissimo.on_event(defines.events.on_cancelled_deconstruction, function(event)
+    local entity = event.entity
+    if not entity.valid or not has_layout(entity.name) then return end
+    local factory = storage.factories_by_entity[entity.unit_number]
+    if factory and factory.building == entity then factory.cut_ticket = nil end
+end, building_filters)
 
 -- How biters pick up factories
 -- Too bad they don't have hands
@@ -908,19 +1159,25 @@ factorissimo.on_event(defines.events.on_entity_died, function(event)
     local factory = get_factory_by_building(entity)
     if not factory then return end
 
-    storage.saved_factories[factory.id] = factory
+    factory.cut_ticket = nil
+    mark_packed(factory)
     cleanup_factory_exterior(factory)
 
     local spilled = spill_packed_factory(factory, entity.surface, entity.position, entity.quality.name)
-    entity.force.print {"factory-killed-by-biters", spilled.gps_tag}
+    if spilled then entity.force.print {"factory-killed-by-biters", spilled.gps_tag} end
 end, building_filters)
 
 -- The binding of the dead building is kept until here; it is dropped in on_object_destroyed afterwards.
 factorissimo.on_event(defines.events.on_post_entity_died, function(event)
-    if not event.ghost or not event.unit_number or not has_layout(event.prototype.name) then return end
+    if not (event.ghost and event.ghost.valid) or not event.unit_number or not has_layout(event.prototype.name) then return end
     local factory = storage.factories_by_entity[event.unit_number]
-    if not factory or not factory.id then return end
-    event.ghost.tags = {id = factory.id}
+    if not factory or not factory.id or storage.saved_factories[factory.id] ~= factory then return end
+    factory.rebuild_unit = event.unit_number
+    local tags = event.ghost.tags or {}
+    tags.id = factory.id
+    tags.factorissimo_action = "rebuild"
+    tags.factorissimo_ticket = factory.rebuild_unit
+    event.ghost.tags = tags
 end, {{filter = "type", type = BUILDING_TYPE}})
 
 -- A factory building vanished without any event (another mod destroyed it silently).
@@ -933,13 +1190,14 @@ local function rescue_orphaned_factory(factory)
         forget_factory(factory)
         return
     end
-    storage.saved_factories[factory.id] = factory
+    factory.cut_ticket = nil
+    mark_packed(factory)
     cleanup_factory_exterior(factory)
     if not (surface and surface.valid) then return end -- recoverable with /give-lost-factory-buildings
     local quality = factory.building_quality
     if quality and not prototypes.quality[quality] then quality = nil end
     local spilled = spill_packed_factory(factory, surface, {factory.outside_x, factory.outside_y}, quality)
-    if factory.force and factory.force.valid then
+    if spilled and factory.force and factory.force.valid then
         factory.force.print {"factory-killed-by-biters", spilled.gps_tag}
     end
 end
@@ -960,7 +1218,8 @@ end)
 factorissimo.on_event(factorissimo.events.on_init(), function()
     for _, factory in pairs(storage.factories) do
         if factory.built and factory.layout and factory.id and not (factory.building and factory.building.valid) then
-            storage.saved_factories[factory.id] = factory
+            factory.cut_ticket = nil
+            if storage.saved_factories[factory.id] ~= factory then mark_packed(factory) end
             cleanup_factory_exterior(factory)
         end
     end
@@ -977,39 +1236,123 @@ local function is_sandbox_surface(surface)
     return sandboxes_active and surface.name:sub(1, #SANDBOX_PREFIX) == SANDBOX_PREFIX
 end
 
---- Whether the position is in a sandbox, also through factories built inside factories.
-function is_inside_sandbox(surface, position)
-    if not sandboxes_active then return false end
-    for _ = 1, 100 do -- a factory can contain itself
-        if is_sandbox_surface(surface) then return true end
-        local factory = find_surrounding_factory(surface, position)
-        local outside_surface = factory and factory.built and factory.outside_surface
-        if not (outside_surface and outside_surface.valid) then return false end
-        surface, position = outside_surface, {x = factory.outside_x, y = factory.outside_y}
+-- A statistics pass may visit many descendants of one standing parent. Only a
+-- completed path has a reusable answer: cycle results depend on the starting path.
+local function resolved_placement(batch, seen, lab)
+    if batch and seen then
+        local placements = batch.placements or {}
+        batch.placements = placements
+        for parent in pairs(seen) do placements[parent] = lab end
     end
-    return false
+    return lab
+end
+
+--- Whether the position is in a sandbox, also through factories built inside factories.
+function is_inside_sandbox(surface, position, follow_placement, batch)
+    if not sandboxes_active then return false end
+    local seen, saw_lab
+    local placements = follow_placement and batch and batch.placements
+    while true do
+        local lab = is_sandbox_surface(surface)
+        -- Cleanup includes lab-named floors. Records follow the standing parent instead:
+        -- the floor name does not change when a parent moves out of a lab.
+        if lab and not follow_placement then return true end
+        if not position then return lab end
+        local factory = find_surrounding_factory(surface, position)
+        if placements and placements[factory] ~= nil then
+            return resolved_placement(batch, seen, placements[factory])
+        end
+        local building = follow_placement and factory and factory.building
+        local live = building and building.valid
+        local outside_surface = factory and factory.built and (live and building.surface or factory.outside_surface)
+        if not (outside_surface and outside_surface.valid) then return resolved_placement(batch, seen, lab) end
+        if not seen then seen = {} end
+        saw_lab = saw_lab or lab
+        if seen[factory] then return saw_lab end
+        seen[factory] = true
+        surface, position = outside_surface, live and building.position or {x = factory.outside_x, y = factory.outside_y}
+    end
 end
 factorissimo.is_inside_sandbox = is_inside_sandbox
 
-local CONTAINER_TYPES = {"container", "logistic-container", "infinity-container", "linked-container", "item-entity"}
+-- A linked container only exposes a shared inventory. Its removal does not prove that
+-- the item is discarded, so never infer a packed-interior purge from a linked terminal.
+local LOCAL_STORAGE_TYPES = {"container", "logistic-container", "infinity-container", "item-entity",
+    "car", "spider-vehicle", "cargo-wagon", "character-corpse", "inserter", "assembling-machine", "furnace",
+    "roboport", "construction-robot", "logistic-robot", "transport-belt", "underground-belt", "linked-belt",
+    "splitter", "lane-splitter", "loader", "loader-1x1"}
+local BELTS = {['transport-belt'] = true, ['underground-belt'] = true, ['linked-belt'] = true,
+    splitter = true, ['lane-splitter'] = true, loader = true, ['loader-1x1'] = true}
 
---- Ids of packed factories whose items lie on the ground or in chests in the area (whole surface without area).
-local function packed_factory_ids(surface, area)
+local function is_packed_item_of(item, factory)
+    if not (item and item.valid and factory.layout and item.name == factory.layout.name .. "-instantiated") then
+        return false
+    end
+    return current_pack(factory, item.tags)
+end
+
+-- A real packed stack can represent this room only if no other live stack holds its bound item.
+-- Mining/transport may leave a current token temporarily unbound; legacy nil/nil generations still match.
+local function saved_factory_of_stack(stack)
+    if not (stack and stack.valid_for_read and stack.is_item_with_tags) then return end
+    local tags = stack.tags
+    local factory = tags and tags.id and storage.saved_factories[tags.id]
+    if not (factory and not factory.built and factory.layout and stack.name == factory.layout.name .. "-instantiated"
+        and current_pack(factory, tags)) then return end
+    local bound = factory.item
+    if bound ~= stack.item and is_packed_item_of(bound, factory) then
+        local other = bound.item_stack
+        if other and other.valid_for_read and other.item == bound then return end
+    end
+    return factory
+end
+factorissimo.saved_factory_of_stack = saved_factory_of_stack
+
+--- IDs of packed factories with local items in the disposal area (whole surface without area).
+local function packed_factory_ids(surface, area, scan, carrier, parent)
     local ids = {}
     local saved = storage.saved_factories
-    local function note(stack)
-        if stack and stack.valid_for_read and stack.is_item_with_tags and has_layout(stack.name) then
-            local tags = stack.tags
-            if tags and tags.id and saved[tags.id] then ids[#ids + 1] = tags.id end
+    if not next(saved) then return ids end
+    local function note(stack, holder)
+        if not (stack and stack.valid_for_read and stack.is_item_with_tags) then return end
+        local tags = stack.tags
+        local id = tags and tags.id
+        local factory = id and saved[id]
+        if not (factory and factory.layout and stack.name == factory.layout.name .. "-instantiated" and current_pack(factory, tags)) then return end
+        -- Use placement's generation and live-stack check, including a moved/unbound token.
+        -- A competing bound copy cannot transfer its room. Discarding just the copy is safe.
+        if saved_factory_of_stack(stack) ~= factory then
+            if scan and scan.transfer then scan.conflict = true end
+            return
         end
+        if scan then
+            local item = stack.item
+            if not (item and item.valid) or (scan.items[id] and scan.items[id] ~= item) then scan.conflict = true; return end
+            scan.items[id] = item
+            if scan.holders then scan.holders[id] = {entity = holder, parent = parent} end
+        end
+        ids[id] = true
     end
-    for _, entity in pairs(surface.find_entities_filtered {area = area, type = CONTAINER_TYPES}) do
+    local carriers = carrier and {carrier} or surface.find_entities_filtered {area = area, type = LOCAL_STORAGE_TYPES}
+    for _, entity in pairs(carriers) do
         if entity.type == "item-entity" then
-            note(entity.stack)
-        else
-            local inventory = entity.get_inventory(defines.inventory.chest)
-            if inventory and not inventory.is_empty() then
-                for i = 1, #inventory do note(inventory[i]) end
+            note(entity.stack, entity)
+        elseif BELTS[entity.type] then
+            for index = 1, entity.get_max_transport_line_index() do
+                local line = entity.get_transport_line(index)
+                if line and line.valid and line.get_item_count() > 0 then
+                    for _, item in ipairs(line.get_detailed_contents()) do note(item.stack, entity) end
+                end
+            end
+        elseif entity.type == "inserter" then
+            note(entity.held_stack, entity)
+        elseif entity.type ~= "linked-container" and entity.type ~= "character" then
+            -- Only local inventories; never infer possession from a linked terminal.
+            for index = 1, entity.get_max_inventory_index() do
+                local inventory = entity.get_inventory(index)
+                if inventory and not inventory.is_empty() then
+                    for i = 1, #inventory do note(inventory[i], entity) end
+                end
             end
         end
     end
@@ -1032,62 +1375,476 @@ local function removal_context()
             refs[#refs + 1] = {list = list, key = key}
         end
     end
-    for _, child in pairs(storage.factories) do
+    for key, child in pairs(storage.factories) do
+        -- The first reference is from storage.factories. Retain all references
+        -- for cleanup, but visit each distinct room only once, in first-seen order.
+        if context.references[child][1].key ~= key then goto continue end
         context.factories[#context.factories + 1] = child
-        local surface = child.outside_surface
+        local hull = child.building
+        local live = hull and hull.valid
+        local surface = live and hull.surface or child.outside_surface
         if child.built and surface and surface.valid then
-            local parent = find_surrounding_factory(surface, {x = child.outside_x, y = child.outside_y})
+            local parent = find_surrounding_factory(surface, live and hull.position or {x = child.outside_x, y = child.outside_y})
             if parent and parent ~= child and parent.inside_surface == surface then
                 local children = context.children[parent] or {}
                 context.children[parent] = children
                 children[#children + 1] = child
             end
         end
+        ::continue::
     end
     return context
 end
 
---- The building of the factory is gone for good: wipe its interior, including factories built inside.
---- With `purge_packed` packed factories whose items lie inside are deleted too (sandboxes).
+-- Discover the entire tree before removing any carrier. A floor can hold rooms of
+-- different owners; neither deletion nor a lab handover may select the whole floor.
+local function room_tree(roots, context, packed, scan)
+    local list, seen = {}, {}
+    local function add(room)
+        if room and room.layout and not seen[room] then
+            seen[room] = true
+            list[#list + 1] = room
+        end
+    end
+    for _, room in ipairs(roots) do add(room) end
+    local i = 1
+    while list[i] do
+        local room = list[i]
+        for _, child in ipairs(context.children[room] or {}) do add(child) end
+        if packed and room.inside_surface and room.inside_surface.valid then
+            for id in pairs(packed_factory_ids(room.inside_surface, (interior_area(room)), scan, nil, room)) do
+                add(storage.saved_factories[id])
+            end
+        end
+        i = i + 1
+    end
+    return list
+end
+
+-- Never infer a transfer from an arbitrary hull.force write. Only the two owners
+-- of this lab and live, locally bound packed tokens participate. A room on the
+-- same floor or a packed room whose old hull stood here is not evidence.
+local function lab_roots(surface, scan)
+    if not (surface and surface.valid and is_sandbox_surface(surface) and not storage.surface_factories[surface.index]) then return end
+    local roots = {}
+    for _, hull in pairs(surface.find_entities_filtered {type = BUILDING_TYPE}) do
+        if has_layout(hull.name) then
+            local room = storage.factories_by_entity[hull.unit_number]
+            if not (room and room.built and room.building == hull) then return end
+            roots[#roots + 1] = room
+        end
+    end
+    for id in pairs(packed_factory_ids(surface, nil, scan)) do roots[#roots + 1] = storage.saved_factories[id] end
+    return roots
+end
+
+-- A foreign machine can share a floor. A foreign or displaced helper referenced
+-- by the room cannot: the transfer would leave the room operating across forces.
+local function transferable_helpers(room, owners, destination)
+    local u = room.roboport_upgrade or {}
+    local function owned(entity)
+        return entity.force == destination or owners[entity.force_index]
+    end
+    local radius = (room.layout.inside_size + 8) / 2
+    for _, entity in pairs {room.radar, room._inside_power_pole, room._distribution_power_pole,
+        room.inside_overlay_controller, u.roboport, u.hidden_roboport, u.storage, room.power_station and room.power_station.helper} do
+        if entity.valid then
+            if not owned(entity) or entity.surface ~= room.inside_surface then return false end
+            local p = entity.position
+            if math.abs(p.x - room.inside_x) > radius or math.abs(p.y - room.inside_y) > radius then return false end
+        end
+    end
+    if room.built then
+        for _, entity in pairs {room.outside_energy_receiver, room.global_electric_network_pole, u.requester, u.ejector} do
+            if entity.valid then
+                if not owned(entity) or entity.surface ~= room.outside_surface then return false end
+                local p = entity.position
+                if p.x ~= room.outside_x or p.y ~= room.outside_y then return false end
+            end
+        end
+    end
+    return true
+end
+
+local function plan_lab(plan, batch)
+    local surface, owners, destination = plan.surface, plan.owners, plan.destination
+    if not (destination and destination.valid and type(owners) == "table") then return false end
+    local roots = lab_roots(surface, batch)
+    if not roots or batch.surfaces[surface.index] then return false end
+    batch.surfaces[surface.index] = true
+    if roots[1] and not batch.context then batch.context = removal_context() end
+    local rooms = room_tree(roots, batch.context, true, batch)
+    if batch.conflict then return false end
+    local selected, entities = {}, {}
+    for _, room in ipairs(rooms) do
+        local owner, hull = room.force, room.building
+        if not (owner and owner.valid and (owners[owner.index] or owner == destination)
+            and room.inside_surface and room.inside_surface.valid and not room.removing and not batch.seen[room]) then return false end
+        batch.seen[room] = true
+        if room.built and not (hull and hull.valid and (hull.force == owner or hull.force == destination)
+            and storage.factories_by_entity[hull.unit_number] == room and hull.surface == room.outside_surface
+            and hull.position.x == room.outside_x and hull.position.y == room.outside_y) then return false end
+        if not transferable_helpers(room, owners, destination) then return false end
+        selected[room] = true
+    end
+    local function collect(source, area)
+        for _, entity in pairs(source.find_entities_filtered {area = area}) do
+            if entity.type == BUILDING_TYPE and has_layout(entity.name) and not selected[storage.factories_by_entity[entity.unit_number]] then
+                return false
+            end
+            if owners[entity.force_index] and entity.force ~= destination and entity.type ~= "character"
+                and entity.type ~= "linked-container" then entities[#entities + 1] = entity end
+        end
+        return true
+    end
+    if not collect(surface) then return false end
+    for _, room in ipairs(rooms) do
+        if not collect(room.inside_surface, interior_area(room)) then return false end
+    end
+    plan.rooms, plan.entities = rooms, entities
+    return true
+end
+
+-- Even a transfer back to the original force invalidates a queued copy. Older jobs
+-- lack a revision, so leave this field nil until the first actual handover.
+local function transfer_owner(room, destination)
+    if room.force == destination then return end
+    room.owner_revision = (room.owner_revision or 0) + 1
+    room.cut_ticket = nil -- revoke the old selection, but never reuse its sequence number
+    room.display_repair = nil
+    room.force = destination
+end
+
+-- All participating labs are resolved in a single synchronous call. In particular no
+-- custom upgrade callback can run between validating lab A and validating lab B.
+function factorissimo.rebind_sandbox_labs(plans)
+    if not (storage.factories and storage.surface_factories and storage.saved_factories and storage.factories_by_entity) then return false end
+    local batch = {transfer = true, seen = {}, surfaces = {}, items = {}}
+    for _, plan in ipairs(plans) do if not plan_lab(plan, batch) then return false end end
+    for _, plan in ipairs(plans) do
+        for _, room in ipairs(plan.rooms) do
+            factorissimo.stop_factory_requests(room)
+            factorissimo.clear_factory_specialization(room)
+            Passages.remove(room)
+            factorissimo.disconnect_exterior_power(room)
+        end
+    end
+    if next(batch.seen) then placement_revision = placement_revision + 1 end
+    for _, plan in ipairs(plans) do
+        for _, entity in ipairs(plan.entities) do
+            if entity.valid and plan.owners[entity.force_index] then entity.force = plan.destination end
+        end
+        for _, room in ipairs(plan.rooms) do
+            transfer_owner(room, plan.destination)
+            if not room.built then room.item = batch.items[room.id] end
+        end
+    end
+    for _, plan in ipairs(plans) do
+        for _, room in ipairs(plan.rooms) do
+            set_factory_active_or_inactive(room)
+            build_factory_upgrades(room)
+            if room.built then
+                factorissimo.recheck_factory_connections(room, nil, nil, true)
+                Passages.add(room)
+                factorissimo.update_power_connection(room)
+                factorissimo.reset_factory_stats(room)
+                factorissimo.update_name_labels(room)
+            end
+        end
+    end
+    if next(batch.seen) then
+        factorissimo.dispatch_ownership_changed()
+        factorissimo.refresh_view_permissions()
+    end
+    return true
+end
+
+function factorissimo.rebind_sandbox_lab(surface, owners, destination)
+    return factorissimo.rebind_sandbox_labs {{surface = surface, owners = owners, destination = destination}}
+end
+
+local function evacuate_room(room, banned, context)
+    local surface = room.inside_surface
+    if not (surface and surface.valid) then return true end
+    local area = interior_area(room)
+    for _, body in pairs(surface.find_entities_filtered {area = area, type = "character"}) do
+        if body.valid then
+            if context then context.evacuated = true end
+            if not factorissimo.external_rooms.evacuate_character(body, banned) then return false end
+        end
+    end
+    -- Disconnected bodies may not be enumerated as entities.
+    for _, player in pairs(game.players) do
+        if player.physical_surface == surface and find_surrounding_factory(surface, player.physical_position) == room then
+            if not player.connected or player.character then return false end
+            if context then context.evacuated = true end
+            local home = game.get_surface(1)
+            if not (home and home.index ~= banned and player.controller_type ~= defines.controllers.remote
+                and player.teleport(player.force.get_spawn_position(home), home) and player.valid and player.physical_surface == home) then return false end
+        end
+    end
+    return true
+end
+
+local function preflight_rooms(rooms, context)
+    for _, room in ipairs(rooms) do
+        if not room.layout or not evacuate_room(room, context.banned, context) or not room.layout then
+            log("Factorissimo: purge refused, occupied room #" .. tostring(room.id))
+            return false
+        end
+    end
+    -- A later evacuation can synchronously affect an earlier room.
+    for _, room in ipairs(rooms) do
+        if not room.layout or not room.removing then return false end
+        local hull, surface = room.building, room.inside_surface
+        if room.built and not (hull and hull.valid and hull.can_be_destroyed()) then return false end
+        if surface and surface.valid then
+            if has_player(surface, room) then return false end
+            for _, entity in pairs(surface.find_entities_filtered {area = interior_area(room)}) do
+                if occupied(entity) or not entity.can_be_destroyed() then
+                    log("Factorissimo: purge refused, obstructed room #" .. room.id)
+                    return false
+                end
+            end
+        end
+    end
+    return true
+end
+
+local function purge_rooms(rooms, context)
+    for i = #rooms, 1, -1 do
+        local room = rooms[i]
+        if not room.layout then return false end
+        if room.built then
+            local hull = room.building
+            -- Never leave a live, unregistered child when a later removal refuses.
+            if hull and hull.valid and hull ~= context.destroying and not hull.destroy() then return false end
+            cleanup_factory_exterior(room)
+        end
+        if not cleanup_factory_interior(room, context) then
+            if not storage.saved_factories[room.id] then mark_packed(room) end
+            return false
+        end
+    end
+    return true
+end
+
+-- A teleport callback can move a token out of a chest or a nested hull out of the
+-- disposal area. Rebuild only after an evacuation, before the first destructive step.
+local function revalidate_disposal(rooms, roots, context, packed, scan, carrier)
+    local current = {items = {}, holders = carrier and {} or nil}
+    if scan.source then
+        if not scan.source.valid or (carrier and (not carrier.valid or carrier.surface ~= scan.source)) then return end
+        packed_factory_ids(scan.source, nil, current, carrier)
+    end
+    local fresh = removal_context()
+    fresh.banned, fresh.destroying = context.banned, context.destroying
+    local found = room_tree(roots, fresh, packed, current)
+    if current.conflict or #found ~= #rooms then return end
+    for id, item in pairs(scan.items) do if current.items[id] ~= item then return end end
+    for id, item in pairs(current.items) do if scan.items[id] ~= item then return end end
+    local expected = {}
+    for _, room in ipairs(rooms) do expected[room] = true end
+    for _, room in ipairs(found) do
+        if not expected[room] or storage.factories[room.id] ~= room then return end
+        local hull = room.building
+        if room.built then
+            if hull.surface ~= room.outside_surface or hull.position.x ~= room.outside_x or hull.position.y ~= room.outside_y then return end
+        elseif not current.items[room.id] then return end
+    end
+    if carrier then scan.holders = current.holders end
+    return fresh
+end
+
+-- script_raised_destroy runs synchronously. A listener can take the packed item,
+-- move a child or place a new hull after preflight. Recheck only the affected plots;
+-- never issue a second evacuation from inside this destructive phase.
+local function intact_after_destroy(rooms, roots, scan, destroyed_root)
+    local selected, discarded, current = {}, {}, {items = {}, holders = {}}
+    for _, room in ipairs(rooms) do selected[room] = true end
+    if scan.source then
+        for _, root in ipairs(roots) do
+            if root.built or storage.saved_factories[root.id] ~= root then return false end
+            discarded[root] = true
+        end
+    end
+    for _, room in ipairs(rooms) do
+        if not room.removing or not room.layout or storage.factories[room.id] ~= room then return false end
+        local hull, surface = room.building, room.inside_surface
+        if room == destroyed_root then
+            if not room.built or (hull and hull.valid) then return false end
+        elseif room.built and not (hull and hull.valid and hull.can_be_destroyed() and storage.factories_by_entity[hull.unit_number] == room
+            and hull.surface == room.outside_surface and hull.position.x == room.outside_x and hull.position.y == room.outside_y) then return false end
+        if surface and surface.valid then
+            if has_player(surface, room) then return false end
+            local area = interior_area(room)
+            for _, entity in pairs(surface.find_entities_filtered {area = area}) do
+                if occupied(entity) or not entity.can_be_destroyed() then return false end
+                if entity.type == BUILDING_TYPE and has_layout(entity.name)
+                    and not selected[storage.factories_by_entity[entity.unit_number]] then return false end
+            end
+            packed_factory_ids(surface, area, current, nil, room)
+        end
+    end
+    if current.conflict then return false end
+    for id, item in pairs(current.items) do
+        local old, holder = scan.holders[id], current.holders[id]
+        if scan.items[id] ~= item or not old or old.entity ~= holder.entity or old.parent ~= holder.parent then return false end
+    end
+    for id, item in pairs(scan.items) do
+        if not discarded[storage.saved_factories[id]] and current.items[id] ~= item then return false end
+    end
+    return true
+end
+
+-- Keep the pre-event identity even if a listener moves both a hull and its record.
+local function snapshot_disposal(rooms)
+    local before = {}
+    for i, room in ipairs(rooms) do
+        local hull = room.built and room.building
+        before[i] = {id = room.id, force = room.force, generation = room.pack_generation, hull = hull, hull_force = hull and hull.force,
+            surface = room.inside_surface, x = room.inside_x, y = room.inside_y,
+            outside = room.outside_surface, ox = room.outside_x, oy = room.outside_y}
+    end
+    return before
+end
+
+local function same_disposal(rooms, before, scan, destroyed_root)
+    for i, room in ipairs(rooms) do
+        local old = before[i]
+        if not room.layout or room.id ~= old.id or room.force ~= old.force or room.pack_generation ~= old.generation
+            or room.inside_surface ~= old.surface or room.inside_x ~= old.x or room.inside_y ~= old.y
+            or room.outside_surface ~= old.outside or room.outside_x ~= old.ox or room.outside_y ~= old.oy then return false end
+        if room.built then
+            if room ~= destroyed_root and not (old.hull and old.hull.valid and room.building == old.hull
+                and old.hull.force == old.hull_force) then return false end
+        elseif old.hull or storage.saved_factories[room.id] ~= room
+            or room.item and room.item.valid and room.item ~= scan.items[room.id] then return false end
+    end
+    return true
+end
+
+-- On 2.1 a destroyed chest or ground entity may still expose a readable LuaItem
+-- until the event unwinds. Its old slot is already invalid, just as on a transfer.
+-- Wait once for the exact item to expire. Never keep a room locked across ticks.
+factorissimo.register_delayed_function("factory_confirm_discard", function(rooms, roots, scan, before)
+    for _, room in ipairs(rooms) do if room.removing or not room.layout then return end end
+    for _, root in ipairs(roots) do if scan.items[root.id].valid then return end end
+    if not same_disposal(rooms, before, scan) then return end
+    for _, room in ipairs(rooms) do room.removing = true end
+    if intact_after_destroy(rooms, roots, scan) then purge_rooms(rooms, removal_context()) end
+    for _, room in ipairs(rooms) do room.removing = nil end
+end)
+
+local function dispose(roots, context, packed, scan, carrier, check_only)
+    local rooms = room_tree(roots, context, packed, scan)
+    if scan.conflict then return false end
+    for _, room in ipairs(rooms) do if room.removing then return false end end
+    -- Evacuation raises synchronous events. No nested request may dispose of
+    -- the same room while the first one is still checking its occupants.
+    for _, room in ipairs(rooms) do room.removing = true end
+    local done = preflight_rooms(rooms, context)
+    if done and context.evacuated then
+        context = revalidate_disposal(rooms, roots, context, packed, scan, carrier)
+        done = context ~= nil
+    end
+    if done and carrier then
+        done = carrier.valid and carrier.to_be_deconstructed() and carrier.can_be_destroyed() and not occupied(carrier)
+        if done then
+            if BELTS[carrier.type] then
+                for i = 1, carrier.get_max_transport_line_index() do carrier.get_transport_line(i).clear() end
+            end
+            -- Separate LuaEntity handles for the same hull no longer compare equal after destroy.
+            local destroyed_root = roots[1].building == carrier and roots[1] or nil
+            local before = snapshot_disposal(rooms)
+            done = carrier.destroy {raise_destroy = true} and same_disposal(rooms, before, scan, destroyed_root)
+                and intact_after_destroy(rooms, roots, scan, destroyed_root)
+            if done and scan.source then
+                for _, root in ipairs(roots) do
+                    if scan.items[root.id].valid then
+                        factorissimo.execute_later("factory_confirm_discard", 1, rooms, roots, scan, before)
+                        done = false -- the carrier is gone, but destruction of its contents is not confirmed yet
+                        break
+                    end
+                end
+            end
+        end
+    end
+    if done and not check_only then done = purge_rooms(rooms, context) end
+    for _, room in ipairs(rooms) do
+        room.removing = nil
+        if not done and room.layout and room.built and not (room.building and room.building.valid) then
+            rescue_orphaned_factory(room)
+        end
+    end
+    return done
+end
+
 function destroy_factory_with_interior(factory, purge_packed, context)
-    if factory.removing or not factory.layout then return end
-    context = context or removal_context()
-    factory.removing = true
-    for _, child in ipairs(context.children[factory] or {}) do
-        destroy_factory_with_interior(child, purge_packed, context)
+    if factory.removing or not factory.layout then return false end
+    if not context then context = removal_context(); context.destroying = factory.building end
+    return dispose({factory}, context, purge_packed, {items = {}})
+end
+
+-- Queued surface deletion can still be refused by the engine: only preflight here.
+-- For individual god-mode orders own the destructive step as well, before belt clearing.
+function factorissimo.prepare_sandbox_removal(surface, carrier)
+    if not (surface and surface.valid and storage.factories and storage.saved_factories) then return false end
+    local scan, roots = {items = {}}, {}
+    if carrier then
+        if not (carrier.valid and carrier.surface == surface and is_inside_sandbox(surface, carrier.position)) then return false end
+        if occupied(carrier) then return false end
+        if carrier.type == "linked-container" then return true end
+        scan.holders = {}
+        if has_layout(carrier.name) then
+            local room = storage.factories_by_entity[carrier.unit_number]
+            if not (room and room.built and room.building == carrier) then return false end
+            roots[1] = room
+        elseif next(storage.saved_factories) then
+            for _, kind in ipairs(LOCAL_STORAGE_TYPES) do
+                if kind == carrier.type then
+                    scan.source = surface
+                    for id in pairs(packed_factory_ids(surface, nil, scan, carrier)) do roots[#roots + 1] = storage.saved_factories[id] end
+                    break
+                end
+            end
+        end
+    else
+        scan.source = surface
+        roots = lab_roots(surface, scan)
+        if not roots or surface.count_entities_filtered {type = "character", limit = 1} ~= 0 then return false end
     end
-    local packed = {}
-    local inside_surface = factory.inside_surface
-    if purge_packed and inside_surface and inside_surface.valid then
-        packed = packed_factory_ids(inside_surface, (interior_area(factory)))
-    end
-    if factory.built then cleanup_factory_exterior(factory) end
-    cleanup_factory_interior(factory, context)
-    for _, id in pairs(packed) do
-        local saved = storage.saved_factories[id]
-        if saved then destroy_factory_with_interior(saved, true, context) end
-    end
+    if scan.conflict then return false end
+    if not roots[1] then return true end
+    local context = removal_context()
+    if not carrier then context.banned = surface.index end
+    return dispose(roots, context, true, scan, carrier, not carrier)
 end
 
 --- Called before `surface` is cleared or deleted.
 local function on_surface_removal(surface)
+    if storage.last_floor_reset and storage.last_floor_reset.surface == surface then storage.last_floor_reset = nil end
     if not storage.factories then return end
     local index = surface.index
     local sandbox = is_sandbox_surface(surface)
     local context = removal_context()
+    context.banned = index
 
-    -- Packed factories left on the floor of a sandbox lab are deleted with it.
+    -- Re-read the actual carriers when a queued clear/delete becomes irreversible.
+    local roots = {}
+    local scan = {items = {}}
     if sandbox then
-        for _, id in pairs(packed_factory_ids(surface)) do
-            local saved = storage.saved_factories[id]
-            if saved then destroy_factory_with_interior(saved, true, context) end
-        end
+        scan.source = surface
+        for id in pairs(packed_factory_ids(surface, nil, scan)) do roots[#roots + 1] = storage.saved_factories[id] end
     end
 
     -- Interiors on this surface are lost. Buildings elsewhere become plain factory items again.
     if storage.surface_factories[index] then
         for _, factory in ipairs(context.factories) do
             if factory.layout and same_surface(factory.inside_surface, index) then
+                if not evacuate_room(factory, index) then
+                    log("Factorissimo: engine surface removal pending, evacuation unconfirmed for room #" .. factory.id)
+                end
                 local building = factory.building
                 local outside_surface = factory.outside_surface
                 if factory.built then
@@ -1107,7 +1864,7 @@ local function on_surface_removal(surface)
                 forget_factory(factory, context)
             end
         end
-        storage.surface_factories[index] = nil
+        storage.surface_factories[index], free_positions[index] = nil, nil
     end
 
     -- Buildings standing on this surface vanish with it, and so do their interiors. Outside sandboxes packed
@@ -1117,15 +1874,19 @@ local function on_surface_removal(surface)
         if factory.layout and factory.built and same_surface(factory.outside_surface, index) then
             local inside_surface = factory.inside_surface
             if inside_surface and inside_surface.valid then touched_floors[inside_surface.index] = inside_surface end
-            destroy_factory_with_interior(factory, sandbox, context)
+            roots[#roots + 1] = factory
         end
+    end
+    if roots[1] and not dispose(roots, context, sandbox, scan) then
+        log("Factorissimo: incomplete surface cleanup; retaining surviving room records for recovery")
     end
 
     -- Floors that are left without any factory (for example of a removed sandbox) are deleted.
     for floor_index, floor_surface in pairs(touched_floors) do
         local factories = storage.surface_factories[floor_index]
-        if floor_index ~= index and floor_surface.valid and not (factories and next(factories)) then
-            storage.surface_factories[floor_index] = nil
+        if floor_index ~= index and floor_surface.valid and not (factories and next(factories))
+            and not has_player(floor_surface) and floor_surface.count_entities_filtered {type = "character", limit = 1} == 0 then
+            storage.surface_factories[floor_index], free_positions[floor_index] = nil, nil
             game.delete_surface(floor_surface)
         end
     end
@@ -1137,14 +1898,14 @@ factorissimo.on_event({defines.events.on_pre_surface_cleared, defines.events.on_
 end)
 
 -- A script destroyed the building. Deconstruction by script (god mode of Blueprint Sandboxes and similar)
--- removes it like a pickup and drops the packed item if the factory is not empty. Inside a sandbox the
--- factory is deleted completely, with the factories built inside it. Any other destruction by script is
+-- returns an item bound to that room, even if it is empty. Inside a sandbox the factory
+-- is deleted completely, with the factories built inside it. Any other destruction by script is
 -- undone by rebuilding the factory building.
 factorissimo.on_event(defines.events.script_raised_destroy, function(event)
     local entity = event.entity
     if not entity.valid or not has_layout(entity.name) then return end
     local factory = storage.factories_by_entity[entity.unit_number]
-    if not factory or not factory.layout then return end
+    if not factory or not factory.layout or factory.removing then return end
 
     if not entity.to_be_deconstructed() then
         prevent_factory_mining(entity)
@@ -1152,17 +1913,15 @@ factorissimo.on_event(defines.events.script_raised_destroy, function(event)
     end
 
     if is_inside_sandbox(entity.surface, entity.position) then
-        destroy_factory_with_interior(factory, true)
+        if not destroy_factory_with_interior(factory, true) then
+            log("Factorissimo: sandbox removal refused; awaiting hull destruction/recovery")
+        end
         return
     end
 
     cleanup_factory_exterior(factory)
-    if is_completely_empty(factory) then
-        cleanup_factory_interior(factory)
-    else
-        storage.saved_factories[factory.id] = factory
-        spill_packed_factory(factory, entity.surface, entity.position, entity.quality.name)
-    end
+    mark_packed(factory)
+    spill_packed_factory(factory, entity.surface, entity.position, entity.quality.name, entity.health / entity.max_health)
 end, building_filters)
 
 -- FACTORY PLACEMENT AND INITALIZATION --
@@ -1174,19 +1933,18 @@ local function create_fresh_factory(entity)
     return factory
 end
 
--- It's possible that the item used to build this factory is not the same as the one that was saved.
--- In this case, clear tags and description of the saved item such that there is only 1 copy of the factory item.
--- https://github.com/notnotmelon/factorissimo-2-notnotmelon/issues/155
-local function handle_factory_control_xed(factory)
+-- A cut/rebuild can use a plain hull. Unbind the outstanding packed item only after attachment.
+local function clear_redundant_packed_item(factory)
     local item = factory.item
-    if not item or not item.valid then return end
-    factory.item.tags = {}
-    factory.item.custom_description = factory.item.prototype.localised_description
+    factory.item = nil
+    if not is_packed_item_of(item, factory) then return end
+    item.tags = {}
+    item.custom_description = item.prototype.localised_description
 
-    -- We should also attempt to swapped the packed factory item with an unpacked.
-    -- If this fails, whatever. It's just to avoid confusion. A packed factory with no tags is equal to an unpacked factory.
-    local item_stack = item.item_stack
-    if not item_stack or not item_stack.valid_for_read then return end
+    -- Only replace the slot that still owns this exact token. A tagless
+    -- packed hull already behaves like a plain hull if its slot is unavailable.
+    local item_stack = item.valid and item.item_stack
+    if not (item_stack and item_stack.valid_for_read and item_stack.item == item) then return end
 
     item_stack.set_stack {
         name = item.name:gsub("%-instantiated$", ""),
@@ -1196,38 +1954,99 @@ local function handle_factory_control_xed(factory)
     }
 end
 
-local function handle_factory_placed(entity, tags)
-    if not tags or not tags.id then
+local function matches_factory(factory, entity)
+    return factory and not factory.removing and factory.layout and factory.layout.name == entity.name and factory.force == entity.force
+        and factory.inside_surface and factory.inside_surface.valid
+end
+
+local function unpack_factory(factory, entity, id, consumed_item)
+    factory.quality = factory_quality()
+    -- A refused cleanup can leave an intact room without part of its infrastructure.
+    ensure_interior(factory)
+    create_factory_exterior(factory, entity)
+    storage.saved_factories[id] = nil
+    if consumed_item and consumed_item == factory.item then
+        factory.item = nil -- This item was paid to the engine, not an outstanding hull to refund.
+    else
+        clear_redundant_packed_item(factory)
+    end
+end
+
+local function factory_placement_message(entity, key)
+    if not entity.valid then return end -- a synchronous blueprint listener may have removed the hull
+    factorissimo.create_flying_text {position = entity.position, text = {"factory-connection-text." .. key}}
+end
+
+local function handle_factory_placed(entity, tags, packed_stack, platform)
+    if not tags or type(tags.id) ~= "number" then
+        create_fresh_factory(entity)
+        if tags and tags.factorissimo_action == "copy" then factory_placement_message(entity, "copy-source-unavailable") end
+        return
+    end
+
+    local id = tags.id
+    local saved = storage.saved_factories[id]
+    local source = storage.factories[id]
+    local action = tags.factorissimo_action
+    if packed_stack then
+        local old_item = packed_stack.item
+        if matches_factory(saved, entity) and saved_factory_of_stack(packed_stack) == saved then
+            unpack_factory(saved, entity, id, old_item)
+            return
+        end
+        -- A stale duplicate of an already placed/deleted factory is only an empty hull.
+        if saved or not ((source and source.built) or (storage.was_deleted and storage.was_deleted[id])) then
+            factory_placement_message(entity, "invalid-factory-data")
+            local spilled = entity.surface.spill_item_stack {
+                position = entity.position, stack = packed_stack,
+                allow_belts = false, max_radius = 0, use_start_position_on_failure = true,
+            }
+            if spilled[1] then
+                local returned = spilled[1].valid and spilled[1].stack.item
+                if saved and is_packed_item_of(returned, saved) and (saved.item == old_item or not is_packed_item_of(saved.item, saved)) then
+                    saved.item = returned
+                end
+                entity.destroy()
+                return
+            end
+        end
         create_fresh_factory(entity)
         return
     end
 
-    local factory = storage.saved_factories[tags.id]
-    storage.saved_factories[tags.id] = nil
-    if factory and factory.inside_surface and factory.inside_surface.valid then
-        -- This is a saved factory, we need to unpack it
-        factory.quality = factory_quality()
-        create_factory_exterior(factory, entity)
-        handle_factory_control_xed(factory)
+    local matches_saved = matches_factory(saved, entity) and not saved.built
+    if action == "rebuild" then
+        local position = entity.position
+        if matches_saved and saved.rebuild_unit and saved.rebuild_unit == tags.factorissimo_ticket
+            and saved.outside_surface == entity.surface and saved.outside_x == position.x and saved.outside_y == position.y then
+            unpack_factory(saved, entity, id)
+            return
+        end
+        create_fresh_factory(entity)
+        factory_placement_message(entity, "recovery-source-unavailable")
         return
     end
+    if matches_saved then
+        local cut = action == "cut" and saved.cut_ticket and saved.cut_ticket == tags.factorissimo_ticket
+        local target = action == "platform" and saved.platform_target
+        local position = entity.position
+        local on_platform = target and platform and entity.surface.platform == platform
+            and target.surface == entity.surface.index and target.x == position.x and target.y == position.y
+            and target.ticket == tags.factorissimo_ticket
+        if cut or on_platform then
+            unpack_factory(saved, entity, id)
+            return
+        end
+    end
 
-    if not factory and storage.factories[tags.id] then
-        -- This factory was copied from somewhere else. Clone all contained entities
-        local factory = create_fresh_factory(entity)
-        factorissimo.copy_entity_ghosts(storage.factories[tags.id], factory)
+    -- A bare legacy blueprint ID is only a plan reference, even if the original is packed.
+    local factory = create_fresh_factory(entity)
+    if (action == nil or action == "copy" or action == "cut") and matches_factory(source or saved, entity)
+        and factorissimo.copy_entity_ghosts(source or saved, factory) then
         factorissimo.update_overlay(factory)
         return
     end
-
-    -- https://github.com/notnotmelon/factorissimo-2-notnotmelon/issues/211
-    if storage.was_deleted and storage.was_deleted[tags.id] then
-        create_fresh_factory(entity)
-        return
-    end
-
-    factorissimo.create_flying_text {position = entity.position, text = {"factory-connection-text.invalid-factory-data"}}
-    entity.destroy()
+    factory_placement_message(entity, "copy-source-unavailable")
 end
 
 -- https://github.com/notnotmelon/factorissimo-2-notnotmelon/issues/259
@@ -1247,26 +2066,31 @@ local function try_randomly_tag_an_itemized_factory_from_space_platform_hub(enti
     if not cursor_ghost_name:ends_with("-instantiated") then return end
     local inventory = hub.get_inventory(defines.inventory.hub_main)
     if not inventory then return end
-    if inventory.is_empty() or inventory.get_item_count(cursor_ghost_name) == 0 then return end
+    if inventory.get_item_count {name = cursor_ghost_name, quality = cursor_ghost.quality.name} == 0 then return end
 
     local random_indicies = {}
     for i = 1, #inventory do
         local stack = inventory[i]
         if stack and stack.valid_for_read and stack.name == cursor_ghost_name and stack.quality.name == cursor_ghost.quality.name then
-            if stack.type == "item-with-tags" and stack.tags and stack.tags.id then
-                local factory = storage.saved_factories[stack.tags.id]
-                if factory and factory.inside_surface and factory.inside_surface.valid and factory.inside_surface.name == "space-factory-floor" then
-                    random_indicies[#random_indicies + 1] = i
-                end
+            local factory = saved_factory_of_stack(stack)
+            if factory and factory.force == entity_ghost.force and factory.layout.name == entity_ghost.ghost_name
+                and factory.inside_surface and factory.inside_surface.valid and factory.inside_surface.name == "space-factory-floor" then
+                random_indicies[#random_indicies + 1] = i
             end
         end
     end
 
     if #random_indicies == 0 then return end
     local index = random_indicies[math.random(1, #random_indicies)]
-    local stack = inventory[index]
-    entity_ghost.tags = stack.tags
-    local factory = storage.saved_factories[entity_ghost.tags.id]
+    local tags = inventory[index].tags
+    local factory = storage.saved_factories[tags.id]
+    local position = entity_ghost.position
+    local ticket = entity_ghost.unit_number
+    -- Preserve the hub fallback without making an untyped (or copied) blueprint an unpack request.
+    factory.platform_target = {surface = entity_ghost.surface.index, x = position.x, y = position.y, ticket = ticket}
+    tags.factorissimo_action = "platform"
+    tags.factorissimo_ticket = ticket
+    entity_ghost.tags = tags
 
     if #random_indicies > 1 then
         local certainty = string.format("%.2f", 100 / #random_indicies)
@@ -1291,13 +2115,21 @@ factorissimo.on_event(factorissimo.events.on_built(), function(event)
 
     if entity_type == BUILDING_TYPE then
         if not has_layout(entity.name) then return end
-        -- The tags come from the ghost, from the item a player used, or from the item a robot/platform used.
+        -- A real packed item takes precedence over a conflicting ghost.
+        local packed_name = entity.name .. "-instantiated"
         local inventory = event.consumed_items
-        local tags = event.tags
-            or (inventory and not inventory.is_empty() and tags_of_stack(inventory[1]))
-            or tags_of_stack(event.stack)
-            or nil
-        handle_factory_placed(entity, tags)
+        local stack = event.stack
+        if inventory then
+            for i = 1, #inventory do
+                local consumed = inventory[i]
+                if consumed.valid_for_read and consumed.name == packed_name then
+                    stack = consumed
+                    break
+                end
+            end
+        end
+        local packed_tags = stack and stack.valid_for_read and stack.name == packed_name and tags_of_stack(stack)
+        handle_factory_placed(entity, packed_tags or event.tags, packed_tags and stack, event.platform)
         return
     end
 
@@ -1309,8 +2141,13 @@ factorissimo.on_event(factorissimo.events.on_built(), function(event)
 
     local tags = entity.tags
     if tags and tags.id then
+        if tags.factorissimo_action == "rebuild" and entity.ghost_unit_number ~= tags.factorissimo_ticket then
+            tags.factorissimo_action = "copy"
+            tags.factorissimo_ticket = nil
+            entity.tags = tags
+        end
         local copied_from_factory = storage.factories[tags.id]
-        if copied_from_factory and copied_from_factory.built then
+        if copied_from_factory and copied_from_factory.built and copied_from_factory.force == entity.force then
             factorissimo.update_overlay(copied_from_factory, entity)
         end
     end
@@ -1334,6 +2171,7 @@ local clone_forbidden_prefixes = {
     "factory-port-marker",
     "factory-blueprint-anchor",
     "factory-fluid-dummy-connector-",
+    "factory-fluid-terminal-",
     "factory-linked-",
     "factory-requester-chest-",
     "factory-eject-chest-",
@@ -1342,14 +2180,17 @@ local clone_forbidden_prefixes = {
     "factory-hidden-construction-robot",
     "factory-hidden-construction-roboport",
     "factory-hidden-radar-",
+    "factory-global-electric-network-pole",
+    "factory-circuit-connector-invisible",
     "factory-heat-dummy-connector",
     "factory-inside-pump-input",
     "factory-inside-pump-output",
     "factory-outside-pump-input",
     "factory-outside-pump-output",
+    "factory-specialization-",
 }
 
-local clone_forbidden_cache = {}
+local clone_forbidden_cache = {["factory-hidden-radar"] = true}
 local function is_entity_clone_forbidden(name)
     local cached = clone_forbidden_cache[name]
     if cached ~= nil then return cached end
@@ -1368,13 +2209,20 @@ factorissimo.on_event(defines.events.on_entity_cloned, function(event)
     local src_entity = event.source
     local dst_entity = event.destination
     if not dst_entity.valid then return end
+    local function reject_clone()
+        if not dst_entity.destroy() then log("Factorissimo: could not discard clone of " .. dst_entity.name) end
+    end
     if is_entity_clone_forbidden(dst_entity.name) then
-        dst_entity.destroy()
+        reject_clone()
     elseif src_entity.valid and has_layout(src_entity.name) then
         local factory = get_factory_by_building(src_entity)
         if not factory then return end
+        -- Cloning is a move, not a transfer of an interior and its stock to a different force.
+        if dst_entity.force ~= factory.force or factory.removing or not src_entity.destroy() then
+            reject_clone()
+            return
+        end
         cleanup_factory_exterior(factory)
-        if src_entity.valid then src_entity.destroy() end
         create_factory_exterior(factory, dst_entity)
     end
 end)
@@ -1382,6 +2230,12 @@ end)
 -- MISC --
 
 commands.add_command("give-lost-factory-buildings", {"command-help-message.give-lost-factory-buildings"}, function(event)
+    if not event.player_index then
+        local message = 'Для возврата фабрик нужен инвентарь подключённого игрока-администратора.'
+        localised_print(message)
+        rcon.print(message)
+        return
+    end
     local player = game.get_player(event.player_index)
     if not (player and player.connected and player.admin) then return end
     local inventory = player.get_main_inventory()
@@ -1390,28 +2244,33 @@ commands.add_command("give-lost-factory-buildings", {"command-help-message.give-
     local held = {}
     local function note(stack)
         local tags = tags_of_stack(stack)
-        if tags then held[tags.id] = true end
+        local factory = tags and storage.saved_factories[tags.id]
+        if factory and factory.layout and stack.name == factory.layout.name .. "-instantiated"
+            and current_pack(factory, tags) then held[tags.id] = true end
     end
     for i = 1, #inventory do note(inventory[i]) end
     note(player.cursor_stack)
 
     for id, factory in pairs(storage.saved_factories) do
         local item_name = factory.layout and (factory.layout.name .. "-instantiated")
-        if not held[id] and item_name and prototypes.item[item_name] then
+        if factory.force == player.force and factory.inside_surface and factory.inside_surface.valid
+            and not held[id] and not is_packed_item_of(factory.item, factory) and item_name and prototypes.item[item_name] then
             local quality = factory.building_quality
             if quality and not prototypes.quality[quality] then quality = nil end
+            local generation = (factory.pack_generation or 0) + 1
             local inserted = player.insert {
                 name = item_name,
                 count = 1,
-                tags = {id = id},
+                tags = {id = id, factorissimo_pack = generation},
                 quality = quality,
                 custom_description = generate_factory_item_description(factory),
             }
             if inserted > 0 then
-                -- Bind the new item so that unpacking another stale copy clears it (see handle_factory_control_xed).
+                -- Retire the old tag only after the replacement has been delivered.
+                factory.pack_generation = generation
                 for i = 1, #inventory do
                     local tags = tags_of_stack(inventory[i])
-                    if tags and tags.id == id then
+                    if current_pack(factory, tags) and inventory[i].name == item_name then
                         factory.item = inventory[i].item
                         break
                     end
@@ -1422,12 +2281,17 @@ commands.add_command("give-lost-factory-buildings", {"command-help-message.give-
 end)
 
 factorissimo.on_event(defines.events.on_forces_merging, function(event)
+    placement_revision = placement_revision + 1
     for _, factory in pairs(storage.factories) do
         if not (factory.force and factory.force.valid) then
-            factory.force = game.forces["player"]
+            transfer_owner(factory, game.forces["player"])
         end
-        if factory.force.name == event.source.name then
-            factory.force = event.destination
-        end
+        if factory.force == event.source then transfer_owner(factory, event.destination) end
     end
+end)
+
+-- The destination keeps its own research. Re-evaluate after the engine has reassigned the hulls
+-- and helpers, before the travel handler rebuilds the passage index.
+factorissimo.on_event(defines.events.on_forces_merged, function()
+    if storage.factories then activate_factories(true) end
 end)

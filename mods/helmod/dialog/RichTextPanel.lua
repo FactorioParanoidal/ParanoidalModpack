@@ -94,7 +94,7 @@ end
 ---@param event LuaEvent
 function RichTextPanel:updateHistory(event)
   local history_panel = self:getScrollPanel("history-panel")
-  local richtext_text = User.getParameter("richtext_text")
+  User.getParameter("richtext_text")
   history_panel.clear()
   history_panel.style.vertically_stretchable = true
 

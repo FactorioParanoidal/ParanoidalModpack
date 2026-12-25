@@ -4,15 +4,8 @@
 -- See LICENSE.md in the project directory for license information.
 
 -- Check to see if reskinning needs to be done.
-if not mods["RealisticReactorGlow"] then
-	return
-end
-if not (reskins.bobs and reskins.bobs.triggers.power.entities) then
-	return
-end
-if not (reskins.bobs and reskins.bobs.triggers.power.nuclear) then
-	return
-end
+local power = reskins.bobs and reskins.bobs.triggers.power
+if not (mods["RealisticReactorGlow"] and power and power.entities and power.nuclear) then return end
 
 local reactors = {
 	["nuclear-reactor"] = { material = "aluminum-invar" },
@@ -45,24 +38,22 @@ for name, map in pairs(reactors) do
 	}
 
 	-- Handle ambient-light
-	entity.energy_source.light_flicker = {
-		color = { 0, 0, 0 },
-		minimum_light_size = 0,
-		light_intensity_to_size_coefficient = 0,
-	}
+	if entity.energy_source then
+		entity.energy_source.light_flicker = {
+			color = { 0, 0, 0 }, minimum_light_size = 0, light_intensity_to_size_coefficient = 0,
+		}
+	end
 
 	entity.default_fuel_glow_color = nil
 	entity.use_fuel_glow_color = nil
 
 	-- Modify the icon
 	local icon_path = "__reskins-compatibility__/graphics/icons/realisticreactorglow/nuclear-reactor/nuclear-reactor-" .. map.material .. "-color" .. light_color .. ".png"
-	entity.icons[1].icon = icon_path
-
-	-- Modify the icon pictures
 	local item = data.raw.item[name]
-	if item.pictures and item.pictures.layers then
-		item.pictures.layers[1].filename = icon_path
-	end
+	if entity.icons and entity.icons[1] then entity.icons[1].icon = icon_path end
+	if item and item.icons and item.icons[1] then item.icons[1].icon = icon_path end
+	local layers = item and item.pictures and item.pictures.layers
+	if layers and layers[1] then layers[1].filename = icon_path end
 
 	::continue::
 end

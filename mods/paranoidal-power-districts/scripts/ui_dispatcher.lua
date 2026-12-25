@@ -7,6 +7,7 @@ local journal = require("scripts.journal")
 local map = require("scripts.map")
 local U = require("scripts.util")
 local G = require("scripts.gui")
+local district_rows = require("scripts.district_rows")
 
 local W = {}
 local NAME = "ppd_dispatcher"
@@ -21,23 +22,35 @@ local STEAM_ENGINE_W = 900e3
 local ui_hub -- set by control.lua (the transformer window opens from here)
 local COAL_J = 4e6
 
-local function districts(force_index)
-  local list = {}
+local function districts(force_index, unsorted, for_queue)
+  local list, cache = {}, {}
   for _, ds in pairs(storage.dist) do
-    if ds.force == force_index and ds.N and storage.tr[ds.lead] then list[#list + 1] = ds end
+    local m = storage.tr[ds.lead]
+    -- Queue edits persist the complete controller order, not a transient UI subset.
+    if ds.force == force_index and ds.N and m and m.e.valid and m.did == ds.did and m.e.force.index == force_index
+        and (for_queue or engine.belongs(m, ds, cache)) then
+      list[#list + 1] = ds
+    end
   end
-  table.sort(list, function(a, b) return a.did < b.did end)
+  if not unsorted then table.sort(list, function(a, b) return a.did < b.did end) end
   return list
 end
 
 -- the general network: the upstream network feeding the most districts; else the pole nearest to the player
 local function general_pole(player)
-  local best, best_n
+  local best, best_n, best_key
+  local cache = {}
   for net, groups in pairs(storage.groups_of_in or {}) do
-    local g = groups[1]
-    local m = g and storage.tr[g.lead]
-    if m and m.force == player.force.index and m.pin and m.pin.valid and (not best_n or #groups > best_n) then
-      best, best_n = m.pin, #groups
+    -- With parallel transformers a group's leader may be on another input bus.
+    if not best_n or #groups > best_n or (#groups == best_n and net < best_key) then
+      for _, unit in ipairs((storage.by_in or {})[net] or {}) do
+        local m = storage.tr[unit]
+        if m and m.e.valid and m.e.force == player.force and m.pin and m.pin.valid
+          and engine.network_key(m.pin.electric_network, cache) == net then
+          best, best_n, best_key = m.pin, #groups, net
+          break
+        end
+      end
     end
   end
   if best then return best end
@@ -55,36 +68,24 @@ local function general_pole(player)
 end
 
 local function producers(pole, count)
-  local stats = pole.electric_network_statistics
-  local list, total = {}, 0
-  if not stats then return list, 0 end
-  for name in pairs(stats.output_counts) do
-    local v = stats.get_flow_count({ name = name, category = "output", precision_index = defines.flow_precision_index.one_minute })
-    if v > 0 then
-      list[#list + 1] = { name = name, v = v }
-      total = total + v
-    end
-  end
-  table.sort(list, function(a, b) return a.v > b.v end)
-  while #list > count do list[#list] = nil end
-  return list, total
+  return U.top_flow(pole.electric_network_statistics, "output", defines.flow_precision_index.one_minute, count)
 end
+
+local input_parts = {}
+for _, tier in ipairs(S.TIERS) do input_parts[tier.eei_in] = true end
 
 local function consumption(pole)
   local stats = pole.electric_network_statistics
-  if not stats then return 0 end
-  local total = 0
-  for name in pairs(stats.input_counts) do
-    total = total + stats.get_flow_count({ name = name, category = "input", precision_index = defines.flow_precision_index.one_minute })
-  end
-  return total
+  return stats and U.minute_load(stats) or 0
 end
 
 function W.close(player)
   local f = player.gui.screen[NAME]
   if f and f.valid then f.destroy() end
   local pd = state.player(player.index)
+  local was_open = pd.dsp ~= nil
   pd.dsp = nil
+  if was_open and ui_hub then ui_hub.schedule() end
   player.set_shortcut_toggled("ppd-dispatcher", false)
 end
 
@@ -110,11 +111,12 @@ function W.open(player, tab)
     tp.add_tab(tabel, page)
     pages[i] = page
   end
-  pd.tab = tab or pd.tab or 1
+  pd.tab = pages[tab] and tab or (pages[pd.tab] and pd.tab or 1)
   tp.selected_tab_index = pd.tab
   pd.dsp = { pages = pages, built = {}, refs = {} }
   player.opened = frame
   player.set_shortcut_toggled("ppd-dispatcher", true)
+  if ui_hub then ui_hub.schedule() end
   W.refresh(player, true)
 end
 
@@ -175,20 +177,20 @@ local function refresh_overview(player, refs)
     local plist, total = producers(pole, 6)
     local sat, spare, avail = engine.flow_numbers(pole)
     refs.gen.caption = U.tpower(total)
-    refs.gen_sub.caption = { "ppd-dsp.gen-max", U.tpower(avail or 0) }
+    refs.gen_sub.caption = avail and { "ppd-dsp.gen-max", U.tpower(avail) } or ""
     local cons = consumption(pole)
     refs.cons.caption = U.tpower(cons)
     refs.cons_sub.caption = { "ppd-dsp.cons-sub" }
-    refs.sat.caption = U.pct(sat or 1)
-    refs.sat.style.font_color = (sat or 1) >= 0.999 and { 0.56, 0.89, 0.42 } or { 1, 0.48, 0.41 }
-    refs.sat_sub.caption = (sat or 1) >= 0.999 and { "ppd-dsp.sat-ok" } or { "ppd-dsp.sat-bad" }
+    refs.sat.caption = sat and U.pct(sat) or "—"
+    refs.sat.style.font_color = not sat and GREY or sat >= 0.999 and { 0.56, 0.89, 0.42 } or { 1, 0.48, 0.41 }
+    refs.sat_sub.caption = not sat and "" or sat >= 0.999 and { "ppd-dsp.sat-ok" } or { "ppd-dsp.sat-bad" }
     local sub = pole.electric_network
     local net = sub and sub.parent_network
     local fl = net and net.flow_last_tick
     local energy = fl and fl.accumulator_energy or 0
     local cap = fl and fl.accumulator_capacity or 0
     refs.acc.caption = cap > 0 and U.pct(energy / cap) or "—"
-    refs.acc_sub.caption = { "ppd-dsp.acc-sub", U.energy(energy), U.energy(cap) }
+    refs.acc_sub.caption = fl and { "ppd-dsp.acc-sub", U.energy(energy), U.energy(cap) } or ""
     refs.prod.clear()
     for _, p in ipairs(plist) do
       local proto = prototypes.entity[p.name]
@@ -212,6 +214,7 @@ local function refresh_overview(player, refs)
       refs[k .. "_sub"].caption = ""
     end
     refs.prod.clear()
+    refs.sat.style.font_color = GREY
     refs.prod.add({ type = "label", caption = { "ppd-dsp.no-network" } })
   end
   local list = districts(player.force.index)
@@ -238,7 +241,8 @@ local function refresh_overview(player, refs)
   local items = 0
   refs.attention.clear()
   for _, ds in ipairs(list) do
-    if ds.status ~= "zone" and items < 6 then
+    if items == 6 then break end
+    if ds.status ~= "zone" then
       local lead = storage.tr[ds.lead]
       local adv = advisor.district(ds)
       local st = engine.STATUS[ds.status] or engine.STATUS.idle
@@ -285,7 +289,7 @@ local function build_scheme(page, refs)
   G.add(page, { type = "label", caption = { "ppd-dsp.scheme-hint" }, style_mods = { font = "default-small", font_color = GREY } })
 end
 
-local function card(parent, ds)
+local function card(parent, ds, cache)
   local lead = storage.tr[ds.lead]
   local st = engine.STATUS[ds.status] or engine.STATUS.idle
   local c = S.COLORS[lead.color or 1]
@@ -301,9 +305,11 @@ local function card(parent, ds)
   local icons = fr.add({ type = "flow", direction = "horizontal" })
   icons.style.horizontal_align = "center"
   icons.style.horizontally_stretchable = true
+  local tiers = {}
   for _, u in ipairs(ds.units) do
     local m = storage.tr[u]
-    if m then
+    if m == lead or engine.belongs(m, ds, cache) then
+      tiers[#tiers + 1] = "Т-" .. S.TIERS[m.tier].key
       icons.add({ type = "sprite-button", style = "slot_button", sprite = "item/" .. m.e.name,
         tags = { ppd = "dsp-open", unit = u }, tooltip = { "ppd-dsp.card-tip" }, raise_hover_events = false })
     end
@@ -311,11 +317,6 @@ local function card(parent, ds)
   local l = fr.add({ type = "label", caption = engine.name_of(lead) })
   l.style.font = "default-bold"
   l.style.maximal_width = 150
-  local tiers = {}
-  for _, u in ipairs(ds.units) do
-    local m = storage.tr[u]
-    if m then tiers[#tiers + 1] = "Т-" .. S.TIERS[m.tier].key end
-  end
   fr.add({ type = "label", caption = { "", table.concat(tiers, " + "), " · ", { "ppd-prio." .. (lead.prio or 2) } } }).style.font_color = GREY
   local bar = fr.add({ type = "progressbar", value = U.clamp((ds.r or 0) / S.LIMIT, 0, 1) })
   bar.style.horizontally_stretchable = true
@@ -343,7 +344,7 @@ local function refresh_scheme(player, refs)
       local f = refs.gens.add({ type = "frame", style = "deep_frame_in_shallow_frame", direction = "horizontal" })
       f.style.padding = 4
       f.style.vertical_align = "center"
-      local ic = f.add({ type = "sprite", sprite = "entity/" .. p.name })
+      local ic = f.add({ type = "sprite", sprite = prototypes.entity[p.name] and "entity/" .. p.name or "utility/questionmark" })
       ic.style.size = 32
       ic.style.stretch_image_to_widget_size = true
       local fl = f.add({ type = "flow", direction = "vertical" })
@@ -353,13 +354,16 @@ local function refresh_scheme(player, refs)
       fl.add({ type = "label", caption = U.tpower(p.v) }).style.font_color = { 0.98, 0.66, 0.22 }
     end
   end
-  local sat = pole and engine.flow_numbers(pole) or 1
+  local sat = pole and engine.flow_numbers(pole)
+  refs.bus.value = U.clamp(sat or 0, 0, 1)
   local list = districts(player.force.index)
-  local outside = pole and consumption(pole) or 0
-  for _, ds in ipairs(list) do outside = outside - (ds.take or 0) end
-  refs.busl.caption = { "ppd-dsp.bus", U.tpower(total), U.pct(sat or 1), U.tpower(math.max(0, outside)) }
+  local stats = pole and pole.electric_network_statistics
+  local outside = stats and U.minute_load(stats, input_parts)
+  refs.busl.caption = sat and { "ppd-dsp.bus", U.tpower(total), U.pct(sat), outside and U.tpower(outside) or "—" }
+    or { "ppd-dsp.no-network" }
   refs.cards.clear()
-  for _, ds in ipairs(list) do card(refs.cards, ds) end
+  local cache = {}
+  for _, ds in ipairs(list) do card(refs.cards, ds, cache) end
   if #list == 0 then refs.cards.add({ type = "label", caption = { "ppd-dsp.no-districts" } }) end
 end
 
@@ -411,16 +415,18 @@ local function refresh_map(player, refs)
     end
     if #list == 0 then refs.mlist.add({ type = "label", caption = { "ppd-dsp.no-districts" } }) end
   end
-  if not (pd.map_did and storage.dist[pd.map_did]) then pd.map_did = list[1] and list[1].did or nil end
+  if not (pd.map_did and refs.mbtn and refs.mbtn[pd.map_did]) then pd.map_did = list[1] and list[1].did or nil end
   for did, b in pairs(refs.mbtn or {}) do
     local ds = storage.dist[did]
     if b.valid and ds then
       local st = engine.STATUS[ds.status] or engine.STATUS.idle
       b.toggled = (did == pd.map_did)
+      b.caption = engine.name_of(storage.tr[ds.lead])
       b.style.font_color = st.color
     end
   end
   local ds = pd.map_did and storage.dist[pd.map_did]
+  if ds and ds.force ~= player.force.index then ds = nil end
   local lead = ds and storage.tr[ds.lead]
   if lead and lead.e.valid then
     refs.minimap.surface_index = lead.e.surface.index
@@ -429,6 +435,7 @@ local function refresh_map(player, refs)
     refs.mcaption.caption = { "", engine.name_of(lead), " · ", U.pct(ds.r or 0), b > 0 and { "", " · +", U.num(b / 10, 1), " %" } or "",
       " · ", { "ppd-status." .. ds.status } }
   else
+    refs.minimap.surface_index, refs.minimap.position = player.surface.index, player.position
     refs.mcaption.caption = { "ppd-dsp.no-districts" }
   end
   local on = storage.emap_players[player.index] ~= nil
@@ -462,93 +469,8 @@ local function build_districts(page, refs)
   refs.advice.style.vertical_spacing = 4
 end
 
-local function sort_value(ds, col)
-  local lead = storage.tr[ds.lead]
-  if col == "name" then return 0 end
-  if col == "tr" then return ds.N or 0 end
-  if col == "load" then return ds.r or 0 end
-  if col == "power" then return ds.L or 0 end
-  if col == "bonus" then return ds.bonus or 0 end
-  if col == "prio" then return lead and lead.prio or 2 end
-  if col == "hour" then return advisor.zone_share(lead and lead.h60, ds.lo, ds.hi) or -1 end
-  if col == "status" then return (engine.STATUS[ds.status] or {}).code or 0 end
-  return 0
-end
-
 local function refresh_districts(player, refs)
-  local pd = state.player(player.index)
-  local list = districts(player.force.index)
-  local col = pd.sort or "load"
-  table.sort(list, function(a, b)
-    if col == "name" then
-      local na, nb = storage.tr[a.lead].name or "", storage.tr[b.lead].name or ""
-      if na ~= nb then return na < nb end
-      return a.did < b.did
-    end
-    local va, vb = sort_value(a, col), sort_value(b, col)
-    if va == vb then return a.did < b.did end
-    if pd.sort_desc then return va > vb end
-    return va < vb
-  end)
-  local t = refs.rows
-  t.clear()
-  for _, c in ipairs(COLS) do
-    local caption = { "ppd-dsp.col-" .. c[1] }
-    if pd.sort == c[1] then caption = { "", caption, pd.sort_desc and " ▼" or " ▲" } end
-    local b = t.add({ type = "button", caption = caption, tags = { ppd = "dsp-sort", col = c[1] }, style = "list_box_item",
-      tooltip = { "ppd-dsp.sort-tip" } })
-    b.style.width = c[2]
-    b.style.font = "default-bold"
-  end
-  t.add({ type = "empty-widget" })
-  for _, ds in ipairs(list) do
-    local lead = storage.tr[ds.lead]
-    local st = engine.STATUS[ds.status] or engine.STATUS.idle
-    local c = S.COLORS[lead.color or 1]
-    local nf = t.add({ type = "flow", direction = "horizontal" })
-    nf.style.width = 170
-    nf.style.vertical_align = "center"
-    local chip = nf.add({ type = "sprite", sprite = "ppd-color-" .. (lead.color or 1) })
-    chip.style.size = 14
-    chip.style.stretch_image_to_widget_size = true
-    nf.add({ type = "label", caption = engine.name_of(lead) }).style.maximal_width = 150
-    local tiers = {}
-    for _, u in ipairs(ds.units) do
-      local m = storage.tr[u]
-      if m then tiers[#tiers + 1] = "Т-" .. S.TIERS[m.tier].key .. ((m.reserve and state.force(m.force).has_auto) and "*" or "") end
-    end
-    t.add({ type = "label", caption = table.concat(tiers, " + ") }).style.width = 120
-    local lf = t.add({ type = "flow", direction = "horizontal" })
-    lf.style.width = 160
-    lf.style.vertical_align = "center"
-    local bar = lf.add({ type = "progressbar", value = U.clamp((ds.r or 0) / S.LIMIT, 0, 1) })
-    bar.style.width = 110
-    G.bar_color(bar, st.color)
-    lf.add({ type = "label", caption = U.pct(ds.r or 0) })
-    local pl = t.add({ type = "label", caption = U.tpower(ds.L or 0) })
-    pl.style.width = 90
-    local bl = t.add({ type = "label", caption = (ds.bonus or 0) > 0 and U.signed_pct(ds.bonus) or { "ppd-gui.none" } })
-    bl.style.width = 70
-    if (ds.bonus or 0) > 0 then bl.style.font_color = { 0.56, 0.89, 0.42 } end
-    local prl = t.add({ type = "label", caption = { "ppd-prio." .. (lead.prio or 2) } })
-    prl.style.width = 120
-    local share = advisor.zone_share(lead.h60, ds.lo, ds.hi)
-    t.add({ type = "label", caption = share and U.pct(share) or "—" }).style.width = 120
-    local sl = t.add({ type = "label", caption = { "ppd-status." .. ds.status } })
-    sl.style.width = 160
-    sl.style.font_color = st.color
-    t.add({ type = "sprite-button", style = "tool_button", sprite = "utility/center", tooltip = { "ppd-dsp.show" },
-      tags = { ppd = "dsp-show", unit = ds.lead } })
-  end
-  if #list == 0 then t.add({ type = "label", caption = { "ppd-dsp.no-districts" } }) end
-  local items = {}
-  for _, ds in ipairs(list) do
-    for _, a in ipairs(advisor.district(ds)) do
-      if #items < 30 then items[#items + 1] = a end
-    end
-  end
-  if #items == 0 then items[1] = { level = "ok", msg = { "ppd-dsp.advisor-empty" } } end
-  G.lines(refs.advice, items, 1000)
+  district_rows.refresh(player, refs, COLS, districts(player.force.index, true))
 end
 
 ---------------------------------------------------------------- journal
@@ -565,6 +487,10 @@ local function build_journal(page, refs)
   end
   G.spacer(row)
   row.add({ type = "label", caption = { "ppd-dsp.j-last" } }).style.font_color = GREY
+  refs.prev = row.add({type = "button", caption = "◀", tags = {ppd = "dsp-jpage", d = -1}})
+  refs.page = row.add({type = "label"})
+  refs.next = row.add({type = "button", caption = "▶", tags = {ppd = "dsp-jpage", d = 1}})
+  refs.prev.style.width, refs.next.style.width = 36, 36
   local fr = page.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
   fr.style.horizontally_stretchable = true
   local sp = fr.add({ type = "scroll-pane" })
@@ -582,20 +508,30 @@ local function refresh_journal(player, refs)
     b.toggled = (kk == k)
     b.style.font = (kk == k) and "default-bold" or "default"
   end
-  local f = state.force(player.force.index)
-  if refs.jn == f.jn and refs.jk == k then return end
-  refs.jn, refs.jk = f.jn, k
+  local force = player.force.index
+  local f = state.force(force)
+  if refs.jn == f.jn and refs.jk == k and refs.jforce == force and refs.shown == refs.index then return end
+  if refs.jk ~= k or refs.jforce ~= force then refs.index = 1 end
+  refs.jn, refs.jk, refs.jforce = f.jn, k, force
   local t = refs.jt
   t.clear()
-  local list = journal.list(player.force.index, k, 120)
-  for _, e in ipairs(list) do
+  local list = journal.list(force, k, journal.capacity)
+  local size = 100
+  local pages = math.max(1, math.ceil(#list / size))
+  local page = U.clamp(refs.index or 1, 1, pages)
+  refs.index, refs.shown = page, page
+  refs.prev.enabled, refs.next.enabled = page > 1, page < pages
+  refs.page.caption = page .. " / " .. pages
+  for i = (page - 1) * size + 1, math.min(page * size, #list) do
+    local e = list[i]
     t.add({ type = "label", caption = U.clock(e.t) }).style.font_color = GREY
     local l = t.add({ type = "label", caption = e.msg })
     l.style.width = 860
     l.style.single_line = false
     if e.l == "alarm" then l.style.font_color = { 1, 0.6, 0.5 } end
-    if e.u and storage.tr[e.u] then
-      t.add({ type = "button", caption = { "ppd-dsp.show" }, tags = { ppd = "dsp-show", unit = e.u } })
+    local m = e.u and storage.tr[e.u]
+    if m and m.e.valid and m.e.force == player.force then
+      t.add({ type = "button", caption = { "ppd-dsp.show" }, tags = { ppd = "dsp-show", unit = e.u, x = e.pos and e.pos.x, y = e.pos and e.pos.y, s = e.s } })
     elseif e.pos and e.s then
       t.add({ type = "button", caption = { "ppd-dsp.show" }, tags = { ppd = "dsp-goto", x = e.pos.x, y = e.pos.y, s = e.s } })
     else
@@ -608,7 +544,7 @@ end
 ---------------------------------------------------------------- automation
 
 local function build_automation(page, refs, player)
-  local f = state.force(player.force.index)
+  state.force(player.force.index)
   refs.anote = page.add({ type = "label", caption = { "ppd-dsp.a-locked" } })
   refs.anote.style.font_color = { 1, 0.85, 0.36 }
   local row = page.add({ type = "flow", direction = "horizontal" })
@@ -646,12 +582,18 @@ local function build_automation(page, refs, player)
     { type = "label", ref = "a_pause_l", style_mods = { font = "default-semibold", width = 50 } } } }, refs)
   G.add(s2, { type = "label", caption = { "ppd-dsp.a-restore-note" }, style_mods = { font = "default-small", font_color = GREY, single_line = false, maximal_width = 470 } })
   local s3 = section(left, "ppd-dsp.a-reserves")
-  refs.reserves = s3.add({ type = "flow", direction = "vertical" })
+  local reserve_scroll = s3.add({ type = "scroll-pane", horizontal_scroll_policy = "auto" })
+  reserve_scroll.style.maximal_height = 170
+  reserve_scroll.style.horizontally_stretchable = true
+  refs.reserves = reserve_scroll.add({ type = "flow", direction = "vertical" })
   local right = row.add({ type = "flow", direction = "vertical" })
   right.style.horizontally_stretchable = true
   right.style.vertical_spacing = 12
   local q = section(right, "ppd-dsp.a-queue")
-  refs.queue = q.add({ type = "flow", direction = "vertical" })
+  local queue_scroll = q.add({ type = "scroll-pane", horizontal_scroll_policy = "auto" })
+  queue_scroll.style.maximal_height = 260
+  queue_scroll.style.horizontally_stretchable = true
+  refs.queue = queue_scroll.add({ type = "flow", direction = "vertical" })
   refs.queue.style.vertical_spacing = 4
   refs.qnote = q.add({ type = "label" })
   refs.qnote.style.font = "default-small"
@@ -666,20 +608,14 @@ local function build_automation(page, refs, player)
 end
 
 -- ordered shed candidates of the force: queue order first, then secondary before normal
-function W.shed_order(force_index)
-  local f = state.force(force_index)
-  local rank = {}
-  for i, did in ipairs(f.auto.queue) do rank[did] = i end
+function W.shed_order(force_index, all)
+  local rank = state.shed_ranks(state.force(force_index).auto.queue)
   local list = {}
-  for _, ds in ipairs(districts(force_index)) do
-    local lead = storage.tr[ds.lead]
-    if lead.prio == 3 or (lead.prio == 2 and lead.can_shed) then list[#list + 1] = ds end
+  for _, ds in ipairs(all or districts(force_index, true, true)) do
+    if state.can_shed(storage.tr[ds.lead]) then list[#list + 1] = ds end
   end
   table.sort(list, function(a, b)
-    local la, lb = storage.tr[a.lead], storage.tr[b.lead]
-    local ra = rank[a.did] or (1e6 + (la.prio == 3 and 0 or 1e5) + a.did)
-    local rb = rank[b.did] or (1e6 + (lb.prio == 3 and 0 or 1e5) + b.did)
-    return ra < rb
+    return state.shed_before(storage.tr[a.lead], storage.tr[b.lead], rank)
   end)
   return list
 end
@@ -694,12 +630,13 @@ local function refresh_automation(player, refs)
   refs.a_thr_l.caption = { "", math.floor(a.threshold * 100 + 0.5), " %" }
   refs.a_pause.slider_value = math.floor(a.pause / 60 + 0.5)
   refs.a_pause_l.caption = { "ppd-unit.seconds", math.floor(a.pause / 60 + 0.5) }
-  local order = W.shed_order(player.force.index)
+  local all = districts(player.force.index, false, true)
+  local order = W.shed_order(player.force.index, all)
   local key = {}
   for _, ds in ipairs(order) do key[#key + 1] = ds.did end
   key = table.concat(key, ",")
-  if refs.qkey ~= key then
-    refs.qkey = key
+  if refs.qkey ~= key or not refs.qrows then
+    refs.qkey, refs.qrows = key, {}
     refs.queue.clear()
     for i, ds in ipairs(order) do
       local lead = storage.tr[ds.lead]
@@ -711,10 +648,11 @@ local function refresh_automation(player, refs)
       local chip = row.add({ type = "sprite", sprite = "ppd-color-" .. (lead.color or 1) })
       chip.style.size = 14
       chip.style.stretch_image_to_widget_size = true
-      row.add({ type = "label", caption = engine.name_of(lead) }).style.width = 200
-      local pl = row.add({ type = "label", caption = { "ppd-prio." .. lead.prio } })
-      pl.style.width = 120
-      row.add({ type = "label", caption = U.tpower(ds.L or 0) }).style.width = 80
+      local name = row.add({type = "label"})
+      local prio = row.add({type = "label"})
+      local load = row.add({type = "label"})
+      name.style.width, prio.style.width, load.style.width = 162, 108, 80
+      refs.qrows[i] = {chip = chip, name = name, prio = prio, load = load}
       G.spacer(row)
       local up = row.add({ type = "button", caption = "▲", tags = { ppd = "dsp-q", did = ds.did, d = -1 }, tooltip = { "ppd-dsp.a-up" } })
       up.style.minimal_width = 28
@@ -727,8 +665,15 @@ local function refresh_automation(player, refs)
     end
     if #order == 0 then refs.queue.add({ type = "label", caption = { "ppd-dsp.a-queue-empty" } }) end
   end
+  for i, ds in ipairs(order) do
+    local lead, r = storage.tr[ds.lead], refs.qrows[i]
+    r.chip.sprite = "ppd-color-" .. (lead.color or 1)
+    r.name.caption = engine.name_of(lead)
+    r.prio.caption = {"ppd-prio." .. lead.prio}
+    r.load.caption = U.tpower(ds.L or 0)
+  end
   local never, other = {}, {}
-  for _, ds in ipairs(districts(player.force.index)) do
+  for _, ds in ipairs(all) do
     local lead = storage.tr[ds.lead]
     if lead.prio == 1 then never[#never + 1] = engine.name_of(lead)
     elseif lead.prio == 2 and not lead.can_shed then other[#other + 1] = engine.name_of(lead) end
@@ -745,11 +690,11 @@ local function refresh_automation(player, refs)
   end
   refs.qnote.caption = { "ppd-dsp.a-queue-note", join(never), join(other) }
   refs.reserves.clear()
-  local any = false
-  for _, ds in ipairs(districts(player.force.index)) do
+  local any, cache = false, {}
+  for _, ds in ipairs(all) do
     for _, u in ipairs(ds.units) do
       local m = storage.tr[u]
-      if m and m.reserve then
+      if m and m.reserve and engine.belongs(m, ds, cache) then
         any = true
         local row = refs.reserves.add({ type = "flow", direction = "horizontal" })
         row.style.vertical_align = "center"
@@ -778,21 +723,40 @@ local function drill(player, refs)
   local level = math.max(0.5, f.auto.threshold - 0.10)
   local _, _, _, demand = engine.flow_numbers(pole)
   local deficit = (demand or 0) * (1 - level)
-  local names, sum = { "" }, 0
-  for _, ds in ipairs(W.shed_order(player.force.index)) do
-    if sum >= deficit then break end
+  local names, sum, important = { "" }, 0, 0
+  local cache = {}
+  local net = engine.network_key(pole.electric_network, cache)
+  local all = districts(player.force.index, true)
+  local function online(ds)
     local lead = storage.tr[ds.lead]
-    if #names > 1 then names[#names + 1] = ", " end
-    names[#names + 1] = { "", "«", engine.name_of(lead), "»" }
-    sum = sum + (ds.L or 0)
+    return ds.ins and ds.ins[net] and not ds.off and not lead.off and not lead.shed
+  end
+  for _, ds in ipairs(W.shed_order(player.force.index, all)) do
+    if sum >= deficit then break end
+    if online(ds) then
+      local released = 0
+      for _, unit in ipairs(ds.units) do
+        local m = storage.tr[unit]
+        if m and m.feed_net == net and engine.belongs(m, ds, cache)
+            and engine.network_key(m.pin.electric_network, cache) == net then
+          released = released + (m.draw or 0)
+        end
+      end
+      if released > 0 then
+        if #names < 18 then
+          if #names > 1 then names[#names + 1] = ", " end
+          names[#names + 1] = { "", "«", engine.name_of(storage.tr[ds.lead]), "»" }
+        elseif #names == 18 then names[19] = ", …" end
+        sum = sum + released
+      end
+    end
   end
   local ok = sum >= deficit
-  local important = {}
-  for _, ds in ipairs(districts(player.force.index)) do
-    if storage.tr[ds.lead].prio == 1 then important[#important + 1] = engine.name_of(storage.tr[ds.lead]) end
+  for _, ds in ipairs(all) do
+    if online(ds) and storage.tr[ds.lead].prio == 1 and (ds.output or 0) > 0 then important = important + 1 end
   end
   refs.drill.caption = { ok and "ppd-dsp.a-drill-ok" or "ppd-dsp.a-drill-short", math.floor(level * 100 + 0.5),
-    U.tpower(deficit), #names > 1 and names or { "ppd-gui.none" }, U.tpower(sum), #important }
+    U.tpower(deficit), #names > 1 and names or { "ppd-gui.none" }, U.tpower(sum), important }
 end
 
 ---------------------------------------------------------------- dispatch
@@ -806,13 +770,13 @@ function W.refresh(player, force)
   if not d then return end
   local frame = player.gui.screen[NAME]
   if not (frame and frame.valid) then
-    pd.dsp = nil
+    W.close(player)
     return
   end
   local i = pd.tab or 1
   local page = d.pages[i]
   if not (page and page.valid) then return end
-  if not d.built[i] then
+  if not d.built[i] or (i == 5 and not d.refs[i].page) then
     page.clear()
     d.refs[i] = {}
     BUILD[i](page, d.refs[i], player)
@@ -846,9 +810,11 @@ function W.on_click(player, el, tags, event)
   local f = state.force(player.force.index)
   if a == "dsp-show" then
     local m = storage.tr[tags.unit]
-    if m and m.e.valid then
+    if m and m.e.valid and m.e.force == player.force then
       goto_entity(player, m.e)
       map.show_district(player, m)
+    elseif tags.s and tags.x and tags.y and game.surfaces[tags.s] then
+      player.set_controller({type = defines.controllers.remote, position = {tags.x, tags.y}, surface = game.surfaces[tags.s]})
     end
     return true
   elseif a == "dsp-goto" then
@@ -857,7 +823,7 @@ function W.on_click(player, el, tags, event)
     return true
   elseif a == "dsp-open" then
     local m = storage.tr[tags.unit]
-    if m and m.e.valid then
+    if m and m.e.valid and m.e.force == player.force then
       if event.button == defines.mouse_button_type.right then
         goto_entity(player, m.e)
         map.show_district(player, m)
@@ -868,13 +834,17 @@ function W.on_click(player, el, tags, event)
     end
     return true
   elseif a == "dsp-map-select" then
-    pd.map_did = tags.did
+    local ds = storage.dist[tags.did]
+    pd.map_did = ds and ds.force == player.force.index and tags.did or nil
   elseif a == "dsp-emap" then
     map.toggle(player)
   elseif a == "dsp-sort" then
     if pd.sort == tags.col then pd.sort_desc = not pd.sort_desc else pd.sort, pd.sort_desc = tags.col, true end
   elseif a == "dsp-jfilter" then
     pd.jfilter = tags.k
+    refs.index = 1
+  elseif a == "dsp-jpage" then
+    refs.index = (refs.index or 1) + tags.d
   elseif a == "dsp-q" then
     local order = W.shed_order(player.force.index)
     local ids = {}

@@ -159,7 +159,7 @@ styles["cybersyn-combinator_frame_transparent"] = {
   graphical_set = {
     base = {
       type = "composition",
-      filename = "__cybersyn-combinator__/graphics/frame/transparent-pixel.png",
+      filename = "__core__/graphics/empty.png",
       corner_size = 1,
       position = { 0, 0 }
     }

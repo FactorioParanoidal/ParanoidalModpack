@@ -1,368 +1,311 @@
-require "util"
-local math2d = require("math2d")
-local vectorAdd = math2d.position.add
-local vectorSub = math2d.position.subtract
+-- Replacement pipes for a depleted fluid drill. Build a footprint and select a
+-- compatible prototype/quality before creating the first ghost. A plan is not
+-- a guarantee that robots will have the stock or permission to build it.
+local pipeutil = {}
+local steps = {{1,0}, {-1,0}, {0,1}, {0,-1}}
+local function key(x, y) return x .. ":" .. y end
 
-pipeutil = {}
-
--- Build pipes from the given relative target to the center of the miner
-local function build_pipe(drillData, pipeType, pipeTarget)
-  --log("pipeTarget: "..util.positiontostr(pipeTarget).."; drillData.position: "..util.positiontostr(drillData.position))
-  --log("pipeType: "..serpent.line(pipeType))
-  local pipes = {}
-  
-  -- build in X first, then in Y
-  local x = pipeTarget.x or pipeTarget[1]
-  local y = pipeTarget.y or pipeTarget[2]
-
-  -- Build connection point first
-  --log("> Building connector pipe at "..util.positiontostr({x=x,y=y}))
-  pipes[#pipes+1] = drillData.surface.create_entity{
-          name="entity-ghost",
-          position = vectorAdd(drillData.position, {x=x,y=y}),
-          force=drillData.force,
-          inner_name=pipeType.name,
-          quality=pipeType.quality,
-          raise_built=true
-        }
-
-  -- Build X pipes left/right toward center (stop short if center is off-grid)
-  while math.abs(x) >= 0.75 do
-    if x > 0 then
-      x = x - 1
-    elseif x < 0 then
-      x = x + 1
+-- Adjacency is meaningful only for ordinary one-tile pipes with a centre port
+-- on every side. A directional or one-way valve is not a junction.
+local function ordinary_pipe(proto)
+  if proto.hidden or proto.tile_width ~= 1 or proto.tile_height ~= 1 or not proto.items_to_place_this then return end
+  local boxes = proto.fluidbox_prototypes
+  if not boxes or #boxes ~= 1 then return end
+  local ports = boxes[1].pipe_connections
+  if #ports ~= 4 then return end
+  local categories, seen = {}, {}
+  for _, name in ipairs(ports[1].connection_category) do categories[name] = true end
+  for _, port in ipairs(ports) do
+    if port.connection_type ~= "normal" or port.flow_direction ~= "input-output"
+        or port.direction % 4 ~= 0 or seen[port.direction] then return end
+    seen[port.direction] = true
+    for _, pos in pairs(port.positions) do
+      if pos.x ~= 0 or pos.y ~= 0 then return end
     end
-    --log("building X pipe at relative position "..util.positiontostr({x=x,y=y}))
-    pipes[#pipes+1] = drillData.surface.create_entity{
-          name="entity-ghost",
-          position = vectorAdd(drillData.position, {x,y}),
-          force=drillData.force,
-          inner_name=pipeType.name,
-          quality=pipeType.quality,
-          raise_built=true
-        }
+    if #port.connection_category ~= #ports[1].connection_category then return end
+    for _, name in ipairs(port.connection_category) do if not categories[name] then return end end
   end
-  -- Build Y pipes up/down from where X left off (stop short if center is off-grid)
-  while math.abs(y) >= 0.75 do
-    if y > 0 then
-      y = y - 1
-    elseif y < 0 then
-      y = y + 1
-    end
-    --log("building Y pipe at relative position "..util.positiontostr({x=x,y=y}))
-    pipes[#pipes+1] = drillData.surface.create_entity{
-          name="entity-ghost",
-          position = vectorAdd(drillData.position, {x,y}),
-          force=drillData.force,
-          inner_name=pipeType.name,
-          quality=pipeType.quality,
-          raise_built=true
-        }
-  end
-  return pipes
+  if next(categories) then return categories end
 end
 
--- Check the center four tiles of even-sided miners to see if caddy-corner pipes need to be joined
-local function join_pipes(drillData, pipeType)
-  local pipeGhosts = drillData.surface.find_entities_filtered{position = drillData.position, radius = 1.1, ghost_type = "pipe"}
-  --log("> Found "..tostring(#pipeGhosts).." near center of even-sided drill at "..util.positiontostr(drillData.position))
-  
-  if #pipeGhosts == 2 then
-    if pipeGhosts[1].position.x ~= pipeGhosts[2].position.x and pipeGhosts[1].position.y ~= pipeGhosts[2].position.y then
-      -- Build a third pipe to connect these two on a diagonal
-      --log("Building Diagonal Connecting pipe at relative position " .. util.positiontostr({x=pipeGhosts[1].position.x - drillData.position.x,y=pipeGhosts[2].position.y - drillData.position.y}) )
-      return drillData.surface.create_entity{
-            name="entity-ghost",
-            position = {x = pipeGhosts[1].position.x, y = pipeGhosts[2].position.y},
-            force=drillData.force,
-            inner_name=pipeType.name,
-            quality=pipeType.quality,
-            raise_built=true
-          }
-    end
-  end
-
-end
-
--- Round selection box to nearest integer coordinates
-local function snap_box_to_grid(box)
-  box.left_top.x = math.floor(box.left_top.x*2+0.5)/2
-  box.left_top.y = math.floor(box.left_top.y*2+0.5)/2
-  box.right_bottom.x = math.floor(box.right_bottom.x*2+0.5)/2
-  box.right_bottom.y = math.floor(box.right_bottom.y*2+0.5)/2
-  return box
-end
-
-
-function pipeutil.build_pipes(drill, pipeType, pipesToBuild)
-
-  local pipes = {}
-
-  local drillData = {
-    position  = drill.position,
-    direction = drill.direction,
-    force     = drill.force,
-    owner     = drill.last_user,
-    surface   = drill.surface
-  }
-
-  --log("Building pipes for drill: "..drill.name.." at "..util.positiontostr(drill.position))
-    
-  -- Box with coordinates of entity grid boundary
-  local box = snap_box_to_grid(drill.selection_box)
-
-  -- Box with coordinates of pipes placed inside the entity boundary
-  local pipe_box = {left_top =     vectorAdd(vectorSub(box.left_top, drillData.position), {0.5,0.5}),
-                    right_bottom = vectorSub(vectorSub(box.right_bottom, drillData.position), {0.5,0.5}) }
-  
-  -- Only build pipes if we found more than 1 connecting point
-  if #pipesToBuild > 1 then
-    for k, pipe_target in pairs(pipesToBuild) do
-      local newpipes = build_pipe(drillData, pipeType, pipe_target.offset)
-      for _,p in pairs(newpipes) do
-        table.insert(pipes, p)
-      end
-    end
-      
-    -- Check if we need to fill in a corner of an even-sided miner
-    -- Pipe construction box is odd-sided if the miner is even-sided
-    if ((pipe_box.left_top.x - pipe_box.right_bottom.x) % 2 == 1) and
-       ((pipe_box.left_top.y - pipe_box.right_bottom.y) % 2 == 1) then
-      pipes[#pipes+1] = join_pipes(drillData, pipeType)
-    end
-    debug_message_with_position(drill, "Трубы подключены к соседним бурам: "..tostring(#pipesToBuild))
-  else
-    debug_message_with_position(drill, "Нет жидкостных соединений, направленных к соседним бурам")
-  end
-  
-  return pipes
-end
-
--- Cache available pipe prototypes
--- Ignore hidden entities, ones with other than 4 normal pipe connections, and ones with dissimilar connection_categories
 function pipeutil.cache_pipe_categories()
-  storage.category_to_pipe_map = {} -- [category_name] = {list of pipe names}
-  storage.pipe_to_category_map = {} -- [pipe_name] = {map of category names=true}
-  for name,p in pairs(prototypes.get_entity_filtered{{filter="type",type="pipe"}}) do
-    if not p.hidden and p.fluidbox_prototypes and #p.fluidbox_prototypes == 1 then
-      local pconns = p.fluidbox_prototypes[1].pipe_connections
-      if #pconns == 4 and pconns[1].connection_type == "normal" then
-        local good = true
-        local cat1 = pconns[1].connection_category
-        for k=2,4 do
-          if pconns[k].connection_type ~= "normal" or not table.compare(cat1, pconns[k].connection_category) then
-            good = false
-            break
-          end
-        end
-        if good then
-          storage.pipe_to_category_map[name] = util.list_to_map(cat1)
-          for _,category in pairs(cat1) do
-            storage.category_to_pipe_map[category] = storage.category_to_pipe_map[category] or {}
-            table.insert(storage.category_to_pipe_map[category], name)
-          end
-        end
-      end
+  local available, defaults, added = {}, {}, {}
+  for name, proto in pairs(prototypes.get_entity_filtered{{filter="type", type="pipe"}}) do
+    local categories = ordinary_pipe(proto)
+    if categories then available[name] = categories end
+  end
+  for token in settings.global["autodeconstruct-pipe-name"].value:gmatch("[^,]+") do
+    local name = token:match("^%s*(.-)%s*$")
+    if available[name] then
+      if not added[name] then defaults[#defaults+1], added[name] = name, true end
+    elseif name ~= "" then
+      -- A bad setting is a user warning, not a debug-only order failure.
+      local message = {"autodeconstruct-err-pipe-name", name}
+      log(message)
+      for _, player in pairs(game.connected_players) do player.print(message) end
     end
   end
-  storage.default_pipes = {}
-  for _,name in pairs(util.split(settings.global['autodeconstruct-pipe-name'].value,",")) do
-    if storage.pipe_to_category_map[name] then
-      table.insert(storage.default_pipes, name)
-    else
-      msg_all({"autodeconstruct-err-pipe-name", name})
-    end
-  end
+  -- Prototype compatibility and preference order change only on a rebuild.
+  -- Tile, surface, network stock and quality checks still belong to each plan.
+  local rank, ordered = {}, {}
+  for i, name in ipairs(defaults) do rank[name] = i end
+  for name in pairs(available) do ordered[#ordered+1] = name end
+  table.sort(ordered, function(a, b)
+    local ra, rb = rank[a] or math.huge, rank[b] or math.huge
+    if ra == rb then return a < b end
+    return ra < rb
+  end)
+  storage.pipe_to_category_map, storage.default_pipes = available, defaults
+  storage.pipe_rank, storage.pipe_order = rank, ordered
+  storage.category_to_pipe_map = nil
 end
 
-
+local function other_port(connection)
+  local box_index, port_index = connection.target_fluidbox_index, connection.target_pipe_connection_index
+  if not (box_index and port_index) then return end
+  local box = connection.target.get_fluid_box_prototype(box_index)
+  if not box then return end
+  if box.object_name then return box.pipe_connections[port_index] end
+  -- A crafting machine may merge several prototype fluid boxes into one.
+  for _, part in ipairs(box) do
+    local ports = part.pipe_connections
+    if port_index <= #ports then return ports[port_index] end
+    port_index = port_index - #ports
+  end
+end
 
 function pipeutil.find_pipes_to_build(drill)
-  -- Box with coordinates of entity grid boundary
-  local box = snap_box_to_grid(drill.selection_box)
-  -- Box with coordinates of pipes placed inside the entity boundary
-  local pipe_box = {left_top =     vectorAdd(vectorSub(box.left_top, drill.position), {0.5,0.5}),
-                    right_bottom = vectorSub(vectorSub(box.right_bottom, drill.position), {0.5,0.5}) }
+  local endpoints, box_count = {}, 0
+  for i = 1, drill.fluids_count do
+    local live = false
+    for _, connection in pairs(drill.get_fluid_box_pipe_connections(i) or {}) do
+      local target = connection.target
+      if target then
+        if not (target.valid and target.force == drill.force and target.surface == drill.surface) then return end
+        if not live then live, box_count = true, box_count + 1 end
+        local port = connection.connection_type == "normal" and other_port(connection)
+        endpoints[#endpoints+1] = {position=connection.position, target=target, at=target.position,
+          categories=port and port.connection_category or nil}
+      end
+    end
+  end
+  if #endpoints < 2 then return endpoints end
+  -- Do not join separate fluidboxes or invent the category of an unknown port.
+  if box_count ~= 1 then return end
+  for _, endpoint in ipairs(endpoints) do if not endpoint.categories then return end end
+  return endpoints
+end
 
-  -- With the new API, only one check is needed to get the coordinates of each fluidbox that is connected to any fluidbox (including ghosts and undergrounds!)
-  local pipes_to_build = {}
-  -- Factorio 2.1: LuaEntity::fluidbox removed; PipeConnection::target is the connected LuaEntity.
-  for k, connection in pairs(drill.get_fluid_box_pipe_connections(1) or {}) do
-    if connection.connection_type == "normal" and connection.target then
-      -- Determine the connection categories of the other pipe connection
-      -- Find which pipe_connection prototype in the connected entity is connected to this one.
-      local target_fluidbox_prototypes = connection.target.get_fluid_box_prototype(connection.target_fluidbox_index) or {}
-      local merged_connection_definition_list = {}
-      if target_fluidbox_prototypes.object_name then
-        merged_connection_definition_list = target_fluidbox_prototypes.pipe_connections
+local function make_layout(drill, endpoints, y_first)
+  local origin, surface, force = drill.position, drill.surface, drill.force
+  local layout = {surface=surface, force=force, origin=origin, endpoints=endpoints, cells={}, order={}, needed=0}
+  local centers = {}
+  local function add(x, y)
+    local id = key(x, y)
+    if layout.cells[id] then return true end
+    if x % 1 ~= 0.5 or y % 1 ~= 0.5 then return false end
+    local pos = {x=x, y=y}
+    local occupants = surface.find_entities_filtered{position=pos, type={"entity-ghost", "pipe"}}
+    if #occupants > 1 then return false end
+    local existing = occupants[1]
+    if existing then
+      if not existing.valid or existing.force ~= force or existing.to_be_deconstructed() then return false end
+      local at = existing.position
+      if at.x ~= x or at.y ~= y then return false end
+      local name = existing.type == "entity-ghost" and existing.ghost_name or existing.name
+      local quality = existing.quality.name
+      if not storage.pipe_to_category_map[name] then return false end
+      if layout.required and (layout.required ~= name or layout.quality ~= quality) then return false end
+      layout.required, layout.quality = name, quality
+    end
+    if not existing or existing.type == "entity-ghost" then layout.needed = layout.needed + 1 end
+    local cell = {position=pos, tile=surface.get_tile(math.floor(x), math.floor(y)), entity=existing}
+    layout.cells[id], layout.order[#layout.order+1] = cell, cell
+    if math.abs(x-origin.x) <= 0.5 and math.abs(y-origin.y) <= 0.5 then centers[#centers+1] = pos end
+    return true
+  end
+  for _, endpoint in ipairs(endpoints) do
+    local x, y = endpoint.position.x, endpoint.position.y
+    if not add(x, y) then return end
+    while math.abs(x-origin.x) > 0.5 or math.abs(y-origin.y) > 0.5 do
+      local move_x = math.abs(x-origin.x) > 0.5 and (not y_first or math.abs(y-origin.y) <= 0.5)
+      if move_x then x = x + (x > origin.x and -1 or 1)
+      else y = y + (y > origin.y and -1 or 1) end
+      if not add(x, y) then return end
+    end
+  end
+  -- On even-sized drills the two innermost cells can touch only at a corner.
+  local a, b = centers[1], centers[2]
+  if #centers == 2 and a.x ~= b.x and a.y ~= b.y then
+    if not add(a.x, b.y) and not add(b.x, a.y) then return end
+  end
+  return layout
+end
+
+local function fits(layout, proto, categories)
+  for _, endpoint in ipairs(layout.endpoints) do
+    local shared = false
+    for _, category in ipairs(endpoint.categories) do
+      if categories[category] then shared = true; break end
+    end
+    if not shared then return false end
+  end
+  for _, condition in ipairs(proto.surface_conditions or {}) do
+    local value = layout.surface.get_property(condition.property)
+    if value < condition.min or value > condition.max then return false end
+  end
+  local layers = proto.collision_mask.layers
+  for _, cell in ipairs(layout.order) do
+    for layer in pairs(layers) do if cell.tile.collides_with(layer) then return false end end
+  end
+  return true
+end
+
+-- Require a single stationary construction network to cover the actual plan.
+-- Do not combine stock from separate networks at opposite ends of the drill.
+local function networks_for(layout)
+  local networks
+  for _, cell in ipairs(layout.order) do
+    local here = layout.surface.find_logistic_networks_by_construction_area(cell.position, layout.force)
+    if not networks then
+      networks = {}
+      for _, network in ipairs(here) do
+        for _, robot_cell in pairs(network.cells) do
+          if not robot_cell.mobile then networks[#networks+1] = network; break end
+        end
+      end
+    else
+      for i = #networks, 1, -1 do
+        local found = false
+        for _, network in ipairs(here) do if network == networks[i] then found = true; break end end
+        if not found then table.remove(networks, i) end
+      end
+    end
+    if #networks == 0 then break end
+  end
+  return networks or {}
+end
+
+local function choose(layout)
+  local categories, rank = storage.pipe_to_category_map, storage.pipe_rank
+  local required = layout.required
+  if required then
+    if fits(layout, prototypes.entity[required], categories[required]) then return required, layout.quality end
+    return
+  end
+  -- Index just the item prototypes that actually place these pipes. Neither
+  -- their names nor their item counts need match the entity prototypes.
+  local by_item, first = {}
+  for _, name in ipairs(storage.pipe_order) do
+    local proto = prototypes.entity[name]
+    if fits(layout, proto, categories[name]) then
+      first = first or name
+      for _, item in pairs(proto.items_to_place_this) do
+        if item.count > 0 and not by_item[item.name] then by_item[item.name] = {name=name, count=item.count} end
+      end
+    end
+  end
+  if not first then return end
+  local chosen, quality, best_rank, best_count
+  for _, network in ipairs(networks_for(layout)) do
+    for _, item in pairs(network.get_contents()) do
+      local placement = by_item[item.name]
+      if placement and item.count >= layout.needed * placement.count then
+        local name, count = placement.name, math.floor(item.count / placement.count)
+        local priority = rank[name] or math.huge
+        if name == first and item.quality == "normal" then return name, item.quality end
+        if not chosen or priority < best_rank or (priority == best_rank and count > best_count) then
+          chosen, quality, best_rank, best_count = name, item.quality, priority, count
+        end
+      end
+    end
+  end
+  return chosen or first, quality or "normal"
+end
+
+local function matches(plan, cell)
+  local e = cell.entity
+  if not (e and e.valid and e.surface == plan.surface and e.force == plan.force and not e.to_be_deconstructed()) then return false end
+  local name = e.type == "entity-ghost" and e.ghost_name or e.name
+  local at = e.position
+  return name == plan.name and e.quality.name == plan.quality and at.x == cell.position.x and at.y == cell.position.y
+end
+
+function pipeutil.discard_plan(plan)
+  for _, cell in ipairs(plan.order) do
+    if cell.created and matches(plan, cell) and cell.entity.type == "entity-ghost" then cell.entity.destroy() end
+  end
+end
+
+function pipeutil.plan_uses_area(plan, box)
+  for _, cell in ipairs(plan.order) do
+    local p = cell.position
+    if p.x + 0.5 > box.left_top.x and p.x - 0.5 < box.right_bottom.x
+        and p.y + 0.5 > box.left_top.y and p.y - 0.5 < box.right_bottom.y then return true end
+  end
+  return false
+end
+
+function pipeutil.plan_is_connected(plan)
+  if not (plan.surface.valid and plan.force.valid) then return false end
+  for _, cell in ipairs(plan.order) do
+    if not matches(plan, cell) then
+      -- A build listener can revive a ghost synchronously. Adopt only an
+      -- exact built replacement, never a new ghost owned by another script.
+      if cell.entity and cell.entity.valid then return false end
+      cell.entity, cell.created = plan.surface.find_entity(plan.name, cell.position), false
+      if not matches(plan, cell) then return false end
+    end
+  end
+  for _, endpt in ipairs(plan.endpoints) do
+    local target = endpt.target
+    if not (target.valid and target.force == plan.force and target.surface == plan.surface) then return false end
+    local at = target.position
+    if at.x ~= endpt.at.x or at.y ~= endpt.at.y then return false end
+  end
+  local first = plan.order[1]
+  local seen, queue, i = {[first]=true}, {first}, 1
+  while queue[i] do
+    local pos = queue[i].position
+    for _, d in ipairs(steps) do
+      local other = plan.cells[key(pos.x+d[1], pos.y+d[2])]
+      if other and not seen[other] then seen[other] = true; queue[#queue+1] = other end
+    end
+    i = i + 1
+  end
+  return #queue == #plan.order
+end
+
+function pipeutil.build_pipes(drill, endpoints)
+  if not storage.pipe_order then pipeutil.cache_pipe_categories() end
+  local plan
+  for _, y_first in ipairs({false, true}) do
+    plan = make_layout(drill, endpoints, y_first)
+    if plan then
+      plan.name, plan.quality = choose(plan)
+      if plan.name then break end
+    end
+  end
+  if not (plan and plan.name) then return end
+  for _, cell in ipairs(plan.order) do
+    if not (drill.valid and drill.surface == plan.surface and drill.force == plan.force) then break end
+    if not cell.entity then
+      -- An earlier raised event might have placed a conflicting plan here.
+      local occupants = plan.surface.find_entities_filtered{position=cell.position, type={"entity-ghost", "pipe"}}
+      if #occupants > 0 then
+        if #occupants ~= 1 then break end
+        cell.entity = occupants[1]
+        if not matches(plan, cell) then break end
       else
-        for n=1,#target_fluidbox_prototypes do
-          local conns = target_fluidbox_prototypes[n].pipe_connections
-          for m=1,#conns do
-            table.insert(merged_connection_definition_list, conns[m])
-          end
-        end
-      end
-      local target_connection_definition = merged_connection_definition_list[connection.target_pipe_connection_index]
-      local target_pipe_categories = target_connection_definition and target_connection_definition.connection_category or {"default"}
-      --log(string.format("Connection between %s and %s has category %s", drill.name, connection.target.owner.name, serpent.line(target_pipe_categories)))
-      table.insert(pipes_to_build, {offset=vectorSub(connection.position, drill.position), categories=target_pipe_categories})
-    end
-  end
-  
-  return pipes_to_build
-end
-
-local function list_intersection(inputs)
-  local c = {}
-  for _,v in pairs(inputs[1]) do
-    -- see if this value is in all the other tables
-    local exclude = false
-    for k=2,#inputs do
-      local found = false
-      for _,v2 in pairs(inputs[k]) do
-        if v2 == v then
-          found = true
-          break
-        end
-      end
-      if not found then
-        exclude = true
-        break
-      end
-    end
-    if not exclude then
-      table.insert(c, v)
-    end
-  end
-  return c
-end
-
-function pipeutil.choose_pipe(drill, pipes_to_build)
-
-  --log(serpent.line(pipes_to_build))
-
-  if (not drill) or (not drill.valid) or (not pipes_to_build) or (table_size(pipes_to_build)==0) then
-    return nil
-  end
-
-  -- STEP 1: Find which pipe categories can be used by each connector
-  local target_cat_sets = {}
-  for k=1,#pipes_to_build do
-    target_cat_sets[k] = pipes_to_build[k].categories
-  end
-  --log(serpent.line(target_cat_sets))
-  
-  -- Find all the pipes that have at least one category from each set in cats
-  local valid_pipes = {}
-  -- For each pipe prototype
-  for this_name,this_cat_map in pairs(storage.pipe_to_category_map) do
-    local found_match_for_all_targets = true
-    -- Check its category map against each set
-    for _,target_cat_set in pairs(target_cat_sets) do
-      -- Check against each category in this set
-      local found_match_for_this_target = false
-      for _,target_cat in pairs(target_cat_set) do
-        if this_cat_map[target_cat] then
-          found_match_for_this_target = true
-          break
-        end
-      end
-      if not found_match_for_this_target then
-        found_match_for_all_targets = false
-        break
-      end
-    end
-    if found_match_for_all_targets then
-      valid_pipes[this_name] = true
-    end
-  end
-  --log(serpent.line(valid_pipes))
-
-  -- Make sure the resulting list of pipes includes something real
-  if table_size(valid_pipes) == 0 then
-    debug_message_with_position(drill, "Не найден подходящий тип трубы для постройки")
-    
-    return nil 
-  end
-  
-  -- STEP 2: Check surface build conditions
-  local surface = drill.surface
-  local tile = surface.get_tile(vectorAdd(drill.position, pipes_to_build[1].offset))
-  for pipe_name,_ in pairs(valid_pipes) do
-    local pipe_layers = prototypes.entity[pipe_name].collision_mask.layers
-    for layer,_ in pairs(pipe_layers) do
-      if tile.collides_with(layer) then
-        --game.print("can't build "..pipe_name.." on "..tile.name)
-        valid_pipes[pipe_name] = nil
-        break
+        local ghost = plan.surface.create_entity{name="entity-ghost", position=cell.position, force=plan.force,
+          inner_name=plan.name, quality=plan.quality, raise_built=true}
+        cell.entity, cell.created = ghost, true
+        if ghost and ghost.valid and not matches(plan, cell) then break end
       end
     end
   end
-
-  -- Make sure the resulting list of pipes includes something real
-  if table_size(valid_pipes) == 0 then
-    debug_message_with_position(drill, "Не найден подходящий тип трубы для постройки")
-    
-    return nil 
-  end
-  
-  -- STEP 3: Pick the first applicable default pipe
-  local chosen_default = nil
-  for _,name in pairs(storage.default_pipes) do
-    if valid_pipes[name] then
-      chosen_default = name
-      break
-    end
-  end
-  -- If priority pipes aren't available, use any valid pipe as the default
-  if not chosen_default then
-    chosen_default = next(valid_pipes)
-  end
-  
-  local default_pipe = {name=chosen_default, quality="normal", count=0}
-  local available_pipe = {quality="normal", count=0}
-  
-  local pipes_needed = #pipes_to_build
-  
-  -- Find the networks that cover the whole drill
-  local box = snap_box_to_grid(drill.selection_box)
-  local area_left_top = vectorAdd(box.left_top, {0.5,0.5})
-  local area_right_bottom = vectorSub(box.right_bottom, {0.5,0.5})
-  local networks = list_intersection{ drill.surface.find_logistic_networks_by_construction_area(area_left_top, drill.force), 
-                                      drill.surface.find_logistic_networks_by_construction_area(area_right_bottom, drill.force)}
-  --debug_message_with_position(drill, "Area {"..util.positiontostr(area_left_top)..","..util.positiontostr(area_right_bottom).." is covered by "..tostring(#networks).." construction networks")
-  -- Now see what pipes are available in each network
-  -- Only stationary networks of this force, so there should only be one
-  -- Choose whichever pipe has the most available and at least the right amount
-  for _,network in pairs(networks) do
-    if #network.cells > 1 or network.cells[1].mobile == false then
-      local contents = network.get_contents()
-      for _,item in pairs(contents) do
-        if valid_pipes[item.name] and item.count > available_pipe.count and item.count >= pipes_needed then
-          available_pipe = table.deepcopy(item)
-        end
-        if item.name == default_pipe.name and item.count >= pipes_needed then
-          default_pipe.count = item.count
-        end
-      end
-    end
-  end
-  
-  if default_pipe.name and default_pipe.count > 0 then
-    debug_message_with_position(drill, "Выбрана доступная труба по умолчанию "..serpent.line(default_pipe).." из списка "..serpent.line(valid_pipes).." для соединения соседей")
-    return default_pipe
-  elseif available_pipe.name then
-    debug_message_with_position(drill, "Выбрана доступная труба "..serpent.line(available_pipe).." из списка "..serpent.line(valid_pipes).." для соединения соседей")
-    return available_pipe
-  elseif default_pipe.name then
-    debug_message_with_position(drill, "Выбран призрак трубы по умолчанию "..serpent.line(default_pipe).." из списка "..serpent.line(valid_pipes).." для соединения соседей")
-    return default_pipe
-  else
-    debug_message_with_position(drill, "Не найден подходящий тип трубы для замены истощённого жидкостного бура.")
-    return nil
-  end
+  if pipeutil.plan_is_connected(plan) then return plan end
+  pipeutil.discard_plan(plan)
 end
 
 return pipeutil

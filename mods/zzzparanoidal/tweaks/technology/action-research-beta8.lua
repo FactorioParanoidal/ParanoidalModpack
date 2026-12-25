@@ -1,6 +1,7 @@
 -- Технологии 2.0, открывавшиеся за действие (research_trigger), возвращены на обычную цену в банках из Beta 8.
 -- Меняются только цена, количество и время; предварительные технологии и эффекты не трогаются.
 -- Не созданные модом технологии пропускаются: бобовские топоры есть только при bobmods-mining-miningaxes.
+if mods["angelsindustries"] and angelsmods.industries.tech then return end
 local R, G, B = { "automation-science-pack", 1 }, { "logistic-science-pack", 1 }, { "chemical-science-pack", 1 }
 local P, U = { "production-science-pack", 1 }, { "utility-science-pack", 1 }
 
@@ -17,12 +18,7 @@ local units = {
 	["uranium-processing"] = { count = 200, time = 30, ingredients = { R, G, B } },
 }
 
+local research = require("tweaks.technology.finite-research")
 for name, unit in pairs(units) do
-	local technology = data.raw.technology[name]
-	if technology then
-		local ingredients = {}
-		for index, ingredient in ipairs(unit.ingredients) do ingredients[index] = { ingredient[1], ingredient[2] } end
-		technology.research_trigger = nil
-		technology.unit = { count = unit.count, time = unit.time, ingredients = ingredients }
-	end
+	research.apply(name, nil, research.unit(unit.count, unit.time, unit.ingredients))
 end

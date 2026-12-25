@@ -52,15 +52,7 @@ local function hurtsItself(unit)
     return false
 end
 
--- same as unitKind in libs/Champions.lua
-local function unitKind(name)
-    if string.find(name, "flyer", 1, true) then
-        return "flyer"
-    elseif string.find(name, "spitter", 1, true) then
-        return "spitter"
-    end
-    return "biter"
-end
+local ladder = require("ChampionLadder")
 
 -- Big Monsters / mferrari spawners (libs/ForeignEnemies.lua, no requires: usable at the data stage)
 local excludedSpawner = require("__Paranoidal-Rampant__/libs/ForeignEnemies").isForeign
@@ -95,38 +87,21 @@ end
 -- vanilla / Bob nests: the next stronger unit of the same kind among the nest's units (tierUp steps)
 for spawnerName, spawner in pairs(data.raw["unit-spawner"]) do
     if not excludedSpawner(spawnerName) then
-        local nestUnits = {}
-        for _, definition in pairs(spawner.result_units or {}) do
+        local definitions = spawner.result_units or {}
+        -- Pure Rampant nests are handled above. A mixed nest still needs all
+        -- candidates, including the Rampant entries, for its health ladder.
+        for _, definition in pairs(definitions) do
             local name = definition.unit or definition[1]
-            if name and units[name] then
-                nestUnits[#nestUnits + 1] = name
-            end
-        end
-        for _, localName in ipairs(nestUnits) do
-            if not string.find(localName, "rampant", 1, true) then
-                local desiredType = unitKind(localName)
-                for kind, spec in pairs(KINDS) do
-                    local bossName = localName
-                    local bossHealth = healthOf(units[localName])
-                    for _ = 1, spec.tierUp do
-                        local stronger, strongerHealth
-                        for _, name in ipairs(nestUnits) do
-                            if unitKind(name) == desiredType then
-                                local health = healthOf(units[name])
-                                if (health > bossHealth) and ((not strongerHealth) or (health < strongerHealth)) then
-                                    stronger = name
-                                    strongerHealth = health
-                                end
-                            end
+            if name and units[name] and not name:find("rampant", 1, true) then
+                local stronger, nestUnits = ladder.build(definitions, units, healthOf)
+                for _, localName in ipairs(nestUnits) do
+                    if not localName:find("rampant", 1, true) then
+                        for kind, spec in pairs(KINDS) do
+                            addPair(kind, ladder.climb(stronger, localName, spec.tierUp), localName)
                         end
-                        if not stronger then
-                            break
-                        end
-                        bossName = stronger
-                        bossHealth = strongerHealth
                     end
-                    addPair(kind, bossName, localName)
                 end
+                break
             end
         end
     end

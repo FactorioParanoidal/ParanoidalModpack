@@ -104,6 +104,7 @@ local combinator = { { filter = "type", type = "constant-combinator" } }
 for _, id in ipairs({
 	defines.events.on_built_entity,
 	defines.events.on_robot_built_entity,
+	defines.events.on_space_platform_built_entity,
 	defines.events.script_raised_built,
 	defines.events.script_raised_revive,
 }) do

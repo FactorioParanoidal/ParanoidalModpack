@@ -1,75 +1,38 @@
-if data.raw.item["bob-basic-circuit-board"] then
-  bobmods.lib.recipe.replace_ingredient("bob-electrolyser", "electronic-circuit", "bob-basic-circuit-board")
+local raw, api, tech = data.raw, bobmods.lib.recipe, bobmods.lib.tech
+local function substitute(name, old, new)
+  return raw.recipe[name] and raw.item[new] and api.replace_ingredient(name, old, new, "item")
 end
-
-if data.raw.item["bob-copper-pipe"] then
-  bobmods.lib.recipe.replace_ingredient("bob-electrolyser", "pipe", "bob-copper-pipe")
+substitute("bob-electrolyser", "electronic-circuit", "bob-basic-circuit-board")
+for _, name in ipairs({"bob-electrolyser", "bob-air-pump", "bob-water-pump", "bob-void-pump", "bob-distillery"}) do
+  substitute(name, "pipe", "bob-copper-pipe")
 end
-
-if data.raw.item["bob-copper-pipe"] then
-  bobmods.lib.recipe.replace_ingredient("bob-air-pump", "pipe", "bob-copper-pipe")
-  bobmods.lib.recipe.replace_ingredient("bob-water-pump", "pipe", "bob-copper-pipe")
-  bobmods.lib.recipe.replace_ingredient("bob-void-pump", "pipe", "bob-copper-pipe")
-  if data.raw.recipe["bob-distillery"] then
-    bobmods.lib.recipe.replace_ingredient("bob-distillery", "pipe", "bob-copper-pipe")
+for _, material in ipairs({"steel", "electric"}) do
+  substitute("bob-" .. material .. "-chemical-furnace", "pipe", "bob-steel-pipe")
+end
+for tier, pipe in ipairs({"bob-bronze-pipe", "bob-aluminium-pipe"}) do
+  substitute("bob-air-pump-" .. (tier + 1), "pipe", pipe)
+  if substitute("bob-water-pump-" .. (tier + 1), "pipe", pipe) and tier == 2 then
+    tech.add_prerequisite("bob-water-bore-3", "bob-aluminium-processing")
   end
 end
 
-if data.raw.item["bob-steel-pipe"] then
-  bobmods.lib.recipe.replace_ingredient("bob-electric-chemical-furnace", "pipe", "bob-steel-pipe")
-  bobmods.lib.recipe.replace_ingredient("bob-steel-chemical-furnace", "pipe", "bob-steel-pipe")
+if not settings.startup["bobmods-plates-convert-recipes"].value then return end
+-- Change both directions together. A modded conversion may use a different
+-- amount, return metadata, or no longer dismantle into pipes at all.
+local function change_pipes(forward, reverse)
+  local source, target = raw.recipe[forward], raw.recipe[reverse]
+  if not (source and target and raw.item["bob-steel-pipe"]) then return end
+  local bill = api.prepare_changes(source, {{"replace", "pipe", "bob-steel-pipe"}})
+  if bill and api.replace_product(reverse, "item", "pipe", "bob-steel-pipe") then source.ingredients = bill end
 end
-
-if data.raw.item["bob-bronze-pipe"] then
-  bobmods.lib.recipe.replace_ingredient("bob-air-pump-2", "pipe", "bob-bronze-pipe")
-  bobmods.lib.recipe.replace_ingredient("bob-water-pump-2", "pipe", "bob-bronze-pipe")
-end
-
-if data.raw.item["bob-aluminium-pipe"] then
-  bobmods.lib.recipe.replace_ingredient("bob-air-pump-3", "pipe", "bob-aluminium-pipe")
-  bobmods.lib.recipe.replace_ingredient("bob-water-pump-3", "pipe", "bob-aluminium-pipe")
-  bobmods.lib.tech.add_prerequisite("bob-water-bore-3", "bob-aluminium-processing")
-end
-
-if settings.startup["bobmods-plates-convert-recipes"].value == true then
-  if data.raw.item["bob-steel-pipe"] then
-    bobmods.lib.recipe.replace_ingredient("bob-steel-chemical-furnace-from-steel-furnace", "pipe", "bob-steel-pipe")
-    bobmods.lib.recipe.replace_ingredient(
-      "bob-electric-chemical-furnace-from-electric-furnace",
-      "pipe",
-      "bob-steel-pipe"
-    )
-
-    bobmods.lib.recipe.remove_result("bob-steel-furnace-from-steel-chemical-furnace", "pipe")
-    bobmods.lib.recipe.add_result(
-      "bob-steel-furnace-from-steel-chemical-furnace",
-      { type = "item", name = "bob-steel-pipe", amount = 5 }
-    )
-
-    bobmods.lib.recipe.remove_result("bob-electric-furnace-from-electric-chemical-furnace", "pipe")
-    bobmods.lib.recipe.add_result(
-      "bob-electric-furnace-from-electric-chemical-furnace",
-      { type = "item", name = "bob-steel-pipe", amount = 5 }
-    )
+for _, family in ipairs({"chemical", "mixing"}) do
+  for _, tier in ipairs({"stone", "steel", "electric"}) do
+    local base, variant = tier .. "-furnace", tier .. "-" .. family .. "-furnace"
+    local forward = "bob-" .. variant .. "-from-" .. base
+    local reverse = "bob-" .. base .. "-from-" .. variant
+    if family == "chemical" and tier ~= "stone" then change_pipes(forward, reverse) end
+    local owner = "bob-" .. variant
+    if tier == "stone" then owner = family == "chemical" and "bob-chemical-processing-1" or "bob-alloy-processing" end
+    tech.add_recipe_unlocks(owner, {forward, reverse})
   end
-
-  bobmods.lib.tech.add_recipe_unlock("bob-chemical-processing-1", "bob-stone-chemical-furnace-from-stone-furnace")
-  bobmods.lib.tech.add_recipe_unlock("bob-chemical-processing-1", "bob-stone-furnace-from-stone-chemical-furnace")
-  bobmods.lib.tech.add_recipe_unlock("bob-steel-chemical-furnace", "bob-steel-chemical-furnace-from-steel-furnace")
-  bobmods.lib.tech.add_recipe_unlock("bob-steel-chemical-furnace", "bob-steel-furnace-from-steel-chemical-furnace")
-  bobmods.lib.tech.add_recipe_unlock(
-    "bob-electric-chemical-furnace",
-    "bob-electric-chemical-furnace-from-electric-furnace"
-  )
-  bobmods.lib.tech.add_recipe_unlock(
-    "bob-electric-chemical-furnace",
-    "bob-electric-furnace-from-electric-chemical-furnace"
-  )
-
-  bobmods.lib.tech.add_recipe_unlock("bob-alloy-processing", "bob-stone-mixing-furnace-from-stone-furnace")
-  bobmods.lib.tech.add_recipe_unlock("bob-alloy-processing", "bob-stone-furnace-from-stone-mixing-furnace")
-  bobmods.lib.tech.add_recipe_unlock("bob-steel-mixing-furnace", "bob-steel-mixing-furnace-from-steel-furnace")
-  bobmods.lib.tech.add_recipe_unlock("bob-steel-mixing-furnace", "bob-steel-furnace-from-steel-mixing-furnace")
-  bobmods.lib.tech.add_recipe_unlock("bob-electric-mixing-furnace", "bob-electric-mixing-furnace-from-electric-furnace")
-  bobmods.lib.tech.add_recipe_unlock("bob-electric-mixing-furnace", "bob-electric-furnace-from-electric-mixing-furnace")
 end

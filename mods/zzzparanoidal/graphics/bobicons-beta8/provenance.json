@@ -2944,18 +2944,6 @@
       "target": "__zzzparanoidal__/graphics/bobicons-beta8/bobicons/graphics/icons/bobwarfare/rocket-engine-128.png",
       "reused_module_asset": false
     },
-    "__bobicons__/graphics/icons/bobplates/rubber-64.png": {
-      "source_mod": "bobicons",
-      "source_version": "1.1.2",
-      "source_path": "graphics/icons/bobplates/rubber-64.png",
-      "sha256": "2d111f2c26309888181b47a61c4acfecced1234d3b2fdf2cc945f8e65664e2d0",
-      "dimensions": [
-        120,
-        64
-      ],
-      "target": "__zzzparanoidal__/graphics/bobicons-beta8/bobicons/graphics/icons/bobplates/rubber-64.png",
-      "reused_module_asset": false
-    },
     "__bobicons__/graphics/icons/bobplates/gems/ruby-3-64.png": {
       "source_mod": "bobicons",
       "source_version": "1.1.2",

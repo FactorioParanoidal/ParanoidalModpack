@@ -1,45 +1,18 @@
-if not bobmods then
-  bobmods = {}
-end
-if not bobmods.assembly then
-  bobmods.assembly = {}
-end
+bobmods = bobmods or {}
+bobmods.assembly = bobmods.assembly or {}
 
-circuit_connector_definitions["bob-steel-furnace"] =
-  circuit_connector_definitions.create_vector(universal_connector_template, {
-    {
-      variation = 17,
-      main_offset = util.by_pixel(14, -6),
-      shadow_offset = util.by_pixel(20.5, 20),
-      show_shadow = true,
-    },
-    {
-      variation = 17,
-      main_offset = util.by_pixel(14, -6),
-      shadow_offset = util.by_pixel(20.5, 20),
-      show_shadow = true,
-    },
-    {
-      variation = 17,
-      main_offset = util.by_pixel(14, -6),
-      shadow_offset = util.by_pixel(20.5, 20),
-      show_shadow = true,
-    },
-    {
-      variation = 17,
-      main_offset = util.by_pixel(14, -6),
-      shadow_offset = util.by_pixel(20.5, 20),
-      show_shadow = true,
-    },
-  })
-
-circuit_connector_definitions["bob-electric-furnace"] =
-  circuit_connector_definitions.create_vector(universal_connector_template, {
-    { variation = 0, main_offset = util.by_pixel(7, 2), shadow_offset = util.by_pixel(25.5, 30), show_shadow = false },
-    { variation = 0, main_offset = util.by_pixel(7, 2), shadow_offset = util.by_pixel(25.5, 30), show_shadow = false },
-    { variation = 0, main_offset = util.by_pixel(7, 2), shadow_offset = util.by_pixel(25.5, 30), show_shadow = false },
-    { variation = 0, main_offset = util.by_pixel(7, 2), shadow_offset = util.by_pixel(25.5, 30), show_shadow = false },
-  })
+local function furnace_connector(variation, x, y, shadow_x, shadow_y, shadow)
+  local directions = {}
+  for i = 1, 4 do
+    directions[i] = {
+      variation = variation, main_offset = util.by_pixel(x, y),
+      shadow_offset = util.by_pixel(shadow_x, shadow_y), show_shadow = shadow,
+    }
+  end
+  return circuit_connector_definitions.create_vector(universal_connector_template, directions)
+end
+circuit_connector_definitions["bob-steel-furnace"] = furnace_connector(17, 14, -6, 20.5, 0.5, true)
+circuit_connector_definitions["bob-electric-furnace"] = furnace_connector(0, 7, 2, 25.5, 30, false)
 
 require("prototypes.assembly")
 require("prototypes.assembly-electronics")
@@ -54,33 +27,16 @@ require("prototypes.fluid-furnace")
 require("prototypes.centrifuge")
 
 if feature_flags["quality"] then
-  if data.raw["assembling-machine"]["bob-assembling-machine-6"] then
-    table.insert(data.raw["assembling-machine"]["bob-assembling-machine-4"].allowed_effects, "quality")
-    table.insert(data.raw["assembling-machine"]["bob-assembling-machine-5"].allowed_effects, "quality")
-    table.insert(data.raw["assembling-machine"]["bob-assembling-machine-6"].allowed_effects, "quality")
+  local allow = bobmods.lib.machine.allow_quality
+  local machines = data.raw["assembling-machine"]
+  local function tiers(prototypes, stem, first, last)
+    for tier = first, last do allow(prototypes[stem .. "-" .. tier]) end
   end
-  if data.raw["assembling-machine"]["bob-electronics-machine-3"] then
-    table.insert(data.raw["assembling-machine"]["bob-electronics-machine-1"].allowed_effects, "quality")
-    table.insert(data.raw["assembling-machine"]["bob-electronics-machine-2"].allowed_effects, "quality")
-    table.insert(data.raw["assembling-machine"]["bob-electronics-machine-3"].allowed_effects, "quality")
-  end
-  if data.raw["assembling-machine"]["bob-chemical-plant-4"] then
-    table.insert(data.raw["assembling-machine"]["bob-chemical-plant-2"].allowed_effects, "quality")
-    table.insert(data.raw["assembling-machine"]["bob-chemical-plant-3"].allowed_effects, "quality")
-    table.insert(data.raw["assembling-machine"]["bob-chemical-plant-4"].allowed_effects, "quality")
-  end
-  if data.raw.furnace["bob-electric-furnace-3"] then
-    table.insert(data.raw.furnace["bob-electric-furnace-2"].allowed_effects, "quality")
-    table.insert(data.raw.furnace["bob-electric-furnace-3"].allowed_effects, "quality")
-  end
-  if data.raw["assembling-machine"]["bob-electrolyser-5"] then
-    table.insert(data.raw["assembling-machine"]["bob-electrolyser-2"].allowed_effects, "quality")
-    table.insert(data.raw["assembling-machine"]["bob-electrolyser-3"].allowed_effects, "quality")
-    table.insert(data.raw["assembling-machine"]["bob-electrolyser-4"].allowed_effects, "quality")
-    table.insert(data.raw["assembling-machine"]["bob-electrolyser-5"].allowed_effects, "quality")
-  end
-  if data.raw["assembling-machine"]["bob-electric-chemical-mixing-furnace-2"] then
-    table.insert(data.raw["assembling-machine"]["bob-electric-chemical-mixing-furnace"].allowed_effects, "quality")
-    table.insert(data.raw["assembling-machine"]["bob-electric-chemical-mixing-furnace-2"].allowed_effects, "quality")
-  end
+  tiers(machines, "bob-assembling-machine", 4, 6)
+  tiers(machines, "bob-electronics-machine", 1, 3)
+  tiers(machines, "bob-chemical-plant", 2, 4)
+  tiers(data.raw.furnace, "bob-electric-furnace", 2, 3)
+  tiers(machines, "bob-electrolyser", 2, 5)
+  allow(machines["bob-electric-chemical-mixing-furnace"])
+  allow(machines["bob-electric-chemical-mixing-furnace-2"])
 end

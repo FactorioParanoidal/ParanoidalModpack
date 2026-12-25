@@ -114,6 +114,7 @@ end
 
 -- cargo: what a compound carries home ({place, quality, samples}), see form_compound.
 function units.spawn(surface, name, position, carriers, cargo)
+  if not (surface and surface.valid and name and prototypes.entity[name]) then return nil end
   local entity = surface.create_entity{name = name, position = position, force = force_name}
   if entity then
     local record = register(entity)
@@ -125,12 +126,30 @@ function units.spawn(surface, name, position, carriers, cargo)
   return entity
 end
 
-local function convert_inserter(entity)
-  local name = shared.lone_name(shared.inserter_for(entity.name))
-  local surface, position = entity.surface, entity.position
+-- A walker can stand over the old body. Don't consume that body (or its helpers) to try a spawn.
+local function stand_up(body, name, carriers, cargo)
+  local surface, position = body.surface, body.position
+  local creature = units.spawn(surface, name, position, carriers)
+  if not creature then return nil end
+  local taken, pack = contents.take(body)
+  if not taken then
+    units.destroy_unit(creature)
+    return nil
+  end
+  if cargo and creature.valid then
+    cargo.contents = pack
+    data().by_unit_number[creature.unit_number].cargo = cargo
+  else
+    -- An awakened inserter has no inventory or hand; drop the items, not the inserter itself.
+    contents.spill(surface, position, pack)
+  end
   surface.create_trivial_smoke{name = "beast-spores", position = position}
-  entity.destroy{raise_destroy = true}
-  return units.spawn(surface, name, position)
+  return creature.valid and creature or nil
+end
+outbreak.stand_up = stand_up
+
+local function convert_inserter(entity)
+  return stand_up(entity, shared.lone_name(shared.inserter_for(entity.name)))
 end
 
 infection.conversions["inserter"] =
@@ -146,12 +165,15 @@ local function throw_rock(record, target)
   entity.surface.create_entity{name = "beast-rock", position = entity.position, target = target, source = entity, force = force_name, speed = 0.35, max_range = 30}
 end
 
-local function damage_around(surface, position, radius, damage)
+local function damage_around(surface, position, radius, damage, attacker)
   local force = game.forces[force_name]
+  if not (surface and surface.valid and force) then return false end
   local hit = false
   for _, entity in pairs(surface.find_entities_filtered{position = position, radius = radius}) do
-    if entity.valid and entity.is_entity_with_health and not spared_types[entity.type] and force.is_enemy(entity.force) and not (entity.unit_number and infection.is_infected(entity)) then
+    if entity.valid and entity.surface == surface and entity.is_entity_with_health and not spared_types[entity.type] and force.is_enemy(entity.force) and not (entity.unit_number and infection.is_infected(entity)) then
       entity.damage(scaled(damage), force, "impact")
+      -- A damage listener can kill, cure or relocate the attacking drill.
+      if attacker and (not attacker.valid or attacker.surface ~= surface or attacker.force ~= force) then return nil end
       hit = true
     end
   end
@@ -186,7 +208,8 @@ local function nearby_carriers(entity, radius, group)
   local result, total = {}, 0
   for _, other in pairs(entity.surface.find_entities_filtered{position = entity.position, radius = radius, type = "spider-unit", force = force_name}) do
     local record = data().by_unit_number[other.unit_number]
-    if record and not record.gathering and not record.walled and (record.lone or record.pair) then
+    if record and not record.gathering and not record.walled and (record.lone or record.pair)
+      and (record.failed_body ~= entity.unit_number or game.tick >= record.retry_after) then
       local carriers = carriers_of(other, record)
       if carriers_suit(carriers, group) then
         result[#result + 1] = {entity = other, count = #carriers}
@@ -205,7 +228,7 @@ end
 local function break_band(band)
   for _, member in pairs(band.members) do
     local record = member.valid and data().by_unit_number[member.unit_number]
-    if record then record.band = nil end
+    if record and record.band == band then record.band = nil end
   end
   band.members = {}
   if band.group.valid then band.group.destroy() end
@@ -218,7 +241,9 @@ local function waiting_for_locomotive(body, group)
   if not train.can_lift(body) then return true end
   if body.type == "locomotive" then return false end
   if game.tick - infection.infected_tick(body) > wagon_patience then return false end
-  for _, carriage in pairs(body.train.carriages) do
+  local consist = body.train
+  if not (consist and consist.valid) then return true end
+  for _, carriage in pairs(consist.carriages) do
     if carriage.type == "locomotive" then return true end
   end
   return false
@@ -290,18 +315,22 @@ end
 
 local group_by_name = shared.group_by_name
 
-local function release(gathering)
+local function release(gathering, failed)
   for _, inserter in pairs(gathering.inserters) do
     if inserter.valid then
       local record = data().by_unit_number[inserter.unit_number]
-      if record then record.gathering = nil end
+      if record then
+        if failed then record.failed_body, record.retry_after = record.gathering, game.tick + errand_rest end
+        record.gathering = nil
+      end
     end
   end
 end
 
 function units.destroy_unit(entity)
-  data().by_unit_number[entity.unit_number] = nil
-  entity.destroy{raise_destroy = true}
+  if not entity.valid then return end
+  local number = entity.unit_number
+  if entity.destroy{raise_destroy = true} then data().by_unit_number[number] = nil end
 end
 
 local function let_go(surface, names, position)
@@ -342,25 +371,18 @@ local function form_compound(gathering)
       local names = #carriers < legs and carriers or spare
       names[#names + 1] = carrier
     end
-    units.destroy_unit(helper)
   end
-  surface.create_trivial_smoke{name = "beast-spores", position = position}
   local name = shared.compound_name(group, source, most_common_inserter(carriers, group))
   if not prototypes.entity[name] then name = shared.compound_name(group, source) end
   -- What it takes home: the building it's drawn as (a ranked turret loses its rank, a lit pole is just its lamp), and
   -- the samples it gives (a lit pole gives the pole as well).
   local owner = infection.previous_force(body)
-  local cargo = {place = source, quality = body.quality.name, samples = gathering.samples, owner = owner and owner.name or "player", contents = contents.pack(body)}
-  body.destroy{raise_destroy = true}
-  let_go(surface, spare, position)
-  local compound = units.spawn(surface, name, position, carriers, cargo)
-  if not compound then
-    -- Nowhere for it: what was in it falls out and its inserters carry on alone.
-    contents.spill(surface, position, cargo.contents)
-    let_go(surface, carriers, position)
-    return nil
-  end
+  local cargo = {place = source, quality = body.quality.name, samples = gathering.samples, owner = owner and owner.name or "player"}
+  local compound = stand_up(body, name, carriers, cargo)
+  if not compound then return nil end
   if orientation then compound.orientation = orientation end
+  for _, helper in pairs(gathering.inserters) do units.destroy_unit(helper) end
+  let_go(surface, spare, position)
   return compound
 end
 
@@ -380,23 +402,34 @@ end
 local function check_gatherings()
   local state = data()
   for key, gathering in pairs(state.gatherings) do
-    local alive = gathering.body.valid
+    local body, group = gathering.body, group_by_name(gathering.group)
+    local alive = group and body.valid and infection.is_infected(body) and body.force.name == force_name
+      and config.get("compounds") and not waiting_for_locomotive(body, group)
     local arrived = 0
-    local reach = reach_of(group_by_name(gathering.group))
+    local reach = reach_of(group)
+    local retry = game.tick >= (gathering.next_approach or 0)
     for _, inserter in pairs(gathering.inserters) do
-      if not inserter.valid then
+      if not alive then break end
+      local record = inserter.valid and state.by_unit_number[inserter.unit_number]
+      if not record or record.gathering ~= key or inserter.surface ~= body.surface or inserter.force ~= body.force then
         alive = false
-      elseif alive then
-        local dx, dy = inserter.position.x - gathering.body.position.x, inserter.position.y - gathering.body.position.y
-        if dx * dx + dy * dy <= reach * reach then arrived = arrived + 1 end
+      else
+        local dx, dy = inserter.position.x - body.position.x, inserter.position.y - body.position.y
+        if dx * dx + dy * dy <= reach * reach then
+          arrived = arrived + 1
+        elseif retry then
+          local command = inserter.commandable.command
+          if group.train or not command or command.type == defines.command.wander then approach(inserter, body, reach) end
+        end
       end
     end
-    if not alive or game.tick > gathering.timeout or not group_by_name(gathering.group) then
-      release(gathering)
+    if retry then gathering.next_approach = game.tick + think_period end
+    if not alive or game.tick >= gathering.timeout then
+      release(gathering, alive)
       state.gatherings[key] = nil
     elseif arrived == #gathering.inserters then
       state.gatherings[key] = nil
-      form_compound(gathering)
+      if not form_compound(gathering) then release(gathering, true) end
     end
   end
 end
@@ -506,13 +539,26 @@ local function find_destination(record)
 end
 
 -- With nothing around to do, a lone inserter looks for another to clamp hands with, as they cover ground better that way.
+local function inherit_mission(entity, record)
+  local next_record = data().by_unit_number[entity.unit_number]
+  next_record.rode, next_record.flee_until = record.rode, record.flee_until
+  local state = outbreak.state()
+  local raid = state and state.raid
+  if raid and record.raid == raid.id then
+    next_record.raid = raid.id
+    raid.members[#raid.members + 1] = next_record.unit_number
+  end
+  return next_record
+end
+
 local function try_pair(record)
   local entity = record.entity
   local position = entity.position
   for _, other in pairs(entity.surface.find_entities_filtered{position = position, radius = pair_radius, type = "spider-unit", force = force_name}) do
     local other_record = data().by_unit_number[other.unit_number]
     -- Only with its own kind, as a pair is drawn as being all the one kind.
-    if other ~= entity and other.name == entity.name and other_record and other_record.lone and not other_record.gathering then
+    if other ~= entity and other.name == entity.name and other_record and other_record.lone and not other_record.gathering
+      and other_record.raid == record.raid and other_record.rode == record.rode then
       local dx, dy = other.position.x - position.x, other.position.y - position.y
       if dx * dx + dy * dy > pair_join_distance * pair_join_distance then
         -- One waits and the other walks over, or they swap places and can overshoot each other altogether.
@@ -525,9 +571,11 @@ local function try_pair(record)
       end
       local surface, carriers = entity.surface, {entity.name, other.name}
       local name = shared.pair_name(lone_names[entity.name])
+      local pair = units.spawn(surface, name, {x = position.x + dx / 2, y = position.y + dy / 2}, carriers)
+      if not pair then return false end
+      inherit_mission(pair, record)
       units.destroy_unit(entity)
       units.destroy_unit(other)
-      units.spawn(surface, name, {x = position.x + dx / 2, y = position.y + dy / 2}, carriers)
       return true
     end
   end
@@ -567,22 +615,21 @@ local function climb_walls(record, walls)
   local surface, position, name = entity.surface, entity.position, shared.walled_name(entity.name)
   local health, orientation = entity.get_health_ratio(), entity.orientation
   local carriers = carriers_of(entity, record)
-  for _, wall in pairs(walls) do
-    surface.create_trivial_smoke{name = "beast-spores", position = wall.position}
-    wall.destroy{raise_destroy = true}
-  end
-  local cargo, carried = record.cargo, record.carried
+  local walled = units.spawn(surface, name, position, carriers, record.cargo)
+  if not walled then return false end
+  walled.health = walled.max_health * health
+  walled.orientation = orientation
+  local walled_record = inherit_mission(walled, record)
+  walled_record.carried = record.carried
   record.cargo, record.carried = nil, nil
   units.destroy_unit(entity)
-  local walled = units.spawn(surface, name, position, carriers, cargo)
-  if walled then
-    walled.health = walled.max_health * health
-    walled.orientation = orientation
-    local walled_record = data().by_unit_number[walled.unit_number]
-    walled_record.carried, walled_record.rode = carried, record.rode
-  else
-    for _, lost in pairs{cargo or {}, carried or {}} do contents.spill(surface, position, lost.contents) end
+  for _, wall in pairs(walls) do
+    if wall.valid then
+      surface.create_trivial_smoke{name = "beast-spores", position = wall.position}
+      wall.destroy{raise_destroy = true}
+    end
   end
+  return true
 end
 
 -- Takes what's in reach, or goes over if there's enough to be had. True if that's what it's doing now.
@@ -601,8 +648,7 @@ local function try_walls(record)
       infected[#infected + 1] = wall
     end
     if #infected >= needed then
-      climb_walls(record, infected)
-      return true
+      return climb_walls(record, infected)
     end
   end
   local command = entity.commandable.command
@@ -610,7 +656,7 @@ local function try_walls(record)
   if given_up(record) then return false end
   -- Only over to enough of them together, as there's no use going to ones too far apart to take.
   for _, wall in pairs(surface.find_entities_filtered{position = position, radius = wall_sight_radius, type = "wall", limit = wall_sight_limit}) do
-    if surface.count_entities_filtered{position = wall.position, radius = wall_grab_radius - 1, type = "wall"} >= needed then
+    if surface.count_entities_filtered{position = wall.position, radius = wall_grab_radius - 1, type = "wall", limit = needed} >= needed then
       if in_vain(record, wall.position) then return false end
       entity.commandable.set_command{type = defines.command.go_to_location, destination = wall.position, radius = 3}
       return true
@@ -678,12 +724,18 @@ local function update_bands()
   for i = #bands, 1, -1 do
     local band = bands[i]
     local leader
-    for _, member in pairs(band.members) do
-      if member.valid then
-        leader = member
-        break
+    local count = 0
+    for _, member in ipairs(band.members) do
+      local record = member.valid and data().by_unit_number[member.unit_number]
+      if record and record.band == band and band.group.valid and member.surface == band.group.surface and member.force.name == force_name then
+        count = count + 1
+        band.members[count] = member
+        leader = leader or member
+      elseif record and record.band == band then
+        record.band = nil
       end
     end
+    for j = #band.members, count + 1, -1 do band.members[j] = nil end
     if not leader or not band.group.valid then
       break_band(band)
       table.remove(bands, i)
@@ -778,7 +830,7 @@ local function set_down(surface, name, position, force, quality, pack)
   quality = quality and prototypes.quality[quality] and quality or nil
   local spot = surface.find_non_colliding_position(name, position, 8, 0.5)
   local built = spot and surface.create_entity{name = name, position = spot, force = force, quality = quality, raise_built = true, create_build_effect_smoke = false}
-  if built then return contents.restore(built, pack) end
+  if built and built.valid then return contents.restore(built, pack) end
   local items = prototype.items_to_place_this
   local item = items and items[1]
   if item then
@@ -853,13 +905,19 @@ local function think(record)
   end
   if not rally and try_walls(record) then return end
   if record.lone and not rally and not prey_near(record) and try_pair(record) then return end
-  if record.attack == "drill" and outbreak.may_fight() and damage_around(entity.surface, entity.position, drill_radius, drill_damage) then
-    entity.surface.create_trivial_smoke{name = "smoke-building", position = entity.position}
+  if record.attack == "drill" and outbreak.may_fight() then
+    local hit = damage_around(entity.surface, entity.position, drill_radius, drill_damage, entity)
+    if hit == nil or data().by_unit_number[record.unit_number] ~= record then return end
+    if hit then
+      commandable = entity.commandable
+      if not commandable or (rally and not rally.valid) then return end
+      entity.surface.create_trivial_smoke{name = "smoke-building", position = entity.position}
+    end
   end
   local target = record.attack == "rock" and outbreak.may_fight() and find_player_entity(entity, throw_radius)
   if target then throw_rock(record, target) end
   -- Again if it's back to doing nothing, as its way there can fail, and then it'd stand there waiting for good.
-  if rally and (record.rallying ~= rally.unit_number or (commandable.command and commandable.command.type == defines.command.wander)) then
+  if rally and (record.rallying ~= rally.unit_number or not commandable.command or commandable.command.type == defines.command.wander) then
     record.rallying = rally.unit_number
     local _, group = lifted_as(rally.name)
     approach(entity, rally, reach_of(group))
@@ -1004,10 +1062,18 @@ end
 
 -- Out again, as it was, near the position. Its record, or nil if there was nowhere for it (what it carried falls out).
 function units.disembark(surface, passenger, position)
-  local spot = surface.find_non_colliding_position(passenger.name, position, 10, 0.5) or position
-  local entity = units.spawn(surface, passenger.name, spot, passenger.carriers, passenger.cargo)
+  local available = surface and surface.valid and position
+  local spot = available and prototypes.entity[passenger.name] and surface.find_non_colliding_position(passenger.name, position, 10, 0.5)
+  local entity = available and units.spawn(surface, passenger.name, spot or position, passenger.carriers, passenger.cargo)
   if not entity then
-    for _, lost in pairs{passenger.cargo or {}, passenger.carried or {}} do contents.spill(surface, position, lost.contents) end
+    for _, lost in pairs{passenger.cargo or {}, passenger.carried or {}} do
+      if available and lost.place then
+        set_down(surface, lost.place, position, lost.owner or "player", lost.quality, lost.contents)
+      else
+        contents.discard(lost.contents)
+      end
+    end
+    if available and passenger.carriers then let_go(surface, passenger.carriers, position) end
     return nil
   end
   local record = data().by_unit_number[entity.unit_number]

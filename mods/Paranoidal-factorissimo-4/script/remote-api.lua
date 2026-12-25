@@ -60,11 +60,18 @@ remote_api.set_global = function(path, v)
     end
     g[path[#path]] = v
     factorissimo.clear_layout_cache()
-    if path[1] == "factories" then
-        if #path <= 2 then
+    factorissimo.clear_connection_layout_cache()
+    if path[1] == "surface_factories" or path[1] == "saved_factories" or path[1] == "factories_by_entity" then
+        factorissimo.index_factory_groups()
+    elseif path[1] == "factories" then
+        if #path <= 2 or path[3] == "layout" or path[3] == "id" then
             factorissimo.index_factory_groups()
-        elseif path[3] == "roboport_upgrade" or path[3] == "built" then
-            factorissimo.index_roboport_factory(storage.factories[path[2]])
+        else
+            -- Debug writes can change the live launch count without a build or removal event.
+            factorissimo.invalidate_factory_placement()
+            if path[3] == "roboport_upgrade" or path[3] == "built" then
+                factorissimo.index_roboport_factory(storage.factories[path[2]])
+            end
         end
     end
 end
@@ -272,6 +279,19 @@ remote_api.milestones_preset_addons = function()
             },
         },
     }
+end
+
+-- Blueprint Sandboxes supplies an actual registered lab, not a factory floor.
+remote_api.rebind_sandbox_lab = function(surface, owners, destination)
+    return factorissimo.rebind_sandbox_lab(surface, owners, destination)
+end
+
+remote_api.rebind_sandbox_labs = function(plans)
+    return factorissimo.rebind_sandbox_labs(plans)
+end
+
+remote_api.prepare_sandbox_removal = function(surface, carrier)
+    return factorissimo.prepare_sandbox_removal(surface, carrier)
 end
 
 remote.add_interface("factorissimo", remote_api)

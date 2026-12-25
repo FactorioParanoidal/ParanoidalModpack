@@ -20,7 +20,6 @@ local mathUtils = require("__Paranoidal-Rampant__/libs/MathUtils")
 
 -- imported functions
 
-local roundToNearest = mathUtils.roundToNearest
 
 local mMax = math.max
 local mMin = math.min
@@ -28,7 +27,6 @@ local mFloor = math.floor
 
 local deepcopy = util.table.deepcopy
 
-local TIER_UPGRADE_SET_10 = constants.TIER_UPGRADE_SET_10
 -- + !КДА 2021.11
 local TIER_UPGRADE_SET_10_AS_IS = constants.TIER_UPGRADE_SET_10_AS_IS
 local OVERDAMAGEPROTECTION_THRESHOLD = constants.OVERDAMAGEPROTECTION_THRESHOLD
@@ -52,7 +50,6 @@ local function recalculateTableForEffectiveLevel(attributeTable, tierSet, precis
 end
 -- - !КДА 2021.11
 
-local biter_attack_animation = unitUtils.biter_attack_animation
 
 local createProjectileAttack = biterUtils.createProjectileAttack
 local createCapsuleProjectile = droneUtils.createCapsuleProjectile
@@ -83,7 +80,6 @@ local createSuicideAttack = biterUtils.createSuicideAttack
 local createAttackFlame = attackFlame.createAttackFlame
 local createStreamAttack = biterUtils.createStreamAttack
 
-local gaussianRandomRangeRG = mathUtils.gaussianRandomRangeRG
 
 local makeBloodFountains = particleUtils.makeBloodFountains
 
@@ -325,7 +321,7 @@ local droneAttributeNumeric = {
 droneAttributeNumeric["damagePerTick"] = calculateValuesForLevels(droneAttributeNumeric["damagePerTick"], TIER_UPGRADE_SET_10_AS_IS, 2)
 droneAttributeNumeric["damage"] = calculateValuesForLevels(droneAttributeNumeric["damage"], TIER_UPGRADE_SET_10_AS_IS, 0)
 droneAttributeNumeric["health"] = calculateValuesForLevels(droneAttributeNumeric["health"], TIER_UPGRADE_SET_10_AS_IS, 0)
-droneAttributeNumeric["healing"] = calculateValuesForLevels(droneAttributeNumeric["healing"], TIER_UPGRADE_SET_10_AS_IS, 0)
+droneAttributeNumeric["healing"] = calculateValuesForLevels(droneAttributeNumeric["healing"], TIER_UPGRADE_SET_10_AS_IS, 4)
 -- - !КДА 2021.11
 
 
@@ -473,20 +469,6 @@ wormAttributeNumeric["fireDecrease"] = calculateValuesForLevels(wormAttributeNum
 wormAttributeNumeric["health"] = calculateValuesForLevels(wormAttributeNumeric["health"], TIER_UPGRADE_SET_10_AS_IS, 0)
 wormAttributeNumeric["healing"] = calculateValuesForLevels(wormAttributeNumeric["healing"], TIER_UPGRADE_SET_10_AS_IS, 4)
 
-local propTables10 = {
-     {{0, 1}, {0.27, 0.0}},
-    {{0.15, 1}, {0.38, 0.0}},
-    {{0.27, 1}, {0.47, 0.0}},
-    {{0.38, 1}, {0.56, 0.0}},
-    {{0.47, 1}, {0.65, 0.0}},
-    {{0.56, 1}, {0.74, 0.0}},
-    {{0.65, 1}, {0.82, 0.0}},
-    {{0.74, 1}, {0.91, 0.0}},
-    {{0.82, 1}, {1, 0.0}},
-    {{0.91, 1}, {1, 1.0}}
-	}	
-
-
 -- Flyers never spawn below this evolution, whatever their unit level (Paranoidal).
 local FLYER_MIN_EVOLUTION = 0.1
 
@@ -557,9 +539,6 @@ end
 
 local function unitSetToHiveProbabilityTable(unitSet, unitWeights)		-- +1 lvl
     local result = {}
-	local tierEnd = settings.startup["rampantFixed--tierEnd"].value
-	local evoOffset = mMax(tierEnd-5, 0)*0.02
-	
     fillUnitTable(result, unitSet, 1, {{0, 1}, {0.15, 0.0}}, unitWeights)
     fillUnitTable(result, unitSet, 2, {{0.00, 0}, {0.15, 0.5}, {0.27, 0.0}}, unitWeights)
     fillUnitTable(result, unitSet, 3, {{0.15, 0}, {0.27, 0.5}, {0.38, 0.0}}, unitWeights)
@@ -639,10 +618,9 @@ local function addMinorWeakness(entity, name, tier)
 end
 
 local function addFlatResistance(entity, name, value)
-	if not entity.resistances[name] then
-		entity.resistances[name] = {decrease = value, percent = 0}
-	end
-	entity.resistances[name].decrease = entity.resistances[name].decrease + value
+	local resistance = entity.resistances[name] or {percent = 0}
+	resistance.decrease = (resistance.decrease or 0) + value
+	entity.resistances[name] = resistance
 end
 
 
@@ -701,6 +679,7 @@ lootTables[2] = makeAlienLootEconomyTables()
 
 local function fillEntityTemplate(entity)
     local tier = entity.effectiveLevel
+    local protectionDivisor
 	local allowLongRangeImmunity = settings.startup["rampantFixed--allowLongRangeImmunity"].value
 	local allowOneshotProtection = settings.startup["rampantFixed--allowOneshotProtection"].value
 	local buildingsImmuneToElectic = settings.startup["rampantFixed--buildingsImmuneToElectic"].value
@@ -775,7 +754,12 @@ local function fillEntityTemplate(entity)
         end
     end
 
-    for key, value in pairs(entity) do
+    -- Attributes add fields to entity. Visit only the original keys, in their
+    -- original order: resistance bonuses and random rolls depend on that order.
+    local keys = {}
+    for key in pairs(entity) do keys[#keys+1] = key end
+    for _, key in ipairs(keys) do
+        local value = entity[key]
         if (key == "drops") then
             if not entity.loot then
                 entity.loot = {}
@@ -1002,11 +986,10 @@ local function fillEntityTemplate(entity)
                         end
 					elseif (attribute[1] == "spawnOnDestroyed") then	-- + !2022.10
  						local spawnLevel = entity.effectiveLevel + (attribute[3] or 0)	-- be careful: same unit and attribute[3]=0  ==> infinite respawn
-						local entity_name
 						if (spawnLevel<1) and (entity.effectiveLevel > 1) then
 							spawnLevel = 1
 						end
-						if (spawnLevel>=1) or (spawnLevel<=10) then
+						if (spawnLevel>=1) and (spawnLevel<=10) then
 							entity.deathGenerator = function (attack)
 								return {
 									{
@@ -1037,8 +1020,7 @@ local function fillEntityTemplate(entity)
 						end
 					elseif (attribute[1] == "overdamageProtection") then	
 						if allowOneshotProtection then
-							local maxDamage = mMax(entity["health"]/attribute[2], OVERDAMAGEPROTECTION_THRESHOLD)
-							entity.resistances["rampant-overdamageProtection"] = {decrease = maxDamage, percent = settings.startup["rampantFixed--oneshotProtection_efficiency"].value}
+							protectionDivisor = attribute[2]
 							if (settings.startup["kr-realistic-weapons"] and settings.startup["kr-realistic-weapons"].value) then
 							-- and settings.startup["Krastorio2--kr-realistic-weapons"].value)
 								-- or (settings.startup["Krastorio2-spaced-out--kr-realistic-weapons"] and settings.startup["Krastorio2-spaced-out--kr-realistic-weapons"].value) then
@@ -1088,8 +1070,14 @@ local function fillEntityTemplate(entity)
         end
     end
 
-    -- print(serpent.dump(entity))
     scaleAttributes(entity)
+    -- maxHP/N includes the flyer bonus and the startup health multiplier.
+    if protectionDivisor then
+        entity.resistances["rampant-overdamageProtection"] = {
+            decrease = mMax(entity.health / protectionDivisor, OVERDAMAGEPROTECTION_THRESHOLD),
+            percent = settings.startup["rampantFixed--oneshotProtection_efficiency"].value
+        }
+    end
 end
 
 local function buildCaptiveBiterSpawner(faction)
@@ -1317,7 +1305,6 @@ function swarmUtils.buildUnits(template, dyingEffects)
     local variations = settings.startup["rampantFixed--newEnemyVariations"].value
 
     for tier=1, 10 do
-		--local effectiveLevel = TIER_UPGRADE_SET_10[tier]
         local effectiveLevel = tier	-- + !КДА 2021.11
 		local result = {}
 
@@ -1565,7 +1552,7 @@ function swarmUtils.buildWorm(template)
 			worm.attack = worm.attackGenerator(worm)
 
             if worm.autoplace then
-                worm.attributes["autoplace"] = worm.autoplace[effectiveLevel]
+                worm.autoplace = worm.autoplace[effectiveLevel]
             end
             data:extend({
                     makeWorm(worm)
@@ -1578,7 +1565,11 @@ local function makeLootTables(template)
     local makeLootTable
     if (template.type == "biter") or (template.type == "spitter") then
         makeLootTable = makeUnitAlienLootTable
-    elseif (template.type == "worm") then
+    elseif template.type == "turret" then
+        -- Paranoidal worms use only the optional wormLoot integrations in buildWorm.
+        -- Enabling a second, faction-specific artifact roll would change the economy.
+        return nil
+    elseif template.type == "worm" then
         makeLootTable = makeWormAlienLootTable
     elseif (template.type == "biter-spawner") or (template.type == "spitter-spawner") then
         makeLootTable = makeSpawnerAlienLootTable

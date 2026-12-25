@@ -22,20 +22,18 @@ OV.add_unlock("angels-sodium-processing-2", "angels-algae-brown-burning-wash")
 OV.add_prereq("angels-sodium-processing-2", "angels-bio-processing-green")
 
 --UPDATE LABS INPUT
-for labs_n, labs in pairs(data.raw["lab"]) do
-  if not lab_ignore[labs_n] and labs.inputs then
-    --first check it does not exist
-    local found = false
-    for i, chk in ipairs(labs.inputs) do
-      if chk == "angels-token-bio" then
-        found = true
-      end
-    end
-    --add it to all the labs
-    if not found and not labs.inputs["angels-token-bio"] then
-      table.insert(labs.inputs, "angels-token-bio")
-    end
-  end
+local function add_token(lab)
+  local inputs = lab.inputs
+  if not inputs or inputs["angels-token-bio"] then return end
+  for _, name in ipairs(inputs) do if name == "angels-token-bio" then return end end
+  -- Some labs inherit one array, including labs excluded from bio research.
+  local own = {}
+  for i, name in ipairs(inputs) do own[i] = name end
+  own[#own + 1] = "angels-token-bio"
+  lab.inputs = own
+end
+for name, lab in pairs(data.raw.lab) do
+  if not lab_ignore[name] then add_token(lab) end
 end
 
 --CONDITIONAL
@@ -53,19 +51,19 @@ if angelsmods.trigger.smelting_products["glass"].plate then
 end
 
 --ADD TILE RESTRICTION FOR ALIEN BIOMES
-if data.raw.tile["frozen-snow-0"] then
-  data.raw.tree["angels-temperate-garden"].autoplace.tile_restriction =
-    alien_biomes.list_tiles(alien_biomes.exclude_tags(alien_biomes.all_tiles(), { "frozen", "volcanic" }))
-  data.raw.tree["angels-desert-garden"].autoplace.tile_restriction =
-    alien_biomes.list_tiles(alien_biomes.exclude_tags(alien_biomes.all_tiles(), { "frozen", "volcanic" }))
-  data.raw.tree["angels-swamp-garden"].autoplace.tile_restriction =
-    alien_biomes.list_tiles(alien_biomes.exclude_tags(alien_biomes.all_tiles(), { "frozen", "volcanic" }))
-  data.raw.tree["angels-temperate-tree"].autoplace.tile_restriction =
-    alien_biomes.list_tiles(alien_biomes.exclude_tags(alien_biomes.all_tiles(), { "frozen", "volcanic" }))
-  data.raw.tree["angels-swamp-tree"].autoplace.tile_restriction =
-    alien_biomes.list_tiles(alien_biomes.exclude_tags(alien_biomes.all_tiles(), { "frozen", "volcanic" }))
-  data.raw.tree["angels-desert-tree"].autoplace.tile_restriction =
-    alien_biomes.list_tiles(alien_biomes.exclude_tags(alien_biomes.all_tiles(), { "frozen", "volcanic" }))
+if data.raw.tile["frozen-snow-0"] and alien_biomes and alien_biomes.list_tiles and alien_biomes.exclude_tags and alien_biomes.all_tiles then
+  local tiles = alien_biomes.list_tiles(alien_biomes.exclude_tags(alien_biomes.all_tiles(), { "frozen", "volcanic" }))
+  for _, region in ipairs({"temperate", "desert", "swamp"}) do
+    for _, kind in ipairs({"garden", "tree"}) do
+      local tree = data.raw.tree["angels-" .. region .. "-" .. kind]
+      if tree and tree.autoplace then
+        local placement = {}
+        for key, value in pairs(tree.autoplace) do placement[key] = value end
+        placement.tile_restriction = table.deepcopy(tiles)
+        tree.autoplace = placement
+      end
+    end
+  end
 end
 
 --OTHER BOB OVERRIDES

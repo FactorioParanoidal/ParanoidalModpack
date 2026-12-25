@@ -45,7 +45,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__angelsbioprocessinggraphics__/graphics/entity/algae-farm/algae-farm.png",
+				filename = "__reskins-angels__/graphics/entity/bioprocessing/algae-farm/algae-farm-baked.png",
 				priority = "extra-high",
 				width = 288,
 				height = 288,
@@ -64,17 +64,7 @@ for name, map in pairs(tier_map) do
 				shift = { 0, 0 },
 				animation_speed = 0.4,
 				tint = inputs.tint,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-angels__/graphics/entity/bioprocessing/algae-farm/algae-farm-highlights.png",
-				priority = "extra-high",
-				width = 288,
-				height = 288,
-				repeat_count = 36,
-				shift = { 0, 0 },
-				animation_speed = 0.4,
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 			},
 		},
 	}

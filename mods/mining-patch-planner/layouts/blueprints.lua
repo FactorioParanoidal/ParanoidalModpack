@@ -1,16 +1,14 @@
 local floor, ceil = math.floor, math.ceil
 local min, max = math.min, math.max
-local table_insert = table.insert
 
 local base = require("layouts.base")
 local simple = require("layouts.simple")
 local grid_mt = require("mpp.grid_mt")
 local mpp_util = require("mpp.mpp_util")
-local color = require("mpp.color")
-local builder = require("mpp.builder")
+require("mpp.color")
+local placement = require("mpp.placement")
 local common   = require("layouts.common")
 local compatibility = require("mpp.compatibility")
-local belt_planner  = require("mpp.belt_planner")
 local is_buildable_in_space = compatibility.is_buildable_in_space
 local direction_coord = mpp_util.direction_coord
 
@@ -107,9 +105,8 @@ layout.restrictions.lane_filling_info_available = true
 ---@param self BlueprintLayout
 ---@param state BlueprintState
 function layout:on_load(state)
-	if state.grid then
-		setmetatable(state.grid, grid_mt)
-	end
+	if state.grid then setmetatable(state.grid, grid_mt) end
+	if state.belt_grid then setmetatable(state.belt_grid, grid_mt) end
 end
 
 ---@param self BlueprintLayout
@@ -121,7 +118,8 @@ end
 ---@param self BlueprintLayout
 ---@param state BlueprintState
 function layout:initialize(state)
-	state.miner = mpp_util.miner_struct(state.cache.miner_name, true)
+	state.miner_quality_choice = state.cache.miner_quality or "normal"
+	state.miner = mpp_util.miner_struct(state.cache.miner_name, true, state.miner_quality_choice)
 	state.miner_choice = state.cache.miner_name
 end
 
@@ -131,11 +129,10 @@ function layout:start(state)
 	local c = state.coords
 	local bp = state.cache
 
-	bp.tw, bp.th = bp.w, bp.h
+	-- The blueprint cache is shared with the selection UI. Rotate only the patch.
 	local th, tw = c.h, c.w
 	if state.direction_choice == "south" or state.direction_choice == "north" then
 		th, tw = tw, th
-		bp.tw, bp.th = bp.h, bp.w
 	end
 	c.th, c.tw = th, tw
 
@@ -156,7 +153,7 @@ function layout:start(state)
 
 	state.builder_all = List()
 
-	return "deconstruct_previous_ghosts"
+	return "initialize_grid"
 end
 
 layout.initialize_grid = simple.initialize_grid
@@ -176,7 +173,8 @@ function layout:prepare_layout_attempts(state)
 	state.attempt_index = 1
 
 	local function calc_slack(tw, bw, offset)
-		local count = ceil((tw-offset) / (bw))
+		offset = offset or 0
+		local count = max(1, ceil((tw-offset) / bw))
 		local overrun = count * bw - tw + offset
 		local start = -ceil(overrun / 2)
 		local slack = overrun % 2
@@ -198,34 +196,6 @@ function layout:prepare_layout_attempts(state)
 		other_ents = {},
 		s_ix = 0, s_iy = 0, s_ie = 1,
 	}
-
-	--[[ debug rendering
-	rendering.draw_rectangle{
-		surface=state.surface,
-		left_top={state.coords.ix1, state.coords.iy1},
-		right_bottom={state.coords.ix1 + c.tw, state.coords.iy1 + c.th},
-		filled=false, width=8, color={0, 0, 1, 1},
-		players={state.player},
-	}
-
-	for iy = 0, count_y-1 do
-		for ix = 0, count_x-1 do
-			rendering.draw_rectangle{
-				surface=state.surface,
-				left_top={
-					c.ix1 + start_x + bp.w * ix,
-					c.iy1 + start_y + bp.h * iy,
-				},
-				right_bottom={
-					c.ix1 + start_x + bp.w * (ix+1),
-					c.iy1 + start_y + bp.h * (iy+1),
-				},
-				filled=false, width=2, color={0, 0.5, 1, 1},
-				players={state.player},
-			}
-		end
-	end
-	--]]
 
 	return "layout_attempts"
 end
@@ -253,19 +223,22 @@ end
 ---@param self BlueprintLayout
 ---@param state BlueprintState
 ---@param attempt BpPlacementCoords
----@return BpPlacementAttempt
+---@return BpPlacementAttempt? -- nil resumes at the next unvisited drill
 function layout:_placement_attempt(state, attempt)
 	local grid = state.grid
 	local bp = state.cache
 	local M = state.miner
-	local size, area = M.size, M.area
+	local size = M.size
 	local entities, num_ents = state.bp_mining_drills, #state.bp_mining_drills
 	local sx, sy, countx, county = attempt.sx, attempt.sy, attempt.cx-1, attempt.cy-1
-	local bx, by = state.coords.extent_x2 + sx, state.coords.extent_y2 + sx
-	local b2x, b2y = state.coords.extent_x1 + sy, state.coords.extent_y1 + sy
+	local bx, by = state.coords.extent_x2 + sx, state.coords.extent_y2 + sy
+	local b2x, b2y = state.coords.extent_x1 + sx, state.coords.extent_y1 + sy
 	local bpw, bph = bp.w, bp.h
 	local heuristic = simple._get_miner_placement_heuristic(self --[[@as SimpleLayout]], state)
-	local heuristic_values = common.init_heuristic_values()
+	local heuristic_values = attempt.partial_heuristics or common.init_heuristic_values()
+	if attempt.partial_heuristics then
+		bx, by, b2x, b2y = attempt.bx, attempt.by, attempt.b2x, attempt.b2y
+	end
 
 	--local debug_draw = drawing(state, true, false)
 
@@ -276,49 +249,50 @@ function layout:_placement_attempt(state, attempt)
 	-- 	radius = 0.5,
 	-- }
 	
-	local miners, postponed = attempt.miners, {}
+	local miners, postponed = attempt.miners, attempt.postponed or {}
 	local s_ix = attempt.s_ix or 0
 	local s_iy = attempt.s_iy or 0
 	local s_ie = attempt.s_ie or 1
-	local progress, progress_cap = 0, 100
-	--local ix, iy, ie = s_ix, s_iy, s_ie
+	local progress, progress_cap = 0, max(1, floor(1000 * state.performance_scaling))
 	for iy = s_iy, county do
-	--while iy <= county do
 		local capstone_y = iy == county
 		for ix = s_ix, countx do
-			--while ix <= countx do
-			--for _, ent in pairs(bp.entities) do
 			for ie = s_ie, num_ents do
-			--while ie <= #entities do
+				-- Account for rejected seam entries and empty tiles as well as accepted drills.
+				if progress >= progress_cap then
+					attempt.s_ix, attempt.s_iy, attempt.s_ie = ix, iy, ie
+					attempt.partial_heuristics, attempt.postponed = heuristic_values, postponed
+					attempt.bx, attempt.by, attempt.b2x, attempt.b2y = bx, by, b2x, b2y
+					return nil
+				end
+				progress = progress + 1
 				local ent = entities[ie]
-				ie = ie + 1
 				local capstone_x = ix == countx
 				if (ent.capstone_y and not capstone_y) or (ent.capstone_x and not capstone_x) then
 					goto skip_ent
 				end
 
-				local ent_struct = mpp_util.entity_struct(ent.name)
-				local bpx = ceil(ent.position.x - ent_struct.x)
-				local bpy = ceil(ent.position.y - ent_struct.y)
+				local rx, ry, rw, rh = mpp_util.transpose_struct(M, ent.direction)
+				local bpx = ceil(ent.position.x - rx)
+				local bpy = ceil(ent.position.y - ry)
 				local x, y = sx + ix * bpw + bpx, sy + iy * bph + bpy
 				local tile = grid:get_tile(x, y)
 
-				if not tile or M.name ~= ent.name then goto skip_ent end
+				if not tile or tile.forbidden or tile.neighbors_outer == 0 or M.name ~= ent.name
+					or not M.output_rotated[ent.direction] then goto skip_ent end
 
 				local struct = {
 					ent = ent,
 					tile = tile,
 					x = x, y = y,
-					origin_x = x + M.x,
-					origin_y = y + M.y,
-					line = s_iy,
-					column = s_ix,
+					origin_x = x + rx, origin_y = y + ry,
+					w = rw, h = rh,
+					line = iy + 1,
+					column = ix + 1,
 					direction = ent.direction,
 					name = ent.name,
 				}
-				if tile.forbidden then
-					-- no op
-				elseif heuristic(tile) then
+				if heuristic(tile) then
 					miners[#miners+1] = struct
 					common.add_heuristic_values(heuristic_values, M, tile)
 					bx, by = min(bx, x-1), min(by, y-1)
@@ -334,6 +308,10 @@ function layout:_placement_attempt(state, attempt)
 		s_ix = 0
 	end
 
+	-- The chosen attempt will subsequently be traversed from the beginning
+	-- for non-drill entities. Do not copy its partial traversal cursor.
+	attempt.partial_heuristics = nil
+	attempt.s_ix, attempt.s_iy, attempt.s_ie = nil, nil, nil
 	local result = {
 		sx = sx,
 		sy = sy,
@@ -360,12 +338,8 @@ end
 ---@param state BlueprintState
 function layout:_get_deconstruction_objects(state)
 	return {
-		state.builder_miners,
-		state.builder_all,
-		--state.builder_pipes,
-		--state.builder_belts,
-		--state.builder_power_poles,
-		--state.builder_lamps,
+		state.builder_miners or {},
+		state.builder_all or {},
 	}
 end
 
@@ -374,7 +348,6 @@ end
 ---@return CallbackState
 function layout:collect_entities(state)
 	local grid = state.grid
-	local C = state.coords
 	local bp = state.cache
 	local category_map = state.bp_category_map
 	local attempt = state.best_attempt
@@ -397,8 +370,7 @@ function layout:collect_entities(state)
 	local s_ix = attempt.s_ix or 0
 	local s_iy = attempt.s_iy or 0
 	local s_ie = attempt.s_ie or 1
-	local progress, progress_cap = 0, 1000 * state.performance_scaling
-	--local ix, iy, ie = s_ix, s_iy, s_ie
+	local progress, progress_cap = 0, max(1, floor(1000 * state.performance_scaling))
 	for iy = s_iy, county do
 	--while iy <= county do
 		local capstone_y = iy == county
@@ -406,11 +378,16 @@ function layout:collect_entities(state)
 		--while ix <= countx do
 			--for _, ent in pairs(bp.entities) do
 			for ie = s_ie, num_ents do
+				-- Charge skips as well; resume on the first *unvisited* entity.
+				if progress >= progress_cap then
+					attempt.s_ix, attempt.s_iy, attempt.s_ie = ix, iy, ie
+					return true
+				end
+				progress = progress + 1
 				local ent = entities[ie]
 				local ent_name = ent.name
 				if is_space and not is_buildable_in_space(ent_name) then goto skip_ent end
 				local ent_category = category_map[ent_name]
-				ie = ie + 1
 				local capstone_x = ix == countx
 				if
 					ent_category == "miner"
@@ -460,12 +437,6 @@ function layout:collect_entities(state)
 					collected_other:push(base_collected)
 				end
 
-				progress = progress + 1
-				if progress > progress_cap then
-					attempt.s_ix, attempt.s_iy, attempt.s_ie = ix, iy, ie
-					return true
-				end
-
 				::skip_ent::
 			end
 			s_ie = 1
@@ -485,35 +456,30 @@ local function append_transfer_location(locations, x, y)
 	end
 end
 
-local function append_drill_output_location(locations, x, y, direction)
-	local output_row = locations[y]
-	if output_row then
-		local struct = output_row[x]
-		if struct then
-			struct[direction] = 1
-		else
-			output_row[x] = {[direction] = 1}
-		end
-	else
-		locations[y] = {[x] = {[direction] = 1}}
-	end
+local function append_drill_output_location(locations, x, y, direction, rate)
+	local row = locations[y] or {}
+	local rates = row[x] or {}
+	rates[direction] = (rates[direction] or 0) + rate
+	row[x], locations[y] = rates, row
 end
 
 ---@param self SimpleLayout
 ---@param state BlueprintState
 ---@return CallbackState
 function layout:prepare_miner_layout(state)
-	local C, M, G = state.coords, state.miner, state.grid
+	local M, G = state.miner, state.grid
 
 	local builder_miners = {}
 	state.builder_miners = builder_miners
 
 	local output_locations = state.entity_output_locations
 	local drill_output_locations = state.drill_output_locations
+	local rates = {}
 
 	for _, miner in ipairs(state.best_attempt.miners) do
 
-		G:build_miner(miner.x, miner.y, M.size-1)
+		local w, h = miner.w or M.w, miner.h or M.h
+		G:build_thing(miner.x, miner.y, "miner", w-1, h-1)
 
 		builder_miners[#builder_miners+1] = {
 			thing = "miner",
@@ -521,38 +487,22 @@ function layout:prepare_miner_layout(state)
 			direction = miner.direction,
 			grid_x = miner.origin_x,
 			grid_y = miner.origin_y,
-			extent_w = M.extent_w,
-			extent_h = M.extent_h,
+			extent_w = w / 2,
+			extent_h = h / 2,
 		}
 
 		local output = M.output_rotated[miner.direction]
 		-- local output = M.output_rotated[mpp_util.clamped_rotation(miner.direction, M.rotation_bump)]
 		local pos_x, pos_y = miner.x + output.x, miner.y + output.y
 		append_transfer_location(output_locations, pos_x, pos_y)
-		append_drill_output_location(drill_output_locations, pos_x, pos_y, miner.direction)
+		if state.display_lane_filling_choice then
+			-- Repetitions share the entity definition, but different drills can
+			-- request different module sets even when their names are equal.
+			local rate = rates[miner.ent] or common.get_mining_drill_production_from_state(state, miner.ent)
+			rates[miner.ent] = rate
+			append_drill_output_location(drill_output_locations, pos_x, pos_y, miner.direction, rate)
+		end
 		
-		--[[ debug visualisation - mining drill placement
-		local converter = mpp_util.reverter_delegate(state.coords, state.direction_choice)
-		local x, y = miner.origin_x, miner.origin_y
-		local off = state.miner.size / 2
-		rendering.draw_rectangle{
-			surface = state.surface,
-			filled = false,
-			color = miner.postponed and {1, 0, 0} or {0, 1, 0},
-			width = 3,
-			--target = {c.x1 + x, c.y1 + y},
-			left_top = {C.gx+x-off, C.gy + y - off},
-			right_bottom = {C.gx+x+off, C.gy + y + off},
-		}
-		rendering.draw_circle{
-			surface = state.surface,
-			target = {converter(pos_x+.5, pos_y+.5)},
-			filled = false,
-			color = {1, 1, 1},
-			radius = 0.4, width = 6,
-		}
-		--]]
-
 	end
 
 	return "prepare_beacon_layout"
@@ -562,22 +512,20 @@ end
 ---@param state BlueprintState
 ---@return CallbackState
 function layout:prepare_beacon_layout(state)
-	local c = state.coords
-	local surface = state.surface
 	local grid = state.grid
 	local builder_all = state.builder_all
 
 	--local debug_draw = drawing(state, true, false)
 
 	for _, beacon in ipairs(state.collected_beacons) do
-		local struct = mpp_util.beacon_struct(beacon.name)
+		local struct = mpp_util.beacon_struct(beacon.name, beacon.quality)
 		local x, y = beacon.x, beacon.y
 		local ext = struct.extent_negative
 		local found = grid:find_thing(x+ext, y+ext, "miner", struct.area-1)
 
 		if not found then goto continue end
 
-		grid:build_thing(x, y, "beacon", struct.w-1, struct.h-1)
+		grid:build_thing(x, y, "beacon", beacon.w-1, beacon.h-1)
 
 		builder_all:push{
 			thing = "beacon",
@@ -585,9 +533,11 @@ function layout:prepare_beacon_layout(state)
 			quality = beacon.quality,
 			grid_x = beacon.origin_x,
 			grid_y = beacon.origin_y,
-			extent_w = struct.extent_w,
-			extent_h = struct.extent_h,
+			extent_w = beacon.w / 2,
+			extent_h = beacon.h / 2,
 			items = beacon.ent.items,
+			tags = beacon.ent.tags,
+			direction = beacon.direction,
 		}
 
 		::continue::
@@ -604,7 +554,6 @@ function layout:prepare_container_layout(state)
 	local G = state.grid
 	local builder_all = state.builder_all
 	local output_locations = state.entity_output_locations
-	local input_locations = state.entity_input_locations
 
 	local function find_output(x1, y1, x2, y2)
 		for iy = y1, y2 do
@@ -621,21 +570,27 @@ function layout:prepare_container_layout(state)
 
 	for _, container in ipairs(state.collected_containers) do
 		local name = container.name
-		local struct = mpp_util.entity_struct(name)
 		local x, y = container.x, container.y
 
-		if not find_output(x, y, x+struct.w-1, y+struct.h-1) then goto continue end
+		if not find_output(x, y, x+container.w-1, y+container.h-1) then goto continue end
 
-		G:build_thing(container.x, container.y, "container", struct.w-1, struct.h-1)
+		G:build_thing(x, y, "container", container.w-1, container.h-1)
 
 		builder_all:push{
 			thing = "container",
 			name = name,
 			quality = container.quality,
+			direction = container.direction,
+			tags = container.ent.tags,
+			items = container.ent.items,
+			bar = container.ent.bar,
+			filters = container.ent.filters,
+			blueprint_requests = container.type == "logistic-container" and container.ent.request_filters or nil,
+			control_behavior = container.ent.control_behavior,
 			grid_x = container.origin_x,
 			grid_y = container.origin_y,
-			extent_w = struct.extent_w,
-			extent_h = struct.extent_h,
+			extent_w = container.w / 2,
+			extent_h = container.h / 2,
 		}
 
 		::continue::
@@ -664,43 +619,18 @@ function layout:prepare_inserter_layout(state)
 			out_y = inserter.y + drop.y
 			in_x = inserter.x + pickup.x
 			in_y = inserter.y + pickup.y
-		elseif inserter.type == "loader-1x1" then
+		elseif inserter.type == "loader-1x1" or inserter.type == "loader" then
+			local step = direction_coord[inserter.direction]
+			if not step then goto continue end
 			struct = mpp_util.entity_struct(inserter.name)
-			local next_coord = direction_coord[inserter.direction]
-			out_x = inserter.x + next_coord.x
-			out_y = inserter.y + next_coord.y
-			in_x = inserter.x - next_coord.x
-			in_y = inserter.y - next_coord.y
-
-			if inserter.ent.type == "input" then
-				in_x, in_y, out_x, out_y = out_x, out_y, in_x, in_y
-			end
-			--debug_draw:draw_rectangle{x=inserter.x-.5,y=inserter.y-.5,w=inserter.w,h=inserter.h}
-		elseif inserter.type == "loader" then
-			local direction = inserter.direction
-			local simple_direction = (inserter.direction) % 4
-			local next_coord = direction_coord[inserter.direction % 4]
-
-			struct = mpp_util.entity_struct(inserter.name)
-
-			local tx1, ty1, tx2, ty2
-
-			if simple_direction == EAST then
-				tx1 = inserter.x - next_coord.x
-				ty1 = inserter.y - next_coord.y
-				tx2 = inserter.x + inserter.w - 1 + next_coord.x
-				ty2 = inserter.y + inserter.h - 1 + next_coord.y
-			else
-				tx1 = inserter.x + inserter.w - 1 - next_coord.x
-				ty1 = inserter.y + inserter.h - 1 - next_coord.y
-				tx2 = inserter.x + next_coord.x
-				ty2 = inserter.y + next_coord.y
-			end
-
-			if direction > EAST then
-				tx1, ty1, tx2, ty2 = tx2, ty2, tx1, ty1
-			end
-			out_x, out_y, in_x, in_y = tx1, ty1, tx2, ty2
+			-- Direction follows item movement. Input/output selects which end
+			-- faces the container; a 1x2 loader spans both occupied tiles.
+			local x, y = inserter.x, inserter.y
+			local x2, y2 = x + inserter.w - 1, y + inserter.h - 1
+			out_x = (step.x > 0 and x2 or x) + step.x
+			out_y = (step.y > 0 and y2 or y) + step.y
+			in_x = (step.x < 0 and x2 or x) - step.x
+			in_y = (step.y < 0 and y2 or y) - step.y
 		else
 			goto continue
 		end
@@ -734,6 +664,7 @@ function layout:prepare_inserter_layout(state)
 			goto continue
 		end
 
+		G:build_thing(inserter.x, inserter.y, "inserter", inserter.w-1, inserter.h-1)
 		append_transfer_location(output_locations, out_x, out_y)
 		--debug_draw:draw_circle{radius=0.2, x=out_x, y=out_y, color={1, 1, 0}}
 		append_transfer_location(input_locations, in_x, in_y)
@@ -743,16 +674,22 @@ function layout:prepare_inserter_layout(state)
 			thing = "inserter",
 			name = struct.name,
 			quality = inserter.quality,
+			type = inserter.ent.type,
+			tags = inserter.ent.tags,
+			items = inserter.ent.items,
+			control_behavior = inserter.ent.control_behavior,
+			belt_stack_size_override = inserter.ent.belt_stack_size_override,
 			grid_x = inserter.origin_x,
 			grid_y = inserter.origin_y,
 			direction = inserter.direction,
-			extent_w = struct.extent_w,
-			extent_h = struct.extent_h,
+			extent_w = inserter.w / 2,
+			extent_h = inserter.h / 2,
 			conditions = inserter.ent.conditions, -- inserter
 			use_filters = inserter.ent.use_filters, -- inserter
 			filters = inserter.ent.filters, -- inserter
 			filter_mode = inserter.ent.filter_mode,
 			override_stack_size = inserter.ent.override_stack_size,
+			spoil_priority = inserter.ent.spoil_priority,
 			drop_position=inserter.ent.drop_position,
 			pickup_position=inserter.ent.pickup_position,
 		}
@@ -771,9 +708,7 @@ end
 ---@param state BlueprintState
 ---@return CallbackState
 function layout:prepare_electricity(state)
-	local c = state.coords
 	local G = state.grid
-	local surface = state.surface
 	local grid = state.grid
 	local builder_all = state.builder_all
 
@@ -784,17 +719,19 @@ function layout:prepare_electricity(state)
 
 		if not needs_power then goto continue end
 
-		grid:build_thing(x, y, "pole", struct.w-1, struct.h-1)
+		grid:build_thing(x, y, "pole", power_pole.w-1, power_pole.h-1)
 
 		builder_all:push{
 			thing = "pole",
 			name = struct.name,
 			quality = power_pole.quality,
+			tags = power_pole.ent.tags,
+			items = power_pole.ent.items,
 			grid_x = power_pole.origin_x,
 			grid_y = power_pole.origin_y,
 			direction = power_pole.direction,
-			extent_w = struct.extent_w,
-			extent_h = struct.extent_h,
+			extent_w = power_pole.w / 2,
+			extent_h = power_pole.h / 2,
 		}
 
 		::continue::
@@ -826,13 +763,8 @@ local underground_belt_length_cache = {}
 ---@param state BlueprintState
 ---@return CallbackState
 function layout:prepare_belt_layout_init(state)
-	local G = state.grid
-	local builder_all = state.builder_all
-
-	--local debug_draw = drawing(state, true, false)
-
 	if not state.collected_belts or #state.collected_belts == 0 then
-		return "prepare_other"
+		return "prepare_recyclers"
 	end
 
 	---@type table<BpBeltPiece, true>
@@ -840,8 +772,6 @@ function layout:prepare_belt_layout_init(state)
 	state.all_belts = all_belts
 	local belt_grid = setmetatable({}, grid_mt)
 	state.belt_grid = belt_grid
-	---@type table<BpBeltPiece, true>
-	local belts_unvisited = {}
 
 	local function set_piece(px, py, piece)
 		local belt_row = belt_grid[py]
@@ -875,7 +805,6 @@ function layout:prepare_belt_layout_init(state)
 			lane2 = 0,
 		}
 		--all_belts[#all_belts+1] = belt_piece
-		--belts_unvisited[belt_piece] = true
 
 		if struct.type == "splitter" then
 			set_piece(belt.x+belt.w-1, belt.y+belt.h-1, belt_piece)
@@ -902,19 +831,11 @@ function layout:prepare_belt_layout_forward(state)
 	local belt_exits = List()
 	state.belt_exits = belt_exits
 
+	local branches = {}
 	---@param piece BpBeltPiece?
 	---@param previous BpBeltPiece?
-	local function traverse(piece, previous)
-		if piece and piece.group_output then
-			local other_group = piece.group_output
-			local aux_tributary = group_tributaries[other_group]
-			if aux_tributary then
-				group_tributaries[active_group_id] = aux_tributary
-			else
-				group_tributaries[active_group_id] = other_group
-			end
-		elseif
-			piece == nil
+	local function traverse(piece, previous, exit_x, exit_y)
+		if piece == nil
 			or (previous and (piece.direction == (previous.direction+SOUTH) % ROTATION) )
 		then
 			if previous then
@@ -923,12 +844,20 @@ function layout:prepare_belt_layout_forward(state)
 				-- 	target = {converter(previous.x+.5, previous.y+.5)},
 				-- 	radius = 0.5, color = {1, 1, 1},
 				-- }
-				belt_exits:push{previous.x, previous.y, belt=previous}
+				belt_exits:push{exit_x or previous.x, exit_y or previous.y, belt=previous}
 			end
 			return
 		end
 
-		--belts_unvisited[piece] = nil
+		if piece.group_output then
+			-- Do not walk a shared suffix twice or follow a ring indefinitely.
+			if previous then piece.previous[previous] = true end
+			local a, b = active_group_id, piece.group_output
+			while group_tributaries[a] do a = group_tributaries[a] end
+			while group_tributaries[b] do b = group_tributaries[b] end
+			if a ~= b then group_tributaries[max(a,b)] = min(a,b) end
+			return
+		end
 		piece.group_output = active_group_id
 		if previous then
 			piece.previous[previous] = true
@@ -943,10 +872,8 @@ function layout:prepare_belt_layout_forward(state)
 		if piece.type == "splitter" then
 			local other_x = x + next_pos.x + piece.w - 1
 			local other_y = y + next_pos.y + piece.h - 1
-			traverse(
-				belt_grid:get_tile(other_x, other_y) --[[@as BpBeltPiece]],
-				piece
-			)
+			branches[#branches+1] = {next=belt_grid:get_tile(other_x, other_y),
+				previous=piece, x=x + piece.w - 1, y=y + piece.h - 1}
 			return traverse(
 				belt_grid:get_tile(nx, ny) --[[@as BpBeltPiece]],
 				piece
@@ -961,10 +888,13 @@ function layout:prepare_belt_layout_forward(state)
 
 			for i = 1, underground_length do
 				local next_piece = belt_grid:get_tile(x+next_x*i, y+next_y*i) --[[@as BpBeltPiece]]
-				if next_piece and next_piece.is_underground == "output" and next_piece.direction == piece.direction then
-					return traverse(next_piece, piece)
+				if next_piece and next_piece.type == "underground-belt" and next_piece.ent.name == piece.ent.name
+					and next_piece.direction == piece.direction then
+					if next_piece.is_underground == "output" then return traverse(next_piece, piece) end
+					break
 				end
 			end
+			return -- an unpaired entrance does not feed the next surface tile
 		elseif piece.type == "underground-belt" then
 			local next_piece = belt_grid:get_tile(x+next_x, y+next_y) --[[@as BpBeltPiece]]
 			return traverse(next_piece, piece)
@@ -981,6 +911,10 @@ function layout:prepare_belt_layout_forward(state)
 		if not belt_row then goto continue end
 		for x in pairs(output_row) do
 			traverse(belt_row[x] --[[@as BpBeltPiece]])
+			while #branches > 0 do
+				local branch = table.remove(branches)
+				traverse(branch.next, branch.previous, branch.x, branch.y)
+			end
 			active_group_id = active_group_id + 1
 		end
 		::continue::
@@ -998,39 +932,48 @@ function layout:process_forward_outputs(state)
 	local all_belts = state.all_belts
 	local belt_exits = state.belt_exits
 	
-	local converter = mpp_util.reverter_delegate(state.coords, state.direction_choice)
-	
-	if state.display_lane_filling_choice then
-		for piece, _ in pairs(all_belts) do
-			local tributary = group_tributaries[piece.group_output]
-			if tributary then
-				piece.group_output = tributary
-			end
-			-- local set_color = color.hue_sequence(piece.group_output)
-			-- rendering.draw_circle{
-			-- 	surface = state.surface,
-			-- 	target = {converter(piece.x+.5, piece.y+.5)},
-			-- 	radius = 0.45, color = set_color, width=4,
-			-- }
+	-- Resolve all joins, not only the last hop. Rendering preferences must
+	-- not change the route or the number of endpoints.
+	for piece in pairs(all_belts) do
+		local id = piece.group_output
+		if id then
+			local root = id
+			while group_tributaries[root] do root = group_tributaries[root] end
+			if id ~= root then group_tributaries[id] = root end
+			piece.group_output = root
 		end
 	end
-	
-	table.sort(belt_exits, function(a, b) return a[2] < b[2] end)
+	table.sort(belt_exits, function(a, b)
+		return a[2] < b[2] or (a[2] == b[2] and a[1] < b[1])
+	end)
 	
 	local belt_choice = nil
-	local ent_prot = prototypes.entity
-	---@type table<number, BaseBeltSpecification>
-	local tributary_to_belts_map = {}
+	local groups = {}
 	local belts = List() --[[@as List<BaseBeltSpecification>]]
-	for _, coord in pairs(belt_exits) do
+	local route_quality, last_y, display_belt
+	-- Pick a compatible westbound endpoint before deciding which rows can
+	-- continue. A northbound exit above them must not select the belt tier.
+	for _, coord in ipairs(belt_exits) do
 		local piece = coord.belt
-		if not belt_choice then
-			local belt = ent_prot[piece.ent.name]
-			if belt.type == "transport-belt" then
-				belt_choice = belt.name
-				state.belt_choice = belt_choice
+		if piece.type == "transport-belt" then
+			display_belt = display_belt or piece.ent.name
+			if piece.direction == WEST then
+				belt_choice, route_quality = piece.ent.name, piece.ent.quality or "normal"
+				state.belt_choice, state.belt_quality_choice = belt_choice, route_quality
+				break
 			end
 		end
+	end
+	for _, coord in ipairs(belt_exits) do
+		local piece = coord.belt
+		local name, quality = piece.ent.name, piece.ent.quality or "normal"
+		-- The continuation tool can only encode parallel westbound rows of
+		-- one belt and quality. Keep other exits for the overlay only.
+		local routable = piece.direction == WEST and name == belt_choice and quality == route_quality and last_y ~= coord[2]
+		if routable then last_y = coord[2] end
+		local group = groups[piece.group_output] or {count=0, left=0, right=0}
+		groups[piece.group_output] = group
+		group.count = group.count + 1
 		local x, y = coord[1], coord[2]
 		local belt = {
 			x1 = x,
@@ -1040,7 +983,7 @@ function layout:process_forward_outputs(state)
 			x_end = x,
 			y = y,
 			has_drills = false,
-			is_output = true,
+			is_output = routable,
 			throughput1 = 0,
 			throughput2 = 0,
 			merged_throughput1 = 0,
@@ -1048,38 +991,36 @@ function layout:process_forward_outputs(state)
 			lane1 = {},
 			lane2 = {},
 		}
-		tributary_to_belts_map[piece.group_output] = belt
-		-- belts:push(belt)
-	end
-	state.belts = belts
-	
-	for _, belt in pairs(tributary_to_belts_map) do
-		-- deduplicate belt outputs from tributary
 		belts:push(belt)
 	end
+	state.belts = belts
 	state.belt_count = #belts
 	
-	if belt_choice and state.display_lane_filling_choice then
-		local belt_struct = mpp_util.belt_struct(belt_choice)
-		state.belt = belt_struct
-		local belt_speed = state.belt.speed
-		local multiplier = common.get_mining_drill_production_from_state(state)
+	if display_belt and state.display_lane_filling_choice then
+		state.belt = mpp_util.belt_struct(belt_choice or display_belt)
 		
 		for iy, row in pairs(state.drill_output_locations) do
 			for ix, outputs in pairs(row) do
 				local piece = belt_grid:get_tile(ix, iy) --[[@as BpBeltPiece?]]
-				if not piece then goto continue end
-				local belt = tributary_to_belts_map[piece.group_output --[[@as number]]]
+				local group = piece and groups[piece.group_output]
+				if not group then goto continue end -- closed circuit or no exit
 				local l1, l2 = common.get_belt_lane_inputs(piece.direction, outputs)
-				belt.throughput1 = belt.throughput1 + l1
-				belt.throughput2 = belt.throughput2 + l2
+				group.left, group.right = group.left + l1, group.right + l2
 				::continue::
 			end
 		end
 		
-		for _, belt in ipairs(belts) do
-			belt.throughput1 = belt.throughput1 * multiplier / belt_speed
-			belt.throughput2 = belt.throughput2 * multiplier / belt_speed
+		for index, belt in ipairs(belts) do
+			local piece = belt_exits[index].belt
+			local group = groups[piece.group_output]
+			-- Nominal equal sharing; priorities and downstream blocking are unknown.
+			local speed = prototypes.entity[piece.ent.name].belt_speed or 0
+			-- As for simple layouts, one unit is one unstacked lane. The
+			-- renderer applies the stack cap once, at the individual exit.
+			belt.lane_speed = speed * 60 * 4
+			local capacity = belt.lane_speed * group.count
+			belt.throughput1 = capacity > 0 and group.left / capacity or 0
+			belt.throughput2 = capacity > 0 and group.right / capacity or 0
 			belt.merged_throughput1 = belt.throughput1
 			belt.merged_throughput2 = belt.throughput2
 			
@@ -1164,7 +1105,7 @@ function layout:prepare_belt_layout_backward(state)
 			backtrack_positions[#backtrack_positions+1] = {
 				piece = belt_grid:get_tile(x + next_pos.x, y + next_pos.y),
 				next = piece,
-				piece.direction
+				direction = piece.direction
 			}
 
 			return traverse(
@@ -1174,6 +1115,9 @@ function layout:prepare_belt_layout_backward(state)
 			)
 		elseif piece.type == "underground-belt" then
 			local next_pos = direction_coord[opposing(piece.direction)]
+			if piece.is_underground == "input" then
+				return traverse(belt_grid:get_tile(x+next_pos.x, y+next_pos.y), piece, piece.direction)
+			end
 
 			local underground_length = underground_belt_length_cache[piece.ent.name]
 			if not underground_length then
@@ -1184,8 +1128,10 @@ function layout:prepare_belt_layout_backward(state)
 
 			for i = 1, underground_length do
 				local next_piece = belt_grid:get_tile(x+next_pos.x*i, y+next_pos.y*i) --[[@as BpBeltPiece]]
-				if next_piece then
-					return traverse(next_piece, piece)
+				if next_piece and next_piece.type == "underground-belt" and next_piece.ent.name == piece.ent.name
+					and next_piece.direction == piece.direction then
+					if next_piece.is_underground == "input" then return traverse(next_piece, piece) end
+					break
 				end
 			end
 		end
@@ -1208,10 +1154,11 @@ function layout:prepare_belt_layout_backward(state)
 		end
 	end
 
-	local iter, position = next(backtrack_positions)
-	while iter do
+	local index = 1
+	while index <= #backtrack_positions do
+		local position = backtrack_positions[index]
 		traverse(position.piece, position.next, position.direction)
-		iter, position = next(backtrack_positions, iter)
+		index = index + 1
 	end
 
 	return "prepare_belt_layout_finalize"
@@ -1238,6 +1185,9 @@ function layout:prepare_belt_layout_finalize(state)
 			extent_w = piece.extent_w,
 			extent_h = piece.extent_h,
 			type = bp_ent.type, -- underground belt
+			tags = bp_ent.tags,
+			items = bp_ent.items,
+			control_behavior = bp_ent.control_behavior,
 			conditions = bp_ent.conditions, -- inserter
 			filters = bp_ent.filters, -- inserter
 			request_filters = bp_ent.request_filters,
@@ -1258,18 +1208,18 @@ function layout:prepare_recyclers(state)
 
 	for _, assembler in ipairs(state.collected_recyclers) do
 		local name = assembler.name
-		local struct = mpp_util.entity_struct(name)
-		G:build_thing(assembler.x, assembler.y, "assembler", struct.w-1, struct.h-1)
+		G:build_thing(assembler.x, assembler.y, "assembler", assembler.w-1, assembler.h-1)
 		local ent = assembler.ent
 
 		builder_all:push{
 			thing = "assembler",
 			name = name,
 			quality = assembler.quality,
+			tags = ent.tags,
 			grid_x = assembler.origin_x,
 			grid_y = assembler.origin_y,
-			extent_w = struct.extent_w,
-			extent_h = struct.extent_h,
+			extent_w = assembler.w / 2,
+			extent_h = assembler.h / 2,
 			direction = assembler.direction,
 			items = assembler.ent.items,
 			recipe = ent.recipe,
@@ -1289,17 +1239,19 @@ function layout:prepare_pipes(state)
 
 	for _, pipe in ipairs(state.collected_pipes) do
 		local name = pipe.name
-		local struct = mpp_util.entity_struct(name)
-		G:build_thing(pipe.x, pipe.y, "pipe", struct.w-1, struct.h-1)
+		G:build_thing(pipe.x, pipe.y, "pipe", pipe.w-1, pipe.h-1)
 
 		builder_all:push{
 			thing = "pipe",
 			name = name,
 			quality = pipe.quality,
+			tags = pipe.ent.tags,
+			items = pipe.ent.items,
+			control_behavior = pipe.ent.control_behavior,
 			grid_x = pipe.origin_x,
 			grid_y = pipe.origin_y,
-			extent_w = struct.extent_w,
-			extent_h = struct.extent_h,
+			extent_w = pipe.w / 2,
+			extent_h = pipe.h / 2,
 			direction = pipe.direction,
 		}
 	end
@@ -1315,17 +1267,18 @@ function layout:prepare_other(state)
 
 	for _, other in ipairs(state.collected_other) do
 		local name = other.name
-		local struct = mpp_util.entity_struct(name)
-		G:build_thing(other.x, other.y, "other", struct.w-1, struct.h-1)
+		G:build_thing(other.x, other.y, "other", other.w-1, other.h-1)
 
 		builder_all:push{
 			thing = "other",
 			name = name,
 			quality = other.quality,
+			tags = other.ent.tags,
+			items = other.ent.items,
 			grid_x = other.origin_x,
 			grid_y = other.origin_y,
-			extent_w = struct.extent_w,
-			extent_h = struct.extent_h,
+			extent_w = other.w / 2,
+			extent_h = other.h / 2,
 			direction = other.direction,
 		}
 
@@ -1338,65 +1291,34 @@ end
 ---@param self BlueprintLayout
 ---@param state BlueprintState
 function layout:expensive_deconstruct(state)
-	simple.expensive_deconstruct(self --[[@as SimpleLayout]], state)
-	return "placement_miners"
+	return simple.expensive_deconstruct(self --[[@as SimpleLayout]], state)
 end
 
 ---@param self BlueprintLayout
 ---@param state BlueprintState
 ---@return CallbackState
 function layout:placement_miners(state)
-	local create_entity = builder.create_entity_builder(state)
-
-	for i, miner in ipairs(state.best_attempt.miners) do
-
-		local ghost = create_entity{
+	return placement.batch(state, state.best_attempt.miners, "placement_all", function(create_entity, miner)
+		create_entity{
 			name = state.miner_choice,
 			thing="miner",
+			items = miner.ent.items,
 			grid_x = miner.origin_x,
 			grid_y = miner.origin_y,
 			direction = miner.direction,
 			quality = miner.ent.quality,
+			tags = miner.ent.tags,
+			filter = miner.ent.filter,
+			control_behavior = miner.ent.control_behavior,
 		}
-
-		if ghost and miner.ent.items then
-			ghost.insert_plan = miner.ent.items
-		end
-	end
-
-	return "placement_all"
+	end, "blueprint_miner_index")
 end
 
 ---@param self BlueprintLayout
 ---@param state BlueprintState
 ---@return CallbackState
 function layout:placement_all(state)
-
-	local create_entity = builder.create_entity_builder(state)
-
-	local builder_all = state.builder_all
-	local builder_index = state.builder_index or 1
-
-	local progress = builder_index + ceil(100 * state.performance_scaling)
-	for i = builder_index, #builder_all do
-	--for _, thing in pairs(builder_all) do
-		if i > progress then
-			state.builder_index = i
-			return true
-		end
-
-		local thing = builder_all[i]
-
-		local ghost = create_entity(thing)
-
-		if ghost and thing.items then
-			ghost.insert_plan = thing.items
-		end
-
-		::continue::
-	end
-
-	return "placement_landfill"
+	return placement.batch(state, state.builder_all, "placement_landfill", nil, "builder_index")
 end
 
 layout.placement_landfill = simple.placement_landfill
@@ -1405,12 +1327,11 @@ layout.placement_landfill = simple.placement_landfill
 ---@param state BlueprintState
 function layout:finish(state)
 	
-	if state.belt and state.belts then
+	if state.display_lane_filling_choice and state.belt and state.belts then
 		common.display_lane_filling(state)
 	end
 	
 	if state.belt_planner_choice then
-		belt_planner.clear_belt_planner_stack(storage.players[state.player.index])
 		common.give_belt_blueprint(state)
 	end
 	

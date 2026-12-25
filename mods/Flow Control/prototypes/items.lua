@@ -3,18 +3,14 @@ local item_sounds = require("__base__.prototypes.item_sounds")
 local pipe_subgroup = "energy-pipe-distribution"
 
 if settings.startup["flow-control-new-group"].value then
-  data:extend({
-    {
-      type = "item-subgroup",
-      name = "pipe-distribution",
-      group = "logistics",
-      order = "da"
-    }
-  })
   pipe_subgroup = "pipe-distribution"
-  data.raw.item["pipe"].subgroup = "pipe-distribution"
-  data.raw.item["pipe-to-ground"].subgroup = "pipe-distribution"
-  data.raw.item["pump"].subgroup = "pipe-distribution"
+  if not data.raw["item-subgroup"][pipe_subgroup] then
+    data:extend({{type = "item-subgroup", name = pipe_subgroup, group = "logistics", order = "da"}})
+  end
+  for _, name in ipairs{"pipe", "pipe-to-ground", "pump"} do
+    local item = data.raw.item[name]
+    if item then item.subgroup = pipe_subgroup end
+  end
 end
 
 data:extend({

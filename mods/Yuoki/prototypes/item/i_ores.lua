@@ -1,31 +1,4 @@
 data:extend({
-	{
-		type = "item",
-		name = "y-quantrinum",
-		icon_size = 64,
-		icon = "__Yuoki__/graphics/icons/quantrinum_icon.png",
-		group = "yuoki",
-		stack_size = 25,
-	},
-
-	-- compressed dirt -> lachnan crystal
-	{
-		type = "item",
-		name = "y-crystal-cnd",
-		icon_size = 64,
-		icon = "__Yuoki__/graphics/icons/crystal_3.png",
-		group = "yuoki",
-		stack_size = 500,
-	},
-
-	{
-		type = "item",
-		name = "y-unicomp-a2",
-		icon_size = 64,
-		icon = "__Yuoki__/graphics/icons/unicomp_icon.png",
-		subgroup = "y-raw-material",
-		stack_size = 2500,
-	},
 	-- dust
 	{
 		type = "item",
@@ -73,15 +46,6 @@ data:extend({
 		subgroup = "y-raw-material",
 		stack_size = 500,
 		weight = 2 * kg,
-	},
-	-- raw-fuelnium (shard)
-	{
-		type = "item",
-		name = "y-raw-fuelnium",
-		icon_size = 64,
-		icon = "__Yuoki__/graphics/icons/crystal_energy.png",
-		subgroup = "y-raw-material",
-		stack_size = 900,
 	},
 	-- fuelnium
 	{

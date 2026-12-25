@@ -1,210 +1,141 @@
 -------------------------------------------------------------------------------
---[[Belt Reverser]] -- from Belt Reverser 2.0 (belt-reverser-space-age) by Cornbread, MIT
+-- Belt Reverser, based on Belt Reverser 2.0 (belt-reverser-space-age) by Cornbread, MIT.
+-- Follow the engine's connections, not entities found near an assumed tile centre.
 -------------------------------------------------------------------------------
--- ALT + R over a belt reverses the whole segment: belts, underground belts and loaders.
--- Paranoidal: one entity search per tile instead of three, no global variables, only belts of the
--- player's force, the walks are loops with a visited set (no deep recursion on long belts), and
--- the rotations raise on_player_rotated_entity.
 local events = require('utils/events')
+local interface = require('utils/interface')
+local loader = {loader = true, ['loader-1x1'] = true}
 
-local north, south, east, west = defines.direction.north, defines.direction.south, defines.direction.east, defines.direction.west
-
-local oppositeDirection = {[north] = south, [south] = north, [east] = west, [west] = east}
-local leftTurn = {[north] = west, [south] = east, [east] = north, [west] = south}
-local rightTurn = {[north] = east, [south] = west, [east] = south, [west] = north}
-
-local SEARCH_TYPES = {'transport-belt', 'underground-belt', 'loader', 'loader-1x1'}
-local LOADER = {['loader'] = true, ['loader-1x1'] = true}
-
-local function adjacentPosition(position, direction, distance)
-    distance = distance or 1
-    if direction == north then
-        return {x = position.x, y = position.y - distance}
-    elseif direction == south then
-        return {x = position.x, y = position.y + distance}
-    elseif direction == east then
-        return {x = position.x + distance, y = position.y}
-    elseif direction == west then
-        return {x = position.x - distance, y = position.y}
-    end
+local function eligible(entity, force)
+    if not (entity and entity.valid and entity.force == force) then return false end
+    local kind = entity.type
+    return kind == 'transport-belt' or kind == 'underground-belt' or loader[kind]
 end
 
---- The first belt, underground belt and loader of the force at a position
-local function beltsAt(belt, position)
-    local found = {}
-    if not position then
-        return found
+-- A straight feed takes precedence over side loads. A corner has exactly one
+-- lateral input; a junction fed from both sides is not part of either branch.
+local function previous(belt, force)
+    local kind = belt.type
+    if kind == 'underground-belt' and belt.belt_to_ground_type == 'output' then
+        local partner = belt.underground_belt_neighbour
+        if eligible(partner, force) then return partner end
+        return
     end
-    for _, entity in pairs(belt.surface.find_entities_filtered {position = position, type = SEARCH_TYPES, force = belt.force}) do
-        local kind = LOADER[entity.type] and 'loader' or entity.type
-        if not found[kind] then
-            found[kind] = entity
+    if loader[kind] and belt.loader_type == 'output' then return end
+    local direction, corner, ambiguous = belt.direction
+    for _, input in ipairs(belt.belt_neighbours.inputs) do
+        if input.direction == direction then
+            if eligible(input, force) then return input end
+            return
         end
+        if corner then ambiguous = true end
+        corner = input
     end
-    return found
+    if kind == 'transport-belt' and not ambiguous and eligible(corner, force) then return corner end
 end
 
-local function isBeltTerminatingDownstream(belt, found)
-    local downstreamBelt, downstreamUGBelt, downstreamLoader = found['transport-belt'], found['underground-belt'], found.loader
-    if downstreamBelt and downstreamBelt.direction ~= oppositeDirection[belt.direction] then return false end
-    if downstreamUGBelt and downstreamUGBelt.direction == belt.direction and downstreamUGBelt.belt_to_ground_type == 'input' then return false end
-    if downstreamLoader and downstreamLoader.direction == belt.direction and downstreamLoader.loader_type == 'input' then return false end
-    return true
+local function following(belt, force)
+    local kind = belt.type
+    if kind == 'underground-belt' and belt.belt_to_ground_type == 'input' then
+        local partner = belt.underground_belt_neighbour
+        if eligible(partner, force) then return partner end
+        return
+    end
+    if loader[kind] and belt.loader_type == 'input' then return end
+    for _, output in ipairs(belt.belt_neighbours.outputs) do
+        if eligible(output, force) and previous(output, force) == belt then return output end
+    end
 end
 
-local function isBeltSideloadingDownstream(belt, found)
-    local downstreamBelt, downstreamUGBelt, downstreamLoader = found['transport-belt'], found['underground-belt'], found.loader
-    if downstreamLoader then return false end
-    if downstreamUGBelt and (downstreamUGBelt.direction == belt.direction or downstreamUGBelt.direction == oppositeDirection[belt.direction]) then return false end
-    if downstreamBelt then
-        if downstreamBelt.direction == belt.direction or downstreamBelt.direction == oppositeDirection[belt.direction] then
-            return false
-        end
-        local upstream = beltsAt(belt, adjacentPosition(downstreamBelt.position, oppositeDirection[downstreamBelt.direction]))
-        local opposite = beltsAt(belt, adjacentPosition(downstreamBelt.position, belt.direction))
-        local upstreamBelt, upstreamUGBelt, upstreamLoader = upstream['transport-belt'], upstream['underground-belt'], upstream.loader
-        local oppositeBelt, oppositeUGBelt, oppositeLoader = opposite['transport-belt'], opposite['underground-belt'], opposite.loader
-
-        local continuingBelt = true
-        if not (upstreamBelt or upstreamUGBelt or upstreamLoader) then continuingBelt = false end
-        if upstreamBelt and upstreamBelt.direction ~= downstreamBelt.direction then continuingBelt = false end
-        if upstreamUGBelt and not (upstreamUGBelt.direction == downstreamBelt.direction and upstreamUGBelt.belt_to_ground_type == 'output') then continuingBelt = false end
-        if upstreamLoader and upstreamLoader.direction ~= downstreamBelt.direction then continuingBelt = false end
-
-        local sandwichBelt = true
-        if not (oppositeBelt or oppositeUGBelt or oppositeLoader) then sandwichBelt = false end
-        if oppositeBelt and oppositeBelt.direction ~= oppositeDirection[belt.direction] then sandwichBelt = false end
-        if oppositeUGBelt and not (oppositeUGBelt.direction == oppositeDirection[belt.direction] and oppositeUGBelt.belt_to_ground_type == 'output') then sandwichBelt = false end
-        if oppositeLoader and oppositeLoader.direction ~= oppositeDirection[belt.direction] then sandwichBelt = false end
-
-        if not continuingBelt and not sandwichBelt then return false end
-    end
-    return true
-end
-
-local function getNextBeltDownstream(belt)
-    local distance = 1
-    if belt.type == 'underground-belt' and belt.belt_to_ground_type == 'input' then
-        return belt.underground_belt_neighbour -- Factorio 2.1: LuaEntity::neighbours was removed
-    end
-
-    if LOADER[belt.type] then
-        if belt.loader_type ~= 'output' then
-            return nil
-        end
-        if belt.tile_width > 1 or belt.tile_height > 1 then
-            distance = 1.5
-        end
-    end
-
-    local found = beltsAt(belt, adjacentPosition(belt.position, belt.direction, distance))
-    if isBeltTerminatingDownstream(belt, found) then return nil end
-    if isBeltSideloadingDownstream(belt, found) then return nil end
-    return found['transport-belt'] or found['underground-belt'] or found.loader
-end
-
-local function getUpstreamBeltInDirection(belt, direction, distance)
-    local found = beltsAt(belt, adjacentPosition(belt.position, direction, distance))
-    local upstreamBelt, upstreamUGBelt, upstreamLoader = found['transport-belt'], found['underground-belt'], found.loader
-    if upstreamBelt and upstreamBelt.direction == oppositeDirection[direction] then return upstreamBelt end
-    if upstreamLoader and upstreamLoader.direction == oppositeDirection[direction] and upstreamLoader.loader_type == 'output' then return upstreamLoader end
-    if upstreamUGBelt and upstreamUGBelt.direction == oppositeDirection[direction] and upstreamUGBelt.belt_to_ground_type == 'output' then return upstreamUGBelt end
-    return nil
-end
-
-local function getNextBeltUpstream(belt)
-    if belt.type == 'underground-belt' and belt.belt_to_ground_type == 'output' then
-        return belt.underground_belt_neighbour
-    end
-
-    if LOADER[belt.type] then
-        if belt.loader_type == 'input' then
-            return getUpstreamBeltInDirection(belt, oppositeDirection[belt.direction], 1.5)
-        end
-        return nil
-    end
-
-    local linearBelt = getUpstreamBeltInDirection(belt, oppositeDirection[belt.direction])
-    if linearBelt then return linearBelt end
-    local leftTurnBelt = getUpstreamBeltInDirection(belt, leftTurn[belt.direction])
-    local rightTurnBelt = getUpstreamBeltInDirection(belt, rightTurn[belt.direction])
-    if leftTurnBelt and not rightTurnBelt then return leftTurnBelt end
-    if rightTurnBelt and not leftTurnBelt then return rightTurnBelt end
-    return nil
-end
-
-local function findStartOfBelt(initialBelt)
-    local currentBelt = initialBelt
-    local visited = {[initialBelt.unit_number] = true}
+-- Trace in both directions from the selection. Store the chain in rotation
+-- order (tail first), so an upstream bend never sees an already rotated input.
+local function trace(selected, force)
+    local seen = {[selected.unit_number] = true}
+    local upstream, downstream = {selected}, {}
+    local head, tail = selected, selected
+    local loop = false
     while true do
-        local newBelt = getNextBeltUpstream(currentBelt)
-        if not newBelt then return currentBelt end
-        if newBelt == initialBelt then
-            if newBelt.type == 'underground-belt' and newBelt.belt_to_ground_type == 'input' then
-                return newBelt
-            end
-            return currentBelt
-        end
-        if visited[newBelt.unit_number] then return currentBelt end
-        visited[newBelt.unit_number] = true
-        currentBelt = newBelt
-    end
-end
-
-local function reverseBelt(belt, direction, player)
-    if belt.type == 'underground-belt' then
-        -- only the input is rotated; the engine turns its output with it
-        if belt.belt_to_ground_type == 'input' then
-            belt.rotate {by_player = player}
-        end
-    elseif LOADER[belt.type] then
-        belt.rotate {by_player = player}
-    else
-        local cw = (belt.direction + 4) % 16
-        local ccw = (belt.direction - 4) % 16
-        if direction == cw then
-            belt.rotate {by_player = player}
-        elseif direction == ccw then
-            belt.rotate {reverse = true, by_player = player}
-        else
-            belt.rotate {by_player = player}
-            belt.rotate {by_player = player}
-        end
-    end
-end
-
-local function reverseEntireBelt(event)
-    local player = game.get_player(event.player_index)
-    if not (player and player.connected and player.controller_type ~= defines.controllers.ghost) then return end
-    local initialBelt = player.selected
-    if not (initialBelt and (initialBelt.type == 'transport-belt' or initialBelt.type == 'underground-belt' or LOADER[initialBelt.type])) then return end
-    if initialBelt.force ~= player.force then return end
-
-    local startOfBelt = findStartOfBelt(initialBelt)
-    local directionToTurnStartBelt = oppositeDirection[startOfBelt.direction]
-
-    -- Walk downstream first; nothing is rotated until the whole segment is known.
-    local chain = {startOfBelt}
-    local visited = {[startOfBelt.unit_number] = true}
-    while true do
-        local currentBelt = chain[#chain]
-        local newBelt = getNextBeltDownstream(currentBelt)
-        if newBelt == nil then break end
-        if newBelt == startOfBelt then
-            -- a loop: the head of the belt is part of it, so it turns against the last belt
-            directionToTurnStartBelt = oppositeDirection[currentBelt.direction]
+        local input = previous(head, force)
+        if not input then break end
+        if seen[input.unit_number] then
+            loop = input == selected
             break
         end
-        if visited[newBelt.unit_number] then break end
-        visited[newBelt.unit_number] = true
-        chain[#chain + 1] = newBelt
+        seen[input.unit_number], head = true, input
+        upstream[#upstream + 1] = input
     end
-
-    -- From the tail back: each belt turns against its upstream belt, which is not rotated yet.
-    for i = #chain, 2, -1 do
-        reverseBelt(chain[i], oppositeDirection[chain[i - 1].direction], player)
+    if not loop then
+        while true do
+            local output = following(tail, force)
+            if not output or seen[output.unit_number] then break end
+            seen[output.unit_number], tail = true, output
+            downstream[#downstream + 1] = output
+        end
     end
-    reverseBelt(startOfBelt, directionToTurnStartBelt, player)
+    local chain = {}
+    for i = #downstream, 1, -1 do chain[#chain + 1] = downstream[i] end
+    for i = 1, #upstream do chain[#chain + 1] = upstream[i] end
+    return chain, seen, loop
 end
 
-events.on('ReverseEntireBelt', reverseEntireBelt)
+local function plan(chain, seen, loop)
+    local steps = {}
+    for i, belt in ipairs(chain) do
+        local kind = belt.type
+        local partner = kind == 'underground-belt' and belt.underground_belt_neighbour
+        -- An underground rotation affects both ends. Never touch an unplanned end.
+        if partner and (not partner.rotatable or not seen[partner.unit_number]) then return end
+        if not (partner and belt.belt_to_ground_type == 'output') then
+            if not belt.rotatable then return end
+            local source = chain[i + 1] or (loop and chain[1]) or belt
+            local target = (source.direction + 8) % 16
+            local turn = (target - belt.direction) % 16
+            if kind == 'transport-belt' and turn ~= 4 and turn ~= 8 and turn ~= 12 then return end
+            steps[#steps + 1] = {belt = belt, position = belt.position, direction = belt.direction, partner = partner,
+                target = kind == 'transport-belt' and target, reverse = turn == 12, twice = kind == 'transport-belt' and turn == 8}
+        end
+    end
+    return steps
+end
+
+local function reverse(event)
+    local player = game.get_player(event.player_index)
+    if not (player and player.connected) or player.controller_type == defines.controllers.ghost then return end
+    local selected, force = player.selected, player.force
+    if not eligible(selected, force) then return end
+    local surface_index = selected.surface.index
+    local chain, seen, loop = trace(selected, force)
+    local steps = plan(chain, seen, loop)
+    if not steps or #steps == 0 then return end
+    local function owned(step)
+        local belt = step.belt
+        if not (player.valid and force.valid and player.force == force and belt.valid and belt.force == force
+            and belt.surface_index == surface_index and belt.position.x == step.position.x and belt.position.y == step.position.y) then return false end
+        if belt.type ~= 'underground-belt' then return true end
+        local partner = step.partner
+        return belt.underground_belt_neighbour == (partner or nil) and (not partner or partner.valid and partner.force == force)
+    end
+    for _, step in ipairs(steps) do
+        -- rotate raises synchronous events. Do not follow a replacement or turn a moved belt twice.
+        local belt = step.belt
+        if not owned(step) or not belt.rotatable or belt.direction ~= step.direction then return end
+        if not belt.rotate{by_player = player, reverse = step.reverse} then return end
+        if step.twice then
+            if not owned(step) or belt.direction ~= (step.direction + 4) % 16 then return end
+            if not belt.rotate{by_player = player} then return end
+        end
+        if not owned(step) or (step.target and belt.direction ~= step.target) then return end
+        step.finished = belt.direction
+    end
+    -- The public event credits the whole segment. A later listener can invalidate an earlier step.
+    for _, step in ipairs(steps) do
+        if not owned(step) or step.belt.direction ~= step.finished then return end
+    end
+    if player.valid and force.valid and player.force == force then
+        script.raise_event(interface.get_belt_reversed_event(), {
+            player_index = player.index, force_index = force.index, surface_index = surface_index, length = #chain,
+        })
+    end
+end
+
+events.on('ReverseEntireBelt', reverse)

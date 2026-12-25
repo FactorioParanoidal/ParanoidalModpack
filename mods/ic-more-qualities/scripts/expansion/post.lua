@@ -14,9 +14,11 @@ local stats = require("scripts.stats")
 local wheel = require("scripts.wheel")
 
 local M = {}
+local achievement_facts = require("scripts.expansion.achievement-facts")
+M.get_order_completed_event = achievement_facts.get_event
 local S = names.signals
 M.routes = {"good"}
-M.TARGET_TTL = 300  -- a found output target is trusted this long (a building moved by a script)
+M.TARGET_TTL = 300  -- unchanged output footprint/target can reuse this lookup
 M.TARGET_RETRY = 30 -- no target in front of the output: search again after this many ticks
 M.EMPTY_LOOK = 10   -- an active post without work looks for new items this often
 M.BLOCKED_LOOK = 4  -- accepted items inside but the output took nothing: look again after this many ticks
@@ -52,7 +54,7 @@ end
 function M.wake(record)
     record.next_tick = game.tick + 1
     local s = M.state()
-    if s.records[record.id] == record then wheel.advance(s.buckets, record, record.next_tick) end
+    if s.records[record.id] == record then wheel.advance(s.buckets, record, record.next_tick, game.tick) end
 end
 
 function M.new_order()
@@ -137,6 +139,7 @@ local unprocessable_types = {
     ["copy-paste-tool"] = true, ["spidertron-remote"] = true,
 }
 function M.is_processable(item)
+    if item == M.MATERIAL then return false end -- Fee stock is not an order product.
     local result = processable[item]
     if result == nil then
         local prototype = prototypes.item[item]
@@ -184,15 +187,16 @@ function M.operations_per_material()
 end
 
 -- Artifacts inside (any quality) and the operations still paid.
-function M.material_stock(record, inventory)
+function M.material_stock(record, inventory, contents)
     local material = M.material()
     if not material then return nil end
-    inventory = inventory or (record.entity.valid and record.entity.get_inventory(defines.inventory.chest))
+    if not contents then
+        inventory = inventory or (record.entity.valid and record.entity.get_inventory(defines.inventory.chest))
+        contents = inventory and inventory.get_contents() or {}
+    end
     local count = 0
-    if inventory then
-        for _, entry in pairs(inventory.get_contents()) do
-            if entry.name == material then count = count + entry.count end
-        end
+    for _, entry in pairs(contents) do
+        if entry.name == material then count = count + entry.count end
     end
     return count, record.charge or 0
 end
@@ -261,22 +265,48 @@ function M.apply_filters(record)
     record.layout_pending = pending or nil
 end
 
-function M.set_order(record, order)
-    local current = record.order
-    for _, key in ipairs({"item", "quality", "required", "repeating"}) do
-        if order[key] ~= nil then current[key] = order[key] end
+local function set_open(record, inventory, open)
+    if inventory and record.open ~= open then
+        if open then inventory.set_bar() else inventory.set_bar(1) end
+        record.open = open
     end
-    if order.condition == "strict" then current.item = nil end
-    current.condition = nil
-    if current.item and not prototypes.item[current.item] then current.item = nil end
-    if not prototypes.quality[current.quality or ""] or model.is_defect(current.quality) then current.quality = "normal" end
-    current.rank = quality_rank(current.quality)
-    current.required = math.max(1, math.min(1000000, math.floor(tonumber(current.required) or 1)))
-    current.repeating = current.repeating == true
-    -- Changing the order restarts its count; nothing in the post is destroyed.
-    record.accepted = 0
-    if not M.ready(record) and record.state ~= "idle" then record.state = "idle" end
-    M.apply_filters(record)
+end
+
+local function normalize(order)
+    convert_order(order)
+    if type(order.item) ~= "string" or not prototypes.item[order.item] then order.item = nil end
+    if type(order.quality) ~= "string" or not prototypes.quality[order.quality] or model.is_defect(order.quality) then
+        order.quality = "normal"
+    end
+    order.rank = quality_rank(order.quality)
+    order.required = math.max(1, math.min(1000000, math.floor(tonumber(order.required) or 1)))
+    order.repeating = order.repeating == true
+end
+
+local function reset_progress(record)
+    record.accepted, record.done_tick = 0, nil
+    record.no_room, record.no_material, record.blocked, record.no_target = nil, nil, nil, nil
+    record.waiting_process, record.stray = 0, 0
+end
+
+function M.set_order(record, order, replace)
+    local current = record.order
+    local edited = replace and M.new_order() or {item = current.item, quality = current.quality,
+        required = current.required, repeating = current.repeating}
+    for _, key in ipairs({"item", "quality", "required", "repeating", "condition"}) do
+        if order[key] ~= nil then edited[key] = order[key] end
+    end
+    normalize(edited)
+    local layout_changed = current.item ~= edited.item or current.quality ~= edited.quality
+    if not layout_changed and current.required == edited.required and current.repeating == edited.repeating then return end
+    record.order = edited
+    -- An A → B → A edit still reset the batch. A viewer who saw the first
+    -- A must not submit an old quantity to the second one without notice.
+    record.order_revision = (record.order_revision or 0) + 1
+    reset_progress(record)
+    if not M.ready(record) then record.state = "idle" end
+    if record.state ~= "active" then set_open(record, inventory_of(record), false) end
+    if layout_changed then M.apply_filters(record) end
     M.wake(record)
 end
 
@@ -295,10 +325,11 @@ end
 function M.set_circuit(record, enabled)
     record.circuit = enabled
     if enabled then
-        if not (record.emitter and record.emitter.valid) then record.emitter = emitter.create(record.entity) end
+        emitter.reanchor(record)
     else
         emitter.destroy(record.emitter)
         record.emitter, record.emitted = nil, nil
+        record.start_high, record.paused_by_circuit, record.stop_after = nil, nil, nil
     end
     M.wake(record)
 end
@@ -306,7 +337,7 @@ end
 function M.apply_settings(record, settings)
     if type(settings) ~= "table" then return end
     if type(settings.facing) == "number" then record.facing = math.floor(settings.facing) % 4 end
-    if type(settings.order) == "table" then M.set_order(record, settings.order) end
+    if type(settings.order) == "table" then M.set_order(record, settings.order, true) end
     M.set_circuit(record, settings.circuit == true)
     M.draw_arrows(record)
 end
@@ -317,13 +348,14 @@ end
 
 -- Records of the routing post: order converted, counters of the removed outputs dropped.
 function M.migrate(record)
-    if record.order.condition ~= nil then
-        convert_order(record.order)
-        record.order.rank = quality_rank(record.order.quality)
-        record.accepted = 0
-        if not M.ready(record) then record.state = "idle" end
-        M.apply_filters(record)
-    end
+    local order = record.order
+    local item, quality, legacy = order.item, order.quality, order.condition
+    normalize(order)
+    if legacy ~= nil or item ~= order.item or quality ~= order.quality then reset_progress(record) end
+    if not M.ready(record) then record.state = "idle" end
+    record.open = nil
+    set_open(record, inventory_of(record), record.state == "active" and not record.paused_by_circuit)
+    M.apply_filters(record)
     record.sent = {good = record.sent and record.sent.good or 0}
     record.processed = record.processed or new_counters()
     record.waiting_refine = nil
@@ -338,9 +370,11 @@ function M.track(entity, settings, facing)
         id = entity.unit_number, entity = entity, facing = facing or 0, order = M.new_order(),
         state = "idle", accepted = 0, batches = 0, sent = {good = 0}, processed = new_counters(),
         circuit = false, next_tick = 0, arrows = {},
-        surface_index = entity.surface.index, position = {x = entity.position.x, y = entity.position.y},
+        world = entity.surface, surface_index = entity.surface.index, force_index = entity.force.index,
+        position = {x = entity.position.x, y = entity.position.y},
     }
     record.order.rank = 0
+    set_open(record, inventory_of(record), false)
     s.records[record.id] = record
     wheel.add(s.buckets, record, game.tick + 1)
     script.register_on_object_destroyed(entity)
@@ -358,6 +392,16 @@ function M.forget(id)
     s.records[id] = nil
 end
 
+function M.reanchor(record)
+    local host = record.entity
+    record.world, record.surface_index, record.force_index = host.surface, host.surface.index, host.force.index
+    record.position = {x = host.position.x, y = host.position.y}
+    record.targets = nil
+    if record.circuit then emitter.reanchor(record) end
+    M.draw_arrows(record)
+    M.wake(record)
+end
+
 function M.rescan()
     local s = M.state()
     for id, record in pairs(s.records) do
@@ -368,12 +412,7 @@ function M.rescan()
             local record = M.track(entity)
             if record then
                 M.migrate(record)
-                M.apply_filters(record)
-                M.draw_arrows(record)
-                M.wake(record)
-                if record.circuit and not (record.emitter and record.emitter.valid) then
-                    record.emitter = emitter.create(entity)
-                end
+                M.reanchor(record)
             end
         end
     end
@@ -385,21 +424,24 @@ end
 -- Returns false when the order cannot run (no item, no quality above standard, an item it does not take).
 function M.start(record)
     if not M.ready(record) then return false end
-    record.accepted = 0
+    reset_progress(record)
     record.state = "active"
     M.wake(record)
     return true
 end
 
 function M.pause(record)
-    if record.state == "active" then record.state = "paused"
+    if record.state == "active" then
+        record.state = "paused"
+        set_open(record, inventory_of(record), false)
     elseif record.state == "paused" then record.state = "active" end
     M.wake(record)
 end
 
 function M.cancel(record)
     record.state = "idle"
-    record.accepted = 0
+    reset_progress(record)
+    set_open(record, inventory_of(record), false)
     M.wake(record)
 end
 
@@ -417,10 +459,12 @@ local function notify(record)
 end
 
 local function accept(record, count, tick)
+    local eligible = record.state == "active" and record.order.item and record.accepted < record.order.required
     record.accepted = record.accepted + count
     stats.add(record.entity.force.index, "order.accepted", count)
     if record.accepted >= record.order.required then
         record.batches = record.batches + 1
+        local completion = eligible and achievement_facts.order_payload(record, count)
         record.done_tick = tick
         stats.add(record.entity.force.index, "order.batches")
         notify(record)
@@ -428,7 +472,10 @@ local function accept(record, count, tick)
             record.accepted = 0
         else
             record.state = "done"
+            -- Without a circuit there may never be another look after this tick.
+            set_open(record, inventory_of(record), false)
         end
+        if completion then achievement_facts.order_completed(record, completion) end
     end
 end
 
@@ -463,7 +510,12 @@ local function definition(stack, count)
 end
 
 local function take(stack, count)
-    if stack.count > count then stack.count = stack.count - count else stack.clear() end
+    if stack.count <= count then stack.clear(); return end
+    -- The outgoing definition included the partly used top item exactly once.
+    stack.count = stack.count - count
+    if stack.health < 1 then stack.health = 1 end
+    if stack.is_tool then stack.durability = stack.prototype.get_durability(stack.quality) end
+    if stack.is_ammo then stack.ammo = stack.prototype.magazine_size end
 end
 
 local direction_vectors
@@ -488,14 +540,21 @@ local function find_target(record, direction, tick)
         cache = {}
         record.targets = cache
     end
-    local entry = cache[direction]
-    if entry and tick and entry.until_tick > tick then
-        local target = entry.target
-        if not target then return nil end
-        if target.valid then return target, vector end
-    end
     local entity = record.entity
     local x, y = entity.position.x + vector[1] * 2, entity.position.y + vector[2] * 2
+    local entry = cache[direction]
+    if entry and tick and entry.until_tick > tick and entry.x == x and entry.y == y
+        and entry.surface == entity.surface and entry.force == entity.force then
+        local target = entry.target
+        if not target then return nil end
+        -- A wagon can leave between two looks without becoming invalid. If its geometry
+        -- changed, repeat the original area/force query before any output is committed.
+        if target.valid and target.force == entity.force and target.surface == entity.surface
+            and target.position.x == entry.target_x and target.position.y == entry.target_y
+            and target.orientation == entry.orientation and target.direction == entry.direction then
+            return target, vector
+        end
+    end
     local found = entity.surface.find_entities_filtered({
         area = {{x - 0.1, y - 0.1}, {x + 0.1, y + 0.1}}, type = M.target_types, force = entity.force,
     })
@@ -506,7 +565,9 @@ local function find_target(record, direction, tick)
             break
         end
     end
-    cache[direction] = {target = result or false,
+    cache[direction] = {target = result or false, surface = entity.surface, force = entity.force, x = x, y = y,
+        target_x = result and result.position.x, target_y = result and result.position.y,
+        orientation = result and result.orientation, direction = result and result.direction,
         until_tick = (tick or 0) + (result and M.TARGET_TTL or M.TARGET_RETRY)}
     if result then return result, vector end
 end
@@ -540,6 +601,8 @@ local function sort_items(record, inventory, tick)
     local takes = M.is_processable(order.item or "")
     local moved, left, waiting, stray = 0, 0, 0, 0
     local blocked, no_target = false, nil
+    local amounts, candidate, best_rank
+    local active = record.state == "active" and tick >= (record.process_tick or 0)
     for index = 1, #inventory do
         local stack = inventory[index]
         if stack.valid_for_read then
@@ -557,11 +620,20 @@ local function sort_items(record, inventory, tick)
                         moved = moved + n
                         record.sent.good = (record.sent.good or 0) + n
                         accept(record, n, tick)
+                        -- Completion listeners can remove the post, change its order or close its input.
+                        if not record.entity.valid or not inventory.valid or record.order ~= order then return end
                     end
                 end
                 if stack.valid_for_read and M.remaining(record) > 0 then left = left + stack.count end
             elseif takes then
                 waiting = waiting + stack.count
+                if active and not blocked and (not best_rank or info.rank > best_rank) then
+                    local quality = stack.quality
+                    amounts = amounts or {}
+                    local count = (amounts[quality.name] or 0) + stack.count
+                    amounts[quality.name] = count
+                    if count >= rules.PROCESS_TAKE then candidate, best_rank = quality, info.rank end
+                end
             else
                 stray = stray + stack.count
             end
@@ -571,86 +643,139 @@ local function sort_items(record, inventory, tick)
     record.no_target = blocked and no_target or nil
     record.waiting_process = waiting
     record.stray = stray
-    return moved, left
+    return moved, left, candidate
 end
 
 ---------------------------------------------------------------------------------------------------
--- Post-processing
+-- Post-processing: sort_items already found the highest single grade with enough copies.
 ---------------------------------------------------------------------------------------------------
--- Picks the items of one operation: the highest quality below the order with TAKE copies; when the
--- inventory is full and no quality has TAKE copies, the TAKE lowest copies (the result starts from the
--- lowest of them), so that a post filled with single copies of many qualities does not stall.
--- Returns {quality name = count} and the starting quality prototype, or nil.
-local function pick_operation(record, inventory)
-    local order = record.order
-    local list = {}
-    for _, entry in pairs(inventory.get_contents()) do
-        if entry.name == order.item then
-            local quality = prototypes.quality[entry.quality or "normal"]
-            local info = quality and M.quality_info(quality)
-            if info and info.grade >= 0 and info.rank < (order.rank or 0) then
-                list[#list + 1] = {quality = quality, rank = info.rank, count = entry.count}
+
+-- A refused roll belongs to this post, item and starting grade. Another order may run but cannot
+-- spend or discard that roll. Replay numbers, not stored prototype objects, after configuration changes.
+local function rolled_outcome(record, item, start, random)
+    local grades = record.blocked_rolls and record.blocked_rolls[item]
+    local draws = grades and grades[start.name] or {}
+    local i = 0
+    local result = rules.process_outcome(start, function()
+        i = i + 1
+        if draws[i] == nil then draws[i] = random() end
+        return draws[i]
+    end)
+    return result, draws
+end
+
+local function remember_roll(record, item, grade, draws)
+    if draws then
+        local rolls = record.blocked_rolls or {}
+        record.blocked_rolls = rolls
+        rolls[item] = rolls[item] or {}
+        rolls[item][grade] = draws
+    elseif record.blocked_rolls then
+        local grades = record.blocked_rolls[item]
+        if grades then
+            grades[grade] = nil
+            if not next(grades) then record.blocked_rolls[item] = nil end
+            if not next(record.blocked_rolls) then record.blocked_rolls = nil end
+        end
+    end
+end
+
+-- The one-item trial inventory lets the engine match even comparator/legacy filters. A slot setter
+-- alone is not proof of admission by the chest's filter and bar. No live slot is cleared to test space.
+local function try_slots(inventory, trial, parts, start, made)
+    local last = inventory.supports_bar() and inventory.get_bar() - 1 or #inventory
+    local filtered = inventory.supports_filters()
+    local function accepts(i)
+        local filter = filtered and inventory.get_filter(i)
+        return not filter or trial.get_item_count_filtered(filter) == 1
+    end
+    local inputs, partial = {}, nil
+    for _, part in ipairs(parts) do
+        local i, stack = part.index, part.stack
+        inputs[i] = true
+        if i <= last and accepts(i) and stack.can_set_stack(made) then
+            if stack.count == part.count then
+                if stack.set_stack(made) then return i end
+            elseif made.quality == start and not stack.item_number then
+                partial = part -- only the last source can be partially consumed
             end
         end
     end
-    if #list == 0 then return nil end
-    table.sort(list, function(a, b) return a.rank > b.rank end)
-    local take_count = rules.PROCESS_TAKE
-    for _, entry in ipairs(list) do
-        if entry.count >= take_count then return {[entry.quality.name] = take_count}, entry.quality end
+    if partial then
+        -- Ask the native inventory to build the post-debit stack, including its remaining wear.
+        if trial[1].set_stack(partial.stack) and trial[1].valid_for_read and trial[1].count == partial.stack.count
+            and trial.remove({name = made.name, quality = start, count = partial.count}) == partial.count
+            and trial.insert(made) == 1 and partial.stack.swap_stack(trial[1]) then return partial.index end
+        if not trial[1].set_stack(made) then return nil end -- discard only a failed private copy
     end
-    return nil
+    if made.quality == start and inventory.can_insert(made) then
+        for i = 1, last do
+            if not inputs[i] and accepts(i) then
+                inventory[i].transfer_stack(trial[1], 1)
+                if not trial[1].valid_for_read then return 0 end
+            end
+        end
+    end
 end
 
--- One operation. Returns true when items were turned. Nothing is ever dropped: when the result has no
--- slot, nothing is taken and the post waits (record.no_room = quality of the result).
-local function process_once(record, inventory, random)
-    local parts, start = pick_operation(record, inventory)
-    if not parts then
+-- Commit the output before charging any other slot. Return its source index if this write also
+-- consumed that source's contribution, 0 for a separate output slot, or nil for refusal.
+local function store_result(inventory, parts, start, made)
+    if made.quality ~= start then
+        if inventory.insert(made) == 1 then return 0 end
+        if parts[1].count < parts[1].stack.count then return nil end -- no source will be emptied
+    end
+    local trial = game.create_inventory(1)
+    local used
+    if trial[1].set_stack(made) then used = try_slots(inventory, trial, parts, start, made) end
+    trial.destroy()
+    return used
+end
+
+local function process_once(record, inventory, random, start)
+    if not start then
         record.no_room, record.no_material = nil, nil
         return false
     end
-    -- Payment: an operation needs one paid operation or an artifact to pay the next ones.
-    local material = M.material()
-    local stock
-    if material and (record.charge or 0) < 1 then
-        stock = M.material_stock(record, inventory)
-        if stock < 1 then
-            record.no_material = true
-            return false
+    local item, material = record.order.item, M.material()
+    local need_fee = material and (record.charge or 0) < 1
+    local parts, left, fee = {}, rules.PROCESS_TAKE, nil
+    for i = 1, #inventory do
+        local stack = inventory[i]
+        if stack.valid_for_read then
+            if left > 0 and stack.name == item and stack.quality.name == start.name then
+                local count = math.min(left, stack.count)
+                parts[#parts + 1] = {index = i, stack = stack, count = count}
+                left = left - count
+            elseif need_fee and not fee and stack.name == material then
+                fee = stack
+            end
         end
+        if left == 0 and (not need_fee or fee) then break end
     end
-    record.no_material = nil
-    local item = record.order.item
-    local result = rules.process_outcome(start, random or math.random)
-    local made = {name = item, quality = result.name, count = 1}
-    if not inventory.can_insert(made) then
+    record.no_material = need_fee and not fee or nil
+    if left ~= 0 or record.no_material then record.no_room = nil; return false end
+    local result, draws = rolled_outcome(record, item, start, random or math.random)
+    local used_slot = store_result(inventory, parts, start.name, {name = item, quality = result.name, count = 1})
+    if not used_slot then
+        remember_roll(record, item, start.name, draws)
         record.no_room = result.name
         return false
     end
-    record.no_room = nil
-    for quality, count in pairs(parts) do
-        inventory.remove({name = item, quality = quality, count = count})
-    end
-    if inventory.insert(made) == 0 then
-        -- Not expected after can_insert; give the copies back rather than drop anything.
-        for quality, count in pairs(parts) do inventory.insert({name = item, quality = quality, count = count}) end
-        record.no_room = result.name
-        return false
+    -- These are the same live chest slots in this synchronous callback; no lookup by name or refund.
+    for _, part in ipairs(parts) do
+        if part.index ~= used_slot then take(part.stack, part.count) end
     end
     if material then
-        if (record.charge or 0) < 1 then
-            for _, entry in pairs(inventory.get_contents()) do
-                if entry.name == material then
-                    inventory.remove({name = material, quality = entry.quality, count = 1})
-                    break
-                end
-            end
-            record.charge = (record.charge or 0) + M.operations_per_material()
+        if fee then
+            take(fee, 1)
+            record.charge = M.operations_per_material()
             record.processed.material = (record.processed.material or 0) + 1
         end
         record.charge = record.charge - 1
     end
+    remember_roll(record, item, start.name, nil)
+    record.no_room = nil
     local counters = record.processed
     counters.operations = counters.operations + 1
     counters.used = counters.used + rules.PROCESS_TAKE
@@ -659,20 +784,22 @@ local function process_once(record, inventory, random)
     return true
 end
 
+local signals = emitter.layout(S.order_active, S.order_required, S.order_accepted,
+    S.order_remaining, S.order_to_process, S.order_done, S.order_batches)
+local values = {}
 local function publish(record)
     if not (record.emitter and record.emitter.valid) then return end
     local active = record.state == "active" and not record.paused_by_circuit
     local done_pulse = record.done_tick and record.order.repeating and record.last_tick
         and record.last_tick - record.done_tick < 60
-    emitter.set(record, {
-        {S.order_active, active and 1 or 0},
-        {S.order_required, record.order.item and record.order.required or 0},
-        {S.order_accepted, record.accepted},
-        {S.order_remaining, record.order.item and math.max(0, record.order.required - record.accepted) or 0},
-        {S.order_to_process, record.waiting_process or 0},
-        {S.order_done, (record.state == "done" or done_pulse) and 1 or 0},
-        {S.order_batches, record.batches},
-    })
+    values[1] = active and 1 or 0
+    values[2] = record.order.item and record.order.required or 0
+    values[3] = record.accepted
+    values[4] = record.order.item and math.max(0, record.order.required - record.accepted) or 0
+    values[5] = record.waiting_process or 0
+    values[6] = (record.state == "done" or done_pulse) and 1 or 0
+    values[7] = record.batches
+    emitter.set(record, signals, values)
 end
 
 function M.step(record, tick, random)
@@ -680,12 +807,17 @@ function M.step(record, tick, random)
     record.last_tick = tick
     M.ensure_arrow(record)
     if record.order.condition ~= nil or not record.processed then M.migrate(record) end
+    if record.force_index ~= entity.force_index or (record.circuit and not (record.emitter and record.emitter.valid)) then
+        M.reanchor(record)
+    end
+    if record.order.item == M.MATERIAL and record.state ~= "idle" then
+        -- Existing fee-only orders cannot advance; the contents and any remaining charge stay inside.
+        M.cancel(record)
+    end
     if record.circuit then
-        local start = emitter.read(entity, S.cmd_start) > 0
+        local paused, stop, start = emitter.commands(entity, true)
         if start and not record.start_high then M.start(record) end
-        record.start_high = start
-        record.paused_by_circuit = emitter.read(entity, S.cmd_pause) > 0
-        record.stop_after = emitter.read(entity, S.cmd_stop) > 0
+        record.start_high, record.paused_by_circuit, record.stop_after = start, paused, stop
     else
         record.paused_by_circuit, record.stop_after = false, false
     end
@@ -696,24 +828,27 @@ function M.step(record, tick, random)
         M.apply_filters(record)
     end
     local open = record.state == "active" and not record.paused_by_circuit
-    if record.open ~= open then
-        record.open = open
-        if open then inventory.set_bar() else inventory.set_bar(1) end
-    end
-    local moved, left, processed = 0, 0, false
-    if record.state ~= "paused" and not record.paused_by_circuit and not inventory.is_empty() then
-        moved, left = sort_items(record, inventory, tick)
+    set_open(record, inventory, open)
+    local moved, left, processed, candidate = 0, 0, false, nil
+    local empty = inventory.is_empty()
+    if record.state ~= "paused" and not record.paused_by_circuit and not empty then
+        moved, left, candidate = sort_items(record, inventory, tick)
+        if moved == nil then
+            if entity.valid then record.next_tick = tick + 1 end
+            return
+        end
         -- No new operations while finished copies wait inside: the output is blocked or enough of them for
         -- the rest of the order are already made (like a machine with a full output).
         if open and record.state == "active" and (record.waiting_process or 0) > 0
             and not record.blocked and left < M.remaining(record)
             and tick >= (record.process_tick or 0) then
-            processed = process_once(record, inventory, random)
+            processed = process_once(record, inventory, random, candidate)
             if processed then record.process_tick = tick + rules.PROCESS_TICKS end
         end
     else
         record.waiting_process = 0
-        if inventory.is_empty() then record.stray = 0 end
+        record.blocked, record.no_target, record.no_room, record.no_material = nil, nil, nil, nil
+        if empty then record.stray = 0 end
     end
     publish(record)
     -- Moving items: every tick (a belt takes one item per tick). Accepted items left but the output

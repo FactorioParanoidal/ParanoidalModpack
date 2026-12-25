@@ -23,7 +23,18 @@ The GUI shows rates in several categories:
 - **Ingredients:** Materials that the machines import.
 - **Products:** Materials that the machines export.
 - **Intermediates:** Materials that some machines produce and others consume.
-The displayed rate is the "net rate" of that intermediate material.
+The displayed rate is the "net rate" of that intermediate material. Fluid
+supply only balances temperature-compatible demand; an unmatched requirement
+stays visible as an ingredient. If a fluid demand is met by several temperatures,
+the displayed consumer counts show the effective share on each row. This does not
+simulate pipe connectivity or mixing. Item rates distinguish qualities and show
+the expected split for the recipe's normal quality roll-up.
+
+Each lab uses the active research and the quality of each loaded pack when you
+select it. Rates assume a steady supply of that quality. A missing pack is
+estimated at normal quality. If a lab has several qualities of the same pack,
+the calculator shows its normal-quality equivalent and a warning. Reselect the
+lab to sample a different supply or research project.
 
 With a given set, your goal is to make all of the intermediate net rates
 positive (green) or neutral (white). The numbers in parenthesis next to the
@@ -51,8 +62,11 @@ titlebar.
 ## Tips and tricks
 
 - Selecting normally will produce a new selection. Alternatively, you can also
-hold **shift** to append the existing selection, or use **shift + right click**
-to remove machines from the selection.
+hold **shift** to append to the existing selection, or use **shift + right click**
+to remove machines from the selection. Each machine contributes one snapshot:
+adding it twice has no effect, and removal uses the original rates. Reselect
+machines to take a new measurement. Older sets without individual snapshots
+can still be viewed, but cannot be edited.
 - Press the shortcut / use the hotkey again when already holding the tool to
 show the GUI.
 - Power input rates are not shown by default, but can be enabled in the mod

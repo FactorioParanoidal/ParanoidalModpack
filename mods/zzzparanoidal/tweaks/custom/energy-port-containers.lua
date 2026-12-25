@@ -5,24 +5,30 @@ local M = {}
 
 local ENERGY_UNITS = { J = 1, kJ = 1e3, MJ = 1e6, GJ = 1e9, TJ = 1e12, PJ = 1e15 }
 local function energy_to_j(s)
-    local n, u = tostring(s):match("([%d%.]+)%s*([kMGTP]?J)")
-    return n and tonumber(n) * (ENERGY_UNITS[u] or 1) or nil
+    local n, u = tostring(s):match("^%s*([%d%.eE%+%-]+)%s*([kMGTP]?J)%s*$")
+    local value = tonumber(n)
+    return value and value * ENERGY_UNITS[u] or nil
 end
 local function rn(x) return x.name or x[1] end
-local function ra(x) return x.amount or x[2] or 1 end
+-- A variable result cannot be assigned the energy of one guaranteed item.
+-- Keep the three selection policies separate; only the quantity is shared.
+local function fixed(row)
+    if not row or row.amount_min or row.amount_max or row.shared_probability
+        or (row.independent_probability or 1) ~= 1 or (row.probability or 1) ~= 1
+        or (row.extra_count_fraction or 0) ~= 0 then return end
+    local amount = row.amount or row[2]
+    if type(amount) == "number" and amount > 0 then return amount end
+end
+M.fixed_amount = fixed
 
 -- Called immediately after capacity scaling, not deferred to the late energy port.
 function M.initialize_fill(raw, in_f, out_b)
-    local bi = raw.item[rn(out_b)]
-    if bi then
-        local fl = raw.fluid[rn(in_f)]
-        if fl and fl.fuel_value then
-            local ev = energy_to_j(fl.fuel_value)
-            if ev and ev > 0 then
-                bi.fuel_categories = bi.fuel_categories or {"chemical"}
-                bi.fuel_value = (ev * ra(in_f) / ra(out_b)) .. "J"
-            end
-        end
+    local bi, fl = raw.item[rn(out_b)], raw.fluid[rn(in_f)]
+    if not (bi and fl and fl.fuel_value) then return end
+    local ev, volume, count = energy_to_j(fl.fuel_value), fixed(in_f), fixed(out_b)
+    if ev and ev > 0 and volume and count then
+        bi.fuel_categories = bi.fuel_categories or {"chemical"}
+        bi.fuel_value = (ev * volume / count) .. "J"
     end
 end
 
@@ -37,40 +43,71 @@ function M.apply_explicit(raw, barrel_names, fields, util)
     end
 end
 
-local function list(recipe, key)
-    local out = {}
-    for _, entry in pairs(recipe[key] or {}) do
-        out[#out + 1] = {type = entry.type or "item", name = entry.name or entry[1], amount = entry.amount or entry[2] or 1}
+-- Accept exactly one or two entries, as requested. Count actual entries, not # on a sparse table.
+local function entries(list, wanted)
+    if not list then return end
+    local first, second
+    for _, entry in pairs(list) do
+        if not first then first = entry
+        elseif wanted == 2 and not second then second = entry
+        else return end
     end
-    return out
+    if wanted == 1 or second then return first, second end
 end
 
 -- Variant A: a fill has one fluid + one item -> one item, with an emptying recipe witness.
 -- Energy = fluid fuel_value x fluid per item; emissions default to 1 only in this policy.
 function M.apply_recipes(raw, util)
-    local emptied = {}
+    local emptied, candidates = {}, {}
     for _, recipe in pairs(raw.recipe) do
-        local ingredients = list(recipe, "ingredients")
-        if #ingredients == 1 and ingredients[1].type == "item" then
-            for _, result in ipairs(list(recipe, "results")) do
-                if result.type == "fluid" then emptied[ingredients[1].name .. "|" .. result.name] = true end
+        local first, second = entries(recipe.ingredients, 2)
+        if second then
+            local fluid_in = first.type == "fluid" and first or second.type == "fluid" and second
+            local other = fluid_in == first and second or first
+            local fluid = fluid_in and raw.fluid[rn(fluid_in)]
+            if fluid and fluid.fuel_value and (other.type or "item") == "item" then
+                local result = entries(recipe.results, 1)
+                local barrel = result and (result.type or "item") == "item" and raw.item[rn(result)]
+                local volume, count = fixed(fluid_in), fixed(result)
+                if barrel and volume and count and fixed(other) == count and rn(other) ~= barrel.name then
+                    candidates[#candidates + 1] = {barrel, fluid, volume / count, rn(other)}
+                end
+            end
+        else
+            local input = entries(recipe.ingredients, 1)
+            local count = fixed(input)
+            if count and (input.type or "item") == "item" then
+                local left, right = entries(recipe.results, 2)
+                if right then
+                    local liquid = left.type == "fluid" and left or right.type == "fluid" and right
+                    local tank = liquid == left and right or left
+                    local volume = fixed(liquid)
+                    if volume and (tank.type or "item") == "item" and fixed(tank) == count then
+                        local name = rn(input)
+                        local outputs = emptied[name] or {}
+                        local fluid, container = rn(liquid), rn(tank)
+                        local containers = outputs[fluid] or {}
+                        local volumes = containers[container] or {}
+                        volumes[volume / count] = true
+                        containers[container], outputs[fluid], emptied[name] = volumes, containers, outputs
+                    end
+                end
             end
         end
     end
-    for _, recipe in pairs(raw.recipe) do
-        local ingredients, results = list(recipe, "ingredients"), list(recipe, "results")
-        if #ingredients == 2 and #results == 1 and results[1].type == "item" then
-            local fluid_in = ingredients[1].type == "fluid" and ingredients[1] or ingredients[2].type == "fluid" and ingredients[2]
-            local other = fluid_in == ingredients[1] and ingredients[2] or ingredients[1]
-            local fluid = fluid_in and raw.fluid[fluid_in.name]
-            local barrel = raw.item[results[1].name]
-            if fluid and fluid.fuel_value and other.type == "item" and barrel
-                and emptied[barrel.name .. "|" .. fluid.name] then
-                local per_item = fluid_in.amount / results[1].amount
-                barrel.fuel_categories = barrel.fuel_categories or {"chemical"}
-                barrel.fuel_value = tostring(util.parse_energy(fluid.fuel_value) * per_item) .. "J"
-                barrel.fuel_emissions_multiplier = fluid.emissions_multiplier or 1
-            end
+    -- Preserve the order of competing fills even if their emptying recipes
+    -- were registered later. Item and fluid IDs are separate dictionary keys.
+    for _, row in ipairs(candidates) do
+        local barrel, fluid, per_item = row[1], row[2], row[3]
+        -- A by-product in a disposal or cracking recipe is not evidence that
+        -- this container releases the stated volume. Batch sizes may differ.
+        local outputs = emptied[barrel.name]
+        local containers = outputs and outputs[fluid.name]
+        local volumes = containers and containers[row[4]]
+        if volumes and volumes[per_item] then
+            barrel.fuel_categories = barrel.fuel_categories or {"chemical"}
+            barrel.fuel_value = tostring(util.parse_energy(fluid.fuel_value) * per_item) .. "J"
+            barrel.fuel_emissions_multiplier = fluid.emissions_multiplier or 1
         end
     end
 end

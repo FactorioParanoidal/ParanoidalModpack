@@ -38,7 +38,7 @@ local function get_beacon_remnant_animation(tint)
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/beacon/remnants/beacon-remnants.png",
+				filename = "__reskins-bobs__/graphics/entity/modules/beacon/remnants/beacon-remnants-baked.png",
 				direction_count = 1,
 				width = 212,
 				height = 206,
@@ -48,21 +48,12 @@ local function get_beacon_remnant_animation(tint)
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/modules/beacon/remnants/beacon-remnants-mask.png",
+				blend_mode = "additive",
 				direction_count = 1,
 				width = 212,
 				height = 206,
 				shift = util.by_pixel(1, 5),
 				tint = tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/modules/beacon/remnants/beacon-remnants-highlights.png",
-				direction_count = 1,
-				width = 212,
-				height = 206,
-				shift = util.by_pixel(1, 5),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 		},
@@ -83,7 +74,7 @@ local function get_beacon_base_animation_element(beacon_tier, tint)
 			layers = {
 				-- Base
 				{
-					filename = "__bobmodules__/graphics/entity/beacon/beacon-" .. beacon_tier .. "-bottom.png",
+					filename = "__reskins-bobs__/graphics/entity/modules/beacon/beacon-" .. beacon_tier .. "-bottom-baked.png",
 					width = 212,
 					height = 192,
 					scale = 0.5,
@@ -92,19 +83,11 @@ local function get_beacon_base_animation_element(beacon_tier, tint)
 				-- Mask
 				{
 					filename = "__reskins-bobs__/graphics/entity/modules/beacon/beacon-" .. beacon_tier .. "-bottom-mask.png",
+					blend_mode = "additive",
 					width = 212,
 					height = 192,
 					shift = util.by_pixel(0.5, 1),
 					tint = tint,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/modules/beacon/beacon-" .. beacon_tier .. "-bottom-highlights.png",
-					width = 212,
-					height = 192,
-					shift = util.by_pixel(0.5, 1),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 					scale = 0.5,
 				},
 				-- Shadow
@@ -199,7 +182,7 @@ local function get_module_slot_overlay(beacon_tier, tint)
 				layers = {
 					-- Base
 					{
-						filename = "__bobmodules__/graphics/entity/beacon/beacon-3-bottom-slot-overlay.png",
+						filename = "__reskins-bobs__/graphics/entity/modules/beacon/beacon-3-bottom-slot-overlay-baked.png",
 						width = 212,
 						height = 192,
 						scale = 0.5,
@@ -208,20 +191,12 @@ local function get_module_slot_overlay(beacon_tier, tint)
 					-- Mask
 					{
 						filename = "__reskins-bobs__/graphics/entity/modules/beacon/beacon-3-bottom-slot-overlay-mask.png",
+						blend_mode = "additive",
 						width = 212,
 						height = 192,
 						scale = 0.5,
 						shift = util.by_pixel(0.5, 1),
 						tint = tint,
-					},
-					-- Highlights
-					{
-						filename = "__reskins-bobs__/graphics/entity/modules/beacon/beacon-3-bottom-slot-overlay-highlights.png",
-						width = 212,
-						height = 192,
-						scale = 0.5,
-						shift = util.by_pixel(0.5, 1),
-						blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 					},
 				},
 			},

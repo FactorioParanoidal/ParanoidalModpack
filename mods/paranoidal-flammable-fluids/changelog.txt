@@ -1,9 +1,40 @@
 ---------------------------------------------------------------------------------------------------
+Version: 9.0.1
+Date: 2026-12-23
+  Bugfixes:
+    - Fix the on_tick crash when fire follows a pipe with a missing neighbour. Inspect actual pipe ports in both directions and ignore absent targets and invalid storage indices.
+    - Follow the receiving storage, location and fuel across delayed steps. A surviving source must still be connected. Do not jump between independent machine circuits. Keep queued fires from older saves.
+    - Count the first pipe as step zero, keep volatile ignition on a burning tank's death and award achievements by physical proximity rather than camera position.
+    - Register platform construction. Discard obsolete traps, blasts and hot spills after a surface clear. Retire armed ruin traps when a deleted chunk overlaps the ruin.
+    - An already cooking ammunition store no longer needs a second ignition roll on death. Recheck fire protection before a queued explosion.
+    - Activate fire protection only after withdrawing the standby charge. Allow for unfolding, turning and holding a jet before the next service. With a full charge, put out overflow targets immediately. Keep grouped aim points and recheck the dead zone after movement.
+    - Start one fuse incident in the demo and use the drained tank's surface for its delayed map link. Only ignite and drain its isolated gas charge, not a replacement fluid or a newly connected network.
+    - Keep a second incoming spark if the first route goes stale. Respect its own arrival time and receiving box without scheduling duplicate burns.
+    - Suppress a second explosion if damage callbacks kill the overheating tank. Recheck the tank's site and owner before killing it, and keep blast damage and ignition on the original surface.
+  Optimizations:
+    - Reuse the port list for the return check and onward spread. Skip visited targets before reading their fuel, and calculate fuse damage without reading radius settings or allocating a settings table.
+    - Handle water jet hits through a dedicated event. Avoid position reads when no turret is active, inventory scans for protected pops and a temporary tank list for area dousing.
+    - Retire invalid ignition owners and dead fuse targets under the cancellation budget, including blocked explosion queues. Remove the unused internal cook-off status query.
+  Locale:
+    - Clarify turret coverage, the volatile gas threshold and explosion settings. Supply the Russian fire name and four setting labels and descriptions locally as well as in the pack.
+---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026-11-01
+  Bugfixes:
+    - Carry fuse branch depth through delayed explosions and overheating tanks. Use the actual elapsed heating interval in rain and keep store cooldowns independent of unrelated task completion.
+    - Base hot-pipe spills and volatile thresholds on the amount extracted from the failed storage. Resolve previous furnace recipe names before examining their fluids.
+    - Separate fire alerts by team, clear stopped cook-off alerts and distinguish dousing a tank from a turret intervention. Reindex silently moved turrets at service and include gradually worsening sticker effects.
+  Optimizations:
+    - Filter heat damage by store and damage type, short-circuit ignition scans, sum explosive yields without a stack list and index exposed pipes on first area dousing.
+    - Reuse turret target positions, group trap visitors by surface, compact spent traps in one pass and apply fluid defaults only to named prototypes.
   Locale:
-    - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
+    - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
+  Changes:
+    - Mirror new fire, toxic leak, cook-off and overheating warnings to the owning team's players in fully isolated Blueprint Sandboxes; tank refreshes stay local to the original marker.
+    - Limit cooldown index rebuilds during a burst. Skip distance checks on unexposed pipes when dousing an area. Include the fluid wagon cargo tank when measuring its contents.
+    - Burning-tank warnings refresh their remaining heating time once per second through the existing tank task, without repeating chat or sound. Extinguishing/draining removes only the tank warning, even when map alerts were disabled. EN/RU text distinguishes heating time from a fixed wall-clock deadline because rain slows heating; fire and explosion mechanics are unchanged.
   Major Features:
     - One mod instead of Flammable_Oils_QUICKFIX 0.2.22 (Paranoidal fork of Flammable Oils) and the fire safety turret script of zzzparanoidal (controls/fire-safety.lua). Setting, entity, achievement, locale key and remote interface "flammable_oils" names are unchanged; the turret prototypes are still created from zzzparanoidal/data-final-fixes.lua at the same place (before the quality recycling rebuild), from this mod's prototypes/fire-safety-turret.lua.
   Features:
@@ -11,6 +42,10 @@ Date: 2026-11-01
     - Wooden pipes and wooden underground pipes progressively overheat above 200 C: smoke, exterior fire, accelerating internal damage and a small hot spill on failure. Ordinary 165 C steam is safe. Drain hot contents to stop damage; fire safety and water suppress exterior flames but do not reset internal heat. Old pipes are discovered on load; only registered wooden pipes are sampled with a bounded budget. A spill debits only the failed pipe's own fluid share; combustible contents retain the existing fuel explosion rules.
     - Remote interface "flammable_oils": cook_off(entity) starts the cook-off of a store with ammunition (also gun and artillery turrets) as a fire next to it would; extinguish(entity) and extinguish_area(surface_index, position, radius) stop the overheating of burning tanks and cook-offs (water barrel of zzzparanoidal-start-bnl); ignite_tank takes an optional cause. Cause "lightning" (paranoidal-rain).
   Optimizations:
+    - Skip cooling calculations for already cold pipes after sampling their fluids. Keep the sample timestamps, work budget and heat damage unchanged.
+    - Keep a cursor for backlogged fire tasks instead of scanning and copying the entire deferred tail each tick. Due order, both quotas and immediate explosions are preserved; ordinary tasks still run after the explosion quota is spent.
+    - Retire cancelled tank and cook-off updates without using live work slots, within a separate per-tick discard limit.
+    - During a turret's target scan, use its already-read position for each candidate. Protection checks and later barrel steps still use the current position.
     - The fire safety check is a direct function call instead of remote.call("paranoidal_fire_safety", "is_protected") with a surface search for every check; active turrets are indexed by surface and 32x32 cell, so a check looks only at the cells within the largest turret range and costs nothing while no turret is active.
     - Cook-off asks for fire safety only after it found ammunition in the store (before: for every store damaged by fire or explosion).
     - The fire tick handler is registered and unregistered only when the task list becomes non-empty or empty (before: re-registered every tick while something burned).
@@ -24,6 +59,12 @@ Date: 2026-11-01
     - Removed the remote interface "paranoidal_fire_safety" (only this mod used it), the French locale and the optional dependencies on mods absent from the build.
     - Saves: the storage of Flammable_Oils_QUICKFIX cannot move to a new mod name and is lost (agreed): oil ruin traps not yet triggered stay as plain ruins, and a fire burning at save time stops. Fire safety turrets are picked up again from the map on the first load; their barrels start folded.
   Bugfixes:
+    - Tank catastrophes share the explosion quota. A tank waiting for a slot can still be drained or extinguished; a live tank explodes once before being killed.
+    - Keep tank and cook-off updates with their original ignition, not a later ignition after extinguishing.
+    - Track pipe fuse visits per incident instead of tying them to unrelated scheduled work.
+    - Recheck queued fire safety shots against the turret's current coverage after moving.
+    - Fire safety turrets preview their fixed, full protection circles (12 and 24 tiles) instead of their unused, quality-scaled weapon range. Scripted spray, water use and protection are unchanged.
+    - The cook-off achievement counts its threshold pop even when that pop destroys the ammunition store; nearby-player eligibility is unchanged.
     - A storage tank with hydrogen or deuterium no longer explodes twice in a catastrophe (its own die() call raised a second, volatile explosion).
     - The per-entity damage cooldown table no longer grows forever when fire or explosions hit stores and tanks that start nothing.
   Compatibility:

@@ -48,13 +48,24 @@ end
 
 local function insert(vault, name, count, quality)
   if not prototypes.item[name] or count <= 0 then return 0 end
-  return vault.insert({ name = name, count = count, quality = quality })
+  local stack = { name = name, count = count, quality = quality }
+  local inserted = vault.insert(stack)
+  if inserted < count then
+    -- Keep the rolled grade and quantity even with a reduced stack size,
+    -- a restricted trade chest or a vault full of other rewards.
+    stack.count = count - inserted
+    vault.surface.spill_item_stack({ position = vault.position, stack = stack,
+      allow_belts = false, use_start_position_on_failure = true })
+  end
+  return inserted
 end
+L.deliver = insert
 
 ---Fills a vault. kind.loot: extra guaranteed entries {item, min, max, tier?}; site.data.bonus:
 ---extra quality tiers earned in the ruin (Colosseum waves, untouched graves...).
 function L.fill(site, kind, vault)
-  local lo, hi = range(kind)[1], range(kind)[2]
+  local tiers = range(kind)
+  local lo, hi = tiers[1], tiers[2]
   local bonus = site.data.bonus or 0
   local relics = kind.relic
   if type(relics) == "string" then relics = { relics } end

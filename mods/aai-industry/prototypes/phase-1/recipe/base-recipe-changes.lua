@@ -13,33 +13,35 @@ end
 
 -- replace iron plate with stone tablet in "electronic-circuit"
 -- skip if bobs mods ["wooden-board"]
-if data.raw.recipe["electronic-circuit"] and not data.raw.recipe["wooden-board"] then
-
-  local stone_version = data.raw.recipe["electronic-circuit"]
-  local wood_version = table.deepcopy(stone_version)
-
-  util.replace_or_add_ingredient_sub(stone_version, "iron-plate", "stone-tablet", 1)
-  stone_version.order = data.raw.item["electronic-circuit"].order .. "-a" -- Main
-  stone_version.localised_name = {"item-name.electronic-circuit"}
-  stone_version.allow_productivity = true
-
-  util.replace_or_add_ingredient_sub(wood_version, "iron-plate", "wood", 1)
+local function circuit_variants()
+  local recipes, items = data.raw.recipe, data.raw.item
+  local source, circuit, wood = recipes["electronic-circuit"], items["electronic-circuit"], items.wood
+  if not (source and source.ingredients and circuit and wood and items["stone-tablet"])
+      or recipes["wooden-board"] or recipes["electronic-circuit-wood"] then return end
+  local stone_version = {ingredients = source.ingredients}
+  local wood_version = table.deepcopy(source)
+  if not util.replace_or_add_ingredient_sub(stone_version, "iron-plate", "stone-tablet", 1)
+      or not util.replace_or_add_ingredient_sub(wood_version, "iron-plate", "wood", 1) then return end
+  local order = circuit.order or source.order or ""
+  source.ingredients = stone_version.ingredients
+  source.order = order .. "-a"
+  source.localised_name = {"item-name.electronic-circuit"}
+  source.allow_productivity = true
   wood_version.name = "electronic-circuit-wood"
   wood_version.allow_as_intermediate = false -- Use the stone recipe for intermediates' handcrafting
-  wood_version.icon = nil
-  wood_version.icons = util.sub_icons(data.raw.item["electronic-circuit"].icon,
-                                      data.raw.item["wood"].icon)
-  wood_version.order = data.raw.item["electronic-circuit"].order .. "-b" -- Alternate
+  if circuit.icon and wood.icon then
+    wood_version.icon = nil
+    wood_version.icons = util.sub_icons(circuit.icon, wood.icon)
+  end
+  wood_version.order = order .. "-b" -- Alternate
   wood_version.localised_name = {"", {"item-name.electronic-circuit"}, " (", {"item-name.wood"}, ")"}
   wood_version.allow_productivity = true
   wood_version.hide_from_signal_gui = false
   wood_version.auto_recycle = false
 
-  data:extend({
-    wood_version,
-  })
+  data:extend({wood_version})
 end
-
+circuit_variants()
 
 util.conditional_modify({
   type = "recipe",
@@ -52,68 +54,42 @@ util.conditional_modify({
   },
 })
 
--- Halve inserters required for green science
-if data.raw.recipe["logistic-science-pack"] and data.raw.recipe["logistic-science-pack"].ingredients then
-  local set = data.raw.recipe["logistic-science-pack"]
-  if set and type(set) == "table" then
-    local found
-    for _, ingredient in pairs(set.ingredients) do
-      if ingredient.name == "transport-belt" then
-        found = true
-        break
-      end
-    end
-    if found then
-      util.replace_or_add_ingredient(data.raw.recipe["logistic-science-pack"], "transport-belt", "transport-belt", 2)
-      util.recipe_set_time("logistic-science-pack", 10)
-      util.recipe_set_result_count("logistic-science-pack", 2)
+-- A by-product may precede the pack. Resize a single deterministic output,
+-- not a random roll or multiple independent rows carrying the same name.
+local function science_batch(name, input, quantity, seconds, yield, required)
+  local recipe = data.raw.recipe[name]
+  if not (recipe and recipe.ingredients and recipe.results) then return end
+  local product
+  for _, row in ipairs(recipe.results) do
+    if (row.type or "item") == "item" and (row.name or row[1]) == name then
+      if product or not (row.amount or row[2]) or row.shared_probability
+          or (row.independent_probability or row.probability or 1) ~= 1 or (row.extra_count_fraction or 0) ~= 0 then return end
+      product = row
     end
   end
+  if not product then return end
+  if required then
+    local found = false
+    for _, row in ipairs(recipe.ingredients or {}) do
+      if (row.type or "item") == "item" and (row.name or row[1]) == input then found = true; break end
+    end
+    if not found then return end
+  end
+  local batch = {ingredients = recipe.ingredients, results = recipe.results}
+  if util.replace_or_add_ingredient(batch, input, input, quantity) and util.recipe_set_result_count(batch, yield, name) then
+    recipe.ingredients, recipe.results, recipe.energy_required = batch.ingredients, batch.results, seconds
+  end
 end
+science_batch("logistic-science-pack", "transport-belt", 2, 10, 2, true)
+science_batch("utility-science-pack", "processing-unit", 3, 35, 5)
 
--- Reduce LDS and flying robot frames required for yellow science
-if data.raw.recipe["utility-science-pack"] then
-  util.replace_or_add_ingredient(data.raw.recipe["utility-science-pack"], "processing-unit", "processing-unit", 3)
-  util.recipe_set_time("utility-science-pack", 35)
-  util.recipe_set_result_count("utility-science-pack", 5)
+
+-- Only red science can use the basic burner assembler. As in AAI, these
+-- seven base packs get an exclusive category, not an extra handcraft route.
+for _, stage in ipairs({"automation", "logistic", "military", "chemical", "utility", "production", "space"}) do
+  local recipe = data.raw.recipe[stage .. "-science-pack"]
+  if recipe then recipe.categories = {stage == "automation" and "basic-crafting" or "advanced-crafting"} end
 end
-
-
-util.conditional_modify({
-  type = "recipe",
-  name = "automation-science-pack",
-  categories = {"basic-crafting"}, -- not hand crafted
-})
-util.conditional_modify({
-  type = "recipe",
-  name = "logistic-science-pack",
-  categories = {"advanced-crafting"}, -- not hand crafted, electric only
-})
-util.conditional_modify({
-  type = "recipe",
-  name = "military-science-pack",
-  categories = {"advanced-crafting"}, -- not hand crafted, electric only
-})
-util.conditional_modify({
-  type = "recipe",
-  name = "chemical-science-pack",
-  categories = {"advanced-crafting"}, -- not hand crafted, electric only
-})
-util.conditional_modify({
-  type = "recipe",
-  name = "utility-science-pack",
-  categories = {"advanced-crafting"}, -- not hand crafted, electric only
-})
-util.conditional_modify({
-  type = "recipe",
-  name = "production-science-pack",
-  categories = {"advanced-crafting"}, -- not hand crafted, electric only
-})
-util.conditional_modify({
-  type = "recipe",
-  name = "space-science-pack",
-  categories = {"advanced-crafting"}, -- not hand crafted, electric only
-})
 
 
 util.conditional_modify({
@@ -481,7 +457,8 @@ util.conditional_modify({
 })
 
 if data.raw.recipe["basic-oil-processing"] then
-  data.raw.recipe["basic-oil-processing"].icon = "__aai-industry__/graphics/icons/basic-oil-processing.png"
+  local oil = data.raw.recipe["basic-oil-processing"]
+  oil.icon, oil.icons, oil.icon_size = "__aai-industry__/graphics/icons/basic-oil-processing.png", nil, 64
 end
 
 if data.raw.recipe["advanced-oil-processing"] then
@@ -499,7 +476,8 @@ if data.raw.recipe["advanced-oil-processing"] then
       {type="fluid", name="petroleum-gas", amount=30}
     },
   })
-  data.raw.recipe["advanced-oil-processing"].icon = "__aai-industry__/graphics/icons/advanced-oil-processing.png"
+  local oil = data.raw.recipe["advanced-oil-processing"]
+  oil.icon, oil.icons, oil.icon_size = "__aai-industry__/graphics/icons/advanced-oil-processing.png", nil, 64
 end
 
 data:extend({

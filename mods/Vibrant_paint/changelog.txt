@@ -1,30 +1,37 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.1.3
 Date: 2024-10-28
+  Optimizations:
+    - Reuse the animation scan list and log one summary instead of a line per source. Keep mask diagnostics separate.
   Graphics:
+    - Removed the retired inventory icon override and its three unused Spidertron PNGs. The vehicle mask pass is unchanged.
+    - Process each shared layer list once per operation and intensity, including turret bases reached through both the explicit and generic animation paths.
     - Paranoidal build: removed 14 Warden glow masks; AAI Vehicles: Warden is not shipped in this modpack. Painting of shipped vehicles is unchanged; adding Warden requires restoring its masks.
-	Changes:
-		-fixed an issue that made the mod unable to run without Space Age enabled
-		-painted the Capture Robot PROJECTILE, previously only the capture animation was painted
+  Changes:
+    - Remove the unused darkening helper; active vehicle masks and tint passes are unchanged.
+    - fixed an issue that made the mod unable to run without Space Age enabled
+    - painted the Capture Robot PROJECTILE, previously only the capture animation was painted
+  Bugfixes:
+    - Repaired changelog indentation and section boundaries without changing the historical entries.
   Compatibility:
     - Paranoidal Space Age branch: no optional dependency on space-age, so with Space Age enabled the mod loads in the same order as without it; paranoidal-space-age-filter hides the expansion from it in any case.
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
 ---------------------------------------------------------------------------------------------------
 Version: 1.1.2
 Date: 2024-10-28
-	Changes:
-	-fixed an issue caused by not renaming the mod internally. im a dum.
-	-confirmed support for AAI vehicles:
-		-Laser tank
-		-Ironclad
-		-Warden
-		-Flame tank
-		-Flame tumbler
-		-Hauler
+  Changes:
+    - fixed an issue caused by not renaming the mod internally. im a dum.
+    - confirmed support for AAI vehicles:
+      - Laser tank
+      - Ironclad
+      - Warden
+      - Flame tank
+      - Flame tumbler
+      - Hauler
 ---------------------------------------------------------------------------------------------------
 Version: 1.1.0
 Date: 2024-10-28
-	Changes:
+  Changes:
     - Added support for 2.0 and Space Age
     - Support for Railgun turrets is an issue; I canot paint railgun turret barrels without oversaturating them. currently all turret heads are left unpainted, with a toggle to enable turret painting for those who accept the oversaturation risk.
     - Mod updated by TheAechBomb, in lieu of timely updates from original author PrestonLeeCole
@@ -68,4 +75,3 @@ Version: 1.0.1
 Date: 2022-07-17
   Changes:
     - Changed thumbnail.png to feature a red car.
----------------------------------------------------------------------------------------------------

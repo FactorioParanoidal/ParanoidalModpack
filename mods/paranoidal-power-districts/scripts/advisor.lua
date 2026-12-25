@@ -21,7 +21,10 @@ local function combos()
       COMBOS[#COMBOS + 1] = { n = (a.nominal + b.nominal) / 60, label = { "", "Т-", a.key, " + Т-", b.key }, tiers = { i, j } }
     end
   end
-  table.sort(COMBOS, function(x, y) return x.n < y.n end)
+  table.sort(COMBOS, function(x, y)
+    if x.n ~= y.n then return x.n < y.n end
+    return #x.tiers < #y.tiers -- prefer a single transformer for the same nominal
+  end)
   return COMBOS
 end
 
@@ -123,11 +126,13 @@ function M.district(ds)
       end
     end
     if s == "under" and f.has_bank and N > 0 then
-      local B = S.TIERS[lead.tier].bonus * state.bonus_mult(f)
-      if ds.r >= lo / (1 + B) then
-        out[#out + 1] = { level = "ok", msg = { "ppd-advice.bank-yes", name, mw(lo * 1.01 * N - L) } }
-      else
-        out[#out + 1] = { level = "warn", msg = { "ppd-advice.bank-no", name, math.floor(lo / (1 + B) * 100 + 0.5) } }
+      -- This is a zone target at steady load, not a financial break-even point.
+      local target = lo * 1.01 * N
+      local extra = target - L
+      if extra > 0 and target <= hi * N and extra * 60 <= S.LOAD_BANK_MAX then
+        out[#out + 1] = { level = "warn", msg = { "ppd-advice.bank-yes", name, mw(extra) } }
+      elseif extra > 0 then
+        out[#out + 1] = { level = "warn", msg = { "ppd-advice.bank-no", name, mw(extra) } }
       end
     end
   end
@@ -140,7 +145,7 @@ function M.district(ds)
   end
   for _, u in ipairs(ds.units or {}) do
     local m = tr[u]
-    if m and m.reserve and f.has_auto and m.noin then
+    if m and m.reserve and f.has_auto and m.noin and engine.belongs(m, ds) then
       out[#out + 1] = { level = "bad", msg = { "ppd-advice.reserve-noinput", name } }
       break
     end
@@ -149,20 +154,16 @@ function M.district(ds)
 end
 
 -- top consumers of a district network (5 s average), excluding hidden parts
+local hidden_inputs = { [S.METER_EEI] = true }
+for _, tier in ipairs(S.TIERS) do hidden_inputs[tier.eei_in] = true end
 function M.top_consumers(m, count)
   local pole = m.pout
   if not (pole and pole.valid) then return {} end
-  local stats = pole.electric_network_statistics
-  if not stats then return {} end
-  local list = {}
-  for name in pairs(stats.input_counts) do
-    local v = stats.get_flow_count({ name = name, category = "input", precision_index = defines.flow_precision_index.five_seconds })
-    if v > 0 then list[#list + 1] = { name = name, v = v } end
+  local top = U.top_flow(pole.electric_network_statistics, "input", defines.flow_precision_index.five_seconds, count, hidden_inputs)
+  for _, row in ipairs(top) do
+    if row.name == S.LOAD_BANK_EEI then row.name = S.LOAD_BANK end
   end
-  table.sort(list, function(a, b) return a.v > b.v end)
-  local out = {}
-  for i = 1, math.min(count, #list) do out[i] = list[i] end
-  return out
+  return top
 end
 
 return M

@@ -1,8 +1,8 @@
 -- Production modes of assembling machines and furnaces: normal / careful / precise.
 -- A machine in a mode is its hidden twin (prototypes/mode-twins.lua): crafting speed / 5 or / 20 and power x5 or
 -- x20, so the engine itself runs every operation slower at any machine speed. A switch replaces the machine in
--- place by an engine fast replace, which keeps the recipe, the running operation (progress and the result
--- quality fixed at its start), inventories, modules, wires and circuit settings. Fluid segment contents
+-- place by engine fast replace. Recipe, in-flight work, inventories, modules, wires and circuit settings
+-- rely on the engine transfer; never replay their contents over the live replacement. Fluid segment contents
 -- and temperature are restored explicitly: 2.1 can drop them during fast replacement. Health, last user,
 -- the finished counter and script flags are copied here.
 -- The quality-module boost of a mode is a hidden beacon on the machine with weighted quality modules, tuned every
@@ -248,12 +248,20 @@ local function set_bits(record, bits)
         beacon.destructible = false
         record.beacon, record.bits = beacon, 0
     end
+    -- An offset footprint or a script-created overlap must not give the
+    -- owner's private bonus to another machine.
+    local receivers = beacon.get_beacon_effect_receivers()
+    if #receivers ~= 1 or receivers[1] ~= entity then destroy_beacon(record); return end
     if record.bits == bits then return end
     local inventory = beacon.get_module_inventory()
+    if not inventory then destroy_beacon(record); return end
     inventory.clear()
     local rest = bits
     for index = 1, names.mode_module_count do
-        if rest % 2 == 1 then inventory.insert({name = names.mode_module_prefix .. index, count = 1}) end
+        if rest % 2 == 1 and inventory.insert({name = names.mode_module_prefix .. index, count = 1}) ~= 1 then
+            destroy_beacon(record)
+            return
+        end
         rest = math.floor(rest / 2)
     end
     record.bits = bits
@@ -265,6 +273,7 @@ local function count_operations(record)
     local finished = entity.products_finished
     local done = finished - (record.finished or finished)
     if done > 0 then stats.add(entity.force.index, "mode." .. record.mode, done) end
+    if record.origin and (finished ~= record.origin.finished or not entity.is_crafting()) then record.origin = nil end
     record.finished = finished
 end
 
@@ -272,18 +281,28 @@ end
 function M.refresh(record)
     local entity = record.entity
     if not entity.valid then
+        -- The scheduler may see the loss before on_object_destroyed does.
+        if M.on_lost then M.on_lost("mode", record) end
         M.forget(record.id)
         return false
     end
+    -- Keep the replacement key while the old entity is still readable. A cached
+    -- position is not authority to replace an unrelated machine on that tile.
+    local position = entity.position
+    if not record.position or record.position.x ~= position.x or record.position.y ~= position.y then
+        record.position = position
+    end
+    record.world, record.surface_index, record.force_index = entity.surface, entity.surface_index, entity.force.index
+    record.group = record.group or entity.prototype.fast_replaceable_group
     count_operations(record)
     local beacon = record.beacon
+    if record.pending_revert then return true end
     if beacon and beacon.valid then
-        if beacon.surface ~= entity.surface then
+        local a = beacon.position
+        if beacon.surface ~= entity.surface or beacon.force ~= entity.force
+            or a.x ~= position.x or a.y ~= position.y then
+            -- Recreate rather than leaving a bonus on the old tile after a refused teleport.
             destroy_beacon(record)
-        else
-            local a, b = beacon.position, entity.position
-            if a.x ~= b.x or a.y ~= b.y then beacon.teleport(b) end -- moved by a script (dollies)
-            if beacon.force ~= entity.force then beacon.force = entity.force end
         end
     end
     set_bits(record, target_bits(entity, record.mode))
@@ -297,9 +316,9 @@ function M.wake(entity)
     if record then M.refresh(record) end
 end
 
--- A twin without a record (built from a ghost, cloned, found at a configuration change): record, indicator,
--- beacon. Returns the record.
-function M.adopt(entity)
+-- Register before attempting automatic reversion. A protected or marked
+-- twin remains owned until the engine can actually replace it.
+local function register(entity, pending)
     if not (entity and entity.valid and entity.unit_number) then return nil end
     local split = M.split(entity.name)
     if not split then return nil end
@@ -307,13 +326,27 @@ function M.adopt(entity)
     local id = entity.unit_number
     local record = s.records[id]
     if record and record.entity.valid then return record end
-    record = {id = id, entity = entity, mode = split.mode, finished = entity.products_finished, bits = 0}
+    record = {id = id, entity = entity, mode = split.mode, finished = entity.products_finished, bits = 0,
+        pending_revert = pending or nil}
     s.records[id] = record
     script.register_on_object_destroyed(entity)
-    draw_indicator(record)
-    M.refresh(record)
-    wheel.add(s.buckets, record, game.tick + M.REFRESH)
+    if not pending then
+        draw_indicator(record)
+        M.refresh(record)
+    end
+    wheel.add(s.buckets, record, game.tick + (pending and 1 or M.REFRESH))
     return record
+end
+
+function M.adopt(entity)
+    return register(entity, not M.eligible(entity))
+end
+
+function M.defer_revert(entity)
+    if entity and entity.valid and M.types[entity.type] and M.split(entity.name) then
+        local record = register(entity, true)
+        if record then record.pending_revert = true end
+    end
 end
 
 function M.forget(id)
@@ -336,27 +369,35 @@ local function swap(entity, target, from_mode, to_mode)
     local record = s and s.records[old_id]
     local viewers = {}
     for _, player in pairs(game.connected_players) do
-        if player.opened == entity then viewers[#viewers + 1] = player end
+        if player.opened == entity then viewers[#viewers + 1] = {player = player, force = player.force} end
     end
-    -- The running operation: a switch to a weaker mode decides it again (see the header).
-    local weaker = STRENGTH[to_mode] < STRENGTH[from_mode]
-    local reroll
-    if weaker and entity.is_crafting() and record and (record.bits or 0) > 0 then
-        local _, recipe_quality = current_recipe(entity)
-        local result = entity.result_quality
-        if recipe_quality and result and result.level > recipe_quality.level and not result.name:find("^ic%-defect%-") then
-            local chance = native_chance(entity)
-            if chance then
-                local before = rules.boosted_chance(chance, rules.modes[from_mode].boost)
-                local after = rules.boosted_chance(chance, rules.modes[to_mode].boost)
-                reroll = {keep = before > 0 and after / before or 1, quality = recipe_quality.name}
+    -- Upgrading a running craft cannot improve it. In particular I -> III -> I
+    -- must not thin an ordinary roll or reroll its defect a second time.
+    if record then count_operations(record) end
+    local origin, reroll
+    local effective = from_mode
+    if entity.is_crafting() then
+        local recipe, quality = current_recipe(entity)
+        local prior = record and record.origin
+        if recipe and quality then
+            if prior and prior.recipe == recipe and prior.quality == quality.name
+                and prior.finished == entity.products_finished then effective = prior.mode end
+            if STRENGTH[to_mode] > STRENGTH[effective] then
+                origin = {recipe = recipe, quality = quality.name, mode = effective, finished = entity.products_finished}
+            elseif STRENGTH[to_mode] < STRENGTH[effective] and record and (record.bits or 0) > 0 then
+                local result = entity.result_quality
+                if result and result.level > quality.level and not result.name:find("^ic%-defect%-") then
+                    local chance = native_chance(entity)
+                    if chance then
+                        local before = rules.boosted_chance(chance, rules.modes[effective].boost)
+                        local after = rules.boosted_chance(chance, rules.modes[to_mode].boost)
+                        if before > after then reroll = {keep = after / before, quality = quality.name} end
+                    end
+                end
             end
         end
     end
-    if record then
-        count_operations(record)
-        M.forget(old_id)
-    end
+    local weaker = STRENGTH[to_mode] < STRENGTH[effective]
     local surface, position = entity.surface, entity.position
     local health, last_user, finished = entity.health, entity.last_user, entity.products_finished
     local fluid_state = fluids.capture(entity)
@@ -367,11 +408,12 @@ local function swap(entity, target, from_mode, to_mode)
         raise_built = false, create_build_effect_smoke = false})
     if not (new and new.valid and not entity.valid) then
         -- Not replaced (no common fast-replaceable group): undo; a twin keeps its record.
-        if new and new.valid and entity.valid then new.destroy() end
-        if record and entity.valid then M.adopt(entity) end
+        if new and new.valid and entity.valid and new ~= entity then new.destroy() end
+        if record and not entity.valid then M.forget(old_id) end
         return nil
     end
-    fluids.restore(new, fluid_state)
+    if record then M.forget(old_id) end
+    local restored = fluids.restore(new, fluid_state)
     if health then new.health = health end
     if last_user then new.last_user = last_user end
     new.products_finished = finished
@@ -379,12 +421,22 @@ local function swap(entity, target, from_mode, to_mode)
         if new[key] ~= flags[key] then new[key] = flags[key] end
     end
     if reroll and new.is_crafting() and math.random() >= reroll.keep then new.result_quality = reroll.quality end
-    for _, player in ipairs(viewers) do
-        if player.valid and player.connected then player.opened = new end
+    return new, old_id, not weaker, origin, restored, viewers
+end
+
+-- Writing opened raises on_gui_opened synchronously. Finish transferring the
+-- craft decision and mode record before a listener can replace the twin again.
+local function publish(entity, viewers)
+    if not entity.valid then return end
+    if M.on_swapped then M.on_swapped(entity) end
+    local force, surface = entity.force, entity.surface
+    for _, view in ipairs(viewers) do
+        if not entity.valid or entity.force ~= force or entity.surface ~= surface then return end
+        local player = view.player
+        if player.valid and player.connected and player.force == view.force and not player.opened then
+            player.opened = entity
+        end
     end
-    -- control.lua: the look of a defective building (the replacement raises no built event).
-    if M.on_swapped then M.on_swapped(new) end
-    return new, old_id, not weaker
 end
 
 -- Sets the mode of a machine. on_tracked(new_entity, old_unit_number, keep_decision): the defect scheduler
@@ -405,19 +457,25 @@ function M.set(entity, mode, on_tracked)
     if not entity.minable_flag then return nil, "protected" end
     local target = M.twin_name(M.base_name(entity.name), mode)
     if not target then return nil, "no-twin" end
-    local new, old_id, keep = swap(entity, target, current, mode)
+    local new, old_id, keep, origin, restored, viewers = swap(entity, target, current, mode)
     if not new then return nil, "failed" end
-    if mode ~= "normal" then M.adopt(new) end
+    if mode ~= "normal" then
+        local record = M.adopt(new)
+        if record and origin and new.is_crafting() then record.origin = origin end
+    end
     if on_tracked then on_tracked(new, old_id, keep) end
-    return new
+    publish(new, viewers)
+    if not new.valid then return nil, "failed" end
+    -- A committed replacement cannot safely be retried if a segment refused restoration.
+    return new, not restored and "fluid" or nil
 end
 
-function M.on_tick(tick)
+function M.on_tick(tick, disabled)
     local s = storage.ic_modes
     if not s then return end
     -- An older save loaded without a configuration change (same mod version): migrate now.
-    if s.version ~= M.VERSION then
-        M.rescan()
+    if s.version ~= M.VERSION or not s.buckets then
+        M.rescan(disabled)
         return
     end
     local buckets = s.buckets
@@ -428,8 +486,9 @@ function M.on_tick(tick)
     for index = 1, #bucket do
         local record = records[bucket[index]]
         if record and record.due == tick then
-            if record.entity.valid and not M.eligible(record.entity) then
-                M.revert(record)
+            if disabled or record.pending_revert or (record.entity.valid and not M.eligible(record.entity)) then
+                M.revert(record, disabled)
+                if records[record.id] == record then wheel.add(buckets, record, tick + M.REFRESH) end
             elseif M.refresh(record) then
                 wheel.add(buckets, record, tick + M.REFRESH)
             end
@@ -440,21 +499,40 @@ end
 
 -- A twin of a machine that lost its modes (recyclers since 2026-11-02, a save loaded without a configuration
 -- change, or a twin built from an older ghost) goes back to the original machine; the defect scheduler follows.
-function M.revert(record)
+function M.revert(record, disabled)
     local entity = record.entity
-    local new, old_id, keep = swap(entity, M.base_name(entity.name), record.mode, "normal")
-    if new then
-        if M.on_tracked then M.on_tracked(new, old_id, keep) end
-    else
-        M.forget(record.id)
+    local split = entity and entity.valid and M.split(entity.name)
+    if not split then M.forget(record.id); return end
+    record.pending_revert = true
+    if entity.minable_flag and not entity.to_be_deconstructed() and not entity.to_be_upgraded() then
+        local new, old_id, keep, _, restored, viewers = swap(entity, split.base, split.mode, "normal")
+        if new then
+            if not disabled and M.on_tracked then M.on_tracked(new, old_id, keep) end
+            publish(new, viewers)
+            -- The original twin is gone. Never reschedule a committed swap.
+            return new.valid and new or nil, not restored and "fluid" or nil
+        end
     end
-    return new
+    -- Never boost a retired mode while waiting for the next retry.
+    destroy_beacon(record)
+    if disabled then destroy_indicator(record) end
 end
+
+-- Entity counts cover all forces and surfaces. A positive count keeps the original per-surface searches.
+local function has_mode_entities(wanted)
+    for _, force in pairs(game.forces) do
+        for _, name in ipairs(wanted) do
+            if force.get_entity_count(name) > 0 then return true end
+        end
+    end
+    return false
+end
+
 
 -- Configuration change with defects on. Layout 1 (until 2026-11-02: the machine slowed by script with a hidden
 -- power interface) becomes twins; twins that lost their modes go back to the original; every twin on the map
 -- gets a record; beacons of no record (a cloned area, a lost record) go.
-function M.rescan()
+function M.rescan(disabled)
     M.reset_cache()
     local s = storage.ic_modes
     local old = nil
@@ -476,72 +554,58 @@ function M.rescan()
             end
             if record.interface and record.interface.valid then record.interface.destroy() end
             local entity = record.entity
-            if entity and entity.valid and record.mode and record.mode ~= "normal" and rules.modes[record.mode] then
+            if not disabled and entity and entity.valid and record.mode and record.mode ~= "normal" and rules.modes[record.mode] then
                 M.set(entity, record.mode, M.on_tracked)
             end
         end
     end
-    local ids = {}
-    for id in pairs(s.records) do ids[#ids + 1] = id end
-    table.sort(ids)
-    for _, id in ipairs(ids) do
-        local record = s.records[id]
-        record.finished = nil
-        if not record.entity.valid then M.forget(id) end
+    local own, ids = {}, {}
+    s.buckets = {}
+    for id, record in pairs(s.records) do
+        if not (record.entity and record.entity.valid and M.split(record.entity.name)) then
+            M.forget(id)
+        else
+            local beacon = record.beacon
+            if beacon and beacon.valid then own[beacon.unit_number] = true end
+        end
     end
-    -- One search per surface for twins and beacons (no twin prototypes: nothing can be on the map).
-    local twins = M.twin_names()
-    local wanted = {names.mode_beacon}
-    for _, name in ipairs(twins) do wanted[#wanted + 1] = name end
-    local beacons = {}
-    for _, surface in pairs(game.surfaces) do
-        if #twins > 0 then
+    -- Discover twins without records too. Remove orphan effects before sampling
+    -- native chance, even if the last visible twin prototype disappeared.
+    local wanted = {}
+    if prototypes.entity[names.mode_beacon] then wanted[1] = names.mode_beacon end
+    for _, name in ipairs(M.twin_names()) do wanted[#wanted + 1] = name end
+    if #wanted > 0 and has_mode_entities(wanted) then
+        for _, surface in pairs(game.surfaces) do
             for _, entity in pairs(surface.find_entities_filtered({name = wanted})) do
                 if entity.name == names.mode_beacon then
-                    beacons[#beacons + 1] = entity
-                elseif not M.eligible(entity) then
-                    M.forget(entity.unit_number)
-                    swap(entity, M.base_name(entity.name), M.mode_name(entity), "normal")
+                    if not own[entity.unit_number] then entity.destroy() end
                 else
-                    local record = M.adopt(entity)
-                    if record then
-                        record.finished = entity.products_finished
-                        if not (record.render and rendering.get_object_by_id(record.render)) then draw_indicator(record) end
-                        M.refresh(record)
-                    end
+                    register(entity, true)
                 end
             end
         end
     end
-    local own = {}
-    for _, record in pairs(s.records) do
-        if record.beacon and record.beacon.valid then own[record.beacon.unit_number] = true end
-    end
-    for _, beacon in ipairs(beacons) do
-        if beacon.valid and not own[beacon.unit_number] then beacon.destroy() end
-    end
-    s.buckets = wheel.spread(s.records, game.tick, M.REFRESH)
-end
-
--- Defects (and with them the modes) switched off: every twin goes back to its original machine. Twins come only
--- from modes, so a game without mode records has nothing to revert (no surface search).
-function M.revert_all()
-    M.reset_cache()
-    if not storage.ic_modes then return end
-    local s = storage.ic_modes
-    for id in pairs(s.records or {}) do M.forget(id) end
-    local twins = M.twin_names()
-    local wanted = {names.mode_beacon}
-    for _, name in ipairs(twins) do wanted[#wanted + 1] = name end
-    for _, surface in pairs(game.surfaces) do
-        if #twins > 0 then
-            for _, entity in pairs(surface.find_entities_filtered({name = wanted})) do
-                if entity.name == names.mode_beacon then entity.destroy()
-                else swap(entity, M.base_name(entity.name), M.mode_name(entity), "normal") end
+    for id in pairs(s.records) do ids[#ids + 1] = id end
+    table.sort(ids)
+    for _, id in ipairs(ids) do
+        local record = s.records[id]
+        if record then
+            local entity = record.entity
+            if disabled or not M.eligible(entity) then
+                M.revert(record, disabled)
+            else
+                record.pending_revert, record.bits = nil, nil
+                if not (record.render and rendering.get_object_by_id(record.render)) then draw_indicator(record) end
+                M.refresh(record)
             end
         end
     end
-    storage.ic_modes = nil
+    s.buckets = wheel.spread(s.records, game.tick, M.REFRESH)
+    if disabled and not next(s.records) then storage.ic_modes = nil end
+end
+
+function M.revert_all()
+    M.rescan(true)
 end
 
 return M

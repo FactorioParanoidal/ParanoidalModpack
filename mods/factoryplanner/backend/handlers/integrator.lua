@@ -221,9 +221,11 @@ function integrator.invalidate(integration)
     if integration == "machine_effects" then
         local offset = 1
         for _, player in pairs(game.players) do
-            local realm = lib.globals.player_table(player).realm
-            realm:schedule_solver_updates((game.tick + offset), player)
-            offset = offset + 2
+            local state = storage.players[player.index]
+            if state and state.realm then
+                state.realm:schedule_solver_updates(game.tick + offset, player)
+                offset = offset + 2
+            end
         end
 
     elseif integration == "recipe_substitutions"
@@ -232,8 +234,8 @@ function integrator.invalidate(integration)
         -- These change which recipes/machines are available, so refresh all lines
         local running_tick = game.tick + 1  ---@type MapTick?
         for _, player in pairs(game.players) do
-            local realm = lib.globals.player_table(player).realm
-            running_tick = realm:refresh_lines(player, running_tick)
+            local state = storage.players[player.index]
+            if state and state.realm then running_tick = state.realm:refresh_lines(player, running_tick) end
         end
     end
 end

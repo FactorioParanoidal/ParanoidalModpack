@@ -1,15 +1,32 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.1
 Date: 2026-11-12
+  Features:
+    - Rotate a placed transformer with an empty cursor to exchange the two bushings without reversing power flow. Wires follow the same input and output; a wire out of reach cancels the turn.
+    - Keep the layout in blueprints and when replacing transformers along the T-40 to T-320 upgrade chain.
+    - The transformer window splits measured output into direct load and transit, and shows the green child count and transit bonus for a working trunk.
+    - Research Cascade power transmission after T-80 to supply two or more separate lower-tier districts. Trunks in the total-load green zone earn up to 3/4/5 % on transit based on the share of green districts earning a bonus. Direct load still qualifies separately.
+    - Publishes get_managed_interval_event after 3600 consecutive controller-measured ticks in a working green-zone district with positive non-transit consumption and net saving. Invalid samples, bypasses, loops and discontinuities reset the interval; energy formulas are unchanged.
+  Optimizations:
+    - Build the loop detector directly from transformer input groups. Skip temporary graph nodes for source-only and sink-only networks.
+    - Reuse Dispatcher district and advisory rows, sort precomputed hourly readings and select the top producers and consumers without sorting the entire network. Share circuit output handling between meters and transformers.
+    - Share the top-consumer reading between viewers of the same transformer during one refresh. The bypass tooltip explains when the controller stops feeding the district after rewiring.
+    - Unregister old bushing IDs when relocating poles.
+    - Check wire origins before repairing transformer links, without repeating no-op connects and disconnects or delaying repairs. Compare converter network membership without building a sorted signature each period.
+    - Resolve manual, automatic and circuit shutdown priority in the existing pass over district members; every circuit condition is still sampled in its original order.
+    - Transformer placement hints and the Dispatcher reuse the statistics query across consumer types; both still read live one-minute averages.
   Locale:
+    - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
   Graphics:
-    - New transformer art in the vanilla style: weathered steel tank, tall brown porcelain input bushing with a
-      grading ring on the left, short grey output bushing on the right, a warning sign at the input, flow chevrons
-      and a lamp at the output; the tier stripes keep the tier colours. New shadow, icons and technology icons.
+    - Both transformer layouts share the same shadow and tinted tier stripes. The tall brown bushing is always the input, the short grey one the output. The status lens and halo now use one sprite, including in tips.
+    - New weathered steel tank, shadow, icons and technology icons.
     - All PNGs recompressed with pingo (764 -> 461 KB): entity sprites -quality=75, icons, technology icons and
       thumbnail -quality=45, the status lamp, its halo, the shadow and the GUI pictures lossless.
   Changes:
+    - Removed two unused private helpers for color formatting and list removal. Dispatcher controls and measurements are unchanged.
+    - Removed an unused local in the Dispatcher automation tab while keeping force initialization.
+    - Current limit, missing-input, loop, converter and bypass faults refresh in the existing district pass and retire on resolution without repeated journal/chat entries. Alert removal is restricted to this mod's icon, with exact-message retirement for the tracked fault; routine journal-only events stay silent.
     - Green-zone changes, tap changes, automatic restoration, manual switching and boost activation stay in the Dispatcher journal but no longer create map alerts or chat messages, even in the "all" message mode. Other warnings are unchanged.
     - Tips: the 52 MW example now gives options that reach the green zone (split the district, a T-80 or two T-40 after more machines, a T-40 on the +20 % tap of Transformer taps 2); the priorities entry tells which districts the automation sheds (secondary ones and normal ones marked "May be switched off", never important ones) and when (the main grid below the threshold, 95 % by default, for more than 3 s).
     - Tips: all five entries of "Power districts" have animations (prototypes/tips-simulations.lua). Two run the mod's own script in the tips window: wires pulled to a new transformer (plug icons, statuses, the district radars start) and priorities (the power plant loses power, the automation sheds the secondary district, then the normal one marked "May be switched off", the important one keeps working, then both come back one by one). Three run the formulas of scripts/engine.lua with the numbers of shared.lua and the startup settings: the green zone (machines on and off, the 30 s average, gauge, lamp and bonus; time sped up x6), choosing a transformer for 52 MW (T-40 and T-80 scales and the three options) and smoothing (accumulators give at the peak above the limit and charge in the dip; the average with and without them). The status colours of the formula scenes are a copy of engine.lua. The texts say what each animation shows (EN/RU).
@@ -21,6 +38,21 @@ Date: 2026-11-12
       is hidden. The numbers stay in the windows and the Dispatcher.
     - Placed transformers move their bushing poles to the new tips on load and keep their wires.
   Bugfixes:
+    - Check live district membership after rewiring or moving a transformer. Do not mix a detached tier into the Dispatcher or read top consumers from the former leader's new network. Keep the controller's shed order intact while district samples catch up.
+    - Isolate surplus output energy on switch-off, standby and bypass instead of erasing it. Skip known detached members until the next network plan. A second input cannot immediately undo a shed in the same pass.
+    - Do not report 100 % satisfaction or zero capacity in the Dispatcher when the network has no flow sample.
+    - Pass numbers as strings in regulation effects and transformer tooltips to prevent prototype loading errors.
+    - Include all qualities in grid readings. Split history intervals at the five-second boundaries and share the automatic feedback correction across banks on a district.
+    - Refresh live names and readings in the automation queue and map. Expose all 500 journal slots in pages and estimate drill relief on the selected input bus.
+    - Track cloned parts and blueprint connections, guard controls by force, keep other death-ghost tags, and use startup values in transformer tooltips and regulation upgrades.
+    - Separate copper terminals from power-exchange networks, validate district commands and restore blueprint switch ports. Scope map overlays by force, retire the last frame and combine bounded force histories. Base load-bank advice and grid readings on their stated interval; correct tutorial availability, example settings and name sort direction.
+    - Allocate a separate helper surface on a name collision. Only hide or retire surfaces created for that district; keep healthy legacy helpers and preserve surviving buffers when repairing them.
+    - Ignore destruction notifications for non-entities even when their identifier matches a transformer, load bank or meter.
+    - Reanchored hidden power parts after an accepted body move, retaining buffered energy and reachable bushing wires.
+    - Matched blueprint bushing wires to exact typed endpoints across placement orders and deferred ambiguous transformations.
+    - Fixed a load crash when estimating steam power: use the expected product amount, including the shared roll range.
+    - Ignore non-table blueprint settings when placing load banks.
+    - Transformer gauge bands stay within the gauge when research extends the green zone beyond its scale; electrical regulation, settings and research effects are unchanged.
     - The on-load tap changer stopped the game (nil arithmetic) when a district hit the limit while its average
       was still in the green zone.
     - Load shedding remembered only what a starved district had drawn, not what it asked: it was switched back on

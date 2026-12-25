@@ -22,7 +22,13 @@ if technologies[alloy] and technologies[bronze] then
 	local bronze_prerequisites = technologies[bronze].prerequisites
 	for name, technology in pairs(technologies) do
 		if technology.prerequisites and not swap[name] then
-			technology.prerequisites = swapped(technology.prerequisites, name)
+			-- Leave unrelated lists (including shared third-party tables) alone.
+			for _, parent in ipairs(technology.prerequisites) do
+				if swap[parent] then
+					technology.prerequisites = swapped(technology.prerequisites, name)
+					break
+				end
+			end
 		end
 	end
 	technologies[alloy].prerequisites = swapped(bronze_prerequisites, alloy)

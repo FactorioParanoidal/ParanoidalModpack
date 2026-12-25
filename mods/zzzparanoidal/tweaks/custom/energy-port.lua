@@ -20,12 +20,10 @@ end
 for name, fields in pairs(port.items) do apply(data.raw.item[name], fields) end
 for name, fields in pairs(port.recipes) do apply(data.raw.recipe[name], fields) end
 for _, entry in ipairs(port.entities) do apply(data.raw[entry.type][entry.name], entry.fields) end
-data.raw.boiler["bi-bio-boiler"].energy_source.effectivity = port.bio_effectivity
-
-local prerequisites = data.raw.technology["bob-steam-turbine-1"].prerequisites
-local found = false
-for _, name in ipairs(prerequisites) do if name == "bob-cobalt-processing" then found = true end end
-if not found then prerequisites[#prerequisites + 1] = "bob-cobalt-processing" end
+local boiler = data.raw.boiler["bi-bio-boiler"]
+boiler.energy_source = table.deepcopy(boiler.energy_source)
+boiler.energy_source.effectivity = port.bio_effectivity
+bobmods.lib.tech.add_prerequisite("bob-steam-turbine-1", "bob-cobalt-processing")
 
 for name, fields in pairs(port.fluids) do
     apply(data.raw.fluid[name], fields)
@@ -40,11 +38,16 @@ local amount_fixes = {
     {recipe = "angels-gas-propene", key = "results", name = "angels-gas-propene", amount = 45},
 }
 for _, fix in ipairs(amount_fixes) do
-    local found = false
-    for _, entry in pairs(assert(data.raw.recipe[fix.recipe], fix.recipe)[fix.key]) do
-        if entry.name == fix.name then entry.amount, found = fix.amount, true end
+    local recipe = assert(data.raw.recipe[fix.recipe], fix.recipe)
+    local rows, kind = recipe[fix.key], fix.key == "ingredients" and "item" or "fluid"
+    local changed
+    for i, entry in ipairs(rows) do
+        if (entry.type or "item") == kind and (entry.name or entry[1]) == fix.name then
+            changed = changed or table.deepcopy(rows)
+            if entry.name then changed[i].amount = fix.amount else changed[i][2] = fix.amount end
+        end
     end
-    assert(found, "Энергетический порт: " .. fix.recipe .. " отсутствует " .. fix.name)
+    recipe[fix.key] = assert(changed, "Энергетический порт: " .. fix.recipe .. " отсутствует " .. fix.name)
 end
 
 -- 2026-10-25 user decision (variant A): preserve the late reciprocal-recipe policy and its phase.
@@ -55,17 +58,25 @@ local templates = {
     ["angels-chemical-void"] = "angels-chemical-void-angels-gas-compressed-air",
     ["angels-water-void"] = "angels-water-void-clowns-water-radioactive-waste",
 }
+-- A reused recipe ID can remove the last witness for a different fluid.
+-- Count references so this only touches the two recipes involved.
+local present = {}
+for category in pairs(port.voids) do present[category] = {} end
+local function index_void(recipe, delta)
+    local fluids = present[bobmods.lib.recipe.get_category(recipe)]
+    if not (fluids and recipe.ingredients) then return end
+    for _, ingredient in pairs(recipe.ingredients) do
+        if ingredient.type == "fluid" and ingredient.name then
+            local name = ingredient.name
+            local count = (fluids[name] or 0) + delta
+            fluids[name] = count > 0 and count or nil
+        end
+    end
+end
+for _, recipe in pairs(data.raw.recipe) do index_void(recipe, 1) end
 for category, names in pairs(port.voids) do
     for _, name in ipairs(names) do
-        local exists = false
-        for _, recipe in pairs(data.raw.recipe) do
-            if bobmods.lib.recipe.get_category(recipe) == category then -- Factorio 2.1: categories[1]
-                for _, ingredient in pairs(recipe.ingredients or {}) do
-                    if ingredient.type == "fluid" and ingredient.name == name then exists = true end
-                end
-            end
-        end
-        if not exists then
+        if not present[category][name] then
             local recipe = table.deepcopy(assert(data.raw.recipe[templates[category]]))
             local fluid = assert(data.raw.fluid[name])
             recipe.name = category .. "-" .. name
@@ -73,9 +84,12 @@ for category, names in pairs(port.voids) do
             recipe.localised_name = {"recipe-name." .. category, {"fluid-name." .. name}}
             recipe.icons = table.deepcopy(fluid.icons)
             recipe.icon, recipe.icon_size = fluid.icon, fluid.icon_size
-            recipe.crafting_machine_tint = {primary = fluid.base_color, secondary = fluid.flow_color}
+            recipe.crafting_machine_tint = {primary = table.deepcopy(fluid.base_color), secondary = table.deepcopy(fluid.flow_color)}
             recipe.order = fluid.order
+            local previous = data.raw.recipe[recipe.name]
+            if previous then index_void(previous, -1) end
             data:extend({recipe})
+            index_void(recipe, 1)
         end
     end
 end
@@ -86,51 +100,32 @@ local merged = {
     ["wood-charcoal"] = "angels-wood-charcoal",
     ["angels-uranium-fuel-cell"] = "uranium-fuel-cell",
 }
-local function replace_products(products)
-    for _, product in pairs(products or {}) do
-        if (product.type or "item") == "item" then
-            if merged[product.name] then product.name = merged[product.name] end
-            if merged[product[1]] then product[1] = merged[product[1]] end
-        end
-    end
+local aliases = require("tweaks.recipe.item-aliases")
+local ok, conflict = aliases.recipes(data.raw.recipe, merged)
+if not ok then
+    log("Энергетический порт: прежнее топливо сохранено из-за несовместимой замены: " .. conflict)
+    return
 end
-for _, recipe in pairs(data.raw.recipe) do
-    replace_products(recipe.ingredients)
-    replace_products(recipe.results)
-    if merged[recipe.result] then recipe.result = merged[recipe.result] end
-    if merged[recipe.main_product] then recipe.main_product = merged[recipe.main_product] end
-end
-for _, prototypes in pairs(data.raw) do
-    for _, prototype in pairs(prototypes) do
-        if prototype.minable then
-            replace_products(prototype.minable.results)
-            if merged[prototype.minable.result] then prototype.minable.result = merged[prototype.minable.result] end
-        end
-        for _, loot in pairs(prototype.loot or {}) do
-            if merged[loot.item] then loot.item = merged[loot.item] end
-        end
-        if merged[prototype.burnt_result] then prototype.burnt_result = merged[prototype.burnt_result] end
-    end
-end
+aliases.triggers(data.raw.technology, merged)
+aliases.other_products(data.raw, merged)
 -- Recipe IDs for the nine solid-fuel methods are retained: machines keep their chosen method.
 -- The obsolete 100-cell recipe is hidden.
 local obsolete = data.raw.recipe["angels-uranium-fuel-cell"]
-obsolete.hidden, obsolete.enabled = true, false
-obsolete.hide_from_player_crafting, obsolete.hide_from_signal_gui = true, true
-for _, technology in pairs(data.raw.technology) do
-    for i = #(technology.effects or {}), 1, -1 do
-        local effect = technology.effects[i]
-        if effect.type == "unlock-recipe" and effect.recipe == obsolete.name then table.remove(technology.effects, i) end
-    end
+if obsolete then
+    obsolete.hidden, obsolete.enabled = true, false
+    obsolete.hide_from_player_crafting, obsolete.hide_from_signal_gui = true, true
 end
+require("tweaks.technology.unlock-batch").remove_where(function(name) return name == "angels-uranium-fuel-cell" end)
 for old in pairs(merged) do data.raw.item[old] = nil end
 
 -- Existing three black cylinders, identical for the common item and all four methods.
 local icon = "__zzzparanoidal__/graphics/petrochem-fluid-menu-beta8/db864c41bc72dc20dbf6.png"
 for _, name in ipairs({"angels-pellet-coke", "bi-pellet-coke", "bi-coke-coal", "bi-pellet-coke-2"}) do
     local recipe = data.raw.recipe[name]
-    recipe.icons, recipe.icon, recipe.icon_size = nil, icon, 64
-    recipe.localised_name = {"item-name.angels-pellet-coke"}
+    if recipe then
+        recipe.icons, recipe.icon, recipe.icon_size = nil, icon, 64
+        recipe.localised_name = {"item-name.angels-pellet-coke"}
+    end
 end
 local pellet = data.raw.item["angels-pellet-coke"]
 pellet.icons, pellet.icon, pellet.icon_size = nil, icon, 64

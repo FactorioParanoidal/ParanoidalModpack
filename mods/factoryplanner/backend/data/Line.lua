@@ -71,19 +71,24 @@ end
 -- Sets this line's machine to be the given prototype
 ---@param player LuaPlayer
 ---@param proto FPMachinePrototype
-function Line:change_machine_to_proto(player, proto)
-    if not self.machine then
-        self.machine = Machine.init(self, proto)
-        self.machine:summarize_effects()
-    else
-        self.machine.proto = proto
-
-        self.machine.module_set:normalize({compatibility=true, trim=true, effects=true})
-        if not self:uses_beacon_effects() then self:set_beacon(nil) end
+---@param quality FPQualityPrototype?
+function Line:change_machine_to_proto(player, proto, quality)
+    local machine = self.machine or Machine.init(self, proto)
+    self.machine = machine
+    machine.proto = proto
+    -- Both the slot limit and the set of valid modules refer to the destination.
+    if quality then machine.quality_proto = quality end
+    machine:update_mod_effects(player.force)
+    machine:normalize_fuel(player)
+    machine.module_set:normalize({compatibility=true, trim=true, effects=true})
+    if self.beacon then
+        if self:uses_beacon_effects() then
+            self.beacon.module_set:normalize({compatibility=true, effects=true})
+            if not self.beacon.module_set.first then self:set_beacon(nil) end
+        else
+            self:set_beacon(nil)
+        end
     end
-
-    -- Make sure the machine's fuel still applies
-    self.machine:normalize_fuel(player)
 end
 
 -- Up- or downgrades this line's machine, if possible
@@ -92,7 +97,7 @@ end
 ---@param action "upgrade" | "downgrade"
 ---@param current_proto FPMachinePrototype?
 ---@return boolean success
-function Line:change_machine_by_action(player, action, current_proto)
+function Line:change_machine_by_action(player, action, current_proto, quality)
     local current_machine_proto = current_proto or self.machine.proto  ---@as FPMachinePrototype
     local category_id = current_machine_proto.category_id
     local force = player.force  --[[@as LuaForce]]
@@ -105,7 +110,7 @@ function Line:change_machine_by_action(player, action, current_proto)
 
         if self:is_machine_compatible(current_machine_proto)
                 and lib.availability.is_machine_available(force, current_machine_proto) then
-            self:change_machine_to_proto(player, current_machine_proto)
+            self:change_machine_to_proto(player, current_machine_proto, quality)
             return true
         end
         return false
@@ -134,21 +139,14 @@ function Line:change_machine_to_default(player)
     local machine_default = defaults.get(player, "machines", self.recipe.proto.combined_category)
     local default_proto = machine_default.proto  ---@as FPMachinePrototype
 
-    local success = false
-    -- If the default is applicable, just set it straight away
+    local quality = machine_default.quality
     if self:is_machine_compatible(default_proto)
-            and lib.availability.is_machine_available(player.force--[[@as LuaForce]], default_proto) then
-        self:change_machine_to_proto(player, default_proto)
-        success = true
-    -- Otherwise, go up, then down the category to find an alternative
-    elseif self:change_machine_by_action(player, "upgrade", default_proto) then
-        success = true
-    elseif self:change_machine_by_action(player, "downgrade", default_proto) then
-        success = true
+            and lib.availability.is_machine_available(player.force, default_proto) then
+        self:change_machine_to_proto(player, default_proto, quality)
+        return true
     end
-
-    if success then self.machine.quality_proto = machine_default.quality end
-    return success
+    return self:change_machine_by_action(player, "upgrade", default_proto, quality)
+        or self:change_machine_by_action(player, "downgrade", default_proto, quality)
 end
 
 
@@ -179,15 +177,17 @@ end
 
 ---@param beacon Beacon?
 function Line:set_beacon(beacon)
-    self.beacon = beacon  -- can be nil
+    if self.beacon ~= beacon then Object.unindex(self.beacon) end
+    self.beacon = beacon
 
     if beacon ~= nil then
         beacon.parent = self
+        if OBJECT_INDEX and OBJECT_INDEX[self.id] == self then Object.publish(beacon) end
 
         -- Reset amount since the user can't change it in the dialog
         if beacon:is_mono_beacon() then beacon.amount = 1 end
 
-        beacon.module_set:normalize({compatibility=true, effects=true})
+        beacon.module_set:normalize({compatibility=true, trim=true, effects=true})
         -- Normalization already summarizes beacon's effects
     else
         self:summarize_effects()
@@ -197,11 +197,13 @@ end
 ---@param player LuaPlayer
 function Line:setup_beacon(player)
     local beacon_defaults = defaults.get(player, "beacons", nil)
-    if beacon_defaults.modules and beacon_defaults.beacon_amount ~= 0 then
+    if self:uses_beacon_effects() and beacon_defaults.modules and #beacon_defaults.modules > 0
+            and (beacon_defaults.beacon_amount or 0) > 0 then
         local proto = beacon_defaults.proto  ---@as FPBeaconPrototype
         local blank_beacon = Beacon.init(self, proto)
         self:set_beacon(blank_beacon)
         blank_beacon:reset(player)
+        if not blank_beacon.module_set.first then self:set_beacon(nil) end
     end
 end
 
@@ -377,7 +379,7 @@ function Line:repair(player)
 
     if self.valid and self.beacon and not self.beacon.valid then
         -- Repairing a beacon always either fixes or gets it removed, so no influence on validity
-        if not self.beacon:repair(player) then self.beacon = nil end
+        if not self.beacon:repair(player) then self:set_beacon(nil) end
     end
 
     return self.valid

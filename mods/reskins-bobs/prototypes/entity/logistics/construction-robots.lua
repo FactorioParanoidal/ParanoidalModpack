@@ -36,7 +36,7 @@ local function generate_robot_animations(tint)
 			layers = {
 				-- Base
 				{
-					filename = "__base__/graphics/entity/construction-robot/construction-robot.png",
+					filename = "__reskins-bobs__/graphics/entity/logistics/construction-robot/construction-robot-baked.png",
 					priority = "high",
 					line_length = 16,
 					width = 66,
@@ -48,24 +48,13 @@ local function generate_robot_animations(tint)
 				-- Mask
 				{
 					filename = "__reskins-bobs__/graphics/entity/logistics/construction-robot/construction-robot-mask.png",
+					blend_mode = "additive",
 					priority = "high",
 					line_length = 16,
 					width = 66,
 					height = 76,
 					shift = util.by_pixel(0, -4.5),
 					tint = tint,
-					direction_count = 16,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/logistics/construction-robot/construction-robot-highlights.png",
-					priority = "high",
-					line_length = 16,
-					width = 66,
-					height = 76,
-					shift = util.by_pixel(0, -4.5),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 					direction_count = 16,
 					scale = 0.5,
 				},
@@ -75,7 +64,7 @@ local function generate_robot_animations(tint)
 			layers = {
 				-- Base
 				{
-					filename = "__base__/graphics/entity/construction-robot/construction-robot.png",
+					filename = "__reskins-bobs__/graphics/entity/logistics/construction-robot/construction-robot-baked.png",
 					priority = "high",
 					line_length = 16,
 					width = 66,
@@ -88,25 +77,13 @@ local function generate_robot_animations(tint)
 				-- Mask
 				{
 					filename = "__reskins-bobs__/graphics/entity/logistics/construction-robot/construction-robot-mask.png",
+					blend_mode = "additive",
 					priority = "high",
 					line_length = 16,
 					width = 66,
 					height = 76,
 					shift = util.by_pixel(0, -4.5),
 					tint = tint,
-					direction_count = 16,
-					y = 76,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/logistics/construction-robot/construction-robot-highlights.png",
-					priority = "high",
-					line_length = 16,
-					width = 66,
-					height = 76,
-					shift = util.by_pixel(0, -4.5),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 					direction_count = 16,
 					y = 76,
 					scale = 0.5,
@@ -117,7 +94,7 @@ local function generate_robot_animations(tint)
 			layers = {
 				-- Base
 				{
-					filename = "__base__/graphics/entity/construction-robot/construction-robot-working.png",
+					filename = "__reskins-bobs__/graphics/entity/logistics/construction-robot/construction-robot-working-baked.png",
 					priority = "high",
 					line_length = 2,
 					width = 57,
@@ -131,6 +108,7 @@ local function generate_robot_animations(tint)
 				-- Mask
 				{
 					filename = "__reskins-bobs__/graphics/entity/logistics/construction-robot/construction-robot-working-mask.png",
+					blend_mode = "additive",
 					priority = "high",
 					line_length = 2,
 					width = 57,
@@ -138,20 +116,6 @@ local function generate_robot_animations(tint)
 					frame_count = 2,
 					shift = util.by_pixel(-0.25, -5),
 					tint = tint,
-					direction_count = 16,
-					animation_speed = 0.3,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/logistics/construction-robot/construction-robot-working-highlights.png",
-					priority = "high",
-					line_length = 2,
-					width = 57,
-					height = 74,
-					frame_count = 2,
-					shift = util.by_pixel(-0.25, -5),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 					direction_count = 16,
 					animation_speed = 0.3,
 					scale = 0.5,
@@ -224,7 +188,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/construction-robot/remnants/construction-robot-remnants.png",
+				filename = "__reskins-bobs__/graphics/entity/logistics/construction-robot/remnants/construction-robot-remnants-baked.png",
 				width = 120,
 				height = 114,
 				direction_count = 1,
@@ -234,21 +198,12 @@ for name, map in pairs(tier_map) do
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/logistics/construction-robot/remnants/construction-robot-remnants-mask.png",
+				blend_mode = "additive",
 				width = 120,
 				height = 114,
 				direction_count = 1,
 				shift = util.by_pixel(2, 1),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/logistics/construction-robot/remnants/construction-robot-remnants-highlights.png",
-				width = 120,
-				height = 114,
-				direction_count = 1,
-				shift = util.by_pixel(2, 1),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 		},

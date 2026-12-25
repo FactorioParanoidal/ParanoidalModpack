@@ -177,41 +177,40 @@ if not mods["bobelectronics"] then
 end
 
 -- Handle deuterium color
-if reskins.lib.settings.get_value("bobmods-plates-bluedeuterium") == true then
+local blue_deuterium = reskins.lib.settings.get_value("bobmods-plates-bluedeuterium") == true
+if blue_deuterium then
 	intermediates["bob-deuterium-fuel-cell"].image = "bob-deuterium-fuel-cell-blue"
 	intermediates["bob-deuterium-fuel-cell-2"].image = "bob-deuterium-fuel-cell-2-blue"
 	intermediates["bob-depleted-deuterium-fuel-cell"].image = "bob-depleted-deuterium-fuel-cell-blue"
 end
 
 -- Handle nuclear update
-if reskins.lib.settings.get_value("bobmods-plates-nuclearupdate") == true then
+local nuclear_update = reskins.lib.settings.get_value("bobmods-plates-nuclearupdate") == true
+if nuclear_update then
 	recipes["nuclear-fuel-reprocessing"] = { type = "recipe", subgroup = "recipes", defer_to_data_updates = true }
-
-	-- Handle deuterium's default process color
-	if reskins.lib.settings.get_value("bobmods-plates-bluedeuterium") == true then
-		recipes["bob-deuterium-fuel-reprocessing"].image = "bob-deuterium-fuel-reprocessing-blue"
-	end
 else
 	recipes["bob-thorium-fuel-reprocessing"].image = "bob-thorium-fuel-reprocessing-alternate"
-
-	-- Handle deuterium's alternate process color
-	if reskins.lib.settings.get_value("bobmods-plates-bluedeuterium") == true then
-		recipes["bob-deuterium-fuel-reprocessing"].image = "bob-deuterium-fuel-reprocessing-alternate-blue"
-	else
-		recipes["bob-deuterium-fuel-reprocessing"].image = "bob-deuterium-fuel-reprocessing-alternate-pink"
-	end
 end
+recipes["bob-deuterium-fuel-reprocessing"].image = "bob-deuterium-fuel-reprocessing-"
+	.. (nuclear_update and "" or "alternate-") .. (blue_deuterium and "blue" or "pink")
 
 reskins.internal.create_icons_from_list(intermediates, inputs)
 reskins.internal.create_icons_from_list(recipes, inputs)
 
--- One-off fixes
-if data.raw.item["bob-nickel-plate"] then
-	reskins.lib.icons.clear_icon_from_prototype_by_name("bob-bob-nickel-plate", "recipe")
+-- These three Bob recipes intentionally follow their products. Do not remove
+-- mandatory icons if another mod has changed how the main product is selected.
+local function inherit(recipe_name, kind, product)
+	local recipe = data.raw.recipe[recipe_name]
+	if not (recipe and data.raw[kind][product] and recipe.results) then return end
+	local results = recipe.results
+	if (recipe.main_product or (#results == 1 and results[1].name)) ~= product then return end
+	for _, result in ipairs(results) do
+		if result.name == product and (result.type or "item") == kind then
+			reskins.lib.icons.clear_icon_from_prototype_by_reference(recipe)
+			return
+		end
+	end
 end
-if data.raw.fluid["bob-liquid-air"] then
-	reskins.lib.icons.clear_icon_from_prototype_by_name("bob-liquid-air", "recipe")
-end
-if data.raw.item["bob-lead-oxide"] then
-	reskins.lib.icons.clear_icon_from_prototype_by_name("bob-lead-oxide-2", "recipe")
-end
+inherit("bob-nickel-plate", "item", "bob-nickel-plate")
+inherit("bob-liquid-air", "fluid", "bob-liquid-air")
+inherit("bob-lead-oxide-2", "item", "bob-lead-oxide")

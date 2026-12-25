@@ -2,48 +2,6 @@ data:extend({
 
 	{
 		type = "recipe",
-		name = "y-coal-brikett",
-		enabled = true,
-		energy_required = 4,
-		categories = {"yuoki-formpress"},
-		ingredients = {
-			{ type = "item", name = "y-coal-dust", amount = 3 },
-		},
-		results = {
-			{ type = "item", name = "y-coal-brikett", amount = 1 },
-		},
-		main_product = "y-coal-brikett",
-		group = "yuoki",
-		subgroup = "y-fuel",
-		order = "coal-b",
-		icon_size = 64,
-		icon = "__Yuoki__/graphics/icons/coal_brikett.png",
-	},
-
-	{
-		type = "recipe",
-		name = "y-coal-stack",
-		enabled = true,
-		energy_required = 4,
-		categories = {"yuoki-formpress"},
-		ingredients = {
-			{ type = "item", name = "y-coal-brikett", amount = 3 },
-		},
-		results = {
-			{ type = "item", name = "y-coal-stack", amount = 1 },
-			{ type = "item", name = "y_rwtechsign", amount = 1 },
-		},
-		main_product = "y-coal-stack",
-		group = "yuoki",
-		subgroup = "y-fuel",
-		order = "coal-s",
-		icon_size = 64,
-		icon = "__Yuoki__/graphics/icons/coal_briketts.png",
-	},
-
-	-- new-coal-things 215-0103
-	{
-		type = "recipe",
 		name = "y-coal-dust",
 		enabled = true,
 		energy_required = 2,
@@ -103,47 +61,6 @@ data:extend({
 		main_product = "y-mixed-fuel-loaded",
 	},
 
-	{
-		type = "recipe",
-		name = "y-wooden-brikett",
-		enabled = true,
-		energy_required = 9,
-		ingredients = {
-			{ type = "item", name = "wood", amount = 8 },
-		},
-		results = {
-			{ type = "item", name = "y-wooden-brikett", amount = 4 },
-			{ type = "item", name = "y_greensign", amount = 1 },
-		},
-		main_product = "y-wooden-brikett",
-		group = "yuoki",
-		subgroup = "y-fuel",
-		order = "wooden",
-		icon_size = 64,
-		icon = "__Yuoki__/graphics/icons/wood_brikett_32.png",
-	},
-
-	--[[
-	{
-		type = "recipe",
-		name = "y-wooden-brikett-packed",
-		enabled = true,
-		energy_required = 4,
-		ingredients = {
-			{ type = "item", name = "y-wooden-brikett", amount = 4 },
-		},
-		results = {
-			{ type = "item", name = "y-wooden-brikett-packed", amount = 1 },
-			{ type = "item", name = "y_rwtechsign", amount = 1 },
-		},
-		main_product = "y-wooden-brikett-packed",
-		group = "yuoki",
-		subgroup = "y-fuel",
-		order = "wooden",
-		icon_size = 64,
-		icon = "__Yuoki__/graphics/icons/wood-pellets.png",
-	},
-	]]
 	{
 		type = "recipe",
 		name = "y-release-cwater",
@@ -215,9 +132,7 @@ data:extend({
 		results = {
 			{ type = "item", name = "rocket-fuel", amount = 1 },
 		},
-		main_product = "rocket-fuel",
-		icon_size = 64,
-		icon = "__base__/graphics/icons/rocket-fuel.png",
+		main_product = "rocket-fuel", -- inherit the build's product icon
 		categories = {"chemistry"},
 		group = "yuoki-energy",
 		subgroup = "y-fuel",

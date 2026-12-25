@@ -1,91 +1,20 @@
-if mods["bobores"] then
-  if (not bobmods.ores.gems.enabled) or not data.raw.resource["infinite-gem-ore"] then
-    -- Do nothing
-  elseif bobmods.ores.settings.UnsortedGemOre == true then
-    bobmods.lib.resource.add_result("infinite-gem-ore", { name = "bob-gem-ore" })
-  else
-    -- remove unsorted gem ore
-    bobmods.lib.resource.remove_result("infinite-gem-ore", "bob-gem-ore")
-
-    bobmods.lib.resource.add_result(
-      "infinite-gem-ore",
-      { name = "bob-diamond-ore", probability = bobmods.gems.DiamondRatio }
-    )
-    bobmods.lib.resource.add_result(
-      "infinite-gem-ore",
-      { name = "bob-emerald-ore", probability = bobmods.gems.EmeraldRatio }
-    )
-    bobmods.lib.resource.add_result(
-      "infinite-gem-ore",
-      { name = "bob-amethyst-ore", probability = bobmods.gems.AmethystRatio }
-    )
-    bobmods.lib.resource.add_result("infinite-gem-ore", { name = "bob-ruby-ore", probability = bobmods.gems.RubyRatio })
-    bobmods.lib.resource.add_result(
-      "infinite-gem-ore",
-      { name = "bob-sapphire-ore", probability = bobmods.gems.SapphireRatio }
-    )
-    bobmods.lib.resource.add_result(
-      "infinite-gem-ore",
-      { name = "bob-topaz-ore", probability = bobmods.gems.TopazRatio }
-    )
-  end
-
-  if bobmods.ores.settings.GemsFromOtherOres == true then
-    bobmods.lib.resource.add_result(
-      "infinite-coal",
-      { name = "bob-diamond-ore", probability = bobmods.ores.settings.GemProbability * bobmods.gems.DiamondRatio }
-    )
-
-    bobmods.lib.resource.add_result(
-      "infinite-quartz",
-      { name = "bob-emerald-ore", probability = bobmods.ores.settings.GemProbability * bobmods.gems.EmeraldRatio }
-    )
-    bobmods.lib.resource.add_result(
-      "infinite-quartz",
-      { name = "bob-amethyst-ore", probability = bobmods.ores.settings.GemProbability * bobmods.gems.AmethystRatio }
-    )
-
-    bobmods.lib.resource.add_result(
-      "infinite-bauxite-ore",
-      { name = "bob-ruby-ore", probability = bobmods.ores.settings.GemProbability * bobmods.gems.RubyRatio }
-    )
-    bobmods.lib.resource.add_result(
-      "infinite-bauxite-ore",
-      { name = "bob-sapphire-ore", probability = bobmods.ores.settings.GemProbability * bobmods.gems.SapphireRatio }
-    )
-    bobmods.lib.resource.add_result(
-      "infinite-bauxite-ore",
-      { name = "bob-topaz-ore", probability = bobmods.ores.settings.GemProbability * bobmods.gems.TopazRatio }
-    )
-    angelsmods.functions.remove_resource("infinite-gem-ore")
-  end
-
-  if bobmods.ores.settings.LeadGivesNickel == true then
-    bobmods.lib.resource.add_result(
-      "infinite-lead-ore",
-      { name = "bob-nickel-ore", probability = bobmods.ores.settings.LeadNickelRatio }
-    )
-    if bobmods.ores.nickel.enabled == false then
-      angelsmods.functions.remove_resource("infinite-nickel-ore")
-    end
-  end
-
-  if bobmods.ores.settings.NickelGivesCobalt == true then
-    if bobmods.ores.cobalt.enabled == false then
-      angelsmods.functions.remove_resource("infinite-cobalt-ore")
-    end
-    if bobmods.ores.nickel.enabled then
-      bobmods.lib.resource.add_result(
-        "infinite-nickel-ore",
-        { name = "bob-cobalt-ore", probability = bobmods.ores.settings.NickelCobaltRatio }
-      )
-    else
-      if bobmods.ores.settings.LeadGivesNickel == true then
-        bobmods.lib.resource.add_result("infinite-lead-ore", {
-          name = "bob-cobalt-ore",
-          probability = bobmods.ores.settings.LeadNickelRatio * bobmods.ores.settings.NickelCobaltRatio,
-        })
-      end
-    end
-  end
+if not mods.bobores then return end
+local ores = bobmods.ores
+local options = ores.settings
+local functions = angelsmods.functions
+-- A matching ID alone is not permission to change an unrelated core's
+-- products or placement. The builder records the exact prototype it made.
+local function registered(core, parent)
+  local input = functions.store.make[core]
+  return input and input.infinite and input.get == parent and not input.inactive
+    and input.created_resource and input.created_resource == data.raw.resource[core]
 end
+local products = require("__bobores__/prototypes/ore-products")
+products(true, angelsmods.ores.loweryield, registered)
+
+local function retire(core, parent)
+  if registered(core, parent) then functions.remove_resource(core) end
+end
+if options.GemsFromOtherOres then retire("infinite-gem-ore", ores.gems.name) end
+if options.LeadGivesNickel and not ores.nickel.enabled then retire("infinite-nickel-ore", ores.nickel.name) end
+if options.NickelGivesCobalt and not ores.cobalt.enabled then retire("infinite-cobalt-ore", ores.cobalt.name) end

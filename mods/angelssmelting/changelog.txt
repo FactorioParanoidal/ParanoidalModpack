@@ -1,11 +1,29 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.5
 Date: 04.06.2026
+  Optimizations:
+    - Align compact pellet press and flipped idle furnace sheets in standalone mode.
+    - Skip the empty data-updates override flush after recycling is updated.
+    - Group chemical disposal recipes and use one sintering schedule for disabled tiers, technology labels and the two optional oven badges. Resolve optional Bob furnaces individually.
+  Features:
+    - Paranoidal: add circuit network support to the two available sintering ovens (internal tiers 4 and 5).
   Bugfixes:
+    - Match the Base plate and cable icon paths and supply actual sprite sizes to Angel's recipe icon substitutions, including Bob's wire and solder.
+    - When solder smelting replaces Bob's alloys, remove the tin recipe unlock from either of its possible technologies.
+    - Remove the redundant direct nitrogen prerequisite of battery III when silver smelting supplies it, including the Petrochem substitution.
+    - Use the existing names of the resin casting pattern and both molds in their recipes.
+    - Preserve scenario tutorial-grid tiles when applying the legacy brick migration; their origin cannot be determined.
+    - Paranoidal: emit used coolant at 100 °C from solder roll casting and 200 °C from tin roll casting, using the existing cooling recipes.
+    - Change smelting-machine quickbar filters in the legacy migration only when the old prototype is actually hidden.
+    - Resolve the shipped split induction furnace and pellet press sheets without Paranoidal, including late reskins and copied mixer graphics.
+    - Correct historical changelog continuations and consolidate the duplicate 0.4.2 section.
     - Paranoidal: molten brass, bronze, cobalt steel, gunmetal, invar, nitinol and titanium now have material-appropriate temperatures instead of 0 C (950, 1000, 1450, 1000, 1425, 1310 and 1668 C). Titanium tetrachloride and tungstic acid are ambient process fluids at 25 C, not the respective metals' melting points. Heat capacities, recipes and costs are unchanged.
     - Paranoidal: clarified the existing hexachloroplatinic-acid composition as H2PtCl6·2H2O (dihydrate), with an explanatory tooltip; fluid properties and recipes are unchanged.
     - Paranoidal: angelssmeltinggraphics is now a plain required dependency instead of "~" (load order is unchanged): Factorio 2.0 never reuses the data stage cache (cache-prototype-data) while any enabled mod has a "~" dependency.
   Changes:
+    - Removed shadowed order fields in the platinum, silver and tin wire recipes. Sorting is unchanged.
+    - Paranoidal: all three coolant cooling recipes emit 165 °C steam to match the first boiler tier; water, steam and coolant amounts are unchanged.
+    - Remove migrations for saves from before the Factorio 2.1 port.
     - Paranoidal: ore/plate stack minimums and the iron-stick stack rule moved to paranoidal-stack-sizes; product triggers and other overrides are retained.
     - Removed Metallurgic science pack as a prerequisite for Bob's Tungsten Processing technology (1303)
   Compatibility:
@@ -14,6 +32,8 @@ Date: 04.06.2026
     - Paranoidal port to Factorio 2.1: product probability renamed to independent_probability (recipe results, minable results, generated products).
     - Factorio 2.1: induction furnaces and casting machines use_mirroring = true instead of the removed forced_symmetry (flippable as in 2.0).
     - Factorio 2.1: removed the recipe fields always_show_products and show_amount_in_title (removed in 2.1, silently ignored). Pipes: hide_connection_info moved from the fluid box to every pipe connection (FluidBox::hide_connection_info was removed, PipeConnectionDefinition::hide_connection_info added; without it 2.1 draws connection arrows on the pipes).
+  Graphics:
+    - Paranoidal: Store the induction furnace shadow cycle as 15 exact samples in the normal and flipped graphics, retaining all 36 playback positions.
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.4
 Date: 01.06.2026
@@ -242,8 +262,8 @@ Date: 17.07.2020
       - Renamed the concrete brick tile (tutorial grid) to "Concrete slab (grid)"
       - Added a walking boost of 155% (slightly more than concrete) on rhz concrete brick tiles
       - Reinforced concrete bricks will guaranteed clear all decorations underneath, while the
-        regular version only has a chance of doing so, similar to the concrete flooring in the
-        base game.
+      regular version only has a chance of doing so, similar to the concrete flooring in the
+      base game.
   Bugfixes:
     - Induction furnace will now always show the tinting on the ingots, even when it is idling
 ---------------------------------------------------------------------------------------------------
@@ -414,8 +434,6 @@ Version: 0.4.2
   Changes:
     - added ingame changelog re-fromating the old changelog (thanks to vas for the hint and Warrie for reformatting them)
     - added item hide for wires not used with bobs only
----------------------------------------------------------------------------------------------------
-Version: 0.4.2
   Bugfixes:
     - bugfixes
 ---------------------------------------------------------------------------------------------------

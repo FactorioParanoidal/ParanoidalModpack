@@ -1,4 +1,4 @@
-# Robot Army Reforged — Paranoidal fork of Robot Army for Factorio 2.0
+# Robot Army Reforged — Paranoidal fork of Robot Army for Factorio 2.1
 
 Manufacture and deploy robot soldiers. Droid assemblers turn droid items into units; the units form
 squads that hunt once they are big enough and retreat to the nearest assembler when they get too
@@ -28,10 +28,25 @@ Saves made with 2.4.x start the mod state over.
   research. The item tooltip shows health, attack, range, speed and the special ability.
 - **Ranks**: ten ranks of HeroTurrets (Lance Corporal ... General) at 10 / 120 / ... / 1000 kills times a
   factor of the droid kind, each kind with its own growth; the HeroTurrets insignia over the droid. Veterans travel only in a **drop pod** (up to 32 droids, placed on the ground it lands them).
-- **Patrol**: a squad walks through the chunks with buildings of its force and never crosses empty chunks.
+- **Patrol**: a squad picks waypoints in adjacent chunks with buildings of its force. The engine chooses the path between waypoints.
+- **Automatic hunting**: a hunt radius of zero disables it, not manual orders, patrols or quick reaction. A manual guard sortie uses the response and return orders rather than disbanding the garrison.
 - **Research**: damage and rate of fire of droid weapons (own ammo categories).
 - **Droid counter**: every droid type as the item signal of its droid, "Droids alive", squads by state,
   droids waiting to deploy and an alarm; its window explains every signal.
+
+## Deployment and transport
+
+A deploy recipe has no product. In 2.1 `RecipeCraftedEvent.recipe` and `recipe_quality` identify
+one paid deployment even if a circuit switches recipes between two station updates. Bonus crafts
+are not deployments. The machine's lifetime counter is a fallback for unobserved crafts, e.g. on
+an upgrade; the exact sequence of earlier recipe changes cannot be reconstructed from it.
+Adjacent identical entries share a FIFO row. Queue displays count units, not rows. Pending miners
+return their mine load on removal of the machine. Picking a miner up with the tool returns the
+remaining mines; a loaded pod carries them and the remaining cooldown instead.
+
+The army list is ordered by squad ID, twelve rows per page. Summary and mass orders apply to
+all squads of the force, not just the current page. A pod blocked at landing retries more slowly,
+up to eight seconds between attempts. Missing unit prototypes keep their place in the payload.
 
 ## Layout
 
@@ -42,7 +57,8 @@ Saves made with 2.4.x start the mod state over.
   (squads, unit groups, orders), `ai` (decisions, targeting, QRF steps), `spawners` (deploying),
   `circuit` (counter), `tools` (command tool, selection marks), `gui` (army window, spawner panel),
   `qrf`, `loot`, `compat` (Unit Control), `config` (tuning constants), `settings_cache`, `util`,
-  `droids` (runtime names), `ranks` (kills, promotion), `pods` (drop pods), `territory` (patrol bases).
+  `droids` (runtime names), `ranks` (kills, promotion), `pods` (drop pods), `territory` (patrol bases),
+  `deployments` (paid FIFO), `custody` (synchronous removal), `marks` (selection graphics).
 - `prototypes/ranks.lua` (data-updates): rank prototypes, tooltips, command tool filters.
 
 ## Settings
@@ -56,7 +72,8 @@ Startup: army loot chest (off), harmless acid puddles (off), droid health and da
 `squads(force)`, `thresholds(force)`, `set_threshold(force, key, value)`, `spawner(unit_number)`,
 `set_garrison(unit_number, size)`, `tracked_units()`, `squad_of(unit_number)`, `droid(unit_number)`,
 `set_patrol(squad_id, on)`, `territory(force, surface_index)`, `set_rally(unit_number, x, y)`,
-`pod_load(squad_id, stack)`, `pod_place(stack, surface_index, position, force)`.
+`pod_load(squad_id, stack)`, `pod_place(stack, surface_index, position, force)`, `credit_kill(droid)`.
+The scripted loading command has no player distance check, but shares the restriction on garrisons.
 
 ## Credits
 

@@ -410,8 +410,8 @@ local recipe_icon_source_map = {
 
 	-- Steel plate
 	["steel-plate"] = {
-		{ name = "angels-plate-hot-iron", type_name = "item" },
-		{ name = "iron-plate", type_name = "item", scale = scale, shift = shift }, -- Hot-Iron plate
+		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("angels-plate-hot-iron", "steel-plate"), type_name = "item" },
+		{ name = "iron-plate", type_name = "item", scale = scale, shift = shift },
 	},
 	["angels-plate-steel-pre-heating"] = {
 		{ name = "steel-plate", type_name = "item" },
@@ -578,56 +578,11 @@ local recipe_icon_source_map = {
 
 reskins.lib.icons.create_and_assign_combined_icons_from_sources_to_recipe(recipe_icon_source_map)
 
--- Make variations for ingots
+local metals = require("__reskins-library__.internal.metal-pictures")
 if reskins.lib.settings.get_value("reskins-angels-use-item-variations") then
-	local ingot_variations = {
-		"aluminium",
-		"chrome",
-		"cobalt",
-		"copper",
-		"gold",
-		"iron",
-		"steel",
-		"lead",
-		"manganese",
-		"nickel",
-		"platinum",
-		"silicon",
-		"silver",
-		"tin",
-		"titanium",
-		"zinc",
-	}
-
-	for _, ingot in pairs(ingot_variations) do
-		local item = data.raw.item["ingot-" .. ingot]
-		if not item then
-			goto continue
-		end
-
-		-- Setup initial pictures table with primary icon
-		item.pictures = {
-			{
-				filename = "__reskins-angels__/graphics/icons/smelting/ingots/" .. ingot .. "/ingot-" .. ingot .. ".png",
-				flags = { "icon" },
-				size = 64,
-				mipmap_count = 4,
-				scale = 0.5,
-			},
-		}
-
-		for i = 1, 8, 1 do
-			table.insert(item.pictures, {
-				filename = "__reskins-angels__/graphics/icons/smelting/ingots/" .. ingot .. "/ingot-" .. ingot .. "-" .. i .. ".png",
-				flags = { "icon" },
-				size = 64,
-				mipmap_count = 4,
-				scale = 0.5,
-			})
-		end
-
-		::continue::
-	end
+	metals.angels_ingots("ingot-")
+	-- The pack supplies its curated replacements after the atlas pass.
+	if not mods["zzzparanoidal"] then metals.angels_ingots("angels-ingot-") end
 end
 
 -- Make variations for powders
@@ -654,40 +609,27 @@ local powder_variations = {
 }
 
 for powder, material in pairs(powder_variations) do
-	-- Create the variations.
-	---@type data.Sprite[]
-	local sprite_variations = {}
-
-	for i = 1, 6, 1 do
-		---@type data.Sprite
-		local sprite_variation = {
-			filename = "__reskins-angels__/graphics/icons/smelting/powders/" .. material .. "/powder-" .. material .. "-" .. i .. ".png",
-			flags = { "icon" },
-			size = 64,
-			mipmap_count = 4,
-			scale = 0.5,
-		}
-
-		table.insert(sprite_variations, sprite_variation)
-	end
+	if not data.raw.item[powder] then goto continue end
+	local stem = "__reskins-angels__/graphics/icons/smelting/powders/" .. material .. "/powder-" .. material
 
 	-- Ensure that the item icon uses the same as the variations.
 	---@type DeferrableIconData
 	local deferrable_icon = {
 		icon_data = { {
-			icon = "__reskins-angels__/graphics/icons/smelting/powders/" .. material .. "/powder-" .. material .. ".png",
+			icon = stem .. ".png",
 			icon_size = 64,
 			scale = 0.5,
 		} },
-		pictures = sprite_variations,
+		pictures = metals.pictures(stem),
 		name = powder,
 		type_name = "item",
 	}
 
 	reskins.lib.icons.assign_deferrable_icon(deferrable_icon)
+	::continue::
 end
 
--- Clear recipe icons
+-- Clear recipe icons only if the recipe can inherit its product's art.
 local recipes = {
 	"aluminium-processed-processing",
 	"zinc-processed-processing",
@@ -697,12 +639,8 @@ local recipes = {
 
 for _, name in pairs(recipes) do
 	local recipe = data.raw.recipe[name]
-	if not recipe then
-		goto continue
+	local product = reskins.lib.icons.recipe_icon_product(recipe)
+	if product and (product.icon or (product.icons and product.icons[1])) then
+		reskins.lib.icons.clear_icon_from_prototype_by_reference(recipe)
 	end
-
-	recipe.icon = nil
-	recipe.icons = nil
-
-	::continue::
 end

@@ -11,6 +11,13 @@
 -- GNU General Public License for more details.
 
 
+-- Choose before loading any AI module: both engines own the same events,
+-- commands and remote interface. Only the selected one may register them.
+if require("ai-version").legacy then
+    require("legacy/control")
+    return
+end
+
 -- imports
 
 local aiAttackWave = require("libs/AIAttackWave")
@@ -28,7 +35,7 @@ local foreignEnemies = require("libs/ForeignEnemies")
 local baseUtils = require("libs/BaseUtils")
 local bitersEnrage = require("libs/BitersEnrage")
 local biterSupressors = require("libs/BiterSupressors")
-local config = require("config")
+require("config")
 local constants = require("libs/Constants")
 local chunkProcessor = require("libs/ChunkProcessor")
 local chunkPropertyUtils = require("libs/ChunkPropertyUtils")
@@ -41,7 +48,7 @@ local mathUtils = require("libs/MathUtils")
 local pheromoneUtils = require("libs/PheromoneUtils")
 local squadAttack = require("libs/SquadAttack")
 local squadCompression = require("libs/SquadCompression")
-local squadDefense = require("libs/SquadDefense")
+require("libs/SquadDefense")
 local stringUtils = require("libs/StringUtils")
 local tests = require("libs/Tests")
 local undergroundAttack = require("libs/UndergroundAttack")
@@ -50,28 +57,17 @@ local unitUtils = require("libs/UnitUtils")
 local upgrade = require("Upgrade")
 local peacefulMap = require("libs/PeacefulMap")
 
--- Paranoidal: paranoidal-space-age-filter hides Space Age from the data stage of this mod (no biter suppressors,
--- demolisher food or captive spawners), so the script treats Space Age as absent too.
+-- Runtime does not inherit the Space Age filter applied at the data stage.
 local hasSpaceAgeMod = script.active_mods["space-age"] and not script.active_mods["paranoidal-space-age-filter"]
 
 require("remote_interface")
 
 -- constants
-local BASE_CHANGING_CHANCE = constants.BASE_CHANGING_CHANCE
-
-local AI_SETTLER_COST = constants.AI_SETTLER_COST
 
 local RECOVER_NEST_COST = constants.RECOVER_NEST_COST
 local RECOVER_WORM_COST = constants.RECOVER_WORM_COST
 
-local RETREAT_GRAB_RADIUS = constants.RETREAT_GRAB_RADIUS
-
-local RETREAT_SPAWNER_GRAB_RADIUS = constants.RETREAT_SPAWNER_GRAB_RADIUS
-
 local PROCESS_QUEUE_SIZE = constants.PROCESS_QUEUE_SIZE
-
-local DEFINES_WIRE_TYPE_RED = defines.wire_type.red
-local DEFINES_WIRE_TYPE_GREEN = defines.wire_type.green
 
 local ENERGY_THIEF_CONVERSION_TABLE = constants.ENERGY_THIEF_CONVERSION_TABLE
 local ENERGY_THIEF_LOOKUP = constants.ENERGY_THIEF_LOOKUP
@@ -79,7 +75,6 @@ local ENERGY_THIEF_LOOKUP = constants.ENERGY_THIEF_LOOKUP
 local SURFACE_IGNORED = constants.SURFACE_IGNORED
 local OVERDAMAGEPROTECTION_THRESHOLD = constants.OVERDAMAGEPROTECTION_THRESHOLD 
 
-local VANILLA_ENTITIES = constants.VANILLA_ENTITIES
 -- imported functions
 
 local processSupression = biterSupressors.processSupression
@@ -87,15 +82,12 @@ local biterSupressionType = biterSupressors.supressionType
 
 local isRampantSetting = stringUtils.isRampantSetting
 
-local canMigrate = aiPredicates.canMigrate
-
 local convertTypeToDrainCrystal = unitUtils.convertTypeToDrainCrystal
 
 local squadDispatch = squadAttack.squadDispatch
 local processDecompressQueue = squadCompression.processDecompressQueue
 local nonRampantCompressedSquads = squadCompression.nonRampantCompressedSquads
 local removeOneTickImmunity = squadCompression.removeOneTickImmunity
-local onUnitPreKilled = squadCompression.onUnitPreKilled
 
 local createUndergroudAttack = undergroundAttack.createUndergroudAttack
 local enrageBitersInRange = bitersEnrage.enrageBitersInRange
@@ -148,19 +140,13 @@ local victoryScent = pheromoneUtils.victoryScent
 
 local createSquad = unitGroupUtils.createSquad
 
-local createBase = baseUtils.createBase
-local findNearbyBase = baseUtils.findNearbyBase
+local resolveBase = baseUtils.resolveBase
 
 local processActiveNests = mapProcessor.processActiveNests
-
-local getDeathGenerator = chunkPropertyUtils.getDeathGenerator
-
-local retreatUnits = squadDefense.retreatUnits
 
 local accountPlayerEntity = chunkUtils.accountPlayerEntity
 local unregisterEnemyBaseStructure = chunkUtils.unregisterEnemyBaseStructure
 local registerEnemyBaseStructure = chunkUtils.registerEnemyBaseStructure
-local makeImmortalEntity = chunkUtils.makeImmortalEntity
 
 local registerResource = chunkUtils.registerResource
 local unregisterResource = chunkUtils.unregisterResource
@@ -174,15 +160,10 @@ local rebuildNativeTables = baseUtils.rebuildNativeTables
 
 local mRandom = math.random
 
-local tRemove = table.remove
-
-local sFind = string.find
-local sSub = string.sub
-local ShowNewBaseAligments = baseUtils.ShowNewBaseAligments
-local thisIsNewEnemyPosition = chunkPropertyUtils.thisIsNewEnemyPosition
+local surfaceState = {}
+surfaceState.work = require("libs/SurfaceWork")
 
 local mMax = math.max
-local mMin = math.min
 
 -- local references to global
 
@@ -217,9 +198,14 @@ end
 
 
 local function hookEvents()
-    if settings.startup["ion-cannon-radius"] ~= nil then
-        script.on_event(remote.call("orbital_ion_cannon", "on_ion_cannon_fired"),
-                        onIonCannonFired)
+    if settings.startup["ion-cannon-radius"] then
+        local interface = remote.interfaces.orbital_ion_cannon
+        if interface and interface.on_ion_cannon_fired then
+            local id = remote.call("orbital_ion_cannon", "on_ion_cannon_fired")
+            if type(id) == "number" and id > 0 and id <= 4294967295 and id % 1 == 0 then
+                script.on_event(id, onIonCannonFired)
+            end
+        end
     end
 end
 
@@ -234,7 +220,11 @@ local function onChunkGenerated(event)
     -- queue generated chunk for delayed processing, queuing is required because
     -- some mods (RSO) mess with chunk as they are generated, which messes up the
     -- scoring.
-    universe.pendingChunks[event] = true
+    local map = universe.maps[event.surface.index]
+    if map then
+        local p = event.area.left_top
+        chunkProcessor.queueGeneratedChunk(map, p.x, p.y)
+    end
 end
 
 local function onChunkDeleted(event)
@@ -246,6 +236,7 @@ local function onChunkDeleted(event)
             local position = positions[i]
             local x = position.x * 32
             local y = position.y * 32
+            chunkProcessor.cancelGeneratedChunk(map, x, y)
             local chunk = mapUtils.getChunkByXY(map, x, y)
             if chunk ~= -1 then
 				mapUtils.removeChunkFromMap(map, chunk)
@@ -254,7 +245,7 @@ local function onChunkDeleted(event)
     end
 end
 
-local function prepMap(surface)
+local function prepMap(surface, manual)
     local surfaceIndex = surface.index
 
     if not universe.maps then
@@ -273,8 +264,18 @@ local function prepMap(surface)
         universe.maps[surfaceIndex] = map
     end
 
+    universe.baseGeneration = (universe.baseGeneration or 0) + 1
+    map.baseGeneration = universe.baseGeneration
+    map.resourceTicket = nil
+    if universe.resourceSurface == surfaceIndex then universe.resourceTurns = 0 end
+    -- Only maps already present in an old save may adopt untagged builder arrivals.
+    map.requireBuilderGeneration = true
     map.processedChunks = 0
     map.processQueue = {}
+    map.chunkQueueSlots = {}
+    map.chunkQueueHoles = nil
+    map.chunkQueueRebuild = nil
+    map.backgroundScans = nil
     map.processIndex = 1
     map.cleanupIndex = 1
     map.scanPlayerIndex = 1
@@ -303,6 +304,7 @@ local function prepMap(surface)
     map.chunkToPassable = {}
     map.chunkToPathRating = {}
     map.chunkToDeathGenerator = {}
+    map.traceSweep = true -- only inherited indices can contain retired traces
     map.chunkToDrained = {}
     map.chunkToVictory = {}
     map.chunkToActiveNest = {}
@@ -397,23 +399,18 @@ local function prepMap(surface)
 	map.resourceSettleTick = 0
 	--
 	
-    -- queue all current chunks that wont be generated during play
-    local tick = game.tick
-    local position = {0,0}
-    map.nextChunkSort = 0
-    for chunk in surface.get_chunks() do
-        local x = chunk.x
-        local y = chunk.y
-        position[1] = x
-        position[2] = y
-        if surface.is_chunk_generated(position) then
-            onChunkGenerated({ surface = surface,
-                               area = { left_top = { x = x * 32,
-                                                     y = y * 32}}})
-        end
+    -- LuaChunkIterator is a LuaObject, used as resumable storage by OreRadar
+    -- and FactorySearch. The processor checks validity before every batch.
+    map.indexing = true
+    map.chunkIterator = surface.get_chunks()
+    local previous = universe.disabledAI and universe.disabledAI[surfaceIndex]
+    map.firstStateTick = previous and previous.start or (manual and 0 or game.tick)
+    if previous then
+        map.truceEndTick, map.externalWaveSize = previous.ends, previous.wave
+        universe.disabledAI[surfaceIndex] = nil
+    elseif manual then
+        map.truceEndTick = 0
     end
-
-     processPendingChunks(universe, tick, true)
 end
 
 local function setNewEnemySide()
@@ -558,6 +555,7 @@ do
 	end
 end
 local entityIsImmortal = safeRules.entityIsImmortal
+aiBrain.field.isProtected = entityIsImmortal
 
 local function onBuild(event)
     local entity = event.created_entity or event.entity
@@ -571,11 +569,12 @@ local function onBuild(event)
             registerResource(entity, map)
         else
             accountPlayerEntity(entity, map, true, false)
-            if universe.safeBuildings then
+            if universe.safeBuildings and universe.activePlayerForceSet and universe.activePlayerForceSet[entity.force.name] then
                 if entityIsImmortal(entity) then
                     entity.destructible = false
                 end
             end
+            if aiBrain.active(universe) then aiBrain.field.observe(map, entity, true) end
         end
     end
 end
@@ -608,7 +607,8 @@ local function getDeathPrototypeInfo(entity)
 			type = entity.type,
 			notInKillStatistics = entity.prototype.has_flag("not-in-kill-statistics"),
 			-- Big Monsters / mferrari enemies: their deaths are not Rampant's losses (libs/ForeignEnemies.lua)
-			foreign = foreignEnemies.isForeign(entityName)
+			foreign = foreignEnemies.isForeign(entityName),
+            flyer = aiPredicates.isRampantFlyer(entityName)
 		}
 		deathPrototypeInfo[entityName] = info
 	end
@@ -624,10 +624,16 @@ local function onDeath(event)
         champions.onDied(universe, event)	-- champions drop one big artifact instead of their loot
         local surface = entity.surface
         local map = universe.maps[surface.index]
-		if not map then
-			return
-		end	
-		local entityForceName = entity.force.name
+        local entityForceName = entity.force.name
+        -- An uncommitted replacement was never counted as a real recruit or nest.
+        if universe.rollbackTargets and entityForceName == "enemy" and universe.rollbackTargets[entity.unit_number] then return end
+        -- A pack belongs to its carrier, not to the AI or kill statistics.
+        -- The normal enemy path below handles dig-in before handing it off.
+        if entity.type == "unit" and universe.compressedUnits[entity.unit_number]
+                and (not map or entityForceName ~= "enemy" or getDeathPrototypeInfo(entity).notInKillStatistics) then
+            squadCompression.onUnitKilled(universe, surface, entity, event.force, event.cause)
+        end
+        if not map then return end
 		if (entityForceName == "neutral") then
 			if (entity.name == "cliff") then
 				entityForPassScan(map, entity)
@@ -645,7 +651,7 @@ local function onDeath(event)
         local entityType = prototypeInfo.type
         if (entityForceName == "enemy") then
 
-            local artilleryBlast = (cause and
+            local artilleryBlast = (cause and cause.valid and
                                     ((cause.type == "artillery-wagon") or (cause.type == "artillery-turret")))
 
 			if prototypeInfo.foreign then
@@ -703,18 +709,36 @@ local function onDeath(event)
 					-- and flights approach shore targets over them: the break-off and the learning missed those losses
 					if aiBrain.active(universe) then
 						-- learning: what kills the units, which squad lost it
-						local damageType = event.damage_type
-						if damageType then
-							aiBrain.recordUnitDamage(map, damageType.name)
-						end
+                        local hostileLoss = universe.activePlayerForceSet and universe.activePlayerForceSet[event.force.name]
+                        local groundLoss = hostileLoss and not prototypeInfo.flyer
+                        local damageName = groundLoss and event.damage_type and event.damage_type.name
 						local commandable = entity.commandable
 						local group = commandable and commandable.parent_group
 						local squad = group and universe.groupNumberToSquad[group.unique_id]
-						if squad then
+                        if squad and (squad.group~=group or squad.map~=map or squad.closing or not aiBrain.field.modeCurrent(map,squad)) then
+                            squad=nil
+                        end
+                        if damageName then aiBrain.recordUnitDamage(map, damageName, tick, squad) end
+                        if squad then
+                            if hostileLoss and squad.watch then
+                                aiBrain.intel.combat(map,squad,entity,cause,event.force.name,tick,false)
+                            end
+                            if hostileLoss and squad.feintPlan then aiBrain.feintContact(map,squad,entityPosition,cause,event.force.name,tick,entity) end
+                            local adverse
+                            if groundLoss and not squad.flight and universe.colonyMind then
+                                adverse = aiBrain.colony.loss(map, squad, entityPosition, event.force.name, cause, tick, entity)
+                            end
 							if squad.flight then
-								flyerAI.onLoss(map, squad, entity, tick)
-							elseif aiBrain.onSquadUnitLost(map, squad, entity) then
-								squadAttack.retreatSquad(map, squad)
+								flyerAI.onLoss(map, squad, entity, tick, hostileLoss, entityPosition)
+                            else
+                                local retreat = aiBrain.onSquadUnitLost(map, squad, entity, groundLoss, entityPosition, cause, damageName)
+                                local beatenRaid
+                                if groundLoss then
+                                    local threshold = retreat and squad.startSize * squad.retreatAt or nil
+                                    beatenRaid = aiBrain.field.recordRaidLoss(map, squad, threshold, tick, entityPosition, entity, event.force.name, aiBrain)
+                                    if adverse then aiBrain.colony.approachLoss(map, squad, entityPosition, event.force.name, adverse, tick, aiBrain.field) end
+                                end
+                                if retreat then squadAttack.retreatSquad(map, squad, beatenRaid) end
 							end
 						end
 					end
@@ -738,6 +762,10 @@ local function onDeath(event)
 				map.vengenceLimiter = 0
 				local pointsGain = 0
                 if (entityType == "unit-spawner") then
+                    if aiBrain.active(universe) and universe.activePlayerForceSet
+                            and universe.activePlayerForceSet[event.force.name] then
+                        aiBrain.field.loseNest(map, chunk, tick)
+                    end
 					if artilleryBlast then
 						map.retribution = map.retribution + 0.018	-- additional retribution points					
 					end
@@ -772,11 +800,14 @@ local function onDeath(event)
 						-- end	
 					-- end
 				-- end
-                if aiBrain.active(universe) and event.damage_type then
-                    local base = map.chunkToBase[chunk]
-                    if base then
-                        aiBrain.recordStructureDamage(base, event.damage_type.name)	-- mutations adapt to it
-                    end
+                if aiBrain.active(universe) and event.damage_type and universe.activePlayerForceSet
+                    and universe.activePlayerForceSet[event.force.name] then
+                    local base = chunkPropertyUtils.getChunkBase(map,chunk)
+                    if base then aiBrain.recordStructureDamage(map,base,event.damage_type.name,tick) end
+                end
+                if universe.colonyOrders and event.force and universe.activePlayerForceSet
+                    and universe.activePlayerForceSet[event.force.name] then
+                    aiBrain.life.damage(map,chunk,entity,tick,event.force.name)
                 end
                 unregisterEnemyBaseStructure(map, entity, event.damage_type)
 
@@ -826,7 +857,8 @@ local function onDeath(event)
 
         elseif (entityForceName ~= "enemy") then
             local creditNatives = false
-            if (event.force ~= nil) and (event.force.name == "enemy") then
+            if event.force and event.force.name == "enemy" and universe.activePlayerForceSet
+                    and universe.activePlayerForceSet[entityForceName] then
                 creditNatives = true
                 if (chunk ~= -1) then
                     victoryScent(map, chunk, entityType)
@@ -834,31 +866,41 @@ local function onDeath(event)
 
                 local drained = (entityType == "electric-turret") and map.chunkToDrained[chunk]
                 if cause or (drained and (drained - tick) > 0) then
-                    if ((cause and ENERGY_THIEF_LOOKUP[cause.name]) or (not cause)) then
+                    if not cause or (cause.valid and ENERGY_THIEF_LOOKUP[cause.name]) then
                         local conversion = ENERGY_THIEF_CONVERSION_TABLE[entityType]
                         if conversion then
                             local newEntity = surface.create_entity({
                                     position=entity.position,
                                     name=convertTypeToDrainCrystal(entity.force.get_evolution_factor(surface), conversion),
-                                    direction=entity.direction
+                                    direction=entity.direction,
+                                    quality=entity.quality
                             })
-                            if (conversion == "pole") then
-                                local targetEntity = surface.create_entity({
-                                        position=entity.position,
-                                        name="pylon-target-rampant",
-                                        direction=entity.direction
-                                })
-                                targetEntity.backer_name = ""
-                                local pair = {targetEntity, newEntity}
-                                map.drainPylons[targetEntity.unit_number] = pair
-                                map.drainPylons[newEntity.unit_number] = pair
-                                local wire_connector = entity.get_wire_connector(defines.wire_connector_id.pole_copper)
-								local newWire_connector = newEntity.get_wire_connector(defines.wire_connector_id.pole_copper)
-								for _, wireConnection in pairs(wire_connector.connections) do
-									newWire_connector.connect_to(wireConnection.target, true)
-								end
-                            elseif newEntity.backer_name then
-                                newEntity.backer_name = ""
+                            if newEntity and newEntity.valid then
+                                if conversion == "pole" then
+                                    local targetEntity = surface.create_entity({
+                                            position=entity.position,
+                                            name="pylon-target-rampant",
+                                            direction=entity.direction,
+                                            quality=entity.quality
+                                    })
+                                    if targetEntity and targetEntity.valid then
+                                        targetEntity.backer_name = ""
+                                        local pair = {targetEntity, newEntity}
+                                        map.drainPylons[targetEntity.unit_number] = pair
+                                        map.drainPylons[newEntity.unit_number] = pair
+                                        local connector = entity.get_wire_connector(defines.wire_connector_id.pole_copper, false)
+                                        local replacement = newEntity.get_wire_connector(defines.wire_connector_id.pole_copper, true)
+                                        if connector and replacement then
+                                            for _, wire in pairs(connector.connections) do
+                                                if wire.target.valid then replacement.connect_to(wire.target, true) end
+                                            end
+                                        end
+                                    else
+                                        newEntity.destroy() -- never leave one half of the drain pylon
+                                    end
+                                elseif newEntity.backer_name then
+                                    newEntity.backer_name = ""
+                                end
                             end
                         end
                     end
@@ -868,20 +910,24 @@ local function onDeath(event)
                     unregisterResource(entity, map)
                 end
             end
-            if creditNatives then
-				if universe.safeBuildings and entityIsImmortal(entity) then
-					makeImmortalEntity(surface, entity)
-				else	
-					accountPlayerEntity(entity, map, false, creditNatives)
-				end
+            if creditNatives and universe.activePlayerForceSet and universe.activePlayerForceSet[entityForceName] then
+                -- Protection is applied at build time or before lethal damage.
+                -- Never destroy a dying player entity to rebuild a partial copy.
+                accountPlayerEntity(entity, map, false, creditNatives)
 				local causeCommandable = (entityType ~= "wall") and cause and cause.valid and (cause.type == "unit") and cause.commandable
 				local causeGroup = causeCommandable and causeCommandable.parent_group
 				if causeGroup then
 					local squad = universe.groupNumberToSquad[causeGroup.unique_id]
-					if squad then
+                    if squad and squad.group == causeGroup and squad.map == map and not squad.closing then
 						squad.kills = (squad.kills or 0) + 1
-						if aiBrain.active(universe) then
-							aiBrain.onSquadKill(squad, entity)
+						if aiBrain.field.modeCurrent(map, squad) then
+							local credit = aiBrain.onSquadKill(squad, entity, cause)
+                            if squad.watch then aiBrain.intel.combat(map,squad,cause,entity,entityForceName,tick,true,credit) end
+                            local exact = aiBrain.field.confirmObjective(map, squad, entity, tick, credit, entityPosition, cause)
+                            if universe.colonyMind and (exact or (credit and credit >= 2)) then
+                                aiBrain.colony.hit(map, squad, entityPosition, entityForceName, tick, cause, entity)
+                            end
+                            aiBrain.field.recordBreach(map, squad, chunk, tick, cause, entityForceName, credit)
 						end
 					end
 				end
@@ -900,7 +946,11 @@ local function onEnemyBaseBuild(event)
 			return
 		end	
 		
-		if map.suspended then
+        if foreignEnemies.isForeign(entity.name) then
+            if entity.type == "turret" then registerEnemyBaseStructure(map, entity) end
+            return
+        end
+		if map.suspended and entity.type == "unit-spawner" then
 			map.suspended = false
 			map.suspendCheckTick = event.tick				
 		end
@@ -909,20 +959,12 @@ local function onEnemyBaseBuild(event)
         if (chunk ~= -1) then
             local base
             if universe.NEW_ENEMIES then
-				local thisIsRampantEnemy = false
-                base = findNearbyBase(map, chunk, MAXIMUM_BASE_RADIUS, BASE_CHANGING_CHANCE)
-                if not base then
-					thisIsRampantEnemy = map.hasNonmoddedBiters and thisIsNewEnemyPosition(universe, chunk.x, chunk.y)
-                    base = createBase(map,
-                                      chunk,
-                                      event.tick,
-									  thisIsRampantEnemy)
-                end
+                base = resolveBase(map, chunk, event.tick, "build")
 				if map.hasNonmoddedBiters and base and base.thisIsRampantEnemy then					
 					if needReplacement(map, entity) then	-- if change this, look also chunkUtils.initialScan
 						entity = upgradeEntity(entity,
 										   base.alignment,
-										   map ,nil, true)
+										   map, nil, true) or entity
 					end					   
 				end						   
             end
@@ -947,72 +989,38 @@ end
 local function onSurfaceTileChange(event)
     local surfaceIndex = event.surface_index or (event.robot and event.robot.surface and event.robot.surface.index)
     local map = universe.maps[surfaceIndex]
-	if not map then
-		return
-	end	
-    local surface = map.surface
-    local chunks = {}
-    local tiles = event.tiles
-    if event.tile then
-        if ((event.tile.name == "landfill") or sFind(event.tile.name, "water")) then
-            for i=1,#tiles do
-                local position = tiles[i].position
-                local chunk = getChunkByPosition(map, position)
-
-                if (chunk ~= -1) then
-					local chunkData = {chunk.x, chunk.y, map.surface.index}
-					local chunkIndex = "x"..chunkData[1].."y"..chunkData[2].."m"..chunkData[3]
-
-                    universe.chunkToPassScan[chunkIndex] = chunkData
-                else
-                    local x,y = positionToChunkXY(position)
-                    local addMe = true
-                    for ci=1,#chunks do
-                        local c = chunks[ci]
-                        if (c.x == x) and (c.y == y) then
-                            addMe = false
-                            break
-                        end
-                    end
-                    if addMe then
-                        local chunkXY = {x=x,y=y}
-                        chunks[#chunks+1] = chunkXY
-                        onChunkGenerated({area = { left_top = chunkXY },
-                                          surface = surface})
-                    end
-                end
-            end
+    if not map then return end
+    local seen = {}
+    local function dirty(x, y)
+        local column = seen[x]
+        if not column then column = {}; seen[x] = column end
+        if column[y] then return end
+        column[y] = true
+        local chunk = mapUtils.getChunkByXY(map, x, y)
+        if chunk ~= -1 then
+            chunkProcessor.queuePassScan(map, chunk)
+        else
+            chunkProcessor.queueGeneratedChunk(map, x, y)
         end
-    else
-        for i=1,#tiles do
-            local tile = tiles[i]
-            if (tile.name == "landfill") or sFind(tile.name, "water") then
-                local position = tile.position
-                local chunk = getChunkByPosition(map, position)
-
-                if (chunk ~= -1) then
-					local chunkData = {chunk.x, chunk.y, map.surface.index}
-					local chunkIndex = "x"..chunkData[1].."y"..chunkData[2].."m"..chunkData[3]
-
-                    universe.chunkToPassScan[chunkIndex] = chunkData
-                else
-                    local x,y = positionToChunkXY(position)
-                    local addMe = true
-                    for ci=1,#chunks do
-                        local c = chunks[ci]
-                        if (c.x == x) and (c.y == y) then
-                            addMe = false
-                            break
-                        end
-                    end
-                    if addMe then
-                        local chunkXY = {x=x,y=y}
-                        chunks[#chunks+1] = chunkXY
-                        onChunkGenerated({area = { left_top = chunkXY },
-                                          surface = surface})
-                    end
-                end
-            end
+    end
+    local size = constants.CHUNK_SIZE
+    local common = event.tile
+    local blocked = common and common.collision_mask.layers.player
+    local lastOld, changed
+    for _, tile in pairs(event.tiles) do
+        -- Mining and script events have no common replacement prototype.
+        if common and lastOld ~= tile.old_tile then
+            lastOld = tile.old_tile
+            changed = not lastOld or lastOld.collision_mask.layers.player ~= blocked
+        end
+        if not common or changed then
+            local p = tile.position
+            local px, py = p.x or p[1], p.y or p[2]
+            local x, y = px - px % size, py - py % size
+            dirty(x, y)
+            -- scanPaths also probes the first column/row beyond a chunk.
+            if px == x then dirty(x - size, y) end
+            if py == y then dirty(x, y - size) end
         end
     end
 end
@@ -1041,21 +1049,24 @@ local function onRobotCliff(event)
     end
 end
 
-local function onUsedCapsule(event)
-    local surface = game.players[event.player_index].surface
-    local map = universe.maps[surface.index]
-	if not map then
-		return
-	end	
-    if (event.item.name == "cliff-explosives") then
-        local position2Top = universe.position2Top
-        local position2Bottom = universe.position2Bottom
-        position2Top.x = event.position.x-0.75
-        position2Top.y = event.position.y-0.75
-        position2Bottom.x = event.position.x+0.75
-        position2Bottom.y = event.position.y+0.75
-        local cliffs = surface.find_entities_filtered(universe.cliffQuery)
-        for i=1,#cliffs do
+local onUsedCapsule
+do
+    -- Temporary query, fully overwritten for each throw; no saved scratch state.
+    local cliffQuery = {area = {{x = 0, y = 0}, {x = 0, y = 0}}, type = "cliff"}
+    onUsedCapsule = function(event)
+        if event.item.name ~= "cliff-explosives" then return end
+        local surface = game.players[event.player_index].surface
+        local map = universe.maps[surface.index]
+        if not map then return end
+
+        local position = event.position
+        local x, y = position.x, position.y
+        local area = cliffQuery.area
+        local leftTop, rightBottom = area[1], area[2]
+        leftTop.x, leftTop.y = x - 0.75, y - 0.75
+        rightBottom.x, rightBottom.y = x + 0.75, y + 0.75
+        local cliffs = surface.find_entities_filtered(cliffQuery)
+        for i = 1, #cliffs do
             entityForPassScan(map, cliffs[i])
         end
     end
@@ -1113,6 +1124,11 @@ local function onGroupFinishedGathering(event)
 		return		
 	end
 	local squad = universe.groupNumberToSquad[group.unique_id]
+    if squad then
+        if not squadAttack.task.beginGather(map, squad, group) then return end
+    elseif squadAttack.task.early(group) then
+        return
+    end
 	if (not group.is_script_driven) or (squad and not squad.vengence) then
 		if (not group.is_script_driven) and (not settings.global["rampantFixed--allowDaytimeNonRampantActions"].value) then
 			if (map.state == constants.AI_STATE_PEACEFUL) or (universe.aiNocturnalMode and (group.surface.darkness <= 0.65)) then
@@ -1124,12 +1140,14 @@ local function onGroupFinishedGathering(event)
 	end
 	
 	if squad then
-		if squad.onTheWay then
-			return
-		end	
-		if squad.learn and (not squad.settlers) and (not squad.undergoundAttack) and aiBrain.active(universe) then
+        if squad.learn and not squad.settlers and not squad.undergoundAttack and aiBrain.field.modeCurrent(map, squad)
+                and (squad.orderEpoch or 0) == (map.orderEpoch or 0) then
 			flyerAI.splitFlight(map, squad)	-- flyers leave the ground squad and act as a flight of their own
+            if not squadAttack.task.owns(map, squad, group) then return end
 		end
+        if squad.goal and squad.goal.journalRaid then aiBrain.field.raidPhase(map,squad,squad.goal,game.tick,'gather') end
+        if squad.colonySlot then aiBrain.colony.orders.gathered(map,squad,game.tick,aiBrain)
+        elseif squad.watch then aiBrain.operations.offer(map,squad,game.tick) end
 		if squad.flight then
 			-- flights are dispatched at once and never compressed
 		elseif (not squad.undergoundAttack) or squad.hasSpiders then
@@ -1145,10 +1163,12 @@ local function onGroupFinishedGathering(event)
 		-- the helper vanilla biter (see on_unit_group_created) is not needed any more; removed before compression,
 		-- which could make it the carrier of a pack
 		engineGroupHelpers.release(universe, map, group)
+        if not group.valid then return end
 		local nonRampantSquad = createSquad(group.position, map, group, false)
 		nonRampantSquad.nonRampantSquad = true
-		if (#group.members > 70) then
-			processCompression(map, nonRampantSquad, getChunkByPosition(map, group.position), false)
+        local members = group.members
+		if (#members > 70) then
+			processCompression(map, nonRampantSquad, getChunkByPosition(map, group.position), false, nil, members)
 		end	
 		if nonRampantSquad.compressed then
 			universe.nonRampantCompressedSquads[group.unique_id] = nonRampantSquad
@@ -1161,6 +1181,7 @@ local function onGroupFinishedGathering(event)
 		squadDispatch(map, squad)
 	end
 end
+squadAttack.gather = onGroupFinishedGathering
 
 -- debug
 		-- 2025/07. AI bug. if no default units then group can't build new base 
@@ -1199,7 +1220,9 @@ local function onForceCreated(event)
 end
 
 local function onForceDiplomacyChanged(event)
+    if universe.colonySurface then aiBrain.colony.invalidate(universe,game.tick) end
 	upgrade.rebuildActivePlayerForces(universe)
+    universe.frontRevision = (universe.frontRevision or 0) + 1
 	-- local otherForce = event.force
 	-- if event.force.name == "enemy" then
 		-- otherForce = event.other_force
@@ -1228,7 +1251,9 @@ local function onForceDiplomacyChanged(event)
 end 
 
 local function onForceMerged(event)
+    if universe.colonySurface then aiBrain.colony.invalidate(universe,game.tick) end
 	upgrade.rebuildActivePlayerForces(universe)
+    universe.frontRevision = (universe.frontRevision or 0) + 1
     -- for i=#universe.activePlayerForces,1,-1 do
         -- if (universe.activePlayerForces[i] == event.source_name) then
             -- tRemove(universe.activePlayerForces, i)
@@ -1239,25 +1264,44 @@ end
 
 local function onSurfaceCreated(event)
 	local surface = game.surfaces[event.surface_index]
-	if not SURFACE_IGNORED(surface, universe) then
-		prepMap(surface)
-		local map = universe.maps[event.surface_index]
-		if map then
-			map.firstStateTick = game.tick
-		end	
+	if surface and surface.valid and not universe.maps[event.surface_index] and not SURFACE_IGNORED(surface, universe) then
+        prepMap(surface, event.manual)
 	end	
 end
 
 local function onSurfaceDeleted(event)
     local surfaceIndex = event.surface_index
-    if (universe.mapIterator == surfaceIndex) then
-        universe.mapIterator, universe.activeMap = next(universe.maps, universe.mapIterator)
+    local oldMap = universe.maps[surfaceIndex]
+    if event.manual then
+        if oldMap then
+            champions.pauseSurface(universe, surfaceIndex)
+            universe.disabledAI = universe.disabledAI or {}
+            universe.disabledAI[surfaceIndex] = {start = oldMap.firstStateTick or 0,
+                ends = oldMap.truceEndTick or 0, wave = oldMap.externalWaveSize}
+        end
+    else
+        if universe.disabledAI then universe.disabledAI[surfaceIndex] = nil end
+        if not event.cleared then
+            if universe.surfaceIgnoringSet then universe.surfaceIgnoringSet[surfaceIndex] = nil end
+            if universe.newSurfaceStasus then universe.newSurfaceStasus[surfaceIndex] = nil end
+            universe.surfaceRevision = (universe.surfaceRevision or 0) + 1
+        end
+        superHives.retireSurface(universe, surfaceIndex)
+        squadCompression.retireSurface(universe, surfaceIndex)
+    end
+    if oldMap then surfaceState.work.retire(universe, surfaceIndex) end
+    if (universe.mapIterator == surfaceIndex) or universe.activeMap == oldMap then
+        universe.mapIterator, universe.activeMap = nil, nil
     end
     if (universe.suspendMapsIterator == surfaceIndex) then
-        universe.suspendMapsIterator = next(universe.maps, universe.suspendMapsIterator)
+        universe.suspendMapsIterator = nil
     end
 	
+    if universe.processMapAIIterator == surfaceIndex then universe.processMapAIIterator = nil end
+    if universe.colonySurface==surfaceIndex then aiBrain.colony.invalidate(universe,game.tick) end
+    if oldMap then aiBrain.field.forgetMap(oldMap) end
 	universe.maps[surfaceIndex] = nil
+    if not next(universe.maps) then universe.resourceRound = nil end
 	--game.print("onSurfaceDeleted: surfaceIndex =".. tostring(surfaceIndex))	-- debug
 	-- bases and squads will be deleted by baseUtils.recycleBases and squadAttack.cleanSquads
 end
@@ -1272,6 +1316,8 @@ local function onBuilderArrived(event)
     elseif (builder.force.name ~= "enemy") then
         return
     end
+    local map = universe.maps[builder.surface.index]
+    if not map then return end
     local targetPosition = universe.position
     targetPosition.x = builder.position.x
     targetPosition.y = builder.position.y
@@ -1280,14 +1326,13 @@ local function onBuilderArrived(event)
         game.print("Размещено: [gps=" .. targetPosition.x .. "," .. targetPosition.y .. "," .. builder.surface.name .."]")
     end
     builder.surface.create_entity(universe.createBuildCloudQuery)
-	local map = universe.maps[builder.surface.index]
 	if map then
-		local chunk = mapUtils.getChunkByXY(map, builder.position.x, builder.position.y)
+		local chunk = mapUtils.getChunkByPosition(map, builder.position)
 		if chunk and (chunk~=-1) then
 			chunk.nextSquadTick = game.tick + 3600*5	-- temporary stop attacks from this chunk
 		end
 		local group = event.group
-		if group and group.is_unit_group and not universe.groupNumberToSquad[group.unique_id] then
+		if group and group.valid and group.is_unit_group and not universe.groupNumberToSquad[group.unique_id] then
 			local members = {}
 			for _, entity in pairs(group.members) do 
 				if entity.valid and (entity.type == "unit") then
@@ -1295,6 +1340,8 @@ local function onBuilderArrived(event)
 				end
 			end
 			if #members > 0 then
+				members.mapGeneration = map.baseGeneration or 0
+				members.surfaceIndex = map.surface.index
 				universe.nonRampantBuilders[group] = members
 			end	
 		end
@@ -1307,47 +1354,26 @@ targetDummyArray["targetDummyFire-rampant"] = true
 targetDummyArray["targetDummyPhysical-rampant"] = true
 targetDummyArray["targetDummyLaser-rampant"] = true
 
-local protectedAreaUnitsQuery = {
-		position = nil,
-		radius = 6,
-        force = "enemy",
-        type={"unit"}
-		}
- 
 local function onSectorScanned(event)
 	local entity = event.radar
 	if entity.valid then
 		if targetDummyArray[entity.name] then
-			-- canceled since 1.5.0
-			-- if entity.name == "targetDummyPlasma-rampant" then
-				-- protectedAreaUnitsQuery.position = entity.position
-				-- local protectedEntities = entity.surface.find_entities_filtered(protectedAreaUnitsQuery)
-				-- for i = 1, #protectedEntities do
-					-- local protectedEntity = protectedEntities[i]
-					-- protectedEntity.destructible = false
-					-- universe.protectedUnits[protectedEntity.unit_number] = {entity = protectedEntity, tick = game.tick + 120}
-					-- --game.print("tick:"..game.tick.. " add protection to "..universe.protectedUnits[protectedEntity.unit_number].tick)
-				-- end	
-			-- end
 			entity.damage(3000, "neutral")
 		elseif hasSpaceAgeMod and biterSupressionType(entity.name) then
 			processSupression(entity)
-		elseif entity.name == "test-rampant" then
-			onEntitySpawned(event)
-			entity.damage(1, "neutral")
 		end
 	end
 	return
 end
 
-local function processProtectedUnits()
+local function processProtectedUnits(tick)
 	-- if not universe then
 		-- return
 	-- end	
 	for unitNumber, protectionData in pairs(universe.protectedUnits) do
 		if not (protectionData.entity and protectionData.entity.valid) then
 			universe.protectedUnits[unitNumber] = nil
-		elseif protectionData.tick <= game.tick then
+		elseif protectionData.tick <= tick then
 			protectionData.entity.destructible = true
 			universe.protectedUnits[unitNumber] = nil	
 			--game.print("tick:"..game.tick.." remove protection")
@@ -1375,100 +1401,54 @@ local LR_exceptions_DamageKf = 0.5
  
 
 local function fillAndReturnUnitProtections(entity)
-	if unitsProtection[entity.name] then
-		return unitsProtection[entity.name]
-	else
-		local longRangeImmunity
-		local overdamageProtection
-		if entity.prototype.resistances then
-			for resistance, values in pairs(entity.prototype.resistances) do
-				-- some checks, becouse mods can assign there resistances to their own units. And make them almost immortal
-				if resistance == "rampant-longRangeImmunity" then
-					if values.percent and (math.floor(100*values.percent+0.1) == LR_EfficiencyPercent) and (values.decrease > 10) then	-- 	-- bug: sometimes percent can differ (ex: 0.949000049)
-						longRangeImmunity = values.decrease
-					end	
-				elseif resistance == "rampant-overdamageProtection" then
-					if values.percent and (math.floor(100*values.percent+0.1) == OP_EfficiencyPercent) and (values.decrease > 5) then 
-						overdamageProtection = values.decrease
-					end	
-				end					
-			end
-		end	
-		unitsProtection[entity.name] = {longRangeImmunity = longRangeImmunity, overdamageProtection = overdamageProtection}
-		-- game.print("LRI = "..tostring(longRangeImmunity).." , OP = "..tostring(overdamageProtection))	-- debug
-		return unitsProtection[entity.name]
-	end
-end	
+    local name = entity.name
+    local cached = unitsProtection[name]
+    if cached then return cached end
+
+    local result = {}
+    local resistances = entity.prototype.resistances
+    if resistances then
+        -- Keep the tolerance and the thresholds; other mods can assign these damage resistances too.
+        local lr = resistances["rampant-longRangeImmunity"]
+        if lr and lr.percent and math.floor(100 * lr.percent + 0.1) == LR_EfficiencyPercent and lr.decrease > 10 then
+            result.longRangeImmunity = lr.decrease
+        end
+        local op = resistances["rampant-overdamageProtection"]
+        if op and op.percent and math.floor(100 * op.percent + 0.1) == OP_EfficiencyPercent and op.decrease > 5 then
+            result.overdamageProtection = op.decrease
+        end
+    end
+    unitsProtection[name] = result
+    return result
+end
  
 local function onEntityDamaged(event)
-	if not event.entity then
-		return
-	end
-	if event.entity.valid and event.entity.unit_number then
-		local entity = event.entity
-		 
-		local unitProtection = fillAndReturnUnitProtections(event.entity)
-		if (event.final_damage_amount > 0) and event.cause and (event.cause ~= event.entity) then
-			-----------------
-			if allowLongRangeImmunity and unitProtection.longRangeImmunity then
-				local incomingRange = 0
-				if event.cause and event.cause.valid then
-					if LR_exceptions[event.cause.type] then
-						incomingRange = -1
-					else	
-						incomingRange = mathUtils.euclideanDistancePoints(entity.position.x, entity.position.y, event.cause.position.x, event.cause.position.y)
-					end	
-					if incomingRange == - 1 then
-						local startHP = universe.unitProtectionData.unitCurrentHP[entity.unit_number] or (entity.max_health)
-						event.final_damage_amount = event.final_damage_amount * LR_exceptions_DamageKf
-						entity.health = startHP - event.final_damage_amount					
-						event.final_health = entity.health					
-					elseif incomingRange>unitProtection.longRangeImmunity then
-						local startHP = universe.unitProtectionData.unitCurrentHP[entity.unit_number] or (entity.max_health)
-						if LR_DamageKf > 0 then
-							event.final_damage_amount = event.final_damage_amount * LR_DamageKf
-						else
-							event.final_damage_amount =	0
-						end	
-						entity.health = startHP - event.final_damage_amount					
-						event.final_health = entity.health					
-						-- game.print("LRI:"..startHP.."-("..event.original_damage_amount.."->"..event.final_damage_amount..")="..entity.health)	-- DEBUG
-					end	
-				end	
-			end
-			-----------------
-			if allowOneshotProtection and unitProtection.overdamageProtection and (event.original_damage_amount > OVERDAMAGEPROTECTION_THRESHOLD) and (event.original_damage_amount >= event.final_damage_amount)  then
-				local maxDamage = unitProtection.overdamageProtection
-				local startHP = universe.unitProtectionData.unitCurrentHP[entity.unit_number] or (entity.max_health)
-				if maxDamage<event.original_damage_amount then
-					local final_damage_amount = maxDamage*(event.final_damage_amount/event.original_damage_amount)
-					if OP_efficienty < 1 then
-						final_damage_amount = event.final_damage_amount - (event.final_damage_amount - final_damage_amount) * OP_efficienty
-					end
-					event.final_damage_amount = final_damage_amount
-					entity.health = startHP - final_damage_amount
-				end	
-				event.final_health = entity.health
-				--game.print("OP:"..startHP.."-("..event.original_damage_amount.."->"..event.final_damage_amount..")="..entity.health..", source = ".. tostring(event.cause.name))		-- DEBUG
-			end
-		end
-		
-		-- canceled since 1.5.0
-		-- if entity.health<=0 then 
-			-- local compressedUnit = universe.compressedUnits[entity.unit_number]
-			-- if compressedUnit and (compressedUnit.count > 1) then
-				-- onUnitPreKilled(universe, entity.surface, entity, event.force, event.cause)
-			-- end	
-		-- end	
-		
-		if unitProtection.longRangeImmunity or unitProtection.overdamageProtection then
-			if entity.health<=0 then
-				universe.unitProtectionData.unitCurrentHP[entity.unit_number] = nil
-			else
-				universe.unitProtectionData.unitCurrentHP[entity.unit_number] = entity.health
-			end
-		end
-	end		
+    local entity, cause = event.entity, event.cause
+    local damage = event.final_damage_amount
+    if not (entity and entity.valid and entity.unit_number and damage > 0 and cause and cause ~= entity) then return end
+
+    local protection = fillAndReturnUnitProtections(entity)
+    if allowLongRangeImmunity and protection.longRangeImmunity and cause.valid then
+        if LR_exceptions[cause.type] then
+            damage = damage * LR_exceptions_DamageKf
+        else
+            local target, source = entity.position, cause.position
+            if mathUtils.euclideanDistancePoints(target.x, target.y, source.x, source.y) > protection.longRangeImmunity then
+                damage = damage * LR_DamageKf
+            end
+        end
+    end
+    local original = event.original_damage_amount
+    local cap = protection.overdamageProtection
+    if allowOneshotProtection and cap and original > OVERDAMAGEPROTECTION_THRESHOLD
+            and original >= damage and original > cap then
+        damage = damage - (damage - cap * (damage / original)) * OP_efficienty
+    end
+    if damage ~= event.final_damage_amount then
+        -- Correct only this hit. Filtered-out damage and healing can happen between events.
+        local before = math.min(entity.max_health, event.final_health + event.final_damage_amount)
+        entity.health = before - damage
+    end
 end
 
 local entityDamagedFilters = {
@@ -1508,6 +1488,15 @@ local function onEntityDamagedWithChampions(event)
 	if not (entity and entity.valid) then
 		return
 	end
+    if universe.safeBuildings and event.final_health <= 0 and event.force and event.force.name == "enemy"
+            and universe.maps[entity.surface.index] and universe.activePlayerForceSet
+            and universe.activePlayerForceSet[entity.force.name] and entityIsImmortal(entity) then
+        -- Restore the original entity before the engine kills it. This retains
+        -- quality, wiring, train associations, and circuit configuration.
+        entity.health = entity.max_health
+        entity.destructible = false
+        return
+    end
 	local record = champions.recordOf(universe, entity)
 	if record then
 		if not record.died then
@@ -1527,27 +1516,39 @@ end
 -- The state is derived from settings and storage, so on_load restores the same registration on every peer.
 updateEntityDamagedHandler = function()
 	rampantDamageActive = allowOneshotProtection or allowLongRangeImmunity
-	local championNames = champions.trackedNames(universe)
-	if championNames then
-		local filters = {}
-		if rampantDamageActive then
-			for i = 1, #entityDamagedFilters do
-				filters[i] = entityDamagedFilters[i]
-			end
-		end
-		for _, name in ipairs(championNames) do
-			filters[#filters + 1] = {mode = "or", filter = "name", name = name}
-		end
-		script.on_event(defines.events.on_entity_damaged, onEntityDamagedWithChampions, filters)
-		script.on_event(defines.events.on_post_entity_died, onPostEntityDied, {{filter = "type", type = "unit"}})
-		return
-	end
-	script.on_event(defines.events.on_post_entity_died, nil)
-	if rampantDamageActive then
-		script.on_event(defines.events.on_entity_damaged, onEntityDamaged, entityDamagedFilters)
-	else
-		script.on_event(defines.events.on_entity_damaged, nil)
-	end
+    local championNames = champions.trackedNames(universe)
+    local filters = {}
+    if rampantDamageActive then
+        for i = 1, #entityDamagedFilters do filters[i] = entityDamagedFilters[i] end
+    end
+    for _, name in ipairs(championNames or {}) do
+        filters[#filters + 1] = {mode = "or", filter = "name", name = name}
+    end
+    if universe and universe.safeBuildings then
+        local function addSafe(filter)
+            filters[#filters + 1] = filter
+            filters[#filters + 1] = {mode = "and", filter = "final-health", comparison = "<=", value = 0}
+        end
+        -- Do not feed old saved prototype names such as curved-rail to the
+        -- engine as type filters. The rail family predicates include elevated rails.
+        addSafe({mode = "or", filter = "type", type = "electric-pole"})
+        local safe = universe.safeEntities or {}
+        if safe["straight-rail"] then
+            addSafe({mode = "or", filter = "rail"})
+            addSafe({mode = "or", filter = "rail-signal"})
+            for _, id in ipairs({"train-stop", "rail-ramp", "rail-support"}) do
+                addSafe({mode = "or", filter = "type", type = id})
+            end
+        end
+        if safe.lamp then addSafe({mode = "or", filter = "type", type = "lamp"}) end
+    end
+    script.on_event(defines.events.on_entity_damaged, #filters > 0 and onEntityDamagedWithChampions or nil,
+        #filters > 0 and filters or nil)
+    if championNames then
+        script.on_event(defines.events.on_post_entity_died, onPostEntityDied, {{filter = "type", type = "unit"}})
+    else
+        script.on_event(defines.events.on_post_entity_died, nil)
+    end
 end
 champions.onTrackedChanged = updateEntityDamagedHandler
 
@@ -1564,17 +1565,12 @@ local function processPlanetAISettings()
 					universe.surfaceIgnoringSet[surface.index] = nil
 					if (planetAISetting.AI == 1) then
 						if universe.maps[surface.index] then
-							onSurfaceDeleted({surface_index = surface.index})
+                            onSurfaceDeleted({surface_index = surface.index, manual = true})
 							-- game.print({"description.rampantFixed--AI_PlanetOff", planetName})	-- debug			
 						end	
 					else
 						if not universe.maps[surface.index] then
-							onSurfaceCreated({surface_index = surface.index})
-							local map = universe.maps[surface.index]
-							if map then
-								map.firstStateTick = 0		-- prevent cheating by on/off AI
-								map.truceEndTick = 0
-							end
+                            onSurfaceCreated({surface_index = surface.index, manual = true})
 							-- game.print({"description.rampantFixed--AI_PlanetOn", planetName})	-- debug			
 						end
 					end
@@ -1589,16 +1585,16 @@ local function processPlanetAISettings()
 	if planetAISetting and planetAISetting.changed then
 		for _,surface in pairs(game.surfaces) do
 			if (not constants.isExcludedSurface(surface.name)) and not universe.planetAISettings[surface.name] then
+                universe.surfaceIgnoringSet[surface.index] = nil
 				if (planetAISetting.AI == 1) then
 					if universe.maps[surface.index] then
-						onSurfaceDeleted({surface_index = surface.index})
+                        onSurfaceDeleted({surface_index = surface.index, manual = true})
 						-- game.print({"description.rampantFixed--AI_PlanetOff", surface.name})			
 					end	
 				else
-					if not universe.maps[surface.index] then
-						onSurfaceCreated({surface_index = surface.index})
-						-- game.print({"description.rampantFixed--AI_PlanetOn", surface.name})			
-					end
+                    if not universe.maps[surface.index] then
+                        onSurfaceCreated({surface_index = surface.index, manual = true})
+                    end
 				end							
 			end
 		end
@@ -1611,15 +1607,16 @@ local function processNewSurfaceStasus(universe)
 		return
 	end	
 	for surface_index, newStasus in pairs (universe.newSurfaceStasus) do
-		if newStasus == "create" then
-			if not universe.maps[surface_index] then
-				onSurfaceCreated({surface_index = surface_index})
-			end	
-		elseif newStasus == "delete" then
-			if universe.maps[surface_index] then
-				onSurfaceDeleted({surface_index = surface_index})
-			end	
-		end		
+        local surface = game.surfaces[surface_index]
+        if surface and surface.valid and not constants.isExcludedSurface(surface.name) then
+            if newStasus == "create" then
+                universe.surfaceIgnoringSet[surface_index] = 0
+                onSurfaceCreated({surface_index = surface_index, manual = true})
+            elseif newStasus == "delete" then
+                universe.surfaceIgnoringSet[surface_index] = 1
+                if universe.maps[surface_index] then onSurfaceDeleted({surface_index = surface_index, manual = true}) end
+            end
+        end
 	end
 	universe.newSurfaceStasus = nil	
 end
@@ -1643,10 +1640,39 @@ local function onScriptTriggerEffect(event)
 	end
 end
 
+local function nextTickMap(maps, cursor)
+    if cursor and not maps[cursor] then cursor = nil end
+    local index, map = next(maps, cursor)
+    local firstIndex, firstMap
+    if not index then
+        firstIndex, firstMap = next(maps)
+        index, map = firstIndex, firstMap
+    end
+    local start, fallback = index, map
+    for scanned = 1, 1001 do
+        if not map or not map.suspended or map.surface.name == "nauvis" then
+            return index, map
+        end
+        -- All asleep: rotate the fallback too, so no surface is pinned forever.
+        if scanned == 1001 then return start, fallback end
+        index, map = next(maps, index)
+        if not index then
+            firstIndex, firstMap = next(maps)
+            index, map = firstIndex, firstMap
+        end
+        if index == start then return start, fallback end
+    end
+end
+
+function surfaceState.scanResources(u, tick)
+    local map = surfaceState.work.resource(u)
+    if map then scanResourceMap(map, tick) end
+end
+
 script.on_event(defines.events.on_tick,
-                function ()
+                function (event)
                     local gameRef = game
-                    local tick = gameRef.tick
+                    local tick = event.tick
                     local pick = tick % 8
 					local pick60 = tick % 60
 					---------
@@ -1657,44 +1683,41 @@ script.on_event(defines.events.on_tick,
 					if universe.aiBehaviorVersion ~= aiBrain.BEHAVIOR_VERSION then
 						aiBrain.refreshSettings(universe)
 					end
+                    if not universe.paranoidalDiplomacyCache then
+                        upgrade.rebuildActivePlayerForces(universe)
+                    end
 					---------
-					removeOneTickImmunity(universe)
-					processProtectedUnits()
+					removeOneTickImmunity(universe, tick)
+					processProtectedUnits(tick)
 					
                     local map = universe.activeMap
-					local mapCounter = 0			-- it looks very much like some mods are able to remove the main world. If this happens and there are no worlds left with biters, it will turn out to be an endless cycle.
                     if (not map) or map.suspended or (universe.processedChunks > #map.processQueue) then
-						repeat
-							universe.mapIterator, map = next(universe.maps, universe.mapIterator)
-							if not map then
-								universe.mapIterator, map = next(universe.maps, nil)	
-								break
-							end
-							mapCounter = mapCounter + 1
-						until map and ((not map.suspended) or (map.surface.name == "nauvis") or (mapCounter > 1000))	-- nauvis cant be suspended, but just in case...
-						
+                        universe.mapIterator, map = nextTickMap(universe.maps, universe.mapIterator)
                         universe.processedChunks = 0
                         universe.activeMap = map
                     end
-					if not map then
-						if universe.mapIterator then 
-							universe.maps[universe.mapIterator] = nil
-							universe.mapIterator = nil
-						end	
-                        processPendingChunks(universe, tick)
-                        processScanChunks(universe)
-                        universe.processedChunks = universe.processedChunks + PROCESS_QUEUE_SIZE
+                    if not map then
+                        if pick == 0 then
+                            processScanChunks(universe, processPendingChunks(universe, tick))
+                            recycleBases(universe, tick)
+                        end
+                        processPendingMutations(universe)
+                        processActiveNests(universe, tick)
+                        processDecompressQueue(universe)
+                        processSquads(universe)
 						return
 					end	
 					
 
                     if (pick == 0) then
-                        processPendingChunks(universe, tick)
-                        processScanChunks(universe)
+                        local indexing = surfaceState.work.survey(universe, map, "indexTurn", tick)
+                        local generated = processPendingChunks(universe, tick, not indexing.indexing)
+                        processScanChunks(universe, generated)
                         universe.processedChunks = universe.processedChunks + PROCESS_QUEUE_SIZE
-                        if universe.NEW_ENEMIES then
+                        if universe.NEW_ENEMIES or (universe.bases and next(universe.bases)) then
                             recycleBases(universe, tick)
                         end
+                        chunkProcessor.indexExistingChunks(indexing, tick)
                         cleanUpMapTables(map, tick)
                     elseif (pick == 1) then
 						if (tick % 16) == 1 then	-- every 16 ticks; hunting chances are rescaled in MapProcessor
@@ -1709,13 +1732,13 @@ script.on_event(defines.events.on_tick,
                      elseif (pick == 4) then
 						-- every 16 ticks (was 8): resources change slowly, the scan cost as much as the pheromone pass
 						if (tick % 16) == 4 then
-							scanResourceMap(map, tick)
+							surfaceState.scanResources(universe, tick)
 						end
                     elseif (pick == 5) then
-                        scanEnemyMap(map, tick)
+                        scanEnemyMap(surfaceState.work.survey(universe, map, "enemyTurn", tick), tick)
                         processSpawners(map, tick)
                     elseif (pick == 6) then
-                        scanPlayerMap(map, tick)		
+                        scanPlayerMap(surfaceState.work.survey(universe, map, "buildingTurn", tick), tick)
                         processNests(map, tick)			
                     elseif (pick == 7) then
 						processGrowingBases(universe, tick)
@@ -1723,6 +1746,7 @@ script.on_event(defines.events.on_tick,
 					
 					if pick60 == 0 then	
 						processMapAIs(universe, tick)
+                        if universe.colonyMind then aiBrain.colony.step(universe, tick, aiBrain) end
 					end
 					if pick60 == 30 then
 						aiBrain.seedTargets(universe)		-- once per map: targets from the known player chunks
@@ -1766,7 +1790,8 @@ script.on_nth_tick(5000,
 			---
 			if universe.nonRampantSquads then
 				for i, squad in pairs(universe.nonRampantSquads) do
-					if not (squad.group and squad.group.valid) then
+					local group = squad.group
+                    if not (group and group.valid and universe.maps[group.surface.index] == squad.map) then
 						universe.nonRampantSquads[i] = nil
 					end	
 				end
@@ -1782,22 +1807,14 @@ script.on_nth_tick(300,
 			processPlanetAISettings()
 			processNewSurfaceStasus(universe)			
 			-----------
-			if storage.showAISettingsForPlayer and (game.tick >=300) and (#game.players > 0) then
-				for playerIndex, player in pairs(game.players) do
-					local player_settings = settings.get_player_settings(player)
-					if player.admin or in_debug_list(player) then						
-						if player_settings["rampantFixed--showPlanetAISettings"].value then
-							GUI_Elements.openPlanetAISettings(player.index)
-							break
-						end
-					end
-				end			
-				for playerIndex, player in pairs(game.players) do
-					local player_settings = settings.get_player_settings(player)
-					player_settings["rampantFixed--showPlanetAISettings"] = {value = false}
-				end			
-				
+			if storage.showAISettingsForPlayer and game.tick >= 300 and #game.players > 0 then
 				storage.showAISettingsForPlayer = nil
+				for _, player in pairs(game.players) do
+					if (player.admin or in_debug_list(player))
+						and settings.get_player_settings(player)["rampantFixed--showPlanetAISettings"].value then
+						GUI_Elements.openPlanetAISettings(player.index, true)
+					end
+				end
 			end
 			-----------
 			
@@ -1822,6 +1839,7 @@ script.on_nth_tick(60,
 script.on_nth_tick(30, 
 	function()
 		if universe then
+            if universe.pendingRollbacks then unitUtils.retryRollback(universe) end
 			undergroundAttack.processUndergroundSquads(universe)
 			superHives.update(universe, game.tick)	-- super-hives: heart of the nest, dead records
 		end
@@ -1910,7 +1928,12 @@ script.on_nth_tick(36000,
 )
 
 local function on_gui_click(event)
+    local savedPlanetSettings = event.element and event.element.valid
+        and event.element.name == "rampantFixed--button_planetAISettings_ok"
 	GUI_Elements.on_gui_click(event)
+    if savedPlanetSettings then
+        for _, map in pairs(universe.maps) do aiBrain.field.syncTruce(map, game.tick) end
+    end
 	return
 end
 
@@ -1927,6 +1950,9 @@ local function applyNauvisMinEvoSetting()
     local nauvis = getNauvisAISetting()
     if nauvis then
         nauvis.minEvo = settings.global[NAUVIS_MIN_EVO_SETTING].value
+        local surface = game.surfaces.nauvis
+        local map = surface and universe.maps[surface.index]
+        if map then aiBrain.field.syncTruce(map, game.tick) end
     end
 end
 
@@ -1943,6 +1969,12 @@ end
 local function onModSettingsChange(event)
 
     if not isRampantSetting(event.setting) then
+        return
+    end
+
+    if event.setting == 'rampantFixed--campaignPacing' then return end -- read only at operation admission
+    if event.setting == aiBrain.colony.SETTING or event.setting == aiBrain.colony.COMMAND then
+        aiBrain.refreshColonySettings(universe)
         return
     end
 
@@ -2098,6 +2130,9 @@ local function onModSettingsChange(event)
 		end
 	end
 	
+    if event.setting and string.find(event.setting, "rampantFixed--safeBuildings", 1, true) then
+        updateEntityDamagedHandler()
+    end
     return true
 end
 
@@ -2149,6 +2184,7 @@ local function onConfigChanged()
     end
 
     -- Paranoidal: bases above the tier by evolution (and distance) are brought down to it (rampantFixed--tierByEvolutionOnly)
+    squadCompression.restoreMissingPrototypes(universe)
     baseUtils.lowerTiersToEvolution(universe)
 
     -- Paranoidal: safe big poles and lamps placed before the neighbour rule follow it (once per save)
@@ -2160,46 +2196,10 @@ local function onConfigChanged()
     champions.onSettingsChanged(universe)
 end
 
--- Paranoidal: up to 9.02.15 this mod was named RampantFixed. Factorio keeps a mod's storage under its name, so in a
--- save made before the rename the Rampant state stays with the mod RampantFixed, now a bridge without content
--- (mods/RampantFixed). Its storage is already restored when this on_init runs in such a save (probe on 2.1.24:
--- shared tables, cycles, table keys and LuaObjects arrive intact), so the state is taken over as it is instead of
--- a fresh start, which would also kill every enemy unit. The bridge is emptied in on_configuration_changed (raised
--- as this mod is added), before the GUI is rebuilt: what the bridge's storage gets before its on_load is overwritten.
-local LEGACY_BRIDGE = "RampantFixed-save-bridge"
-
-local function takeOverLegacyState()
-    local bridge = remote.interfaces[LEGACY_BRIDGE]
-    if not (bridge and bridge.take) then
-        return false
-    end
-    local legacy = remote.call(LEGACY_BRIDGE, "take")
-    if (type(legacy) ~= "table") or (type(legacy.universe) ~= "table") then
-        return false
-    end
-    for key, value in pairs(legacy) do
-        storage[key] = value
-    end
-    storage.releaseLegacyBridge = true
-    log("Paranoidal-Rampant: the Rampant state of RampantFixed is taken over (storage.version " ..
-        tostring(storage.version) .. ")")
-    return true
-end
-
-local function releaseLegacyBridge()
-    if not storage.releaseLegacyBridge then
-        return
-    end
-    storage.releaseLegacyBridge = nil
-    local bridge = remote.interfaces[LEGACY_BRIDGE]
-    if bridge and bridge.release then
-        remote.call(LEGACY_BRIDGE, "release")
-    end
-end
-
-local function onInit()
-    if takeOverLegacyState() then
+local function onInit(imported)
+    if imported then
         universe = storage.universe
+        GUI_Elements.clearMigratedLegacyGui()
         hookEvents()
         updateEntityDamagedHandler()
         return
@@ -2213,14 +2213,15 @@ local function onInit()
 end
 
 script.on_event(defines.events.on_surface_deleted, onSurfaceDeleted)
-script.on_event(defines.events.on_surface_cleared, onSurfaceCreated)
+script.on_event(defines.events.on_surface_cleared, function(event)
+    onSurfaceDeleted{surface_index = event.surface_index, cleared = true}
+    onSurfaceCreated(event)
+end)
 script.on_event(defines.events.on_surface_created, onSurfaceCreated)
 
-script.on_init(onInit)
-script.on_load(onLoad)
+require("ai-version").bind(onInit, onLoad)
 script.on_event(defines.events.on_runtime_mod_setting_changed, onModSettingsChange)
 script.on_configuration_changed(function(data)
-    releaseLegacyBridge()
     onConfigChanged(data)
     syncNauvisMinEvoToSetting()
 end)
@@ -2228,7 +2229,16 @@ end)
 script.on_event(defines.events.on_resource_depleted, onResourceDepleted)
 script.on_event({defines.events.on_player_built_tile,
                  defines.events.on_robot_built_tile,
+                 defines.events.on_player_mined_tile,
+                 defines.events.on_robot_mined_tile,
                  defines.events.script_raised_set_tiles}, onSurfaceTileChange)
+script.on_event(defines.events.on_player_rotated_entity, function(event)
+    local entity = event.entity
+    if entity.valid then
+        local map = universe.maps[entity.surface.index]
+        if map then chunkUtils.queueRotation(map, entity) end
+    end
+end)
 
 script.on_event(defines.events.on_player_used_capsule, onUsedCapsule)
 
@@ -2257,10 +2267,11 @@ end
 
 
 script.on_event(defines.events.on_rocket_launched, onRocketLaunch)
--- onDeath ignores neutral entities except the named cliff. Do not exclude trees
+-- Neutral cliffs and captured unit carriers still need death processing. Do not exclude trees
 -- by type: a non-neutral tree can still affect artillery/victory accounting.
 script.on_event(defines.events.on_entity_died, onDeath, {
     {filter = "force", force = "neutral", invert = true},
+    {filter = "type", type = "unit"}, -- a captured carrier may now be neutral
     {filter = "name", name = "cliff"},
 })
 -- script_raised_destroy has no force filter in Factorio 2.0; retain its Lua guard.
@@ -2271,6 +2282,10 @@ script.on_event(defines.events.on_force_created, onForceCreated)
 script.on_event(defines.events.on_forces_merged, onForceMerged)
 script.on_event(defines.events.on_force_cease_fire_changed, onForceDiplomacyChanged)
 script.on_event(defines.events.on_force_friends_changed, onForceDiplomacyChanged)
+script.on_event({defines.events.on_train_created, defines.events.on_train_changed_state,
+                 defines.events.on_player_driving_changed_state}, function(event)
+    aiBrain.heavy.observeTrain(universe, event)
+end)
 
 script.on_event(defines.events.on_unit_group_finished_gathering, onGroupFinishedGathering)
 
@@ -2281,7 +2296,7 @@ script.on_event(defines.events.on_build_base_arrived, onBuilderArrived)
 local sectorScannedFilters = {}
 local sectorFiltersBuilt = pcall(function()
     for _, name in pairs({"targetDummyPlasma-rampant", "targetDummyFire-rampant", "targetDummyPhysical-rampant",
-                         "targetDummyLaser-rampant", "test-rampant",
+                         "targetDummyLaser-rampant",
                          "biterSupressor1-rampant", "biterSupressor2-rampant", "biterSupressor3-rampant"}) do
         if prototypes.entity[name] then
             sectorScannedFilters[#sectorScannedFilters + 1] = {filter = "name", name = name}
@@ -2306,28 +2321,34 @@ script.on_event(defines.events.on_gui_click, on_gui_click)
 script.on_event(defines.events.on_unit_group_created, on_unit_group_created)	-- debug!!
 
 
-local function setSurfaces(event)
-	GUI_Elements.setSurfaces(event)
+local function player_command(handler)
+	return function(event)
+		if event.player_index then return handler(event) end
+		local message = '/' .. event.name .. ': запустите команду от имени игрока в игре.'
+		localised_print(message)
+		rcon.print(message)
+	end
 end
 
-commands.add_command('rampantSetSurfaces', "", setSurfaces)
+commands.add_command('rampantSetSurfaces', "", player_command(GUI_Elements.setSurfaces))
 
 local function rampantSetAIState(event)
-    local surfaceIndex = game.players[event.player_index].surface.index
-    local map = universe.maps[surfaceIndex]
-	if not map then
-		local surfaceName = game.players[event.player_index].surface.name
-		game.print(surfaceName .. " исключена из обработки ")
-		return
-	end	
+    local player = event.player_index and game.get_player(event.player_index)
+    local surface = player and player.surface or (not event.player_index and game.surfaces.nauvis)
+    local emit = player and game.print or localised_print
+    local map = surface and universe.maps[surface.index]
+    if not map then
+        emit("Rampant: поверхность не управляется модом.")
+        return
+    end
 
-    game.print(map.surface.name .. ": состояние ИИ — " .. chatNames.state(map.state))
+    emit(map.surface.name .. ": состояние ИИ — " .. chatNames.state(map.state))
 
     if event.parameter then
         local target = tonumber(event.parameter)
 
         if (target == nil) then
-            game.print("недопустимый параметр")
+            emit("недопустимый параметр")
             return
         end
 
@@ -2339,7 +2360,7 @@ local function rampantSetAIState(event)
 			and target ~= constants.AI_STATE_ONSLAUGHT
 			and target ~= constants.AI_STATE_GROWING
 			) then
-            game.print(target .. " не является допустимым состоянием")
+            emit(target .. " не является допустимым состоянием")
             return
         else
             
@@ -2347,7 +2368,7 @@ local function rampantSetAIState(event)
 			if map.state == constants.AI_STATE_GROWING then
 				aiPlanning.updateBasesToGrow(map, game.tick, false)
 			end	
-            game.print(map.surface.name .. ": состояние ИИ изменено на «" .. chatNames.state(map.state) .. "»")
+            emit(map.surface.name .. ": состояние ИИ изменено на «" .. chatNames.state(map.state) .. "»")
         end
     end
 end
@@ -2356,29 +2377,37 @@ commands.add_command('rampantSetAIState', "", rampantSetAIState)
 
 -- what the AI has learned on the player's surface (tactic values, streaks, targets)
 local function rampantAIReport(event)
-	local player = game.players[event.player_index]
-	local map = universe.maps[player.surface.index]
-	if not map then
-		player.print(player.surface.name .. " исключена из обработки")
-		return
-	end
-	if universe.classicAI then
-		player.print("Rampant: включён классический режим, ИИ не обучается")
-	end
-	player.print("ИИ Rampant включён на " .. map.surface.name .. ", состояние " .. chatNames.state(map.state)
-		.. ", тяжёлые модели " .. tostring(universe.heavyAI ~= false))
-	for _, line in pairs(aiBrain.report(map)) do
-		player.print(line)
-	end
-	local hives = superHives.report(universe, map.surface.index)
-	local line = "Super-hives: " .. #hives .. " (limit now "
-		.. superHives.limit(game.forces.enemy.get_evolution_factor(map.surface)) .. ")"
-	for i = 1, math.min(#hives, 5) do
-		local hive = hives[i]
-		line = line .. " [gps=" .. math.floor(hive.position.x) .. "," .. math.floor(hive.position.y) .. ","
-			.. map.surface.name .. "]"
-	end
-	player.print(line)
+    local player = event.player_index and game.get_player(event.player_index)
+    if event.player_index and not player then return end
+    local parameter = event.parameter and event.parameter:match("^%s*(.-)%s*$")
+    local surface = player and player.surface or (parameter and game.surfaces[parameter])
+    local emit = player and player.print or localised_print
+    local map = surface and universe.maps[surface.index]
+    if not map then
+        emit({"rampant-fronts.report-surface"})
+        return
+    end
+    emit({"rampant-colony.engine-current"})
+    if universe.classicAI then emit({"rampant-fronts.report-classic"}) end
+    emit("ИИ Rampant включён на " .. map.surface.name .. ", состояние " .. chatNames.state(map.state)
+        .. ", тяжёлые модели " .. tostring(universe.heavyAI ~= false))
+    emit(mapProcessor.scanReport(map, game.tick))
+    for _, line in ipairs(aiBrain.report(map)) do emit(line) end
+    local hives = superHives.report(universe, surface.index)
+    local line = "Super-hives: " .. #hives .. " (limit now "
+        .. superHives.limit(game.forces.enemy.get_evolution_factor(surface)) .. ")"
+    local count, delay, saturated = 0, 0, 0
+    for _, hive in ipairs(hives) do
+        delay = math.max(delay, hive.lastDelay or 0)
+        saturated = saturated + (hive.saturated or 0)
+        local p = hive.position
+        if count < 5 and (not player or player.force.is_chunk_charted(surface, {math.floor(p.x / 32), math.floor(p.y / 32)})) then
+            line = line .. " [gps=" .. math.floor(p.x) .. "," .. math.floor(p.y) .. "," .. surface.name .. "]"
+            count = count + 1
+        end
+    end
+    emit(line)
+    emit({"rampant-fronts.report-hives", delay, saturated})
 end
 
 commands.add_command('rampantAIReport', {"description.rampantFixed--aiReportCommand"}, rampantAIReport)
@@ -2400,34 +2429,21 @@ end
 
 commands.add_command('rampantForceMutations', "", rampantForceMutations)
 
-local function rampantCreateCompressedBiter(event)
-	local newEntity = game.players[event.player_index].surface.create_entity({
-		name = "small-biter",
-		position = {0, 0} 
-		})	
-	if newEntity then
-		local compressedUnits = universe.compressedUnits
-		compressedUnits[newEntity.unit_number] = {count = 10, entity = newEntity}		
-	end
-	
-end
---commands.add_command('rampantCreateCompressedBiter', "", rampantCreateCompressedBiter)
-
 local function resetResourceSeetlerTick(event)
-    local surfaceIndex = game.players[event.player_index].surface.index
-    local map = universe.maps[surfaceIndex]
-	if map then
-		map.resourceSettleTick = 0
-		game.print("Тик стабилизации ресурсов сброшен")
-		return
-	end	
+    local player = event.player_index and game.get_player(event.player_index)
+    local surface = player and player.surface or (not event.player_index and game.surfaces.nauvis)
+    local emit = player and game.print or localised_print
+    local map = surface and universe.maps[surface.index]
+    if map then
+        map.resourceSettleTick = 0
+        emit("Тик стабилизации ресурсов сброшен")
+    else
+        emit("Rampant: поверхность не управляется модом.")
+    end
 end
 commands.add_command('resetResourceSeetlerTick', "", resetResourceSeetlerTick)
 
-local function rampantCreateDebugMenu(event)
-	GUI_Elements.rampantCreateDebugMenu(event)		
-end
-commands.add_command('rampantDebugMenu', "", rampantCreateDebugMenu)
+commands.add_command('rampantDebugMenu', "", player_command(GUI_Elements.rampantCreateDebugMenu))
 
 if hasSpaceAgeMod then
 	local function startDemolisherAttack(event)
@@ -2468,5 +2484,5 @@ if hasSpaceAgeMod then
 		end	
 	end
 
-	commands.add_command('startDemolisherAttack', "", startDemolisherAttack)
+	commands.add_command('startDemolisherAttack', "", player_command(startDemolisherAttack))
 end	

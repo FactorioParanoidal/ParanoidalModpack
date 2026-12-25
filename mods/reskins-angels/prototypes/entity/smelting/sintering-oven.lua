@@ -54,7 +54,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__angelssmeltinggraphics__/graphics/entity/sintering-oven/sintering-oven-base.png",
+				filename = "__reskins-angels__/graphics/entity/smelting/sintering-oven/sintering-oven-baked.png",
 				priority = "extra-high",
 				width = 326,
 				height = 350,
@@ -69,16 +69,7 @@ for name, map in pairs(tier_map) do
 				height = 350,
 				shift = util.by_pixel(-1, -6.5),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-angels__/graphics/entity/smelting/sintering-oven/sintering-oven-highlights.png",
-				priority = "extra-high",
-				width = 326,
-				height = 350,
-				shift = util.by_pixel(-1, -6.5),
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Shadow
