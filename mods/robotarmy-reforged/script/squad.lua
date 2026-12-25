@@ -537,7 +537,7 @@ function Squad.order_retreat(squad)
   if dist > config.AT_ASSEMBLER_RANGE then
     util.debug("robotarmy: squad %d (%d) retreats %d tiles to assembler %d", squad.id, squad.size, dist, assembler.unit_number)
     go_then_wander(group, dest, distraction.by_damage)
-  elseif squad.retreat ~= assembler.unit_number or distance2(squad.order.dest, dest) > 0 then
+  elseif not group.has_command or squad.retreat ~= assembler.unit_number or distance2(squad.order.dest, dest) > 0 then
     -- Being close does not cancel an old attack order. Explicitly hold the
     -- assembly area on recall, including after a rally point was changed.
     if dist > config.AT_ASSEMBLER_RANGE * 0.5 then

@@ -531,6 +531,7 @@ end
 
 local function on_dock_world(data)
   return data.dock.surface_index == data.surface_index and data.bot.surface_index == data.surface_index
+    and data.bot.force == data.dock.force
 end
 
 local dock_bot = function(data, completed_return)
@@ -1117,7 +1118,7 @@ end
 droid.on_ai_command_completed = function(event)
   if event.result == defines.behavior_result.deleted then return end
   local data = get_data_by_bot(event.unit_number)
-  if not (data and data.bot and data.bot.valid) then return end
+  if not data or data.bot.force ~= data.dock.force then return end
 
   if data.state == states.returning then
     data.fails = event.result ~= defines.behavior_result.success and (data.fails or 0) + 1 or nil
@@ -1164,7 +1165,8 @@ droid.on_script_trigger_effect = function(event)
   local source = event.source_entity
   if not (source and source.valid) then return end
   local data = get_data_by_bot(source.unit_number)
-  if not (data and source == data.bot and data.target and data.proxy and data.proxy.valid and event.target_entity == data.proxy) then return end
+  if not (data and source == data.bot and source.force == data.dock.force and data.target
+    and data.proxy and data.proxy.valid and event.target_entity == data.proxy) then return end
   achievement_facts.check_owner(data)
   local target = data.target
 

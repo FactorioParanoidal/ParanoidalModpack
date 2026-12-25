@@ -151,7 +151,8 @@ function Q.recruit(c, cfg)
     end
   end
   P.sweep_units(c, looks, function(e) inspect(e, at_cap) end)
-  if not strays or f.count >= launch_size(c, f) or not P.has_producer(c) then return end
+  -- The sweep can free production slots by forgetting dead or transferred units.
+  if not strays or P.unit_count(c) < cfg.unit_limit or f.count >= launch_size(c, f) or not P.has_producer(c) then return end
   local origin = g.position
   for _, e in ipairs(strays[1].surface.find_entities_filtered({position = origin, radius = ABSORB_RANGE,
     force = force, type = "unit"})) do
@@ -297,9 +298,16 @@ function Q.retreat(c, w, level, reason)
   local to = home(c, g.position, level)
   if w.raid_members then
     local force, surface = g.force, g.surface
+    local survivors = g.members
     for _, e in ipairs(w.raid_members) do
-      if recoverable(e, force, surface) then send_home(c, e, level) end
+      -- Detached fighters are still part of the raid. Track them for the arrival
+      -- check, but let them finish their distraction before attempting a recall.
+      if e.valid and e.force == force and e.surface == surface and e.commandable and not e.commandable.parent_group then
+        survivors[#survivors + 1] = e
+        if recoverable(e, force, surface) then send_home(c, e, level) end
+      end
     end
+    w.return_members = survivors
   end
   if not to then return release_return(c, w, false) end
   order_return(w, to, 1, reason or "retreat")

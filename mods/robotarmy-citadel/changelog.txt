@@ -7,6 +7,8 @@ Date: 2026.11.26
     - Move the tracked chart marker after successful hive relocation. Retry failed hub links separately from missing hubs.
     - Limit ammo remapping, enemy rows and Factoriopedia hiding to the citadel catalogue, not every mod sharing a name prefix.
   Bugfixes:
+    - Count loss, recycling and adaptation only for registered droids. Do not retire idle droids when a registry sweep has freed production slots.
+    - Keep detached fighters in the retreat arrival check without interrupting combat or taking units from another group.
     - Losing the hive while a foundry is under construction no longer triggers premature victory, and a finished defeat cancels pending construction without interrupting the cleanup of the city.
     - A replacement hive is announced only after it actually stands; stalled or failed construction is not mistaken for a surviving foundry.
     - Long raids skip impassable waypoints and try one unsegmented route if the march fails. Surviving droids can re-form after losing their group on the way out.

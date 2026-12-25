@@ -10,6 +10,7 @@ Date: 2026.10.25
     - Preserve pod quality on scripted placement, avoid duplicate loading during removal callbacks and back off blocked landings. Return unspent mines on command-tool pickup.
     - Page the army list by squad ID, reuse selection marks and counter icons, and keep automatic output out of named logistic groups.
   Bugfixes:
+    - Leave completed distractions to Unit Control when it owns the droids. Give a rebuilt group a hold order even if its rally point has not moved.
     - Keep paid deployments and pod contents pending if Unit Control is active but cannot supply its spawn event. Resolve the event before creating a droid.
     - Keep paid runs of unavailable droid kinds with their deployer without blocking later kinds. Count them while parked, reconsider them after configuration changes and include them in normal removal accounting.
     - Recover droids from deploy crafts that finished just before mining, death or a script-raised removal, even if the deployer had not been polled yet. Ignore destruction notifications belonging to non-entity IDs.

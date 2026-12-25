@@ -555,10 +555,11 @@ function C.on_entity_died(event)
   local by_player = killer and forces.is_player(killer)
   local position = by_player and e.position
   if e.type == "unit" then
-    P.remove_unit(c, e.unit_number)
-    P.on_lost(c)
-    c.stats.lost = c.stats.lost + 1
-    UP.on_death(c, event.damage_type and event.damage_type.name)
+    if P.remove_unit(c, e.unit_number) then
+      P.on_lost(c)
+      c.stats.lost = c.stats.lost + 1
+      UP.on_death(c, event.damage_type and event.damage_type.name)
+    end
     if by_player then I.add_danger(c, e.position, 1) end
     local cause = event.cause
     if cause and cause.valid and cause.type == "unit" and cause.force ~= e.force then

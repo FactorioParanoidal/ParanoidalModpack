@@ -214,6 +214,7 @@ local function on_tick(event)
 end
 
 local function on_ai_command_completed(event)
+  if compat.unit_control then return end
   local unit_number = event.unit_number
   local unit = storage.units[unit_number]
   if unit then
