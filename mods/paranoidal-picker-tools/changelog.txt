@@ -8,6 +8,7 @@ Version: 9.0.0
     - Russian hardcoded player-facing text: 6 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-11-01
   Bugfixes:
+    - Dollies: ignore tile-only collision masks when checking for blocking entities. A hovering unit that only collides with water no longer blocks a building move just because both masks include water.
     - Defer optional destruction of refused floor stacks until the dolly move succeeds. Guard pipe and underground adjustment after script callbacks and do not credit a changed belt segment as a completed reversal.
     - Follow actual belt and underground connections including short loaders; stop at side feeds, foreign ends and failed rotations. Expose one get_belt_reversed_event notification per completed segment. Player creation no longer rescans existing players.
     - Cancel stale blueprint counts on cursor changes, player removal and disabling the counter. Share the preview tick handler and stop counting at zero buildable copies.

@@ -68,8 +68,13 @@ end
 local ignored = {'item-entity', 'item-request-proxy', 'resource'}
 function tools.has_collision(entity, area)
     local mask = entity.prototype.collision_mask
+    -- This query only compares entities. Tile checks belong to the native move.
+    if mask.colliding_with_tiles_only then return false end
     for _, other in pairs(entity.surface.find_entities_filtered {area = area, type = ignored, invert = true}) do
-        if other ~= entity and collision_masks.masks_collide(mask, other.prototype.collision_mask) then return true end
+        if other ~= entity then
+            local obstacle = other.prototype.collision_mask
+            if not obstacle.colliding_with_tiles_only and collision_masks.masks_collide(mask, obstacle) then return true end
+        end
     end
     return false
 end

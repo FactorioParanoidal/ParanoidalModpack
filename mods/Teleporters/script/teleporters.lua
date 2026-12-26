@@ -311,6 +311,8 @@ local make_teleporter_gui = function(player, source)
         force = teleporter_entity.force.name,
         position = position,
       }
+      -- Follow a moved destination without rebuilding the list or losing search focus.
+      map.entity = teleporter_entity
       map.ignored_by_interaction = true
       map.style.height = preview_size
       map.style.width = preview_size
@@ -324,7 +326,6 @@ local make_teleporter_gui = function(player, source)
       label.style.horizontally_stretchable = true
       label.style.font = "default-dialog-button"
       label.style.font_color = {}
-      label.style.horizontally_stretchable = true
       label.style.maximal_width = preview_size
       util.register_gui(script_data.button_actions, button, {type = "teleport_button", param = teleporter})
       any = true
@@ -436,14 +437,19 @@ local rename_teleporter = function(force, old_name, new_name)
 end
 
 local function confirm_rename(event, param)
-  local flying_text = param.flying_text
-  if not (flying_text and flying_text.valid) then return end
   local player = game.players[event.player_index]
   if not (player and player.valid) then return end
-  local old_name = flying_text.text
-  local data = named_teleporter(player.force, old_name)
+  local frame = get_rename_frame(player)
+  if not (frame and param.textfield.valid and param.textfield.parent == frame) then return end
+  local flying_text = param.flying_text
+  local old_name = flying_text and flying_text.valid and flying_text.text
+  local data = old_name and named_teleporter(player.force, old_name)
   local label = data and data.flying_text
-  if not (label and label.valid and label.id == flying_text.id) then return end
+  if not (label and label.valid and label.id == flying_text.id) then
+    -- Another player can rename the pad on the map while this draft is open.
+    player.print({"paranoidal-teleporter-stale-name"})
+    return
+  end
   local new_name = param.textfield.text
 
   if new_name == "" or (new_name ~= old_name and not is_name_available(player.force, new_name)) then
@@ -451,7 +457,7 @@ local function confirm_rename(event, param)
     return
   end
 
-  close_gui(get_rename_frame(player))
+  close_gui(frame)
   rename_teleporter(player.force, old_name, new_name)
 end
 
@@ -737,15 +743,59 @@ local function tag_owner(force, tag, name)
   end
 end
 
+-- A moved pad does not move its visitor or the chart tag. The label already targets the entity.
+local function on_pad_moved(event)
+  local pad = event.entity
+  if not (pad.valid and pad.name == teleporter_name) then return end
+  local data = script_data.teleporter_map[pad.unit_number]
+  if not data or data.teleporter ~= pad then return end
+  local old, pos = event.old_position, pad.position
+  if old.x == pos.x and old.y == pos.y then return end
+
+  for index, source in pairs(script_data.player_linked_teleporter) do
+    if source == pad and not jumping[index] then
+      local player = game.get_player(index)
+      if player and not linked_body(player, pad) then unlink_teleporter(player) end
+    end
+  end
+
+  -- Preserve the tag ID and any deliberate offset. Pads only teleport on their own surface.
+  local tag = data.tag
+  if not (pad.valid and tag and tag.valid and tag.surface == pad.surface
+      and tag_owner(pad.force, tag, tag.text) == data) then return end
+  local at = tag.position
+  if at.x == old.x and at.y == old.y then tag.position = pad.position end
+end
+
+-- SignalID omits the item type when read from a chart tag.
+local function is_pad_icon(icon)
+  return icon and (not icon.type or icon.type == "item") and icon.name == teleporter_name
+end
+
 local on_chart_tag_modified = function(event)
   local force = event.force
   local tag = event.tag
-  if not tag_owner(force, tag, event.old_text) then return end
+  if not tag_owner(force, tag, event.old_text) then
+    -- Editing an ordinary marker must not bypass the reserved icon check.
+    -- Restore only the icon, including its quality. Never delete the player's marker.
+    if event.player_index and tag.valid and tag.force == force and is_pad_icon(tag.icon)
+        and not is_pad_icon(event.old_icon) and not tag_owner(force, tag, tag.text) then
+      local previous = event.old_icon
+      if not (previous and previous.name) then
+        previous = nil
+        if tag.text == "" then tag.text = event.old_text end
+      end
+      if tag.valid then tag.icon = previous end
+      local player = game.get_player(event.player_index)
+      if player and player.valid then player.print({"cant-add-tag"}) end
+    end
+    return
+  end
   local player = event.player_index and game.get_player(event.player_index)
 
   local old_name = event.old_text
   local new_name = tag.text
-  if tag.icon and tag.icon.name ~= teleporter_name then
+  if not is_pad_icon(tag.icon) then
     --They're trying to modify the icon! Straight to JAIL!
     if player and player.valid then player.print({"cant-change-icon"}) end
     tag.icon = {type = "item", name = teleporter_name}
@@ -776,15 +826,11 @@ local on_chart_tag_removed = function(event)
 end
 
 local on_chart_tag_added = function(event)
-  if script_data.adding_tag then return end
+  -- Other scripts can project arbitrary item signals onto their own markers.
+  if not event.player_index or script_data.adding_tag then return end
   local tag = event.tag
-  if not (tag and tag.valid) then
-    return
-  end
-  local icon = tag.icon
-  if icon and icon.type == "item" and icon.name == teleporter_name then
-    --Trying to add a fake teleporter tag! JAIL!
-    local player = event.player_index and game.get_player(event.player_index)
+  if tag and tag.valid and is_pad_icon(tag.icon) then
+    local player = game.get_player(event.player_index)
     if player and player.valid then player.print({"cant-add-tag"}) end
     tag.destroy()
     return
@@ -803,14 +849,11 @@ local on_search_focused = function(event)
   toggle_search(player)
 end
 
-local on_player_display_resolution_changed = function(event)
+local function on_display_changed(event)
   local player = game.get_player(event.player_index)
-  check_player_linked_teleporter(player)
-end
-
-local on_player_display_scale_changed = function(event)
-  local player = game.get_player(event.player_index)
-  check_player_linked_teleporter(player)
+  -- The rename dialog auto-centres. Closing it here discards the draft and
+  -- its close handler would rebuild the destination list a second time.
+  if not get_rename_frame(player) then check_player_linked_teleporter(player) end
 end
 
 local on_trigger_created_entity = function(event)
@@ -834,7 +877,7 @@ teleporters.events =
   [defines.events.script_raised_revive] = on_built_entity,
   [defines.events.on_entity_cloned] = on_built_entity,
   [defines.events.on_space_platform_built_entity] = on_built_entity,
-
+  [defines.events.script_raised_teleported] = on_pad_moved,
 
   [defines.events.on_object_destroyed] = on_destroyed,
   [defines.events.on_entity_died] = on_entity_removed,
@@ -848,8 +891,8 @@ teleporters.events =
   [defines.events.on_gui_confirmed] = on_gui_action,
   [defines.events.on_gui_closed] = on_gui_closed,
   [require("shared").hotkeys.focus_search] = on_search_focused,
-  [defines.events.on_player_display_resolution_changed] = on_player_display_resolution_changed,
-  [defines.events.on_player_display_scale_changed] = on_player_display_scale_changed,
+  [defines.events.on_player_display_resolution_changed] = on_display_changed,
+  [defines.events.on_player_display_scale_changed] = on_display_changed,
 
   [defines.events.on_player_died] = end_session,
   [defines.events.on_player_left_game] = end_session,
@@ -871,18 +914,20 @@ teleporters.events =
 }
 
 -- core/event_handler registers its dispatcher before these lifecycle callbacks.
-local function filter_deaths()
-  script.set_event_filter(defines.events.on_entity_died, {{filter = "name", name = teleporter_name}})
+local function filter_pad_events()
+  local filters = {{filter = "name", name = teleporter_name}}
+  script.set_event_filter(defines.events.on_entity_died, filters)
+  script.set_event_filter(defines.events.script_raised_teleported, filters)
 end
 
 teleporters.on_init = function()
   storage.teleporters = storage.teleporters or script_data
-  filter_deaths()
+  filter_pad_events()
 end
 
 teleporters.on_load = function()
   script_data = storage.teleporters
-  filter_deaths()
+  filter_pad_events()
 end
 
 teleporters.on_configuration_changed = reindex_teleporters

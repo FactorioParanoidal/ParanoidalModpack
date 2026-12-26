@@ -1,12 +1,18 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.0
   Locale:
+    - Clarified which map tag icons players cannot add or change in the English messages.
     - The rename button now shows Factorio's standard Confirm tooltip in the player's language. It previously requested a missing train rename string.
     - Clicking the button and pressing Enter still use the same name validation and destination checks. No train interface translations are overridden.
     - Describes how to use the teleporter network in the research tooltip (English and Russian).
     - Russian hardcoded player-facing text: 17 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2024-10-27
   Bugfixes:
+    - Recognize teleporter item icons even when the signal type is omitted. Reject player-created imitations, restore the previous icon on an edited marker and repair missing or substituted pad icons. Leave other scripts' markers alone.
+    - Keep the rename draft on display changes. If a map edit invalidates the name, explain how to retry instead of silently ignoring confirmation (English and Russian).
+    - When a script reports a moved pad, release visitors left outside its trigger area and move the pad’s centred map tag with it. Bind destination previews to the pads instead of fixed coordinates.
+    - Share the display refresh handler and avoid a repeated label style write.
+    - Keep the runtime GUI registry private. Remove the unused error stub and helper functions that replaced or extended core utilities, including distance for array positions.
     - Keep data helpers private instead of overwriting core util functions or global names. Load the teleporter prototype directly.
     - Propagate nested achievement matches in the removal helper without recursing through cycles.
     - Rename items outside the prototype iteration. Handle current recipe results, empty ingredient lists and same-name fluids when renaming or removing items. Skip trigger technologies without science packs.
