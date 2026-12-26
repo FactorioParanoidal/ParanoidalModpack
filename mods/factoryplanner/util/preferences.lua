@@ -246,6 +246,7 @@ function _preferences.refresh_after_change(player, change_type)
     local rebuild_main, rebuild_compact = false, false
 
     if change_type == "all" then  -- import, reset, etc
+        toggle_mod_gui = true
         rebuild_views_data = true
         run_solver_all = true
         run_solver = true  -- update current factory right away

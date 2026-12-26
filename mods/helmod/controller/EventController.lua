@@ -225,7 +225,8 @@ end
 ---Filter allowed element: "button", "sprite-button", "choose-elem-button"
 ---Bypass: add bypass in element.name
 function EventController.onGuiClickButton(event)
-  if event ~= nil and event.player_index ~= nil and event.element ~= nil and (table.contains({"button", "sprite-button", "choose-elem-button"}, event.element.type) or string.find(event.element.name, "bypass")) then
+  if event and event.player_index and event.element and event.element.valid
+      and (table.contains({"button", "sprite-button", "choose-elem-button"}, event.element.type) or string.find(event.element.name, "bypass")) then
     Player.load(event)
     Dispatcher:send("on_gui_action", event, Controller.classname)
   end

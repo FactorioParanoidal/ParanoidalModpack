@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.2.14
   Bugfixes:
+    - Handle the toolbar launcher before prototype lookup, including Alt-click. Ignore invalidated clicks and leave same-named controls from other mods alone.
     - Use Factorio 2.1 prototype filters, collision layers and comparison parameters. Preserve setting types and export the same parameter names used by the query.
     - Restore filter controls on the first input after loading. Use the displayed selection even if prototype lists changed, and keep obsolete choices visible for correction.
     - Read pasted filter rows with the bounded data-only importer. Keep typed values when adding a row without Enter and show query errors and results without icons in the editor.

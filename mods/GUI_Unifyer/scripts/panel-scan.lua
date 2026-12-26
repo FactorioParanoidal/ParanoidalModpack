@@ -12,6 +12,7 @@ local rank = {}
 for i, name in ipairs(order) do rank[name] = i end
 local unlisted = #order + 1
 
+local scenario_alias = {teams = "base_pvp_teams_button", space_race = "base_pvp_space_race_button", admin = "base_pvp_admin_button"}
 local function rename_anonymous(element)
     local caption = element.caption
     local c = type(caption) == "table" and caption[1]
@@ -22,9 +23,8 @@ local function rename_anonymous(element)
     if t == "upgrade-button-tooltip" then element.name = "swd3_main_gui_button" end
     if t == "dana.longName" then element.name = "dana_main_gui_button" end
     ]=]
-    if c == "teams" then element.name = "base_pvp_teams_button" end
-    if c == "space_race" then element.name = "base_pvp_space_race_button" end
-    if c == "admin" then element.name = "base_pvp_admin_button" end
+    local alias = scenario_alias[c]
+    if alias and not element.parent[alias] and element.get_mod() == nil then element.name = alias end
     return element.name
 end
 

@@ -150,7 +150,8 @@ local function on_click(event)
         cycle_yarm(player)
     end
     ]=]
-    if name == "module_inserter_config_button" then
+    if name == "module_inserter_config_button" and element.get_mod() == script.mod_name
+        and element.player_index == player.index and element.enabled and element.visible then
         local interface = remote.interfaces.ModuleInserterEx
         if interface and interface.toggle_gui then remote.call("ModuleInserterEx", "toggle_gui", player.index) end
     end

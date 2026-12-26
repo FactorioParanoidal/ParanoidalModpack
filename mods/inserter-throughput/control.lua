@@ -75,6 +75,16 @@ end
 local function init_toggle_button(player)
     local top_gui = get_mod_button_flow(player)
     local toggle_element = top_gui['inserter-throughput-toggle']
+    if toggle_element then
+        local owner = toggle_element.get_mod()
+        -- Old GUI_Unifyer proxies cannot deliver clicks as this mod's own button.
+        if owner == 'GUI_Unifyer' then
+            toggle_element.destroy()
+            toggle_element = nil
+        elseif owner ~= script.mod_name then
+            return
+        end
+    end
     if not toggle_element then
         toggle_element = top_gui.add{
             type = 'sprite-button',
@@ -197,17 +207,9 @@ local function on_setting_changed(event)
         end
         return
     end
-    local button = get_mod_button_flow(player)['inserter-throughput-toggle']
-    local enabled = player.mod_settings[name].value
-    if not button then
-        init_toggle_button(player)
-    elseif name == 'inserter-throughput-show-toggle' then
-        button.visible = enabled
-    elseif button.auto_toggle then
-        button.toggled = enabled
-    end
+    init_toggle_button(player)
     if name == 'inserter-throughput-enabled' then
-        if enabled then refresh_selection(index, player) else clear_overlay(data, index) end
+        if player.mod_settings[name].value then refresh_selection(index, player) else clear_overlay(data, index) end
     end
 end
 

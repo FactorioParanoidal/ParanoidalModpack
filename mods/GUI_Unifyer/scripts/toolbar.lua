@@ -6,14 +6,26 @@ local proxies = require("scripts/proxy-buttons")
 local mods = script.active_mods -- constant for this control stage (also on reload)
 local M = {}
 
+-- A proxy belongs to this mod; a native button must still belong to its handler.
+local proxy_names = {}
+for _, row in ipairs(proxies) do proxy_names[row[2]] = true end
+local function matches_owner(button, entry)
+    local owner = button.get_mod()
+    if entry[1] == "base" then return owner == nil end -- scenario script
+    return owner == (proxy_names[entry[3]] and script.mod_name or entry[1])
+end
+
 local obsolete_top = {
     "spawn", "inserter-throughput-toggle", "rd_container",
     -- DORMANT | "blpflip_flow", "fjei_toggle_button", "Homeworld_btn", "lawful_evil_button", "trashbingui", "pywiki_frame", "usage_detector", "104",
     -- DORMANT | "random", "what_is_missing", "logistics-view-button", "flw_zoom", "stats_show_settings", "teleportation_main_button",
     -- DORMANT | "personalTeleporter_PersonalTeleportTool", "b_recexplo", "CTLM_mainbutton", "market_button", "abdgui", "clockGUI", "visual_signals",
 }
-local obsolete_name = {}
-for _, name in ipairs(obsolete_top) do obsolete_name[name] = true end
+local obsolete_owner = {
+    spawn = "TimedSpawnControl-reforged",
+    ["inserter-throughput-toggle"] = "inserter-throughput",
+    rd_container = "rd-se-multiplayer-compat",
+}
 --[=[ DORMANT: DeleteAdjacentChunk, YARM, LandfillEverything variants, SchallOreConversion
 local adjacent = {"DeleteAdjacentChunk_nw", "DeleteAdjacentChunk_n", "DeleteAdjacentChunk_ne", "DeleteAdjacentChunk_w",
     "DeleteAdjacentChunk_e", "DeleteAdjacentChunk_sw", "DeleteAdjacentChunk_s", "DeleteAdjacentChunk_se"}
@@ -31,9 +43,11 @@ local function set_sprite(button, path, kind)
         props.set(button, "clicked_sprite", path)
     elseif kind == "button" then
         local child = button.button_sprite
+        if child and child.get_mod() ~= script.mod_name then return end
         if path == "" then
             if child then child.destroy() end
         elseif child then
+            props.set(child, "ignored_by_interaction", true)
             props.set(child, "sprite", path)
         else
             child = button.add{type="sprite", name="button_sprite", sprite=path, ignored_by_interaction=true}
@@ -46,7 +60,8 @@ end
 -- The owner uses a setting, not the button's native toggle. Run both in the
 -- setting event (no stale frame) and during reconciliation (new owner elements).
 local function throughput(button, ps, style)
-    if not (button and button.valid and button.type == "sprite-button") then return end
+    if not (button and button.valid and button.type == "sprite-button"
+        and button.get_mod() == "inserter-throughput") then return end
     local setting = ps["inserter-throughput-enabled"]
     if not setting then return end
     local sprite = setting.value and "inserterthroughput_on_button" or "inserterthroughput_off_button"
@@ -62,9 +77,7 @@ function M.throughput_changed(player)
     if not mods["inserter-throughput"] then return end
     local ps = settings.get_player_settings(player)
     local button = mod_gui.get_button_flow(player)["inserter-throughput-toggle"]
-    if button and button.valid and button.get_mod() == "inserter-throughput" then
-        return throughput(button, ps, ps["gu_button_style_setting"].value)
-    end
+    return throughput(button, ps, ps["gu_button_style_setting"].value)
 end
 
 local function add(ctx, spec)
@@ -81,7 +94,7 @@ local function reconcile(ctx, enabled, name, sprite, tooltip)
             button = add(ctx, {type="sprite-button", name=name, sprite=sprite, style=ctx.style, tooltip=tooltip})
             -- DORMANT | if name == "YARM_filter_none" or name == "YARM_filter_warnings" then button.visible = false end
         end
-    elseif button then
+    elseif button and button.get_mod() == script.mod_name then
         button.destroy()
         ctx.buttons[name] = nil
     end
@@ -137,6 +150,8 @@ end
 
 local function factoryplanner_visible(screen, legacy_name)
     if not screen.visible then return false end
+    local compact = screen.fp_frame_compact_dialog
+    if compact and compact.valid and compact.visible and compact.get_mod() == "factoryplanner" then return true end
     local frame = screen.fp_frame_main_dialog
     if frame then return frame.valid and frame.visible end
 
@@ -164,7 +179,7 @@ local function apply_button(button, kind, style, entry, visible)
 end
 
 local function apply_icon(ctx, button, entry, style, visible)
-    if not button.valid then return end
+    if not button.valid or not matches_owner(button, entry) then return end
     local kind = button.type
     if kind ~= "button" and kind ~= "sprite-button" then return end
     -- An incompatible third-party button must not stop the rest of the panel.
@@ -205,16 +220,23 @@ function M.refresh_selection(player, entry)
     local outer = top.mod_gui_top_frame
     local flow = top.mod_gui_button_flow or (outer and outer.mod_gui_inner_frame)
     local button = flow and flow[name] or top[name]
-    if not (button and button.type == "sprite-button") then return end
+    if not (button and button.type == "sprite-button" and matches_owner(button, entry)) then return end
     local style = player.mod_settings["gu_button_style_setting"].value
-    props.style(button, is_selected(gui, entry) and style .. "_selected" or style)
+    if is_selected(gui, entry) then style = style .. "_selected" end
+    -- Preferences can create the FP launcher while simulation ticks are paused.
+    if entry[1] == "factoryplanner" then
+        local setting = player.mod_settings["gu_button_" .. name]
+        apply_button(button, "sprite-button", style, entry, not setting or setting.value)
+    else
+        props.style(button, style)
+    end
 end
 
 local function decorate(ctx)
     local buttons = ctx.buttons
     local nane, atlas = buttons["nan-e-button"], buttons.pd_atlas_toggle
     if nane and nane.type == "sprite-button" then props.style(nane, ctx.style) end
-    if atlas and atlas.type == "sprite-button" then
+    if atlas and atlas.type == "sprite-button" and atlas.get_mod() == "paranoidal-achievements" then
         props.style(atlas, ctx.style)
         set_sprite(atlas, "pd-atlas-bookmark-light", "sprite-button")
     end
@@ -239,7 +261,7 @@ local function decorate(ctx)
         end
     end
     ]=]
-    if mods["Todo-List"] and buttons.todo_maximize_button then
+    if mods["Todo-List"] and buttons.todo_maximize_button and buttons.todo_maximize_button.get_mod() == "Todo-List" then
         local button, style = buttons.todo_maximize_button, ctx.style
         local mode = ctx.settings["gu_todolist_style_setting"].value
         if mode == "icon" then set_sprite(button, "todolist_button")
@@ -275,8 +297,10 @@ local function destroy(button)
     if button then button.destroy() end
 end
 ]=]
-local function show(button, wanted)
-    if button and button.visible ~= wanted then button.visible = wanted end
+local function show_legacy(button, name, wanted)
+    if not button or button.visible == wanted then return end
+    local owner = button.get_mod()
+    if owner == script.mod_name or owner == obsolete_owner[name] then button.visible = wanted end
 end
 
 -- Also runs immediately on cursor changes (other mods may just have recreated a
@@ -298,12 +322,12 @@ local function cleanup(player, buttons, top, ps, indexed)
     ]=]
     local visible = not ps["gu_mod_enabled_perplayer"].value
     if indexed then
-        for _, name in ipairs(obsolete_top) do show(top[name], visible) end
+        for _, name in ipairs(obsolete_top) do show_legacy(top[name], name, visible) end
     else
         local names = top.children_names
         if #names > #obsolete_top then names = obsolete_top end
         for _, name in ipairs(names) do
-            if obsolete_name[name] then show(top[name], visible) end
+            if obsolete_owner[name] then show_legacy(top[name], name, visible) end
         end
     end
     --[=[ DORMANT: production-monitor, YARM, BlueprintLab_design, Spiderissmo

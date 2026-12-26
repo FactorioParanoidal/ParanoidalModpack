@@ -11,9 +11,12 @@ function M.ensure_button(player)
     if not (player and player.valid) then return end
     local flow = mod_gui.get_button_flow(player)
     if flow[M.BUTTON] then return end
-    local option = settings.get_player_settings(player)['gu_button_style_setting']
+    local preferences = settings.get_player_settings(player)
+    local option = preferences['gu_button_style_setting']
+    local shown = preferences['gu_button_' .. M.BUTTON]
     local button = {type = 'sprite-button', name = M.BUTTON, sprite = 'paranoidal-autofill-button',
-        style = option and option.value or mod_gui.button_style, tooltip = {L .. 'button-tooltip'}}
+        visible = not shown or shown.value, style = option and option.value or mod_gui.button_style,
+        tooltip = {L .. 'button-tooltip'}}
     if not pcall(flow.add, button) then
         button.style = mod_gui.button_style
         flow.add(button)
@@ -22,7 +25,7 @@ end
 
 function M.recreate_button(player)
     local old = mod_gui.get_button_flow(player)[M.BUTTON]
-    if old then old.destroy() end
+    if old and old.get_mod() == script.mod_name then old.destroy() end
     M.ensure_button(player)
 end
 

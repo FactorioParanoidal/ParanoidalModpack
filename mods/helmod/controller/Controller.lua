@@ -215,14 +215,8 @@ end
 function Controller:bindController(player)
   if player ~= nil then
     local lua_gui_element = Player.getGui("top")
-    if lua_gui_element["helmod_planner-command"] ~= nil then
-      lua_gui_element["helmod_planner-command"].destroy()
-    end
-
-    -- Destroy gui button
-    if lua_gui_element["helmod_planner-command"] ~= nil then
-      lua_gui_element["helmod_planner-command"].destroy()
-    end
+    local legacy = lua_gui_element[PLANNER_COMMAND]
+    if legacy and legacy.get_mod() == script.mod_name then legacy.destroy() end
 
     local flow = lua_gui_element.mod_gui_button_flow or (lua_gui_element.mod_gui_top_frame and lua_gui_element.mod_gui_top_frame.mod_gui_inner_frame)
 
@@ -230,13 +224,14 @@ function Controller:bindController(player)
     -- bind): a recreated button showed its own dark style for a moment before GUI Unifier restyled it.
     -- It is removed only when display_main_icon is off.
     local keep = User.getModSetting("display_main_icon")
-    if keep and flow and flow["helmod_planner-command"] then
+    local button = flow and flow[PLANNER_COMMAND]
+    if button and (button.get_mod() ~= script.mod_name or keep) then
       User.update()
       return
     end
 
-    if flow and flow["helmod_planner-command"] then
-      flow["helmod_planner-command"].destroy()
+    if button then
+      button.destroy()
       -- Remove empty frame if we're the only thing there, remove the parent frame if we just removed the only child
       if #flow.children_names == 0 then
         local parent = flow.parent
@@ -248,7 +243,7 @@ function Controller:bindController(player)
     end
 
     -- Create gui button
-    if User.getModSetting("display_main_icon") then
+    if keep then
       lua_gui_element = ModGui.get_button_flow(player)
       if lua_gui_element ~= nil then
         local gui_button = GuiElement.add(lua_gui_element, GuiButton("helmod_planner-command"):sprite("menu", defines.sprites.calculator.white, defines.sprites.calculator.black):style("helmod_button_menu_dark"):tooltip({"helmod_planner-command"}))
@@ -419,6 +414,11 @@ function Controller:onGuiAction(event)
   if event.element ~= nil and (string.find(event.element.name,"^HM.*") or string.find(event.element.name,"^helmod.*")) then
     if views == nil then self:prepare() end
 
+    -- The launcher has menu sprite tags, not a prototype for Alt-click lookup.
+    if event.element.name == PLANNER_COMMAND then
+      if event.element.get_mod() == script.mod_name then self:openMainPanel() end
+      return
+    end
     event.classname, event.action, event.item1, event.item2, event.item3, event.item4, event.item5 = string.match(event.element.name,pattern)
     event.item = GuiElement.getElementTags(event.element)
 
@@ -433,8 +433,6 @@ function Controller:onGuiAction(event)
     end
     if event.classname == self.classname and event.action == "CLOSE" then
       Controller:cleanController(Player.native())
-    elseif event.classname == "helmod_planner-command" then
-      Controller:openMainPanel()
     else
       if event.action == "CLOSE" then
         Controller:send("on_gui_close", event, event.classname)

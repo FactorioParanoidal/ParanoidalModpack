@@ -64,10 +64,18 @@ end
 local function destroy_mod_gui(player)
     local button_flow = mod_gui.get_button_flow(player)
     local mod_gui_button = button_flow["fp_button_toggle_interface"]
-    if mod_gui_button then mod_gui_button.destroy() end
+    if mod_gui_button and mod_gui_button.get_mod() == script.mod_name then mod_gui_button.destroy() end
 end
 
--- Toggles the visibility of the toggle-main-dialog-button
+---@param player LuaPlayer
+function _gui.notify_toolbar(player)
+    local unifier = remote.interfaces.GUI_Unifyer
+    if unifier and unifier.window_changed then
+        remote.call("GUI_Unifyer", "window_changed", player.index, script.mod_name)
+    end
+end
+
+-- Reconcile the button with the preference, including repeated imports and resets.
 ---@param player LuaPlayer
 function _gui.toggle_mod_gui(player)
     local enable = lib.globals.preferences(player).show_gui_button
@@ -80,7 +88,8 @@ function _gui.toggle_mod_gui(player)
         frame_flow.add{type="sprite-button", name="fp_button_toggle_interface", sprite="fp_mod_gui",
             tooltip=tooltip, tags={mod="fp", on_gui_click="mod_gui_toggle_interface"},
             style=mod_gui.button_style, mouse_button_filter={"left"}}
-    elseif mod_gui_button then  -- use the destroy function for possible cleanup reasons
+        _gui.notify_toolbar(player)
+    elseif not enable and mod_gui_button then
         destroy_mod_gui(player)
     end
 

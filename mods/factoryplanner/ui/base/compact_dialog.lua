@@ -1001,6 +1001,7 @@ function compact_dialog.rebuild(player, default_visibility)
     lib.gui.run_build(player, "compact_factory", nil)  -- tells all elements to build themselves
     item_views.rebuild_interface(player)
 
+    lib.gui.notify_toolbar(player)
     return frame_compact_dialog
 end
 
@@ -1016,6 +1017,7 @@ function compact_dialog.toggle(player)
         frame_compact_dialog.visible = new_dialog_visibility
 
         if new_dialog_visibility then refresh_compact_factory(player) end
+        lib.gui.notify_toolbar(player)
     end
 end
 

@@ -2,6 +2,7 @@
 Version: 1.1.0
 Date: 2026-10-25
   Bugfixes:
+    - Respect GUI_Unifyer visibility immediately when rebuilding the toolbar button, including style changes during a pause. Do not remove another mod's button on a name collision.
     - Follow an exact burner replacement reported by IC production modes. Keep the original payer, surface and force; do not infer a replacement by coordinates.
     - Do not charge a replacement character or another bodyless controller for a pending placement. Keep older queued orders and the manual refill command compatible.
     - Ignore impossible recipe and mining products in researched choices, refresh on force resets and handle bulk button style changes.

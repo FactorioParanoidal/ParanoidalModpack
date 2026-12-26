@@ -26,6 +26,7 @@ Date: 23. 10. 2026
     - Russian hardcoded player-facing text: 12 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Bugfixes:
+    - Apply the toolbar button preference on import and reset. Keep an existing enabled button on repeated updates and leave unrelated controls with the same name alone.
     - Exclude the MIRV2 ballistic missile silo from cargo launch recipes; refresh the recipe catalog in existing saves.
     - Keep excess blueprints and books from older twelve-slot factories with their plan until a regular slot becomes available; exports and imports retain the reserve.
     - Retire only the removed player's scheduled work and skip callbacks for missing factories.
@@ -34,7 +35,7 @@ Date: 23. 10. 2026
     - Leave ambiguous old rocket recipe keys unresolved rather than selecting whichever modern parts recipe is encountered last.
     - Include mining liquid for infinite deposits and extra item rolls in productive yield estimates.
     - Skip disabled lines for exact machine targets, invalidate affected solver bases after productivity changes, and keep qualified priorities on unchanged temperatures.
-    - Paranoidal: notify GUI Unifier after changing main window visibility so the toolbar reflects it even while the game is paused.
+    - Paranoidal: notify GUI Unifier after creating the launcher or changing main or compact window visibility so the toolbar reflects it even while the game is paused.
     - Cursor blueprints keep filters and combinator entries of different qualities or comparison operators separate from new exact normal entries.
     - Prevented a negative compact navigation width at small resolutions or large UI scales, including rebuilds of a hidden compact window; preferences and calculations are unchanged.
     - Prevented negative content and title-bar drag-handle widths when resizing the game window or increasing UI scale; saved size preferences and factory calculations are unchanged.

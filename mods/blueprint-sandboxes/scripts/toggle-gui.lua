@@ -277,8 +277,16 @@ end
 function ToggleGUI.OnGuiClick(event)
     local player, element = game.players[event.player_index], event.element
     local name = element.name
+    -- GUI_Unifyer creates a real toolbar button with the shortcut's name.
+    -- It must also work outside the lab, when our own panel is hidden.
+    if name == ToggleGUI.toggleShortcut then
+        if element.get_mod() ~= "GUI_Unifyer" or element.player_index ~= event.player_index
+            or not element.visible or not element.enabled then return false end
+        Sandbox.Toggle(event.player_index)
+        return true
+    end
     if name ~= ToggleGUI.entranceButton and name ~= ToggleGUI.surfacePropsButton and name ~= ToggleGUI.resetButton then
-        return false -- the shortcut has its own input/shortcut events, not a GUI button
+        return false
     end
     local root = player and player.gui.left[ToggleGUI.name]
     if not (root and root.visible and element.enabled and ToggleGUI.FindByName(player, name) == element) then return false end

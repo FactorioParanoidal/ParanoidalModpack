@@ -39,6 +39,7 @@ Date: 2025-11-25
     - Russian hardcoded player-facing text: 4 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Bugfixes:
+    - Restore entry and exit from the GUI_Unifyer toolbar via the same toggle as the shortcut. Ignore other mods' same-named controls and keep lab-only actions scoped to the open panel.
     - Refuse demolition and erasure when a present Factorissimo interface cannot prepare the original inventory. Without Factorissimo, normal removal is unchanged.
     - Preserve lab ownership and saved views on rename. Restore the controller on a refused move, avoid taking an unrelated body, and retain undelivered real stacks separately when a player is removed.
     - Route cloned entities by destination. Deduplicate queued requests by entity, surface and lab ownership, defer failed ghost retries to the next processing interval and retire obsolete orders after a lab reset or reassignment.
