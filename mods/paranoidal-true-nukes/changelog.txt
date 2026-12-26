@@ -18,6 +18,7 @@ Date: 2026-11-15
     - The large thermobaric charge replaces Bob's fire artillery shell: Bob's alien fire in the recipe, unlocked by Bob's fire artillery shells research.
     - Russian translation of every string.
   Optimizations:
+    - Check variant names instead of copying entire layer stacks for each weapon appearance fallback. Keep each donor's icons, pictures and lights together.
     - Skip the flash updater on ticks with no active lights. When flashes overlap, the remaining lights still update every tick even if earlier entries have expired.
     - Only the light update is skipped. Blast waves, heat damage, delayed detonations, terrain work and cleanup keep their existing schedules.
     - Keep the default single-frame shadows at both test sites without reading an undefined repeat_count global. Remove obsolete generic impact sound lookups.
@@ -33,6 +34,14 @@ Date: 2026-11-15
     - Fireball, crater and fires of a normal detonation run over several ticks with a budget (deaths, crater tiles and fires per tick, nearest chunks first); fireballs below radius 15 stay instant. The crater keeps True Nukes' rules and order of tile changes.
     - Lighter engine effects: no area damage of 0.1-2 points over radius up to 500 (it only raised on_entity_damaged for every entity in range), at most 2500 smoke particles (was 10000), 40% of the fallout clouds (created by script, from mod-data paranoidal-true-nukes-fallout), a quarter of True Nukes' fires on the crater and in the thermobaric wave, at most 4000 scattered fires.
   Bugfixes:
+    - Drop obsolete working sound distance fields on the two alarms. Their sounds already use the default distance factor of one.
+    - Merge ingredients by type and name in both generators, retaining the first row's fluid and quality fields. Convert positional pairs to named entries without modifying the source.
+    - Count packed charges separately from extra ingredients of the same name. Scale fixed and ranged by-products and their statistics and productivity exclusions with the batch.
+    - Pass the weapon's crafting category and player crafting visibility to 2.1 recipes. An explicit false for target clamping now takes precedence over the warhead default.
+    - Carry optional creation and destruction effects through mine generation. Read mining particles from the donor's mining properties and keep default pictures local to their donor when variants are shared.
+    - Write magazine size, reload time and ammunition category only on ammunition items. Remove the unused bullet placeholder and redundant box and projectile shadow assignments.
+    - Preserve single source and target effects when adding nested actions. Locate the carrier in the copied trigger or delivery list and report a missing delivery with the donor name.
+    - Preserve the donor's height above ground for artillery shells. Use picture and height_from_ground only for artillery, and animation and height for ordinary projectiles.
     - Do not disable achievements for the whole save when Blueprint Sandboxes temporarily enables cheat mode. Keep genuine cheat checks and existing lockouts.
     - Exclude sandbox actions from achievements. Report tests outside labs separately to Paranoidal Achievements without changing the research count or discarding earlier tests.
     - Keep one slow flood timer per surface and chunk, including existing saves. Overlapping blasts preserve the oldest timer instead of rolling extra chances to flood. This changes flooding speed and random draws where blasts overlap.

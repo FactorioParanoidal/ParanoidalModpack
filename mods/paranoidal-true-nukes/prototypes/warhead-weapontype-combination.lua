@@ -1,5 +1,5 @@
 local sounds = require ("__base__.prototypes.entity.sounds")
-require("warheads")
+local util = require("warheads")
 local generateAppearance = require("appearance-util")
 require("__paranoidal-true-nukes__.prototypes.weapontype-sanitise")
 
@@ -111,20 +111,20 @@ local function combine(weapontype, warheadWeapon)
   item.pictures = {layers = appearance.pictures}
   item.stack_size = math.min(weapontype.item.stack_size, warheadWeapon.item.stack_size_max)
 
-  item.magazine_size = weapontype.item.magazine_size
-
-  item.ammo_category = "bullet"
-
-  if (weapontype.item.reload_time) then
-    item.reload_time = weapontype.item.reload_time*warheadWeapon.item.reload_time_modifier
-  end
   if (weapontype.type == "projectile" or weapontype.type == "stream" or weapontype.type == "artillery" or weapontype.type == "bullet") then
     item.type = "ammo"
+    item.magazine_size = weapontype.item.magazine_size
+    if weapontype.item.reload_time then
+      item.reload_time = weapontype.item.reload_time * warheadWeapon.item.reload_time_modifier
+    end
     item.ammo_type = {}
     item.ammo_type.range_modifier = weapontype.item.range_modifier * warheadWeapon.item.range_modifier
     item.ammo_type.cooldown_modifier = weapontype.item.cooldown_modifier * warheadWeapon.item.cooldown_modifier
     item.ammo_type.target_type = warheadWeapon.item.target_type or weapontype.item.target_type
-    item.ammo_type.clamp_position = weapontype.item.clamp_position or warheadWeapon.item.clamp_position
+    item.ammo_type.clamp_position = weapontype.item.clamp_position
+    if item.ammo_type.clamp_position == nil then
+      item.ammo_type.clamp_position = warheadWeapon.item.clamp_position
+    end
     item.ammo_category = warheadWeapon.item.ammo_category or weapontype.item.ammo_category
     item.ammo_type.action = weapontype.item.action_creator(name, weapontype.item.range_modifier * warheadWeapon.item.range_modifier, warheadWeapon.projectile.action, warheadWeapon.projectile.final_action, warheadWeapon.projectile.created_action)
   elseif(weapontype.type == "land-mine") then
@@ -140,74 +140,48 @@ local function combine(weapontype, warheadWeapon)
   result.item = item
 
   local recipe = {type = "recipe"}
-  local warheadsUsed = 0
+  local batch_size = 1
+  local packed
   recipe.name = name
   recipe.enabled = false
   recipe.order = weapontype.order .. warheadWeapon.appendOrder
-  recipe.category = weapontype.recipe.category
+  if weapontype.recipe.category then recipe.categories = {weapontype.recipe.category} end
+  recipe.hide_from_player_crafting = weapontype.recipe.hide_from_player_crafting
   recipe.subgroup = weapontype.recipe.subgroup
   recipe.energy_required = weapontype.recipe.energy_required * warheadWeapon.recipe.energy_required_modifier
   recipe.crafting_machine_tint = warheadWeapon.recipe.crafting_machine_tint
-  recipe.ingredients = table.deepcopy(weapontype.recipe.ingredients)
+  local ingredients = {}
   if(warheadWeapon.recipe.build_up_ingredient) then
-    recipe.ingredients = {}
     local buildUpName = weapontype.name .. warheadWeapon.recipe.build_up_ingredient.name
     if(warheadWeaponNameMap[buildUpName]) then
       buildUpName = warheadWeaponNameMap[buildUpName]
     end
-    table.insert(recipe.ingredients, {type = "item", name = buildUpName, amount = warheadWeapon.recipe.build_up_ingredient.amount})
+    ingredients[1] = {type = "item", name = buildUpName, amount = warheadWeapon.recipe.build_up_ingredient.amount}
   else
-    table.insert(recipe.ingredients, {type = "item", name = warheadWeapon.recipe.warhead_name, amount = weapontype.recipe.warhead_count})
-    warheadsUsed = weapontype.recipe.warhead_count
+    for _, ingredient in pairs(weapontype.recipe.ingredients) do
+      ingredients[#ingredients + 1] = ingredient
+    end
+    local needed, per_item = weapontype.recipe.warhead_count, warheadWeapon.recipe.warhead_count_per_item
+    if per_item ~= 1 then
+      -- Smallest batch containing a whole number of charge packs.
+      for size = 1, per_item do
+        if (size * needed) % per_item == 0 then batch_size = size; break end
+      end
+    end
+    packed = {type = "item", name = warheadWeapon.recipe.warhead_name, amount = batch_size * needed / per_item}
+    ingredients[#ingredients + 1] = packed
   end
-  for _,i in pairs(warheadWeapon.recipe.additional_ingedients) do
-    table.insert(recipe.ingredients, i)
+  for _, ingredient in pairs(warheadWeapon.recipe.additional_ingedients) do
+    ingredients[#ingredients + 1] = ingredient
   end
+  recipe.ingredients = util.merge_ingredients(ingredients, batch_size, packed)
   recipe.icons = appearance.icons
-  recipe.results = {{type="item", name=name, amount = weapontype.recipe.result_count}}
-  for _,r in pairs(weapontype.recipe.additional_results) do
-    table.insert(recipe.results, r)
+  recipe.results = {{type = "item", name = name, amount = weapontype.recipe.result_count * batch_size}}
+  for _, row in pairs(weapontype.recipe.additional_results) do
+    recipe.results[#recipe.results + 1] = util.recipe_row(row, batch_size)
   end
-  for _,r in pairs(warheadWeapon.recipe.additional_results) do
-    table.insert(recipe.results, r)
-  end
-
-  if(warheadsUsed ~= 0 and warheadWeapon.recipe.warhead_count_per_item ~= 1) then
-    local batch_size = 1
-    for i = 1,warheadWeapon.recipe.warhead_count_per_item do
-      if ((i*warheadsUsed) % warheadWeapon.recipe.warhead_count_per_item == 0) then
-        batch_size = i
-        break
-      end
-    end
-    for _,i in pairs(recipe.ingredients) do
-      if((i.name or i[1]) == warheadWeapon.recipe.warhead_name) then
-        i.amount = (i.amount or i[2])*batch_size/warheadWeapon.recipe.warhead_count_per_item
-        i[2] = nil
-      else
-        i.amount = (i.amount or i[2])*batch_size
-        i[2] = nil
-      end
-    end
-    for _,r in pairs(recipe.results) do
-      r.amount = (r.amount or r[2])*batch_size
-      r[2] = nil
-    end
-  end
-  local recipeIngreds = {}
-  for _,i in pairs(recipe.ingredients) do
-    local ingName = (i.name or i[1])
-    local ingAmount = (i.amount or i[2])
-
-    if(recipeIngreds[ingName]~=nil)then
-      recipeIngreds[ingName] = recipeIngreds[ingName] + ingAmount
-    else
-      recipeIngreds[ingName] = ingAmount
-    end
-  end
-  recipe.ingredients = {}
-  for ingName,ingAmount in pairs(recipeIngreds) do
-    table.insert(recipe.ingredients, {type = "item", name = ingName, amount = ingAmount})
+  for _, row in pairs(warheadWeapon.recipe.additional_results) do
+    recipe.results[#recipe.results + 1] = util.recipe_row(row, batch_size)
   end
   result.recipe = recipe
 
@@ -242,9 +216,7 @@ local function combine(weapontype, warheadWeapon)
         projectile.piercing_damage = 0
       end
 
-      projectile.shadow = weapontype.projectile.shadow
       projectile.smoke = weapontype.projectile.smoke
-      projectile.height_from_ground = weapontype.projectile.height
       projectile.collision_box = weapontype.projectile.collision_box
       projectile.force_condition = weapontype.projectile.force_condition
 
@@ -253,7 +225,8 @@ local function combine(weapontype, warheadWeapon)
       end
     elseif (weapontype.type == "artillery") then
       projectile.type = "artillery-projectile"
-
+      projectile.height_from_ground = weapontype.projectile.height
+      projectile.picture = weapontype.projectile.picture
       projectile.chart_picture = warheadWeapon.projectile.chart_picture
       projectile.reveal_map = weapontype.projectile.reveal_map
       projectile.map_color = warheadWeapon.projectile.map_color or weapontype.projectile.map_color
@@ -261,7 +234,6 @@ local function combine(weapontype, warheadWeapon)
     projectile.action = warheadWeapon.projectile.action
     projectile.final_action = warheadWeapon.projectile.final_action
     projectile.created_effect = warheadWeapon.projectile.created_action
-    projectile.picture = weapontype.projectile.picture
     projectile.shadow = weapontype.projectile.shadow
     projectile.localised_name = {"weapontype-name." .. weapontype.name, {"warhead-name." .. warheadWeapon.appendName}}
     projectile.localised_description = {"weapontype-description." .. weapontype.name, {"warhead-description." .. warheadWeapon.appendName}}
@@ -294,19 +266,21 @@ local function combine(weapontype, warheadWeapon)
     landmine.type = "land-mine"
     landmine.ammo_category = (warheadWeapon.landmine or warheadWeapon.item).ammo_category or (warheadWeapon.land_mine or warheadWeapon.item).ammo_category
     landmine.trigger_radius = weapontype.land_mine.trigger_radius*warheadWeapon.land_mine.trigger_radius_modifier
-    landmine.picture_safe = (weapontype.land_mine.pictures[warheadWeapon.appendName] or weapontype.land_mine.pictures["default"]).picture_safe
-    landmine.picture_set = (weapontype.land_mine.pictures[warheadWeapon.appendName] or weapontype.land_mine.pictures["default"]).picture_set
-    landmine.picture_set_enemy = (weapontype.land_mine.pictures[warheadWeapon.appendName] or weapontype.land_mine.pictures["default"]).picture_set_enemy
+    local pictures = weapontype.land_mine.pictures
+    local selected = pictures[warheadWeapon.appendName] or pictures.default
+    landmine.picture_safe = selected.picture_safe
+    landmine.picture_set = selected.picture_set
+    landmine.picture_set_enemy = selected.picture_set_enemy
     landmine.max_health = weapontype.land_mine.max_health*warheadWeapon.land_mine.max_health_modifier
-    landmine.selection_box = weapontype.land_mine.selection_box
-    landmine.created_effect = warheadWeapon.land_mine.created_effect
+    landmine.created_effect = warheadWeapon.land_mine.created_action
     landmine.minable = table.deepcopy(weapontype.land_mine.minable)
     landmine.minable.result = item.name
     landmine.corpse = weapontype.land_mine.corpse
     landmine.collision_box = weapontype.land_mine.collision_box
     landmine.selection_box = weapontype.land_mine.selection_box
     landmine.damaged_trigger_effect = weapontype.land_mine.damaged_trigger_effect
-    landmine.dying_explosion = (warheadWeapon.landmine or {}).dying_explosion or (weapontype.land_mine or {}).dying_explosion
+    landmine.dying_explosion = (warheadWeapon.landmine and warheadWeapon.landmine.dying_explosion)
+      or warheadWeapon.land_mine.dying_explosion or weapontype.land_mine.dying_explosion
 
     landmine.flags =
       {

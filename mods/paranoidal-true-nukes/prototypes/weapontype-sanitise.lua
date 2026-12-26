@@ -1,6 +1,84 @@
 local util = require("warheads")
 
+-- Keep the original selection order: first matching trigger, last matching delivery
+-- within it. A single delivery without a requested carrier field is used as-is.
+local function find_delivery(trigger, field)
+  local delivery = trigger.action_delivery
+  if not delivery then return end
+  if delivery.type then
+    if not field or delivery[field] then return delivery end
+    return
+  end
+  local match
+  for _, part in ipairs(delivery) do
+    if (field and part[field]) or (not field and part.type == "instant") then match = part end
+  end
+  return match
+end
 
+local function copy_action(source, field, name)
+  local action = table.deepcopy(source)
+  local delivery
+  if action and action.type then
+    delivery = find_delivery(action, field)
+  elseif action then
+    for _, trigger in ipairs(action) do
+      delivery = find_delivery(trigger, field)
+      if delivery then break end
+    end
+  end
+  if not delivery then
+    error("Warheads: no matching " .. (field or "target") .. " delivery for " .. tostring(name))
+  end
+  return action, delivery
+end
+
+-- A TriggerEffect can be one named effect or an array. Never add numeric keys to a named effect.
+local function append_nested(delivery, field, action)
+  if not action then return end
+  local effect = {type = "nested-result", action = action}
+  local previous = delivery[field]
+  if not previous then
+    delivery[field] = {effect}
+  elseif previous.type then
+    delivery[field] = {previous, effect}
+  else
+    previous[#previous + 1] = effect
+  end
+end
+
+local function add_layers(appearance, field, layers, extra)
+  if not (layers or extra) then return end
+  local target = appearance[field]
+  if not target then
+    target = {}
+    appearance[field] = target
+  end
+  if layers then
+    for _, layer in pairs(layers) do target[#target + 1] = layer end
+  end
+  if extra then target[#target + 1] = extra end
+end
+
+local function inherit_layers(appearances, occupied, field, entries)
+  if not entries then return end
+  for key, value in pairs(entries) do
+    -- Named variants belong to the first donor. Numeric layers extend the default.
+    if not occupied[key] then
+      local index = type(key) == "number" and "default" or key
+      local appearance = appearances[index]
+      if not appearance then
+        appearance = {}
+        appearances[index] = appearance
+      end
+      if type(value) == "table" and value.filename == nil and value.icon == nil then
+        add_layers(appearance, field, value)
+      else
+        add_layers(appearance, field, nil, value)
+      end
+    end
+  end
+end
 
 local function sanitseWeapontype(weapontype)
   local item = weapontype.item or {}
@@ -48,149 +126,28 @@ local function sanitseWeapontype(weapontype)
 
   result.appearances = {}
 
-  if(weapontype.icon) then
-    if not result.appearances["default"] then
-      result.appearances["default"] = {}
-    end
-    if not result.appearances["default"].icons then
-      result.appearances["default"].icons = {weapontype.icon}
-    end
-  end
-  if(weapontype.picture) then
-    if not result.appearances["default"] then
-      result.appearances["default"] = {}
-    end
-    if not result.appearances["default"].pictures then
-      result.appearances["default"].pictures = {weapontype.picture}
-    end
-  end
-  if(weapontype.light) then
-    if not result.appearances["default"] then
-      result.appearances["default"] = {}
-    end
-    if not result.appearances["default"].lights then
-      result.appearances["default"].lights = {weapontype.light}
-    end
+  if weapontype.icon or weapontype.picture or weapontype.light then
+    local default = {}
+    if weapontype.icon then default.icons = {weapontype.icon} end
+    if weapontype.picture then default.pictures = {weapontype.picture} end
+    if weapontype.light then default.lights = {weapontype.light} end
+    result.appearances.default = default
   end
 
-  for _,fallback in pairs(appearance_fallbacks) do
-    local startContents = table.deepcopy(result.appearances)
-    if (fallback.icons) then
-      for w, e in pairs(fallback.icons) do
-        local index = w
-        if type(w) == "number" then
-          index = "default"
-        end
-        if(not startContents[w]) then
-          if not result.appearances[index] then
-            result.appearances[index] = {}
-          end
-          if not result.appearances[index].icons then
-            result.appearances[index].icons = {}
-          end
-          if(type(e) == "table" and e.filename == nil and e.icon == nil) then
-            for _,i in pairs(e) do
-              table.insert(result.appearances[index].icons, i)
-            end
-          else
-            table.insert(result.appearances[index].icons, e)
-          end
-        end
-      end
-    end
-    if (fallback.pictures) then
-      for w, e in pairs(fallback.pictures) do
-        local index = w
-        if type(w) == "number" then
-          index = "default"
-        end
-        if(not startContents[w]) then
-          if not result.appearances[index] then
-            result.appearances[index] = {}
-          end
-          if not result.appearances[index].pictures then
-            result.appearances[index].pictures = {}
-          end
-          if(type(e) == "table" and e.filename == nil and e.icon == nil) then
-            for _,p in pairs(e) do
-              table.insert(result.appearances[index].pictures, p)
-            end
-          else
-            table.insert(result.appearances[index].pictures, e)
-          end
-        end
-      end
-    end
-    if (fallback.lights) then
-      for w, e in pairs(fallback.lights) do
-        local index = w
-        if type(w) == "number" then
-          index = "default"
-        end
-        if(not startContents[w]) then
-          if not result.appearances[index] then
-            result.appearances[index] = {}
-          end
-          if not result.appearances[index].lights then
-            result.appearances[index].lights = {}
-          end
-          if(type(e) == "table" and e.filename == nil and e.icon == nil) then
-            for _,l in pairs(e) do
-              table.insert(result.appearances[index].lights, l)
-            end
-          else
-            table.insert(result.appearances[index].lights, e)
-          end
-        end
-      end
-    end
+  for _, fallback in pairs(appearance_fallbacks) do
+    -- Snapshot keys once per donor so its icons, pictures and lights can coexist.
+    -- No layer, tint or shift is read from the snapshot.
+    local occupied = {}
+    for key in pairs(result.appearances) do occupied[key] = true end
+    inherit_layers(result.appearances, occupied, "icons", fallback.icons)
+    inherit_layers(result.appearances, occupied, "pictures", fallback.pictures)
+    inherit_layers(result.appearances, occupied, "lights", fallback.lights)
   end
 
-  for w, m in pairs(result.appearances) do
-    if (weapontype.addon_icons) then
-      if not m.icons then
-        m.icons = {}
-      end
-      for _,i in pairs(weapontype.addon_icons) do
-        table.insert(m.icons, i)
-      end
-    end
-    if (weapontype.addon_icon) then
-      if not m.icons then
-        m.icons = {}
-      end
-      table.insert(m.icons, weapontype.addon_icon)
-    end
-
-    if (weapontype.addon_pictures) then
-      if not m.pictures then
-        m.pictures = {}
-      end
-      for _,p in pairs(weapontype.addon_pictures) do
-        table.insert(m.pictures, p)
-      end
-    end
-    if (weapontype.addon_picture) then
-      if not m.pictures then
-        m.pictures = {}
-      end
-      table.insert(m.pictures, weapontype.addon_picture)
-    end
-
-    if (weapontype.addon_lights) then
-      if not m.lights then
-        m.lights = {}
-      end
-      for _,l in pairs(weapontype.addon_lights) do
-        table.insert(m.lights, l)
-      end
-    end
-    if (weapontype.addon_light) then
-      if not m.lights then
-        m.lights = {}
-      end
-      table.insert(m.lights, weapontype.addon_light)
-    end
+  for _, appearance in pairs(result.appearances) do
+    add_layers(appearance, "icons", weapontype.addon_icons, weapontype.addon_icon)
+    add_layers(appearance, "pictures", weapontype.addon_pictures, weapontype.addon_picture)
+    add_layers(appearance, "lights", weapontype.addon_lights, weapontype.addon_light)
   end
 
   if not result.appearances["default"] then
@@ -242,162 +199,35 @@ local function sanitseWeapontype(weapontype)
 
   -- default action creators
   if not result.item.action_creator then
-    if result.type == "projectile" or result.type == "artillery" then
-      result.item.action_creator = function (projectile, range_mult, target_action, final_action, source_action)
-        if not item.ammo_type then
-  error("Warheads: weapon type '" .. tostring(weapontype.baseName) .. "' (base_item " .. tostring(weapontype.base_item) .. ") has no source item")
-end
-		local a = table.deepcopy(item.ammo_type.action)
-        local to_use = nil
-        for _,act in pairs(a) do
-          local action = act
-          if(a.action_delivery)then
-            action = a
-          end
-          if(action.action_delivery.projectile) then
-            to_use = action.action_delivery
-          else
-            for _,del in pairs(action.action_delivery) do
-              if (type(del) == "table" and del.projectile) then
-                to_use = del
-              end
-            end
-          end
-          if(to_use) then
-            break
-          end
+    local name = item.name or weapontype.base_item or weapontype.baseName
+    if result.type == "projectile" or result.type == "artillery" or result.type == "stream" then
+      local field = result.type == "stream" and "stream" or "projectile"
+      result.item.action_creator = function (carrier, range_mult, target_action, final_action, source_action)
+        local action, delivery = copy_action(item.ammo_type and item.ammo_type.action, field, name)
+        delivery[field] = carrier
+        if field == "projectile" and delivery.max_range then
+          delivery.max_range = range_mult * delivery.max_range
         end
-        if(not to_use) then
-          log("ERROR: Cannot find projectile field")
-          log("NAME: " .. item.name)
-          local ERROR_No_projectile_field_on_item____PLEASE_REPORT_AS_BUG_ON_MOD_PAGE = nil
-          log(ERROR_No_projectile_field_on_item____PLEASE_REPORT_AS_BUG_ON_MOD_PAGE.a)
-        end
-        to_use.projectile = projectile
-        if(to_use.max_range) then
-          to_use.max_range = range_mult * to_use.max_range
-        end
-        if source_action then
-          if not to_use.source_effects then
-            to_use.source_effects = {}
-          end
-          table.insert(to_use.source_effects, {type = "nested-result", action = source_action})
-        end
-        return a
-      end
-    elseif result.type == "stream" then
-      result.item.action_creator = function (stream, range_mult, target_action, final_action, source_action)
-        local a = table.deepcopy(item.ammo_type.action)
-        local to_use = nil
-
-        for _,act in pairs(a) do
-          local action = act
-          if(a.action_delivery)then
-            action = a
-          end
-          if(action.action_delivery.stream) then
-            to_use = action.action_delivery
-          else
-            for _,del in pairs(action.action_delivery) do
-              if (del.stream) then
-                to_use = del
-              end
-            end
-          end
-          if(to_use) then
-            break
-          end
-        end
-        if(not to_use) then
-          log("ERROR: Cannot find stream field")
-          log("NAME: " .. item.name)
-          local ERROR_No_projectile_field_on_item____PLEASE_REPORT_AS_BUG_ON_MOD_PAGE = nil
-          log(ERROR_No_projectile_field_on_item____PLEASE_REPORT_AS_BUG_ON_MOD_PAGE.a)
-        end
-        to_use.stream = stream
-        if source_action then
-          if not to_use.source_effects then
-            to_use.source_effects = {}
-          end
-          table.insert(to_use.source_effects, {type = "nested-result", action = source_action})
-        end
-        return a
+        append_nested(delivery, "source_effects", source_action)
+        return action
       end
     elseif result.type == "land-mine" then
       result.item.action_creator = function (projectile, range_mult, target_action, final_action, source_action)
-        local a = table.deepcopy(item.action)
-        if source_action then
-          if not a.action_delivery.source_effects then
-            a.action_delivery.source_effects = {}
-          end
-          table.insert(a.action_delivery.source_effects, {type = "nested-result", action = source_action})
-        end
-        if final_action then
-          if not a.action_delivery.target_effects then
-            a.action_delivery.target_effects = {}
-          end
-          table.insert(a.action_delivery.target_effects, {type = "nested-result", action = final_action})
-        end
-        if target_action then
-          if not a.action_delivery.target_effects then
-            a.action_delivery.target_effects = {}
-          end
-          table.insert(a.action_delivery.target_effects, {type = "nested-result", action = target_action})
-        end
-        return a
+        if not (source_action or final_action or target_action) then return table.deepcopy(item.action) end
+        local action, delivery = copy_action(item.action, nil, name)
+        append_nested(delivery, "source_effects", source_action)
+        append_nested(delivery, "target_effects", final_action)
+        append_nested(delivery, "target_effects", target_action)
+        return action
       end
     elseif result.type == "bullet" then
       result.item.action_creator = function (projectile, range_mult, target_action, final_action, source_action)
-        local a = table.deepcopy(item.ammo_type.action)
-        local to_use = nil
-
-        for _,act in pairs(a) do
-          local action = act
-          if(a.action_delivery)then
-            action = a
-          end
-          if(action.action_delivery.type) then
-            to_use = action.action_delivery
-          else
-            for _,del in pairs(action.action_delivery) do
-              if (del.type == "instant") then
-                to_use = del
-              end
-            end
-          end
-          if(to_use) then
-            break
-          end
-        end
-        if(not to_use) then
-          log("ERROR: Cannot find target_action field")
-          log("NAME: " .. item.name)
-          local ERROR_No_target_action_field_on_item____PLEASE_REPORT_AS_BUG_ON_MOD_PAGE = nil
-          log(ERROR_No_target_action_field_on_item____PLEASE_REPORT_AS_BUG_ON_MOD_PAGE.a)
-        end
-
-        if target_action then
-          if not to_use.target_effects then
-            to_use.target_effects = {}
-          end
-          table.insert(to_use.target_effects, {type = "nested-result", action = target_action})
-        end
-        if final_action then
-          if not to_use.target_effects then
-            to_use.target_effects = {}
-          end
-          table.insert(to_use.target_effects, {type = "nested-result", action = final_action})
-        end
-        if source_action then
-          if not to_use.source_effects then
-            to_use.source_effects = {}
-          end
-          table.insert(to_use.source_effects, {type = "nested-result", action = source_action})
-        end
-        return a
-
+        local action, delivery = copy_action(item.ammo_type and item.ammo_type.action, nil, name)
+        append_nested(delivery, "target_effects", target_action)
+        append_nested(delivery, "target_effects", final_action)
+        append_nested(delivery, "source_effects", source_action)
+        return action
       end
-
     end
   end
 
@@ -419,29 +249,30 @@ end
   result.recipe.hide_from_player_crafting = weapontype.hide_from_player_crafting
   result.recipe.warhead_count = weapontype.warhead_count or result.item.magazine_size
 
+  local mine = weapontype.landmine or data.raw["land-mine"]["land-mine"]
   result.land_mine = {}
-  result.land_mine.corpse = weapontype.land_mine_corpse  or (weapontype.landmine or data.raw["land-mine"]["land-mine"]).corpse
-  result.land_mine.trigger_radius = weapontype.trigger_radius  or (weapontype.landmine or data.raw["land-mine"]["land-mine"]).trigger_radius
-  result.land_mine.max_health = weapontype.land_mine_max_health or (weapontype.landmine or data.raw["land-mine"]["land-mine"]).max_health
-  result.land_mine.damaged_trigger_effect = weapontype.land_mine_damaged_trigger_effect or (weapontype.landmine or data.raw["land-mine"]["land-mine"]).damaged_trigger_effect
-  result.land_mine.selection_box = weapontype.land_mine_selection_box or (weapontype.landmine or data.raw["land-mine"]["land-mine"]).selection_box
-  result.land_mine.collision_box = weapontype.land_mine_collision_box or (weapontype.landmine or data.raw["land-mine"]["land-mine"]).collision_box
-  result.land_mine.dying_explosion = weapontype.land_mine_dying_explosion or (weapontype.landmine or data.raw["land-mine"]["land-mine"]).dying_explosion
+  result.land_mine.corpse = weapontype.land_mine_corpse or mine.corpse
+  result.land_mine.trigger_radius = weapontype.trigger_radius or mine.trigger_radius
+  result.land_mine.max_health = weapontype.land_mine_max_health or mine.max_health
+  result.land_mine.damaged_trigger_effect = weapontype.land_mine_damaged_trigger_effect or mine.damaged_trigger_effect
+  result.land_mine.selection_box = weapontype.land_mine_selection_box or mine.selection_box
+  result.land_mine.collision_box = weapontype.land_mine_collision_box or mine.collision_box
+  result.land_mine.dying_explosion = weapontype.land_mine_dying_explosion or mine.dying_explosion
 
-  result.land_mine.pictures = weapontype.land_mine_pictures
-  if not result.land_mine.pictures then
-    result.land_mine.pictures = {}
-  end
-  if not result.land_mine.pictures["default"] then
-    result.land_mine.pictures["default"] = {
-      picture_safe = (weapontype.landmine or data.raw["land-mine"]["land-mine"]).picture_safe,
-      picture_set = (weapontype.landmine or data.raw["land-mine"]["land-mine"]).picture_set,
-      picture_set_enemy = (weapontype.landmine or data.raw["land-mine"]["land-mine"]).picture_set_enemy
+  local pictures = weapontype.land_mine_pictures
+  if not (pictures and pictures.default) then
+    -- A shared variant map must not acquire the first donor's default pictures.
+    pictures = pictures and table.deepcopy(pictures) or {}
+    pictures.default = {
+      picture_safe = mine.picture_safe,
+      picture_set = mine.picture_set,
+      picture_set_enemy = mine.picture_set_enemy
     }
   end
+  result.land_mine.pictures = pictures
   result.land_mine.minable = {
-    mining_time = weapontype.land_mine_mining_time or (weapontype.landmine or data.raw["land-mine"]["land-mine"]).minable.mining_time,
-    mining_particle = weapontype.land_mine_mining_particle or (weapontype.landmine or data.raw["land-mine"]["land-mine"]).mining_particle
+    mining_time = weapontype.land_mine_mining_time or mine.minable.mining_time,
+    mining_particle = weapontype.land_mine_mining_particle or (mine.minable and mine.minable.mining_particle) or mine.mining_particle
   }
 
   --TODO: do this nicely

@@ -264,7 +264,6 @@ data:extend{
         volume = 1.0
       },
       use_doppler_shift = false,
-      audible_distance_modifier = 1,
       fade_in_ticks = 4,
       fade_out_ticks = 20
     }
@@ -393,7 +392,6 @@ data:extend{
         volume = 1.0
       },
       use_doppler_shift = false,
-      audible_distance_modifier = 1,
       fade_in_ticks = 4,
       fade_out_ticks = 20
     }

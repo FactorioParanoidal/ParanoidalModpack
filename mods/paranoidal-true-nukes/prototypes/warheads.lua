@@ -79,4 +79,38 @@ local function addOverride(name, override)
   table.insert(warheadOverrides[name], override)
 end
 
-return {sizes = sizes, addOverride = addOverride}
+-- Normalize pairs and named rows without mutating a donor shared by other recipes.
+local quantities = {"amount", "amount_min", "amount_max", "ignored_by_stats", "ignored_by_productivity"}
+local function recipe_row(source, batch)
+  local row = table.deepcopy(source)
+  row.type, row.name, row.amount = row.type or "item", row.name or row[1], row.amount or row[2]
+  row[1], row[2] = nil, nil
+  if batch and batch ~= 1 then
+    for _, key in ipairs(quantities) do
+      if row[key] then row[key] = row[key] * batch end
+    end
+  end
+  return row
+end
+
+-- Only the packed charge has already been counted for the entire batch.
+-- Keep the first occurrence in place and never add fluid units to an item.
+local function merge_ingredients(ingredients, batch, packed)
+  local result, by_type = {}, {item = {}, fluid = {}}
+  for _, ingredient in pairs(ingredients) do
+    local row = recipe_row(ingredient, ingredient ~= packed and batch)
+    local previous = by_type[row.type][row.name]
+    if previous then
+      previous.amount = previous.amount + row.amount
+      if row.ignored_by_stats then
+        previous.ignored_by_stats = (previous.ignored_by_stats or 0) + row.ignored_by_stats
+      end
+    else
+      by_type[row.type][row.name] = row
+      result[#result + 1] = row
+    end
+  end
+  return result
+end
+
+return {sizes = sizes, addOverride = addOverride, merge_ingredients = merge_ingredients, recipe_row = recipe_row}

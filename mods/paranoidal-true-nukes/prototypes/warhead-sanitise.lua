@@ -1,4 +1,5 @@
-local sizes = require("warheads").sizes
+local util = require("warheads")
+local sizes = util.sizes
 local generateAppearance = require("appearance-util")
 
 local function sanitseWarhead(key, warhead)
@@ -42,25 +43,8 @@ local function sanitseWarhead(key, warhead)
   result.warhead.recipe.name = key
   result.warhead.recipe.enabled = false
   result.warhead.recipe.energy_required = warhead.energy_required
-  result.warhead.recipe.ingredients = warhead.ingredients
+  result.warhead.recipe.ingredients = util.merge_ingredients(warhead.ingredients)
   result.warhead.recipe.results = {{type="item", name=key, amount = warhead.recipe_result_count or 1}}
-
-  local recipeIngreds, ingTypes = {}, {}
-  for _,i in pairs(result.warhead.recipe.ingredients) do
-    ingTypes[i.name or i[1]] = i.type or "item"
-    local ingName = (i.name or i[1])
-    local ingAmount = (i.amount or i[2])
-
-    if(recipeIngreds[ingName]~=nil)then
-      recipeIngreds[ingName] = recipeIngreds[ingName] + ingAmount
-    else
-      recipeIngreds[ingName] = ingAmount
-    end
-  end
-  result.warhead.recipe.ingredients = {}
-  for ingName,ingAmount in pairs(recipeIngreds) do
-    table.insert(result.warhead.recipe.ingredients, {type = ingTypes[ingName], name = ingName, amount = ingAmount})
-  end
   if warhead.tint then
     result.warhead.recipe.crafting_machine_tint = warhead.tint
   end
@@ -238,7 +222,7 @@ local function sanitseWarhead(key, warhead)
     weapon.land_mine.max_health_modifier = explosion.max_health_modifier or warhead.max_health_modifier or 1
 
     weapon.land_mine.action = explosion.final_action or {type = "direct", action_delivery = {type = "instant", target_effects = explosion.final_effect}}
-    weapon.land_mine.created_action = explosion.created_action or {type = "direct", action_delivery = {type = "instant", target_effects = explosion.created_effect}}
+    weapon.land_mine.created_action = weapon.projectile.created_action
     weapon.land_mine.ammo_category = warhead.ammo_category
     weapon.land_mine.dying_explosion = explosion.dying_explosion or warhead.dying_explosion
     weapon.tech = warhead.tech
