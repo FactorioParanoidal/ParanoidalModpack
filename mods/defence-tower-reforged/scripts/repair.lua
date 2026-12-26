@@ -82,6 +82,46 @@ local function pack_speed(stack)
   return v
 end
 
+-- A string filter would reject non-normal quality. A name-only table accepts every quality.
+local pack_filters
+local function filter_inventory(inventory)
+  if not pack_filters then
+    pack_filters = {{name = "repair-pack"}}
+    for name in pairs(prototypes.get_item_filtered{{filter = "type", type = "repair-tool"}}) do
+      if name ~= "repair-pack" then pack_filters[#pack_filters + 1] = {name = name} end
+    end
+  end
+  -- A pre-filter tower may already have an upgraded pack in slot 1. Keep that stack in place,
+  -- including its quality and partially spent front item. Never delete unrelated old contents.
+  local first = inventory[1]
+  local swap = 1
+  if first.valid_for_read and first.is_repair_tool then
+    for i, filter in ipairs(pack_filters) do
+      if first.name == filter.name then swap = i; break end
+    end
+  end
+  for i = 1, #inventory do
+    local index = i == 1 and swap or i == swap and 1 or i
+    inventory.set_filter(i, pack_filters[index] or pack_filters[1])
+  end
+end
+
+function R.restore_filters(event)
+  local entity = event.destination or event.entity
+  if entity and entity.valid and entity.name == TURRET then
+    filter_inventory(entity.get_inventory(chest_inventory))
+  end
+end
+
+local function find_pack(inventory, slot)
+  for i = slot, #inventory do
+    local stack = inventory[i]
+    if stack.valid_for_read and stack.is_repair_tool and pack_speed(stack) > 0 and stack.durability > 0 then
+      return stack, i
+    end
+  end
+end
+
 --[[ storage.rt
   v = DATA_VERSION
   turrets[uid] = T = {entity, eei, inventory, uid, surface, force, x, y, range, beam_pos, targets = {[uid] = entity}, active, warn}
@@ -102,7 +142,7 @@ local data
 local function new_data()
   return
   {
-    v = DATA_VERSION, turrets = {}, map = {}, buckets = {}, forces = {}, stats = {}, hover = {},
+    v = DATA_VERSION, pack_filters = true, turrets = {}, map = {}, buckets = {}, forces = {}, stats = {}, hover = {},
     watch = {n = 0, cursor = 1, list = {}, pos = {}, ent = {}, key = {}, members = {}},
     hot = {list = {}, pos = {}, ttl = {}, due = {}, cursor = 1},
     chunks = {list = {}, pos = {}, info = {}, cursor = 1},
@@ -591,6 +631,7 @@ local function add_turret(entity, energy)
     targets = {},
     active = false,
   }
+  filter_inventory(T.inventory)
   T.range = stats_of(T.force).range
   data.turrets[uid] = T
   data.forces[T.force] = (data.forces[T.force] or 0) + 1
@@ -640,7 +681,7 @@ local function update(T)
   local shot, beams = S.shot, S.beams
   local targets = T.targets
   local x, y, r = T.x, T.y, T.range
-  local stack = T.inventory[1]
+  local stack, slot = nil, 1
   local energy = eei.energy
   local surface, force = entity.surface, entity.force
   local found, no_pack, fired = false, false, 0
@@ -662,14 +703,16 @@ local function update(T)
       targets[k] = nil
     else
       found = true
-      if not (stack.valid_for_read and stack.is_repair_tool) then no_pack = true break end
+      if not (stack and stack.valid_for_read) then
+        stack, slot = find_pack(T.inventory, slot)
+        if not stack then no_pack = true break end
+      end
       local speed = pack_speed(stack)
-      if speed <= 0 then no_pack = true break end
       local wanted = min(missing, shot)
-      -- One beam may spend only the current pack. Subsequent beams can use
-      -- the next pack in the stack after this pack has been used up.
-      local durability = min(stack.durability, wanted / speed)
-      if durability <= 0 then no_pack = true break end
+      -- One beam spends at most the front tool. Drain a limiting tool exactly, not
+      -- a rounded health delta divided back by speed (double durability, float HP).
+      local remaining = stack.durability
+      local durability = min(remaining, wanted / speed)
       local heal = min(wanted, durability * speed)
       local cost = heal * ENERGY_PER_HP
       if energy <= 0 then break end
@@ -677,10 +720,17 @@ local function update(T)
       local before = e.health
       e.health = before + heal
       local gained = e.health - before
-      if gained <= 0 then goto next_target end -- health is a float; tiny deltas can round away
+      if gained <= 0 then
+        -- Old stacks can have a positive tail smaller than one float step at this HP.
+        -- Retire only that spent tool; no energy, beam or charge against the next pack.
+        if durability == remaining and heal < before * 2^-23 then
+          stack.drain_durability(remaining)
+        end
+        goto next_target
+      end
       local credited = min(heal, gained)
       energy = energy - credited * ENERGY_PER_HP
-      stack.drain_durability(min(durability, credited / speed))
+      stack.drain_durability(durability == remaining and remaining or min(durability, credited / speed))
       if gained >= missing then targets[k] = nil end
       surface.create_entity
       {
@@ -1081,6 +1131,16 @@ end
 
 function R.on_tick(event)
   if stale() then return end
+  -- A same-version prototype property change need not fire on_configuration_changed.
+  if not data.pack_filters then
+    for _, T in pairs(data.turrets) do
+      if T.entity.valid then
+        T.inventory = T.entity.get_inventory(chest_inventory)
+        filter_inventory(T.inventory)
+      end
+    end
+    data.pack_filters = true
+  end
   local tick = event.tick
   local q = data.queue
   if q.head <= q.tail then run_queue(tick) end

@@ -124,6 +124,8 @@ on_event(defines.events.on_force_reset, on_force_event)
 on_event(defines.events.on_forces_merged, rebuild_all)
 on_event(defines.events.on_force_created, shield.on_force_created)
 
+on_event(defines.events.on_gui_closed, repair.restore_filters)
+on_event(defines.events.on_entity_settings_pasted, repair.restore_filters)
 on_event(defines.events.on_selected_entity_changed, repair.on_selected_entity_changed)
 on_event({defines.events.on_player_cursor_stack_changed, defines.events.on_player_changed_surface,
 	defines.events.on_player_changed_force, defines.events.on_player_controller_changed,
@@ -169,7 +171,7 @@ commands.add_command("dtr-rebuild", {"kts.command-rebuild"}, function(command)
 	end
 	rebuild_all()
 	local _, n_turrets = shield.counts(nil)
-	game.print({"kts.rebuilt", repair.count(nil), n_turrets})
+	game.print({shield.coverage_pending() and "kts.rebuilding" or "kts.rebuilt", repair.count(nil), n_turrets})
 end)
 
 remote.add_interface("defence-tower", {

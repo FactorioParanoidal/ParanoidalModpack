@@ -202,15 +202,6 @@ local function level(force_index)
 	return lv
 end
 
--- For the repair side: is this entity a turret the shield repairs (shield on for its force, eligible,
--- not switched off)? name: entity.name, already read by the caller.
-function S.handles(entity, name)
-	if not (levels and eligible(name)) then
-		return false
-	end
-	return level(entity.force_index).on and not disabled[entity.unit_number]
-end
-
 ---------------------------------------------------------------------------------------------------
 -- Tick schedule. on_tick is always registered (the repair side needs it too).
 ---------------------------------------------------------------------------------------------------
@@ -293,6 +284,7 @@ local function link(t, g)
 	list[i + 1] = g.unit
 	g.members[t.unit] = true
 	g.count = g.count + 1
+	if #list == 1 then hooks.turret_on(t.turret) end
 end
 
 local function unlink(t, unit)
@@ -305,7 +297,7 @@ local function unlink(t, unit)
 	end
 end
 
--- Removes the record; a turret kept eps below its maximum gets it back.
+-- Removing coverage is not a paid heal. A small real hit is indistinguishable from shield slack.
 local function drop(t)
 	turrets[t.unit] = nil
 	t.due = nil
@@ -318,13 +310,6 @@ local function drop(t)
 		end
 	end
 	t.gens = {}
-	local turret = t.turret
-	if turret.valid then
-		local h = turret.health
-		if h < t.max and t.max - h <= 1.5 * t.eps then
-			turret.health = t.max
-		end
-	end
 	local fx = t.fx
 	if fx and fx.valid then
 		fx.destroy()
@@ -342,6 +327,21 @@ local function live_cover(g, surface, force, p, range)
 	if not (tower.valid and tower.surface_index == surface and tower.force_index == force) then return false end
 	local pos = tower.position
 	return abs(p.x - pos.x) <= range and abs(p.y - pos.y) <= range
+end
+
+-- Research alone does not transfer a target: coverage can still be queued or a helper missing.
+-- An existing shield with an empty buffer still owns the turret; do not spend packs for it.
+function S.handles(entity, name)
+	if not (levels and eligible(name)) then return false end
+	local unit, force = entity.unit_number, entity.force_index
+	local t = turrets[unit]
+	if not t or disabled[unit] or not level(force).on then return false end
+	local surface, p, range = entity.surface_index, entity.position, hooks.range_of(force)
+	for _, id in ipairs(t.gens) do
+		local g = gens[id]
+		if g and g.buf and g.buf.valid and live_cover(g, surface, force, p, range) then return true end
+	end
+	return false
 end
 
 -- A turret that is eligible, not switched off and inside at least one shielding tower of its force
@@ -371,7 +371,11 @@ end
 local function reconcile(t, tick, expand)
 	local turret = t.turret
 	local p, s, f = turret.position, turret.surface_index, turret.force_index
-	if disabled[t.unit] or not level(f).on then drop(t); return nil end
+	if disabled[t.unit] or not level(f).on then
+		drop(t)
+		hooks.turret_off(turret)
+		return nil
+	end
 	local moved = t.surface ~= s or t.force ~= f or t.x ~= p.x or t.y ~= p.y
 	local r = hooks.range_of(f)
 	for i = #t.gens, 1, -1 do
@@ -386,7 +390,11 @@ local function reconcile(t, tick, expand)
 	end
 	t.x, t.y, t.surface, t.force = p.x, p.y, s, f
 	if moved or expand or #t.gens == 0 then cover_turret(turret, tick) end
-	if #t.gens == 0 then drop(t); return nil end
+	if #t.gens == 0 then
+		drop(t)
+		hooks.turret_off(turret)
+		return nil
+	end
 	if t.max ~= turret.max_health then set_limits(t, turret) end
 	return t
 end
@@ -476,6 +484,7 @@ local function sync(g, tick)
 				unlink(t, g.unit)
 				if #t.gens == 0 then
 					drop(t)
+					if not ready then hooks.turret_off(t.turret) end
 				end
 			end
 		end
@@ -637,6 +646,11 @@ local function look_gen(g, tick)
 	end
 	local lv = level(g.force)
 	if not lv.on or not g.on or not (g.buf and g.buf.valid) or g.name ~= lv.name then
+		if not spend(tick) then
+			g.due = tick + TOWER_LOOK
+			schedule(-g.unit, g.due)
+			return
+		end
 		sync(g, tick)
 		if g.due or not g.on then return end -- retry, first look or disabled
 	end
@@ -706,14 +720,17 @@ local function look_turret(t, tick)
 			t.period = min(UNPAID, t.period * 2)
 		end
 	else
-		if lost > 0.5 * eps and tick - t.seen > SUSTAIN then
+		-- Any positive gap between two engine floats is real. Retry a partial or
+		-- unpaid top-up like other outstanding repairs, not like an idle turret.
+		if lost > 0 and tick - t.seen > SUSTAIN then
 			local paid = pay(t, lost, tick)
 			if paid > 0 then
 				turret.health = h + paid
 				stats.giveback = stats.giveback + 1
+				lost = t.max - turret.health
 			end
 		end
-		t.period = min(IDLE, t.period * 2)
+		t.period = min(lost > 0 and UNPAID or IDLE, t.period * 2)
 	end
 	look_at(t, tick + t.period)
 end
@@ -878,7 +895,6 @@ local function enable(turret, tick)
 	end
 	destroy_render(entry.icon)
 	disabled[unit] = nil
-	hooks.turret_on(turret)
 	cover_turret(turret, tick)
 end
 
@@ -1172,7 +1188,7 @@ function S.full_rescan(tower_groups)
 		end
 	end
 	for _, t in pairs(turrets) do
-		drop(t) -- gives back the eps, removes the bubble
+		drop(t) -- removes the bubble
 	end
 	local energy_of, broken_of = {}, {}
 	for unit, g in pairs(gens) do
@@ -1207,6 +1223,11 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Numbers for the command and the remote interface.
 ---------------------------------------------------------------------------------------------------
+function S.coverage_pending()
+	local q = storage.shield.queue
+	return q and q.head <= q.tail
+end
+
 -- force_index nil: all forces. Returns towers with a shield, protected turrets, stored J.
 function S.counts(force_index)
 	local n_gens, n_turrets, energy = 0, 0, 0
@@ -1217,7 +1238,8 @@ function S.counts(force_index)
 		end
 	end
 	for _, t in pairs(turrets) do
-		if not force_index or t.force == force_index then
+		if t.turret.valid and (not force_index or t.turret.force_index == force_index)
+			and S.handles(t.turret, t.turret.name) then
 			n_turrets = n_turrets + 1
 		end
 	end

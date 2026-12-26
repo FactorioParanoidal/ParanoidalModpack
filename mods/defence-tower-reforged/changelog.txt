@@ -2,6 +2,9 @@
 Version: 9.113.0
 Date: 2026-10-21
   Bugfixes:
+    - Finish a spent repair pack even when its last fraction rounds away in the target's health. Existing stacks resume without reloading the tower.
+    - Reserve one slot per repair tool, accepting all qualities but not ammo. Preserve existing contents and use the next available repair pack when a slot runs out.
+    - Hand turrets over to actual shield coverage, retry outstanding shield top-ups and do not heal damage for free when coverage ends. Respect the per-tick switch budget and report pending coverage separately.
     - Do not put an already empty shield buffer on cooldown when a repair draws no energy from it. Only a positive payment can break a shield.
     - Reserve the minimum survivable shield payment before debiting any tower. Respect an earlier rescue, current ownership, disabled shields and live turret positions while coverage or research changes are queued.
     - Keep tower charge and shield downtime through moves and rebuilds. Retry failed shield helpers; rebind repair energy, target lists and range overlays on relocation.

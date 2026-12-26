@@ -1,6 +1,6 @@
 -- Defence tower: the building, its repair side and the repair upgrade branches (from Repair Turret by
 -- Klonan, Paranoidal fork 9.0.6; IDs kept so towers and researched levels of saves stay).
--- One visible container (1 slot for repair packs) + one hidden electric-energy-interface created by control.lua
+-- One visible container (one filtered slot per repair tool) + one hidden electric-energy-interface created by control.lua
 -- for the repair energy and the head animation. The shield buffer is a second hidden entity (prototypes/shield.lua).
 local util = require("util")
 local C = require("shared")
@@ -76,7 +76,8 @@ local turret =
   },
   collision_box = collision_box,
   selection_box = selection_box,
-  inventory_size = 1,
+  inventory_size = 1, -- sized after other mods have added their repair tools
+  inventory_type = "with_filters_and_bar",
   quality_affects_inventory_size = false,
   picture = base_picture,
   -- The repair area depends on research, so control.lua draws it on hover instead of radius_visualisation_specification.
