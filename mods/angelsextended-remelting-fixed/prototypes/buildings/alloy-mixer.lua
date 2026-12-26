@@ -64,9 +64,8 @@ return function(tier, spec)
       graphics_set = table.deepcopy(furnace.graphics_set), use_mirroring = true,
       impact_category = "metal",
       working_sound = {
-        sound = { filename = "__angelssmeltinggraphics__/sound/induction-furnace.ogg", volume = 0.45 },
-        idle_sound = { filename = "__base__/sound/idle1.ogg", volume = 0.6 },
-        audible_distance_modifier = 0.5,
+        sound = { filename = "__angelssmeltinggraphics__/sound/induction-furnace.ogg", volume = 0.45, audible_distance_modifier = 0.5 },
+        idle_sound = { filename = "__base__/sound/idle1.ogg", volume = 0.6, audible_distance_modifier = 0.5 },
       },
       -- Order matters for recipes with up to three distinct input fluids.
       fluid_boxes = { port("input", 2), port("input", 0), port("input", -2), port("output", 0) },

@@ -117,8 +117,7 @@ data:extend({
       },
       match_speed_to_activity = true,
     },
-    min_perceived_performance = 0.25,
-    performance_to_sound_speedup = 0.5,
+    perceived_performance = {minimum = 0.25, performance_to_activity_rate = 0.5},
     max_power_output = "50MW",
   },
 

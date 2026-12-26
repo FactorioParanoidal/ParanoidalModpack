@@ -20,5 +20,5 @@ data:extend{
      animation = {{filename = "__core__/graphics/empty.png", priority = "low",
                    width = 32, height = 32, frame_count = 1, line_length = 1, animation_speed = 1}},
      light = {intensity = 0, size = 0},
-     working_sound = {apparent_volume = 1, sound = variants("__paranoidal-sound__/sound/immersive/driving/unused/tank-tracks-%d.ogg", 3, 0.4)}}
+     working_sound = {sound = variants("__paranoidal-sound__/sound/immersive/driving/unused/tank-tracks-%d.ogg", 3, 0.4)}}
 }

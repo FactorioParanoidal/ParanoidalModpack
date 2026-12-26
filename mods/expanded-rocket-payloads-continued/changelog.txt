@@ -16,6 +16,7 @@ Date: 29.06.2025
   Changes:
     - Paranoidal packaging: moved stray Git metadata, sample hooks and object files out of the mod root into the local archive; game files and migrations are unchanged.
   Bugfixes:
+    - Use the 2.1 per-prototype sound limit for the orbital power receiver and remove obsolete apparent volume fields from the lab and workshop sounds.
     - Apply the no-recipe fluid-box flag to the advanced assembler itself rather than to its two input boxes.
     - Fix recycling of copper and iron ore
   Compatibility:

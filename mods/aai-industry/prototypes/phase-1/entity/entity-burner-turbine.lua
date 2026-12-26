@@ -118,12 +118,11 @@ local burner_generator = {
       filename = "__base__/sound/furnace.ogg",
       volume = 1.6
     },
-    max_sounds_per_type = 3
+    max_sounds_per_prototype = 3
   },
   open_sound = sounds.steam_open,
   close_sound = sounds.steam_close,
-  perceived_performance = { minimum = 0.25 },
-  performance_to_sound_speedup = 0.5,
+  perceived_performance = { minimum = 0.25, performance_to_activity_rate = 0.5 },
   idle_animation = {
     north = layers,
     south = layers,

@@ -14,6 +14,7 @@ Date: 2026-11-08
     - Axiom-6 uses mferrari_lib's infected spaceship hull instead of a green-tinted vanilla wreck. Its container, note, salvage, nearby car and safe-code quest are unchanged; without the optional library the previous appearance stays.
   Changes:
     - Correct the decoding research comment: only the salvaged lab accepts the flight recorder. Research and rewards are unchanged.
+    - Set the salvaged lab's audible distance on its sound, not on the obsolete working sound field.
     - Removed the unused chart-tag text builder, its private label table and an unused wreck lookup. Map icons, saved tags and fire handling are unchanged.
     - Mark the nearest eligible ore in the first nonempty prospecting circle, not an arbitrary matching tile.
     - Journal notifications show the opening instructions once per player, then use a short EN/RU title. Silent entries, automatic opening, story texts, radio sound and the first-rocket letter are unchanged; the hint flag survives reload.

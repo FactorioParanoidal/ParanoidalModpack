@@ -173,7 +173,7 @@ for tier, spec in ipairs(S.tiers) do
     },
     working_sound = {
       sound = {filename = "__base__/sound/radar.ogg", volume = 0.8},
-      max_sounds_per_type = 3,
+      max_sounds_per_prototype = 3,
       use_doppler_shift = false,
     },
   }

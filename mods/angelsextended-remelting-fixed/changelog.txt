@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.1.3
   Changes:
+    - Put the default mixer distance modifier on the active and idle sounds for 2.1. A modpack can still replace the entire working sound.
     - Build the four mixer tiers from independent 2.1 machine and pipe definitions. Use the pack's 1000-unit buffers, two base machine slots and furnace emissions without relying on a late conversion.
     - Share recipe construction across metals, keeping the separate steel, solder, glass, silicon and magnesium inputs, outputs and IDs. Do not issue unlocks for missing variants.
     - Keep the two research modes separate. Prefer smelting level II when specified and fall back to level I only if II is absent.

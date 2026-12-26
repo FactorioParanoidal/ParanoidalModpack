@@ -163,7 +163,7 @@ end
         volume = 0.35
       },
       idle_sound = { filename = "__KS_Power__/sounds/steam-offlet.ogg", volume = 0.35 },
-      max_sounds_per_type = 2,
+      max_sounds_per_prototype = 2,
     },
 
     pictures =

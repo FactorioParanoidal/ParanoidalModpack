@@ -187,7 +187,6 @@ for _, def in ipairs(definitions) do
             energy_production = tier.kw .. "kW",
             continuous_animation = false,
             animation = def.animation,
-            min_perceived_performance = 1.0,
         },
         -- Hidden pole: connects the turbine to neighbouring turbines and poles.
         {

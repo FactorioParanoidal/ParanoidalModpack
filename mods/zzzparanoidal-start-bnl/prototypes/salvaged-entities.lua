@@ -67,8 +67,7 @@ data:extend({
     on_animation = animations.lab_on,
     off_animation = animations.lab_off,
     working_sound = {
-      sound = {filename = "__base__/sound/lab.ogg", volume = 0.7},
-      audible_distance_modifier = 0.7,
+      sound = {filename = "__base__/sound/lab.ogg", volume = 0.7, audible_distance_modifier = 0.7},
       fade_in_ticks = 4,
       fade_out_ticks = 20
     },

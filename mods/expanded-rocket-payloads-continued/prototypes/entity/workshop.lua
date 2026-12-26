@@ -19,7 +19,7 @@ return function(spec)
         working_sound = {
             sound = {{filename = '__base__/sound/assembling-machine-t2-1.ogg', volume = 0.8},
                      {filename = '__base__/sound/assembling-machine-t2-2.ogg', volume = 0.8}},
-            idle_sound = {filename = '__base__/sound/idle1.ogg', volume = 0.6}, apparent_volume = 1.5,
+            idle_sound = {filename = '__base__/sound/idle1.ogg', volume = 0.6},
         },
         module_slots = spec.slots, crafting_categories = spec.categories, allowed_effects = spec.effects,
         ingredient_count = spec.ingredients, crafting_speed = spec.speed, order = 'd-a-a', energy_usage = spec.power,

@@ -192,10 +192,9 @@ data:extend(
           }
         },
         match_speed_to_activity = true,
-        max_sounds_per_type = 2
+        max_sounds_per_prototype = 2
       },
-      min_perceived_performance = 0.4,
-      performance_to_sound_speedup = 0.2
+      perceived_performance = {minimum = 0.4, performance_to_activity_rate = 0.2}
     },
     {
       type = "recipe",

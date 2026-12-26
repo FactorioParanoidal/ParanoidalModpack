@@ -91,8 +91,7 @@ data:extend({
       {
         filename = "__base__/sound/lab.ogg",
         volume = 0.7
-      },
-      apparent_volume = 1
+      }
     },
     energy_source =
     {

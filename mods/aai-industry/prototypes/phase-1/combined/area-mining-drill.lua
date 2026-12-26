@@ -345,21 +345,20 @@ data:extend(
       sound =
       {
         filename = "__base__/sound/electric-mining-drill.ogg",
-        volume = 0.5
+        volume = 0.5,
+        audible_distance_modifier = 0.6
       },
-      audible_distance_modifier = 0.6,
       fade_in_ticks = 4,
       fade_out_ticks = 20,
     },
     open_sound = sounds.drill_open,
     close_sound = sounds.drill_close,
 
+    perceived_performance = {maximum = 30},
     graphics_set =
     {
       drilling_vertical_movement_duration = 10 / electric_drill_animation_speed,
       animation_progress = 1,
-      min_animation_progress = 0,
-      max_animation_progress = 30,
 
       status_colors = electric_mining_drill_status_colors(),
 
@@ -803,8 +802,6 @@ data:extend(
     {
       drilling_vertical_movement_duration = 10 / electric_drill_animation_speed,
       animation_progress = 1,
-      min_animation_progress = 0,
-      max_animation_progress = 30,
 
       status_colors = electric_mining_drill_status_colors(),
 

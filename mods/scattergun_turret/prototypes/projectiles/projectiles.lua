@@ -139,7 +139,7 @@ local tc = append_base_electric_beam_graphics(
 			volume = 0.7
 
 		},
-		max_sounds_per_type = 4
+		max_sounds_per_prototype = 4
 	}
 }, "additive-soft", { "trilinear-filtering" }, nil, nil)
 

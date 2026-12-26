@@ -75,9 +75,9 @@ data:extend{{
     working_sound = {
         sound = {
             filename = "__base__/sound/lab.ogg", volume = 0.7,
+            audible_distance_modifier = 0.7,
             modifiers = {volume_multiplier("main-menu", 2.2), volume_multiplier("tips-and-tricks", 0.8)} ---@diagnostic disable-line: undefined-global
         },
-        audible_distance_modifier = 0.7,
         fade_in_ticks = 4,
         fade_out_ticks = 20
     },

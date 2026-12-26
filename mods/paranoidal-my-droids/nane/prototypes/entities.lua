@@ -86,9 +86,8 @@ data:extend
     -- The soft hum of her hover ring.
     working_sound =
     {
-      sound = {filename = shared.mod .. "/sound/machine/hover.ogg", volume = 0.18},
-      max_sounds_per_prototype = 2,
-      audible_distance_modifier = 0.4
+      sound = {filename = shared.mod .. "/sound/machine/hover.ogg", volume = 0.18, audible_distance_modifier = 0.4},
+      max_sounds_per_prototype = 2
     },
     damaged_trigger_effect = hit_effects.entity(),
     dying_explosion = "inserter-explosion",

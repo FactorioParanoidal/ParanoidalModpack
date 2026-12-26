@@ -11,6 +11,8 @@ Date: 27. 02. 2026
     - Paranoidal: store burner assembling machine motion separately as one C1 region.
     - Reuse the burner slot list and create default science recipe categories only for matching recipes.
   Bugfixes:
+    - Use the 2.1 working sound limits for the industrial furnace and burner turbine. Put the drill's audible distance on its sound and remove obsolete apparent volume fields.
+    - Share the area drill's animation speed limit between wet and dry graphics through perceived_performance. Keep the turbine's activity factor in the same 2.1 property without enabling sound speed matching.
     - Paranoidal: use the Bob electronics machine ID for the wood circuit variant. Add a machine route without replacing the existing category or reopening hidden recipes.
     - Paranoidal: derive mining returns, placement costs and icons from the new AAI machine or defence. Isolate wall, gate, item and surface condition tables. Restrict graphic redirects to AAI's actual sheet families.
     - Change science batch size and cost together. Do not assign new recipe locks to disabled owners, add circular prerequisites or remove the last research pack. Retain the processed fuel category independently of the research gate.

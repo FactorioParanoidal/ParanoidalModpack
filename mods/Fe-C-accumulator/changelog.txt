@@ -3,6 +3,8 @@ Version: 0.0.1
   Locale:
     - Explain the charge signal and the role of early energy storage.
   Bugfixes:
+    - Apply the five-source working sound limit per accumulator prototype using the 2.1 field.
+    - Put charge and discharge graphics cooldowns in the 2.1 graphics table. Storage capacity, power limits and the charge signal stay unchanged.
     - Isolate the circuit connector definition. Do not add a duplicate, disabled or hidden Bob electricity prerequisite.
     - Paranoidal: use Factorio 2.1's accumulator circuit connector while preserving the charge signal.
   Graphics:

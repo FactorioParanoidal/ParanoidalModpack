@@ -8,6 +8,7 @@ Date: 2026-11-07
   Bugfixes:
     - Separate conflicting wheel-clatter selections when rolling stock shares a sound wrapper, retaining the locomotive trigger used by BatteryElectricTrain.
   Changes:
+    - Remove the obsolete apparent volume field from the retained tracks-noise effect, keeping its ID, clips and playback volume.
     - Removed the unused private tree-leaf variation table. Retained all four audio files as alternatives.
     - Шесть звуков шагов по рельсам и два звука дверей поезда берутся из base; удалены их копии и семь неиспользуемых дублей шагов по руде. Остальные варианты и громкость сохранены.
     - Paranoidal packaging: moved standalone mock tests to the local test collection; all audio, including retained alternatives, is unchanged.

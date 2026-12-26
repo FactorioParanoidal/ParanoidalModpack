@@ -5,6 +5,7 @@ Date: 2026-10-30
     - Send a positive Pickup tower: exact quality virtual signal to request each quality separately. Existing circuits still share one target across all qualities by default.
     - Show pickup status on the chest, including missing power, full storage and missing item requests. Hide the no-logistic-network icon: robots are optional for ground pickup.
   Bugfixes:
+    - Apply the radar working sound limit of three per prototype through the 2.1 field.
     - Count local stock once even with content reading disabled or both output wires attached. An empty circuit or local stock alone cannot generate a request.
     - Restart the whole square on wire removal. Preserve dense search progress across idle requests and recheck live quality limits, inventory space and ground items each pass.
     - Recover silently displaced towers without waiting for power at the old location. Start a fresh scan after relocation and keep the charge of unchanged radar pairs during configuration changes.

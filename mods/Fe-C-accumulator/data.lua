@@ -54,9 +54,9 @@ data:extend({
 				shift = util.by_pixel(0, -11),
 				scale = 0.5,
 			},
+			charge_cooldown = 3,
+			discharge_cooldown = 6,
 		},
-		charge_cooldown = 3,
-		discharge_cooldown = 6,
 		vehicle_impact_sound = { filename = "__base__/sound/car-metal-impact.ogg", volume = 0.65 },
 		working_sound = {
 			sound = {
@@ -67,7 +67,7 @@ data:extend({
 				filename = "__base__/sound/accumulator-idle.ogg",
 				volume = 0.4,
 			},
-			max_sounds_per_type = 5,
+			max_sounds_per_prototype = 5,
 		},
 
 		circuit_connector = table.deepcopy(circuit_connector_definitions["accumulator"]),

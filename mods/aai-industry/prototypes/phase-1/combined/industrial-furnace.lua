@@ -125,10 +125,9 @@ data:extend({
         filename = "__base__/sound/idle1.ogg",
         volume = 0.6
       },
-      apparent_volume = 1.5,
       fade_in_ticks = 10,
       fade_out_ticks = 60,
-      max_sounds_per_type = 2,
+      max_sounds_per_prototype = 2,
       sound = {
         filename = "__base__/sound/electric-furnace.ogg",
         volume = 0.7

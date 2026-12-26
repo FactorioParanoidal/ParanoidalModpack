@@ -252,7 +252,6 @@ data:extend({
       close_sound = sounds.drill_close,
       working_sound = {
         sound = sound_variations("__base__/sound/burner-mining-drill", 2, 0.6, volume_multiplier("tips-and-tricks", 0.8)),
-        apparent_volume = 0.8,
       },
     },
 })

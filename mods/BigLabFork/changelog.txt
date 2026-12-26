@@ -2,6 +2,7 @@
 Version: 0.1.1
 Date: 2025.9.23
   Bugfixes:
+    - Put the lab's audible distance modifier on the sound itself as required by Factorio 2.1.
     - Keep all registered science pack item types, including base Factorio 2.1 packs, when merging lab inputs.
     - Skip missing optional science tools and mirror the visibility of the normal lab's unlock without reusing its custom description.
     - Collect science packs into a separate list starting with the normal lab's order. Avoid changing other labs or technologies through shared tables.

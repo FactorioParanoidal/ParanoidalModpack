@@ -163,7 +163,7 @@ locomotive.drive_over_tie_trigger = tie_trigger(0.4)
 locomotive.working_sound = {
   sound = sound("train-engine", 0.4),
   match_speed_to_activity = true,
-  max_sounds_per_type = 2,
+  max_sounds_per_prototype = 2,
 }
 locomotive.open_sound = sound("train-door-open", 0.5)
 locomotive.close_sound = sound("train-door-close", 0.4)
@@ -267,7 +267,7 @@ wagon.drive_over_tie_trigger = tie_trigger(0.6)
 wagon.working_sound = {
   sound = sound("train-wheels", 0.6),
   match_speed_to_activity = true,
-  max_sounds_per_type = 2,
+  max_sounds_per_prototype = 2,
 }
 wagon.open_sound = sound("cargo-wagon-open", 0.55)
 wagon.close_sound = sound("cargo-wagon-close", 0.55)
