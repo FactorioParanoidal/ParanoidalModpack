@@ -64,15 +64,17 @@ function Mining:release_selection()
 end
 
 function Mining:update_player_entity_setting(bool)
-  if bool then self:release_selection(); return end
-  if self.entity_selection_setting == false then return end
-  local player = self.character.entity.player
-  if player and player.valid then
-    self.selection_owner = player
-    self.previous_selection = player.game_view_settings.update_entity_selection
-    self.entity_selection_setting = false
-    player.game_view_settings.update_entity_selection = false
+  -- Mining an obstacle must not lock selection on the player's map.
+  local player = self.character.player
+  if bool or not (player and player.valid and player.controller_type == defines.controllers.character) then
+    if self.entity_selection_setting == false then self:release_selection() end
+    return
   end
+  if self.entity_selection_setting == false then return end
+  self.selection_owner = player
+  self.previous_selection = player.game_view_settings.update_entity_selection
+  self.entity_selection_setting = false
+  player.game_view_settings.update_entity_selection = false
 end
 
 local prototype_minable = function(prototype)

@@ -120,7 +120,7 @@ end
 
 function Attack:find_and_use_capsule(position)
     local player = self.character.entity.player
-    if not player or not player.is_cursor_empty() then return end
+    if not player or player.controller_type ~= defines.controllers.character or not player.is_cursor_empty() then return end
     local inventory = player.get_main_inventory()
     if not inventory then return end
 
@@ -139,7 +139,8 @@ function Attack:find_and_use_capsule(position)
     local name, quality, number = stack.name, stack.quality.name, stack.item_number
     if not (cursor and cursor.valid and stack.swap_stack(cursor)) then return end
     local function still_ours()
-        return player.valid and self.character:owns_body() and cursor.valid and cursor.valid_for_read
+        return player.valid and player.controller_type == defines.controllers.character
+            and self.character:owns_body() and cursor.valid and cursor.valid_for_read
             and cursor.name == name and cursor.quality.name == quality and (not number or cursor.item_number == number)
     end
     if still_ours() and self.character.state_stack[1] == self then player.use_from_cursor(position) end

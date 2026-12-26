@@ -16,9 +16,7 @@ end
 
 function Moving_spider:can_drive()
     local spider = self.spider
-    if not (spider and spider.valid and self.character:get_vehicle() == spider) then return false end
-    local driver = spider.get_driver()
-    return driver and (driver == self.character.entity or driver == self.character.player)
+    return self.character:is_driver(spider)
         and not self.native_override and self.destination.valid ~= false
         and (not self.destination.surface or self.destination.surface == spider.surface)
         and (not self.tick_to_timeout or game.tick <= self.tick_to_timeout)

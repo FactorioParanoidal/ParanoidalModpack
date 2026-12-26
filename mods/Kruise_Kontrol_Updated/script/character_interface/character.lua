@@ -81,7 +81,8 @@ function Character:owns_body()
     local body = self.entity
     if not (body.valid and script_data.characters[self.index] == self) then return false end
     local owner = body.player
-    if not (owner and owner.valid and owner.connected and owner.controller_type == defines.controllers.character
+    -- Remote view changes the camera controller, not the character running the job.
+    if not (owner and owner.valid and owner.connected and owner.physical_controller_type == defines.controllers.character
         and owner.character == body) then return false end
     if not self.player then
         -- Older saves link the player through the client, not the wrapper.
@@ -339,14 +340,7 @@ local can_follow =
 }
 
 function Character:determine_job(entity, position)
-    if not (entity and entity.valid) then
-        self:remark { "move-command", string.format("(%.0f, %.0f)", position.x, position.y) }
-        self:move_to { position.x, position.y }
-        return
-    end
-
-    if self.entity.vehicle then
-        -- If we're in a vehicle, we just go to the position
+    if not (entity and entity.valid) or self:get_vehicle() then
         self:remark { "move-command", string.format("(%.0f, %.0f)", position.x, position.y) }
         self:move_to { position.x, position.y }
         return
@@ -683,12 +677,15 @@ end
 
 function Character:get_vehicle()
     local vehicle = self.entity.vehicle
+    if vehicle then return vehicle end
+    local player = self.entity.player
+    return player and player.physical_vehicle
+end
 
-    if vehicle == nil and self.entity.player ~= nil then
-        vehicle = self.entity.player.physical_vehicle
-    end
-
-    return vehicle
+function Character:is_driver(vehicle)
+    if not (vehicle and vehicle.valid and self:get_vehicle() == vehicle) then return false end
+    local driver = vehicle.get_driver()
+    return driver and (driver == self.entity or driver == self.player)
 end
 
 local direction_size = 2 * defines.direction.south

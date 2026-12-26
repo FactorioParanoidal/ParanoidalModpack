@@ -105,10 +105,7 @@ function Moving_vehicle:request_path()
 end
 
 local function still_driving(self)
-    local vehicle, character = self.vehicle, self.character
-    if not (vehicle and vehicle.valid and vehicle.type == "car" and character:get_vehicle() == vehicle) then return false end
-    local driver = vehicle.get_driver()
-    return driver and (driver == character.entity or driver == character.player)
+    return self.character:is_driver(self.vehicle) and self.vehicle.type == "car"
 end
 
 function Moving_vehicle:finish(reached)

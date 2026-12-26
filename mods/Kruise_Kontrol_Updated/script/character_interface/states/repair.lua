@@ -63,7 +63,10 @@ function Repair:prepare_tool()
         return false, true
     end
     local player = self.character.entity.player
-    if not player or not player.is_cursor_empty() then return false, true end
+    -- Only the character controller can return a borrowed tool with clear_cursor.
+    if not player or player.controller_type ~= defines.controllers.character or not player.is_cursor_empty() then
+        return false, true
+    end
     local main_inventory = self.character.entity.get_main_inventory()
     if not main_inventory then return false, true end
     for name in pairs(get_repair_tools()) do

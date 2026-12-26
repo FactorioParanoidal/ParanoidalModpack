@@ -47,20 +47,35 @@ end
 function Klient:get_or_make_character()
     if self.character and self.character:owns_body() then return self.character end
     self:release()
-    if not self.player.valid or self.player.controller_type ~= defines.controllers.character then return end
+    if not self.player.valid or self.player.physical_controller_type ~= defines.controllers.character then return end
     self:make_character()
     return self.character
 end
 
 function Klient:on_player_action_command(event)
+    local player = self.player
+    -- The input carries coordinates, not a surface. Reject a different map
+    -- before clearing the current route, even when both maps share coordinates.
+    if event.in_gui or player.surface ~= player.physical_surface then return end
     local character = self:get_or_make_character()
-    if not character then return end
+    if not character or character.surface ~= player.surface then return end
+    local vehicle = character:get_vehicle()
+    if vehicle and ((vehicle.type ~= "car" and vehicle.type ~= "spider-vehicle")
+        or not character:is_driver(vehicle)) then return end
 
     character:clear_state()
-    if not character:owns_body() then return end
+    if not character:owns_body() or self.character ~= character or player.surface ~= character.surface then return end
     local position = event.cursor_position
-    self.player.update_selected_entity(position)
-    if character:owns_body() then character:determine_job(self.player.selected, position) end
+    -- A map waypoint must not start a batch job on an object hidden by the chart.
+    if player.controller_type == defines.controllers.remote or vehicle then
+        character:determine_job(nil, position)
+        return
+    end
+    player.update_selected_entity(position)
+    -- Selection can synchronously invoke handlers in other mods.
+    if self.character == character and character:owns_body() and player.surface == character.surface then
+        character:determine_job(player.selected, position)
+    end
 end
 
 function Klient:on_player_enqueue_action_command(event)
@@ -86,20 +101,12 @@ function Klient:on_player_cancel_command(event)
     local vehicle = driving.type == "moving_vehicle" and driving.vehicle
     character:remark({ "abort-command" })
     character:clear_state()
-    local player = self.player
-    if vehicle and vehicle.valid and character:owns_body() and player.vehicle == vehicle
-        and (vehicle.get_driver() == character.entity or vehicle.get_driver() == player) then
-        if should_brake(event.player_index) then
-            player.riding_state = {
-                acceleration = defines.riding.acceleration.braking,
-                direction = defines.riding.direction.straight
-            }
-        else
-            player.riding_state = {
-                acceleration = defines.riding.acceleration.nothing,
-                direction = defines.riding.direction.straight
-            }
-        end
+    if vehicle and character:owns_body() and character:is_driver(vehicle) then
+        vehicle.riding_state = {
+            acceleration = should_brake(event.player_index) and defines.riding.acceleration.braking
+                or defines.riding.acceleration.nothing,
+            direction = defines.riding.direction.straight
+        }
     end
 end
 
@@ -125,9 +132,13 @@ local function release_player(event)
     if klient then klient:release() end
 end
 
-local function controller_changed(event)
+local function check_body(event)
     local klient = script_data.klients[event.player_index]
     if klient and klient.character and not klient.character:owns_body() then klient:release() end
+end
+
+local function controller_changed(event)
+    check_body(event)
     Cargo.retry(event)
 end
 
@@ -163,7 +174,7 @@ lib.events =
     [defines.events.on_pre_player_died] = release_player,
     [defines.events.on_player_controller_changed] = controller_changed,
     [defines.events.on_player_driving_changed_state] = release_player,
-    [defines.events.on_player_changed_surface] = release_player,
+    [defines.events.on_player_changed_surface] = check_body,
     [defines.events.on_player_changed_force] = function(event)
         release_player(event)
         Cargo.retry(event)
