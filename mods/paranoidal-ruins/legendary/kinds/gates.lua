@@ -98,6 +98,7 @@ function KIND.layout(plan, site)
     plan:put("medium-worm-turret", p.x + 2, p.y + 1, { force = "legend", list = "worm", quality = "rare" })
   end
   d.cool = {}
+  if site.parent then d.hops, d.returns = 0, 0 end
 end
 
 function KIND.built(site, K)
@@ -157,7 +158,9 @@ function KIND.step(site, p, K)
       if site.parent then
         dest = land(site, p.player, pad.dest, K)
         if not dest then return end
+        if not pad.known then d.route_tooltip = nil end
         pad.known = true
+        if d.hops ~= nil then d.hops = d.hops + 1 end
         mark(pad)
       else
         dest = arrival(site, pad.dest)
@@ -169,6 +172,9 @@ function KIND.step(site, p, K)
       if pad.dest == -1 then
         -- Require the actual jump. Merely approaching the treasury from
         -- outside the perimeter is not proof of a journey through the lake.
+        if site.parent and d.hops ~= nil then
+          site.result = { "pd-trail.gates-result", d.hops, d.returns }
+        end
         K.solve(site, p.player)
         return
       end
@@ -182,17 +188,38 @@ function KIND.step(site, p, K)
   end
 end
 
+local function route_tooltip(d)
+  if d.route_tooltip then return d.route_tooltip end
+  local lines = {}
+  for from = 0, 9 do
+    local edges = {}
+    for _, pad in ipairs(d.pads) do
+      if pad.known and pad.from == from then
+        local target = pad.dest == -1 and "★" or tostring(pad.dest)
+        edges[#edges + 1] = pad.letter .. "→" .. target
+      end
+    end
+    if #edges > 0 then lines[#lines + 1] = from .. ": " .. table.concat(edges, " ") end
+  end
+  d.route_tooltip = #lines > 0 and { "pd-trail.gates-log", table.concat(lines, "\n") }
+    or { "pd-trail.gates-none" }
+  return d.route_tooltip
+end
+
 function KIND.hud(site, p, flow, K)
   local drift = site.data.next_drift
   local remaining = drift and K.clock(drift-K.now(site)) or K.clock(K.ticks(180))
-  K.station(flow, { "pd-expedition.drift", remaining }, "shore", { "pd-expedition.shore" })
+  K.station(flow, { "pd-expedition.drift", remaining }, "shore", { "pd-expedition.shore" },
+    site.parent and route_tooltip(site.data))
 end
 
 -- A swap need only leave the shore solvable. Even the last visitor on a
 -- stranded island always has a way back without leaving the expedition.
 function KIND.action(site, player, action, K)
   if action ~= "shore" then return end
-  land(site, player, 0, K)
+  if land(site, player, 0, K) and site.parent and site.data.returns ~= nil then
+    site.data.returns = site.data.returns + 1
+  end
 end
 
 -- The lake gives way: a stone path from the treasury to the shore.
@@ -224,6 +251,7 @@ function KIND.tick(site, ctx, K)
           mark(pad)
           K.circle(site, K.abs(site, pad.x + 1.5, pad.y + 1.5), 2, { 0.5, 0.7, 1, 0.5 }, 120, true)
         end
+        if site.parent then d.route_tooltip = nil end
         return
       end
       pa.dest, pb.dest = pb.dest, pa.dest

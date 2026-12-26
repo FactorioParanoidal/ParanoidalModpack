@@ -8,6 +8,7 @@
 -- Sites laid out by /legendary-spawn or the remote interface (site.forced) report nothing but "summoned".
 local C = require("legendary.config")
 local K = require("legendary.kit")
+local victory = require("legendary.victory")
 
 local F = {}
 
@@ -42,9 +43,9 @@ function F.force(force, fact, data)
   raise(data)
 end
 
--- Forces concerned by a site event: the acting player's force, else the forces of players near the
--- site, else the forces that found it.
-local function site_forces(site, player)
+-- A hall victory belongs to all entrants, including teams that already left.
+-- Other facts still prefer the actor, then nearby players, then the original crew.
+local function site_forces(site, player, fact)
   local out, seen = {}, {}
   -- Changing force in the room is not an entry. Use the same participants
   -- as the manifest; the fallback below also covers a delayed kill or strike.
@@ -56,7 +57,16 @@ local function site_forces(site, player)
       out[#out + 1] = force
     end
   end
-  if player and player.valid then add(player.force) end
+  if site.parent and fact == "solved" then
+    for id in pairs(victory.teams(site) or {}) do add(game.forces[id]) end
+    return out
+  end
+  if player and player.valid then
+    add(player.force)
+    -- An actor who switched to a non-participating force cannot earn a
+    -- personal feat for another team just because it happened to be nearby.
+    if site.parent and fact == "feat" then return out end
+  end
   if #out == 0 then
     for _, p in ipairs(K.players(site, C.AWAKE_MARGIN)) do add(p.player.force) end
   end
@@ -68,7 +78,7 @@ end
 
 local function site_fact(site, fact, player, data)
   if site.forced then return end
-  for _, force in ipairs(site_forces(site, player)) do
+  for _, force in ipairs(site_forces(site, player, fact)) do
     local copy = { kind = site.kind, tier = TIER[site.kind] }
     for k, v in pairs(data or {}) do copy[k] = v end
     if player and player.valid and player.force == force then copy.player_index = player.index end

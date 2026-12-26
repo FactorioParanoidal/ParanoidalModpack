@@ -45,6 +45,37 @@ function M.hud(s,p,flow,K)
   local d=s.data
   K.station(flow,A.msg("sunwell-hud",d.count,d.misses),not d.owner and "serve",A.msg("sunwell-serve"))
 end
+local function step_x(x,vx)
+  x=x+vx
+  if math.abs(x)>23 then return (x>0 and 23 or -23),-vx end
+  return x,vx
+end
+local function shot(impact,paddle,vy)
+  return (impact-paddle)*0.25,-math.min(1.6,vy+0.09)
+end
+local function preview(d,paddle)
+  if d.vy<=0 or d.y<8 or (d.charge and d.count==4) then return false end
+  local impact,y,vx=d.x,d.y,d.vx
+  for _=1,11 do
+    impact,vx=step_x(impact,vx)
+    y=y+d.vy
+    if y>=17 then
+      if math.abs(impact-paddle)>4 then return false end
+      local dx,dy=shot(impact,paddle,d.vy)
+      -- The top-impact tick advances x before clamping y.
+      local topSteps=math.ceil(33/(-dy))
+      local endX,endY=math.max(-23,math.min(23,impact+topSteps*dx)),-16
+      if dx~=0 then
+        local wall=dx>0 and 23 or -23
+        local wallSteps=math.max(1,math.ceil((wall-impact)/dx))
+        if wallSteps<topSteps then endX,endY=wall,17+wallSteps*dy end
+      end
+      d.ray.from,d.ray.to={impact,17},{endX,endY}
+      return true
+    end
+  end
+  return false
+end
 function M.tick(s,ctx,K)
   local d=s.data; local keeper
   for _,p in ipairs(ctx.players) do
@@ -54,8 +85,8 @@ function M.tick(s,ctx,K)
   local x=clamp(keeper.rx)
   d.bar.from,d.bar.to={x-4,18},{x+4,18}
   if not d.owner then park(d,x); return end
-  d.x,d.y=d.x+d.vx,d.y+d.vy
-  if math.abs(d.x)>23 then d.vx=-d.vx; d.x=d.x>0 and 23 or -23 end
+  d.x,d.vx=step_x(d.x,d.vx)
+  d.y=d.y+d.vy
   if d.y<=-16 then
     d.y=-16; d.vy=math.abs(d.vy)
     for i,t in ipairs(d.lenses) do
@@ -73,11 +104,13 @@ function M.tick(s,ctx,K)
       local t=d.charge; d.charge=nil
       t.lit=true; t.tag.text="+"; t.tag.color=A.ink; t.bulb.color=A.gold
       d.count=d.count+1; A.burst(s,t.x,t.y,6,A.white)
-      if d.count==5 then return A.finish(s,keeper.player) end
+      if d.count==5 then return A.finish(s,keeper.player,A.msg("sunwell-result",d.misses)) end
       A.cue(keeper.player,"lens")
     end
-    d.vx=(d.x-x)*0.25; d.vy=-math.min(1.6,d.vy+0.09); d.y=17
+    d.vx,d.vy=shot(d.x,x,d.vy); d.y=17
   end
+  local visible=preview(d,x)
+  if d.ray.visible~=visible then d.ray.visible=visible end
   d.sun.target,d.halo.target={d.x,d.y},{d.x,d.y}
   d.halo.radius=2+0.25*math.sin(ctx.tick/8)
 end

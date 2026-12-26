@@ -3,26 +3,7 @@
 local sun,blue,red,leaf={1,0.8,0.34},{0.45,0.9,1},{1,0.42,0.44},{0.49,1,0.58}
 local paper,shade={1,0.96,0.81},{0.11,0.1,0.18,0.8}
 local pictures={}
-local function pen(r,force)
-  local g,s,f,ttl={},r.surface,{force},60*45
-  local function at(x,y) return {r.x+x,r.y+y} end
-  function g.line(x,y,u,v,c,w)
-    rendering.draw_line{surface=s,forces=f,from=at(x,y),to=at(u,v),color=c or paper,
-      width=w or 3,time_to_live=ttl}
-  end
-  function g.path(t,c,w)
-    for i=3,#t,2 do g.line(t[i-2],t[i-1],t[i],t[i+1],c,w) end
-  end
-  function g.dot(x,y,radius,c,open)
-    rendering.draw_circle{surface=s,forces=f,target=at(x,y),radius=radius,color=c or paper,
-      filled=not open,width=3,time_to_live=ttl}
-  end
-  function g.text(x,y,text,c,scale)
-    rendering.draw_text{surface=s,forces=f,target=at(x,y),text=text,alignment="center",
-      vertical_alignment="middle",color=c or paper,scale=scale or 1.15,time_to_live=ttl}
-  end
-  return g
-end
+local pen=require("scripts.chalk")
 pictures["pd-growth-marks"]=function(g)
   g.line(-1.6,2,-1.6,-2.8,paper)
   for i=1,5 do g.line(-1.6,2-i*0.88,-1,2-i*0.88,sun); g.text(-0.4,2-i*0.88,2099+i,paper,0.65) end
@@ -89,10 +70,19 @@ pictures["pd-wedding"]=function(g)
   g.dot(-0.8,-4,1.25,sun,true); g.dot(0.8,-4,1.25,paper,true)
   for i=1,9 do g.dot(0.5*math.sin(i*5),7-i,0.16,i%2==0 and paper or red) end
 end
-pictures["pd-cinema"]=function(g)
-  for _,k in ipairs({-1,1}) do g.line(0.5,5,k*5,-4,sun) end
-  g.line(-5,-5,5,-5,shade,78); g.dot(2.4,-5.1,0.86,paper); g.dot(2.8,-5.3,0.7,shade)
-  g.path({-4,-4.3,-2,-5.6,-1,-4.8,0,-5.3,2,-4.3},blue,5)
+pictures["pd-cinema"]=function(g,work)
+  if not (work and work.album) then
+    -- An old pending street has no projector input. Keep its original still.
+    for _,k in ipairs({-1,1}) do g.line(0.5,5,k*5,-4,sun) end
+    g.line(-5,-5,5,-5,shade,78); g.dot(2.4,-5.1,0.86,paper); g.dot(2.8,-5.3,0.7,shade)
+    g.path({-4,-4.3,-2,-5.6,-1,-4.8,0,-5.3,2,-4.3},blue,5)
+    return
+  end
+  -- Keep the middle of the screen dark for the actual projection.
+  for _,k in ipairs({-1,1}) do
+    g.line(0.5,5,k*5,-4,shade)
+    g.path({k*4,-6.5,k*5,-6.5,k*5,-4,k*4,-4},paper,5)
+  end
 end
 pictures["pd-laundry"]=function(g)
   for k=0,1 do
@@ -155,7 +145,7 @@ return function(ruin,force)
   local draw=pictures[ruin.name]
   if not draw then return end
   local g=pen(ruin,force)
-  draw(g)
+  draw(g,ruin.work)
   local y=ruin.half+1.6
   g.line(-9,y,9,y,shade,42)
   g.text(0,y,{"pd-postcard."..ruin.name},paper,1)

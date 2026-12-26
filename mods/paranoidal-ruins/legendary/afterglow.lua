@@ -1,6 +1,7 @@
 -- The city at 25:00. Scenery is kept by the site, not a second render loop.
 -- Coordinates below are local; each new kind uses the normal south porch.
 local K = require("legendary.kit")
+local victory = require("legendary.victory")
 local audio = require("scripts.city-audio")
 local A = {
   cue = audio.detail,
@@ -69,8 +70,9 @@ function A.sign(home,tint)
   return true
 end
 
-function A.finish(s,p)
-  s.result=A.msg(s.kind.."-end")
+function A.finish(s,p,detail)
+  local ending=A.msg(s.kind.."-end")
+  s.result=detail and {"",ending,"\n",detail} or ending
   K.say(s,s.result)
   K.solve(s,p)
 end
@@ -82,7 +84,7 @@ local windows={"orrery","loom","fold","abyss","flock","stormwire","breath","term
 function A.transmission(sites,force)
   local known={}
   for _,site in pairs(sites) do
-    if not site.forced and site.solved and site.cargo and site.cargo.teams[force] then known[site.kind]=true end
+    if victory.won_at(site,force,sites) then known[site.kind]=true end
   end
   local letters,count={""},0
   for i,name in ipairs(windows) do
@@ -100,8 +102,7 @@ function A.signature(s)
   -- The temporary game objects were cleared by S.solve. Release references
   -- to those objects too, retaining the permanent mural in s.renders.
   s.data={}
-  if s.forced then return end
-  for id in pairs(s.cargo.teams) do
+  for id in pairs(victory.teams(s) or {}) do
     local force=game.forces[id]
     local line=A.transmission(storage.legend.sites,id)
     if force and line then force.print(line, audio.notice(s)) end
@@ -111,8 +112,8 @@ end
 -- Start the 90 seconds on a successful return, not while the party is
 -- still looking at the mural. Never stack projections by spamming exit.
 function A.street(home,force)
-  if not signs[home.kind] or home.forced or home.state~="solved" or not home.cargo
-      or not home.cargo.teams[force.index] then return end
+  if not signs[home.kind] or home.state~="solved"
+      or not victory.won_at(home,force.index,storage.legend.sites) then return end
   local until_tick=home.skyline_until or {}
   if (until_tick[force.index] or 0)>game.tick then return end
   local _,known,count=A.transmission(storage.legend.sites,force.index)

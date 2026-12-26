@@ -4,9 +4,12 @@ local S = require("legendary.site")
 local E = require("legendary.expedition")
 local K = require("legendary.kit")
 local cargo = require("legendary.cargo")
+local victory = require("legendary.victory")
 local relics = require("legendary.relics")
+local service = require("legendary.relic-log")
 local kinds = require("legendary.kinds")
 local notes = require("scripts.field-notes")
+local album = require("scripts.album")
 local afterglow = require("legendary.afterglow")
 local G = {}
 local WINDOW, BAR = "pd_expedition_briefing", "pd_expedition_bar"
@@ -170,7 +173,11 @@ local function view(p, home, room, inside, offer)
     if kind.lever then label(body, msg("levers"), width) end
     local anchor = relics.anchor_summary(p, room and room.surface)
     if anchor then label(body, anchor, width) end
-  elseif home.result then label(body, home.result, width, "caption_label") end
+  else
+    if home.result then label(body, home.result, width, "caption_label") end
+    local reply = album.reply(p.force, home)
+    if reply then label(body, reply, width) end
+  end
   if home.finder and home.finder ~= "" then label(body, msg("finder", home.finder), width) end
   local receipt = home.cargo and home or room
   if receipt and receipt.cargo and receipt.cargo.paid then
@@ -204,7 +211,10 @@ local function view(p, home, room, inside, offer)
     if waiting then
       label(body, msg("assembling"), width)
     else
-      if home.state == "solved" then label(body, msg("solved"), width, "caption_label") end
+      if home.state == "solved" then
+        local won = home.forced or victory.won_at(home, p.force.index, storage.legend.sites)
+        label(body, msg(won and "solved" or "journal-visitor"), width, "caption_label")
+      end
       if home.state == "ruined" then label(body, msg("ruined"), width, "caption_label") end
       if home.crew and home.crew ~= "" then label(body, msg("crew", home.crew), width) end
       if room.record then label(body, msg("record", K.clock(room.record.ticks), room.record.name), width) end
@@ -318,6 +328,7 @@ function G.update(tick)
 end
 
 function G.changed(event)
+  service.clear(event.player_index)
   local p = game.get_player(event.player_index)
   if p and storage.legend then
     close(p)
@@ -339,6 +350,7 @@ function G.resized(event)
 end
 
 function G.removed(event)
+  service.clear(event.player_index)
   local L = storage.legend
   if L and L.menus then L.menus[event.player_index] = nil end
   if L and L.anchor_left then L.anchor_left[event.player_index] = nil end
@@ -400,8 +412,8 @@ end
 -- A read-only view over the same receipts as the local panel, never a remote
 -- claim. Do not copy balances into storage or add a per-tick journal scan.
 local PAGE_SIZE = 4
-local function progress(home, sites)
-  if home.state == "solved" then return "complete" end
+local function progress(home, sites, force)
+  if home.state == "solved" then return victory.won_at(home, force, sites) and "complete" or "visitor" end
   if home.state == "ruined" then return "failed" end
   local room = sites[home.room]
   if home.unavailable or home.room and (not room or room.state == "lost") then return "unavailable" end
@@ -435,12 +447,16 @@ function G.journal(player, page)
       local surface, at
       if home.state == "lost" then surface, at = recovery(home, sites, player)
       else surface = K.surface(home) end
-      if surface and surface.valid then
+      -- A recovered victory remains in the journal, but its former address
+      -- is no longer a destination or an invitation to collect anything.
+      local archived = home.state == "lost" and not at and victory.won_at(home, force, sites)
+      if archived or surface and surface.valid then
         local receipt = home.cargo and home or sites[home.room]
-        local claim = cargo.can_claim(receipt, player)
+        local claim = not archived and cargo.can_claim(receipt, player)
         count = count + 1
         if claim then due = due + 1 end
-        if page then rows[count] = { home = home, receipt = receipt, surface = surface.name, claim = claim, found = found, recovery = at } end
+        if page then rows[count] = { home = home, receipt = receipt, surface = surface and surface.name,
+          claim = claim, found = found, recovery = at } end
       end
     end
   end
@@ -465,9 +481,14 @@ function G.journal(player, page)
     local row = rows[i]
     local home = row.home
     local at = row.recovery or home
-    local gps = string.format("[gps=%d,%d,%s]", math.floor(at.x), math.floor(at.y), row.surface)
-    local status = row.recovery and msg("journal-recovery", home.id) or msg("journal-" .. progress(home, sites))
-    local line = { "", S.caption(home), " ", gps, " · ", status }
+    local gps = row.surface and string.format(" [gps=%d,%d,%s]", math.floor(at.x), math.floor(at.y), row.surface) or ""
+    local status
+    if row.recovery then
+      status = msg("journal-recovery", home.id)
+      if victory.won_at(home, force, sites) then status = { "", msg("journal-complete"), " · ", status } end
+    elseif not row.surface then status = msg("journal-archived")
+    else status = msg("journal-" .. progress(home, sites, force)) end
+    local line = { "", S.caption(home), gps, " · ", status }
     if row.claim then
       local total = 0
       local pending = row.receipt.cargo.pending
@@ -475,10 +496,9 @@ function G.journal(player, page)
       line[#line + 1] = msg("journal-due", total, #pending)
     end
     if home.result then line[#line + 1] = { "", "\n", home.result } end
-    local lesson = notes.lesson(player.force, home.kind)
-    if lesson and home.state == "dormant" and not home.unavailable then
-      line[#line + 1] = { "", "\n", lesson }
-    end
+    local margin = home.state == "dormant" and not home.unavailable and notes.lesson(player.force, home.kind)
+      or album.reply(player.force,home)
+    if margin then line[#line + 1] = { "", "\n", margin } end
     local room = sites[home.room]
     if room and room.record then
       line[#line + 1] = { "", "\n", msg("record", K.clock(room.record.ticks), room.record.name) }

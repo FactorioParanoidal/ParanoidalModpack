@@ -12,6 +12,11 @@ local LIGHTS = {
 }
 local BREAKERS = { { -42, -42, { 1, 3 } }, { 41, -42, { 2, 5 } }, { 41, 41, { 4, 6 } } }
 local GUARDHOUSES = { { -40, 0 }, { 39, 0 } }
+local ROMAN, CIRCUIT = { "I", "II", "III" }, {}
+for i,b in ipairs(BREAKERS) do
+  for _, light in ipairs(b[3]) do CIRCUIT[light] = i end
+end
+local function signal(key, ...) return { "pd-trail.beam-" .. key, ... } end
 
 function KIND.layout(plan, site)
   local rng, d = plan.rng, site.data
@@ -95,8 +100,26 @@ local function illuminate(d, l)
   return v
 end
 
+-- Reconstruct only from live circuits, including rooms saved mid-run.
+local function mark_circuits(site,K)
+  local d = site.data
+  d.signs = {}
+  for i,b in ipairs(BREAKERS) do
+    if d.breakers[i] then
+      local color = {0.52,0.87,1}
+      local signs = { K.text(site,K.abs(site,b[1]+0.5,b[2]-1),ROMAN[i],color,1.3,nil,true) }
+      for _, j in ipairs(d.breakers[i]) do
+        local lamp = d.lights[j]
+        signs[#signs+1] = K.text(site,K.abs(site,lamp.x,lamp.y-1.6),ROMAN[i],color,1.1,nil,true)
+      end
+      d.signs[i] = signs
+    end
+  end
+end
+
 function KIND.built(site, K)
   set_door(site, K, false)
+  if site.parent then mark_circuits(site,K) end
   local d = site.data
   for i, l in ipairs(d.lights) do
     l.arc = K.cone(site, K.abs(site, l.x, l.y), RANGE, l.a, HALF_ANGLE)
@@ -147,7 +170,7 @@ local function exposed(site, fans, x, y, K)
     if l.on then
       local dx, dy = x - l.x, y - l.y
       if site.parent then
-        if sight.contains(fans[i], dx, dy) then return true end
+        if sight.contains(fans[i], dx, dy) then return i end
       elseif dx * dx + dy * dy < RANGE * RANGE and angle_diff(math.atan2(dy, dx), l.a) < HALF_ANGLE
           and not K.blocked(site, l.x, l.y, x, y) then return true end
     end
@@ -176,11 +199,15 @@ function KIND.hud(site, _, flow, K)
   local status = { "pd-hall.beam-total", d.alarms }
   if d.lockdown_until then status = { "pd-hall.beam-locked", K.clock(d.lockdown_until - now) }
   elseif d.alarm_until then status = { "pd-hall.beam-alarm", K.clock(d.alarm_until - now) } end
-  K.station(flow, status, "mark", { "pd-hall.beam-mark" }, { "pd-hall.beam-tip" })
+  local tip = { "", { "pd-hall.beam-tip" }, "\n", signal("circuits") }
+  local m = d.mark
+  if m and m.last_shadow then tip[#tip+1] = signal("interval",string.format("%.1f",m.last_shadow/60)) end
+  K.station(flow, status, "mark", { "pd-hall.beam-mark" }, tip)
 end
 
 function KIND.tick(site, ctx, K)
   local d = site.data
+  if site.parent and not d.signs then mark_circuits(site,K) end
   if d.lockdown_until and ctx.tick >= d.lockdown_until then
     d.lockdown_until = nil
     set_door(site, K, false)
@@ -205,12 +232,16 @@ function KIND.tick(site, ctx, K)
   local m = d.mark
   if m and not m.ring.valid then clear_mark(d)
   elseif m then
-    local lit = exposed(site, fans, m.pos.x - site.x, m.pos.y - site.y, K)
-    if m.lit ~= lit then
-      m.lit = lit
+    local source = exposed(site, fans, m.pos.x - site.x, m.pos.y - site.y, K)
+    local lit = not not source
+    if m.lit ~= lit or m.source ~= source then
+      -- Report a measured dark interval, never a promise about the next sweep.
+      if not lit then m.shadow = ctx.tick
+      elseif m.shadow then m.last_shadow, m.shadow = ctx.tick-m.shadow, nil end
+      m.lit, m.source = lit, source
       local tint = lit and { 1, 0.3, 0.2 } or { 0.3, 1, 0.6 }
       m.ring.color = tint
-      local text = { lit and "pd-hall.beam-lit" or "pd-hall.beam-clear" }
+      local text = lit and signal("source",ROMAN[CIRCUIT[source]]) or { "pd-hall.beam-clear" }
       if m.label and m.label.valid then m.label.text, m.label.color = text, tint
       else m.label = K.text(site, { m.pos.x, m.pos.y - 1.4 }, text, tint, 1, math.max(1, m.ring.time_to_live)) end
     end
@@ -222,7 +253,14 @@ function KIND.tick(site, ctx, K)
   end
   if d.alarm_until then return end
   for _, p in ipairs(ctx.players) do
-    if p.inside and exposed(site, fans, p.rx, p.ry, K) then
+    local source = p.inside and exposed(site, fans, p.rx, p.ry, K)
+    if source then
+      if site.parent then
+        local i = CIRCUIT[source]
+        local switch = BREAKERS[i]
+        K.float(site,p.pos,signal("source",ROMAN[i]),{1,0.48,0.28})
+        K.circle(site,K.abs(site,switch[1]+0.5,switch[2]+0.5),2,{1,0.48,0.28},180,false)
+      end
       alarm(site, ctx, K, p)
       return
     end
@@ -255,6 +293,11 @@ function KIND.lever(site, key, player, entity, K)
     if lamp then lamp.disabled_by_script = true end
   end
   d.breakers[i] = nil
+  if d.signs and d.signs[i] then
+    for _, sign in ipairs(d.signs[i]) do
+      if sign.valid then sign.text, sign.color = ROMAN[i] .. " ×", {0.45,0.65,0.55} end
+    end
+  end
   K.say(site, { "pd-legendary-searchlight.breaker" })
 end
 
@@ -263,6 +306,11 @@ function KIND.step(site, p, K)
     -- If someone occupies the doorway, don't wall them in. The timed
     -- interlock still applies to the vault even if either wall failed.
     if site.parent and site.data.lockdown_until then return end
+    if site.parent then
+      local off = 0
+      for i = 1, #BREAKERS do if not site.data.breakers[i] then off = off+1 end end
+      site.result = signal("result",site.data.alarms,off)
+    end
     if site.data.alarms == 0 then K.feat(site, "searchlight-ghost", p.player) end
     K.solve(site, p.player)
   end

@@ -247,9 +247,19 @@ function E.leave(player, room)
   player.print({ "pd-expedition.blocked" })
 end
 
+-- A room can finish after its entrance was lost. Keep the original receipt
+-- and date without reviving the entrance, paying again or repeating events.
+function E.keep_victory(home, room)
+  if home and home.room == room.id and room.solved then
+    home.solved = home.solved or room.solved
+    home.cargo = home.cargo or room.cargo
+  end
+end
+
 function E.outcome(room, kind, player)
   local home = E.home(room)
-  if not (home and home.state ~= "lost") then return end
+  if not home then return end
+  if home.state == "lost" then return E.keep_victory(home, room) end
   home.state, home.solved = room.state, room.solved
   home.result, home.sections = room.result, room.sections
   if room.delivery and room.state == "solved" then

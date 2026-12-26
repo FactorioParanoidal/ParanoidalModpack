@@ -1,5 +1,6 @@
 -- Ordinary ruins: a working part of the factory, not a second quest system.
 -- Commission once, point it out on discovery, then leave it to the player.
+local scenes = require("scripts.field-scenes")
 local W = {}
 local function msg(key, ...) return { "pd-worksite." .. key, ... } end
 local function valid(e) return e and e.valid end
@@ -138,7 +139,12 @@ function W.prepare(name, parts)
   if original(parts.survey) then work.survey = parts.survey end
   local scene, point = commission(name, parts)
   if scene and point then work.scene, work.point = scene, point end
-  if name == "pd-stadium" and original(parts.runners) then
+  if name == "pd-tenement" then
+    for i = 1, 3 do
+      local lamp = parts["window" .. i]
+      if original(lamp) and lamp.type == "lamp" then lamp.always_on = true end
+    end
+  elseif name == "pd-stadium" and original(parts.runners) then
     local inv = parts.runners.get_inventory(defines.inventory.chest)
     if inv then
       load_one(inv, parts.lap1, "iron-plate")
@@ -179,6 +185,7 @@ function W.prepare(name, parts)
     end
     if valid(parts.grid or parts.pole3) then work.generator = parts.generator end
   end
+  work.album = scenes.bind(name, parts, work)
   if next(work) then return work end
 end
 

@@ -8,6 +8,8 @@ local KIND = { name = "reactor", tier = "citadel", size = 96, weight = 1, relic 
 
 local PUMPS = { { -36, -36 }, { 35, -36 }, { -1, 38 } }
 local NEED = 20
+local function service(key, ...) return { "pd-trail.coolant-" .. key, ... } end
+local function dose(distance) return 0.25 + 2.2 * math.max(0, 1 - distance / 46) end
 local function msg(key, ...) return { "pd-hall.reactor-" .. key, ... } end
 
 function KIND.layout(plan, site)
@@ -17,6 +19,7 @@ function KIND.layout(plan, site)
   plan:wall_ring(-46, -46, 45, 45, { { -1, 45 }, { 0, 45 }, { -46, -1 }, { -46, 0 } })
   plan:put("nuclear-reactor", -3, -3, { force = "legend", key = "core", invincible = true, locked = true, sealed = true })
   d.pumps = {}
+  if site.parent then d.order = {} end
   for i, p in ipairs(PUMPS) do
     plan:fill("hazard-concrete-left", p[1] - 3, p[2] - 3, p[1] + 3, p[2] + 3)
     plan:put("storage-tank", p[1] - 1, p[2] - 1, { force = "legend", invincible = true, locked = true, sealed = true })
@@ -72,11 +75,18 @@ function KIND.tick(site, ctx, K)
   for _, p in ipairs(ctx.players) do
     if p.inside then
       local dist = math.sqrt(p.rx * p.rx + p.ry * p.ry)
-      K.damage(p.char, 0.25 + 2.2 * math.max(0, 1 - dist / 46), "poison")
+      K.damage(p.char, dose(dist), "poison")
     end
   end
   -- mutants
   d.next_mutants = d.next_mutants or ctx.tick + K.ticks(40)
+  if site.parent and d.next_mutants < d.deadline and d.next_mutants-ctx.tick <= 300
+    and d.next_mutants > ctx.tick and d.vent ~= d.next_mutants then
+    d.vent = d.next_mutants
+    local ttl = d.next_mutants-ctx.tick
+    K.circle(site,K.abs(site,0,7),6.5,{1,0.43,0.2},ttl,false)
+    K.text(site,K.abs(site,0,11),service("vent"),{1,0.58,0.3},1.15,ttl)
+  end
   if ctx.tick >= d.next_mutants then
     d.next_mutants = ctx.tick + K.ticks(40)
     if #K.list(site, "guardian") < 12 then
@@ -99,6 +109,11 @@ function KIND.tick(site, ctx, K)
       K.effect(site, "nuke-explosion", K.abs(site, 0, 0))
     else
       surface.create_entity({ name = "atomic-rocket", position = K.abs(site, 0, 0), target = K.abs(site, 0, 0), speed = 1, force = C.FORCE })
+    end
+    if site.parent then
+      local count = 0
+      for _, active in ipairs(d.pumps) do if active then count = count+1 end end
+      site.result = service("loss", count)
     end
     K.feat(site, "reactor-meltdown", nil)
     K.ruin(site, { "pd-legendary-reactor.meltdown" })
@@ -123,18 +138,50 @@ function KIND.lever(site, key, player, entity, K)
     return
   end
   d.pumps[i], d.gauge_at = true, nil
+  if d.order then d.order[#d.order+1] = i end
   local running = 0
   for _, v in ipairs(d.pumps) do if v then running = running + 1 end end
   K.say(site, { "pd-legendary-reactor.pump-on", running, #PUMPS })
   K.line(site, K.abs(site, PUMPS[i][1] + 0.5, PUMPS[i][2] + 0.5), K.abs(site, 0, 0), { 0.3, 0.6, 1, 0.8 }, 600, 6)
   if running >= #PUMPS then
+    if d.order and #d.order == #PUMPS then
+      site.result = service("result",table.concat(d.order," → "),K.clock(d.deadline-K.now(site)))
+    end
     K.say(site, { "pd-legendary-reactor.stable" })
     if d.deadline and d.deadline - K.now(site) < 3600 then K.feat(site, "reactor-photo-finish", player) end
     K.solve(site, player)
   end
 end
 
-function KIND.hud(site, _, flow, K)
+-- One movable crew marker. It follows the original hatch until the actual
+-- price is present, then points at the switch. Merely marking never pays.
+local function next_pump(d, start)
+  for offset = 1, #PUMPS do
+    local i = (start + offset - 1) % #PUMPS + 1
+    if not d.pumps[i] then return i end
+  end
+end
+
+function KIND.action(site, player, action, K)
+  local d = site.data
+  if action ~= "focus" or not site.parent or site.state ~= "dormant" or not d.deadline
+    or player.physical_surface_index ~= site.surface or K.now(site) >= d.deadline then return end
+  d.focus = next_pump(d, d.focus or 3)
+  d.gauge_at = nil
+end
+
+local function point_to(site, i, ready, K)
+  local d, p = site.data, PUMPS[i]
+  local target = i * (ready and -1 or 1)
+  if d.pin and d.pin.valid and d.target == target then return end
+  local at = K.abs(site, p[1]+(ready and -2.5 or 2.5), p[2]+2.5)
+  local color = ready and {0.5,1,0.6} or {1,0.82,0.32}
+  if d.pin and d.pin.valid then d.pin.target, d.pin.color = at, color
+  else d.pin = K.circle(site,at,1.55,color,nil,false,true) end
+  d.target = target
+end
+
+function KIND.hud(site, player, flow, K)
   local d = site.data
   if not d.deadline then
     K.station(flow, msg("line", NEED * #PUMPS, K.clock(K.ticks(600))))
@@ -144,6 +191,7 @@ function KIND.hud(site, _, flow, K)
   local now = K.now(site)
   if d.gauge_at ~= now then
     d.gauge_at, d.gauges = now, {}
+    if not d.focus or d.pumps[d.focus] then d.focus = next_pump(d, d.focus or 2) end
     for i = 1, #PUMPS do
       local hatch = not d.pumps[i] and K.get(site, "hatch-" .. i)
       local inv = hatch and hatch.get_inventory(defines.inventory.chest)
@@ -153,9 +201,13 @@ function KIND.hud(site, _, flow, K)
         left = missing
       end
       d.gauges[i] = d.pumps[i] and msg("on") or left == 0 and msg("pull") or ((NEED-left) .. "/" .. NEED)
+      if d.focus == i then point_to(site,i,left == 0,K) end
     end
   end
-  K.station(flow, msg("gauges", d.gauges[1], d.gauges[2], d.gauges[3], K.clock(d.deadline - now)))
+  local at = player.physical_position
+  local rate = K.inside(site,at) and dose(K.dist(at,site)) * C.ferocity().damage * 60/C.TICK_INTERVAL or 0
+  K.station(flow, msg("gauges", d.gauges[1], d.gauges[2], d.gauges[3], K.clock(d.deadline - now)),
+    d.focus and "focus", service("target",d.focus or 3), service("tip",string.format("%.1f",rate)))
 end
 
 return KIND

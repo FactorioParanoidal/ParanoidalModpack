@@ -115,7 +115,7 @@ function City.medium(def)
     b:tiles_rect("dirt-4",-6,-3,6,6,0.7)
     b:put("burner-generator",-4,5,{station="projector"})
     b:put(pole,-1,5,{station="mast1"}); lamp(b,0,5,1)
-    b:put(wood,3,5,{items={wood=4}})
+    b:put(wood,3,5,{station="reel",items={wood=4}})
   end):weight(0.8)
   def("pd-laundry",function(b)
     for _,x in ipairs({-6,0,6}) do for _,y in ipairs({-5,1}) do b:put(pole,x,y) end end
@@ -221,7 +221,8 @@ function City.large(def)
       elseif i==1 then b:put("stone-furnace",x+6,y+1):put(wood,x+5,y+5,{items={wood=3}})
       elseif i==2 then b:put("pipe",x+2,y+5):put("pipe",x+2,y+6)
       elseif i==3 then b:put("burner-assembling-machine",x+3,y+2,{dmg=DMG(30,60)})
-      elseif i==4 then b:put("small-lamp",x+3,y+2):put("small-lamp",x+5,y+2):put("small-lamp",x+7,y+2)
+      elseif i==4 then
+        for k=1,3 do b:put("small-lamp",x+1+2*k,y+2,{station="window"..k}) end
       else b:deco("big-scorchmark",x+4,y+4):put("dead-grey-trunk",x+5,y+4) end
     end
     b:tiles_rect(stripe,-1,-14,0,14,0.6)
@@ -246,8 +247,12 @@ function City.large(def)
     for i=1,2 do
       local w,h=6+i,3+i
       for x=-w,w do
-        b:put("bob-basic-transport-belt",x,-h,{dir=x==w and "south" or "east",station=x==0 and "lap"..i or nil})
-        b:put("bob-basic-transport-belt",x,h,{dir=x==-w and "north" or "west"})
+        -- Three tiles at each split: a normal belt moves less than two
+        -- tiles between the journal's samples. The north middle is the loader.
+        local north=x==0 and "lap"..i or math.abs(x)==1 and "north"..i..":"..x or nil
+        local south=math.abs(x)<=1 and "south"..i..":"..x or nil
+        b:put("bob-basic-transport-belt",x,-h,{dir=x==w and "south" or "east",station=north})
+        b:put("bob-basic-transport-belt",x,h,{dir=x==-w and "north" or "west",station=south})
       end
       for y=-h+1,h-1 do
         b:put("bob-basic-transport-belt",w,y,{dir="south"}):put("bob-basic-transport-belt",-w,y,{dir="north"})

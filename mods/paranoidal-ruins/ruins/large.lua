@@ -243,9 +243,24 @@ def("pd-ghost-town", function(b)
 end)
 
 def("pd-vehicle-graveyard", function(b)
-  b:scatter("car", 5, { dead = 0.7, dmg = DMG(100, 300) })
-  b:scatter_deco({ "car-remnants", "tank-remnants", "medium-scorchmark" }, 10)
-  b:scatter("iron-chest", 6, { items = { ["iron-plate"] = R(10, 40), ["iron-gear-wheel"] = R(5, 20), ["engine-unit"] = R(0, 1) }, dmg = DMG(10, 80) })
+  -- Two lanes of the evacuation convoy. Same five cars, six parts boxes
+  -- and damage rolls; the papers travelled in the box at the head of the line.
+  for i = 0, 4 do
+    local x, y = i%2 == 0 and -4 or 2, i*5-11
+    b:put("car", x, y, { dead = 0.7, dmg = DMG(100, 300) })
+    b:tiles_rect("dirt-6", x, y, x, y+5):tiles_rect("dirt-6", x+1, y, x+1, y+5)
+  end
+  -- The wrecks on the shoulder tell the other half of the story. Keep
+  -- the old two tanks, three cars and four scorch marks, spaced apart.
+  for i = 0, 4 do
+    local x, y = i%2 == 0 and 9 or 12, i*5-10
+    if i > 0 then b:deco("medium-scorchmark", x-1, y+1) end
+    b:deco(i%2 == 0 and "car-remnants" or "tank-remnants", x, y)
+  end
+  for i = 0, 5 do
+    b:put("iron-chest", -7, i*5-13, { station = i == 0 and "convoy" or nil,
+      items = { ["iron-plate"] = R(10, 40), ["iron-gear-wheel"] = R(5, 20), ["engine-unit"] = R(0, 1) }, dmg = DMG(10, 80) })
+  end
   b:tiles_blob("dirt-7", 0, 0, 15, 0.6)
 end):far(800)
 
@@ -290,17 +305,29 @@ end)
 
 def("pd-swamp-village", function(b)
   -- Wooden platforms first: the first tile written to a position wins.
-  b:tiles_rect("bi-wood-floor", -12, -12, -5, -6)
-  b:tiles_rect("bi-wood-floor", 4, -12, 11, -6)
-  b:tiles_rect("bi-wood-floor", -4, 5, 3, 11)
+  -- Reuse the same 168 boards: three smaller islands and a continuous
+  -- two-wide pier, including a passing place halfway down the stem.
+  b:tiles_rect("bi-wood-floor", -11, -11, -6, -6)
+  b:tiles_rect("bi-wood-floor", 5, -11, 10, -6)
+  b:tiles_rect("bi-wood-floor", -3, 6, 2, 11)
+  b:tiles_rect("bi-wood-floor", -5, -9, 4, -8)
+  b:tiles_rect("bi-wood-floor", -1, -7, 0, 5)
+  -- Take six boards from the passing place to reach the dry south bank.
+  for _, x in ipairs({ -2, 1 }) do b:tiles_rect("bi-wood-floor", x, -2, x, 1) end
+  b:tiles_rect("bi-wood-floor", -1, 12, 0, 14)
   b:tiles_blob("water-mud", 0, 0, 14, 0.85)
-  b:put("wooden-chest", -10, -10, { items = { ["angels-solid-mud"] = R(10, 40), ["angels-swamp-1-seed"] = R(5, 20) } })
-  b:put("wooden-chest", 6, -10, { items = { ["angels-algae-brown"] = R(10, 40), ["raw-fish"] = R(2, 10) } })
-  b:put("wooden-chest", -1, 7, { items = { wood = R(20, 60), ["bi-ash"] = R(5, 20), ["angels-swamp-3-seed"] = R(0, 10) } })
+  b:put("wooden-chest", -10, -10, { station = "silt", items = { ["angels-solid-mud"] = R(10, 40), ["angels-swamp-1-seed"] = R(5, 20) } })
+  b:put("wooden-chest", 6, -10, { station = "fish", items = { ["angels-algae-brown"] = R(10, 40), ["raw-fish"] = R(2, 10) } })
+  b:put("wooden-chest", -1, 7, { station = "ash", items = { wood = R(20, 60), ["bi-ash"] = R(5, 20), ["angels-swamp-3-seed"] = R(0, 10) } })
   b:put("torch", -8, -8)
   b:put("torch", 8, -8)
   b:put("torch", 1, 9)
+  b:reserve(-11, -11, -6, -6):reserve(5, -11, 10, -6):reserve(-3, 6, 2, 11)
+  b:reserve(-5, -9, 4, -8):reserve(-2, -7, 1, 5):reserve(-1, 12, 0, 15)
   b:scatter_deco(lib.DEAD_TREES, 15)
+  -- The four trees displaced by the new walk mark the banks instead.
+  b:deco("dead-tree-desert", -3.5, 14.5):deco("dry-tree", 3.5, 14.5)
+  b:deco("dry-hairy-tree", 13.5, -10.5):deco("dead-grey-trunk", 2.5, -1.5)
 end)
 
 def("pd-blast-site", function(b)
@@ -323,7 +350,7 @@ def("pd-museum", function(b)
   }
   for i, ex in ipairs(exhibits) do
     local col, row = (i - 1) % 4, math.floor((i - 1) / 4)
-    b:put("steel-chest", -8 + col * 5, -8 + row * 6, { items = { [ex[1]] = ex[2] } })
+    b:put("steel-chest", -8 + col * 5, -8 + row * 6, { station = "case" .. i, items = { [ex[1]] = ex[2] } })
     b:put("small-lamp", -7 + col * 5, -8 + row * 6)
   end
 end):weight(0.2):far(2500):tag("rare")
@@ -372,8 +399,10 @@ def("pd-flo-trap-tank-farm", function(b)
   b:put("iron-chest", 13, 11, { items = { ["plastic-bar"] = R(40, 120), ["steel-plate"] = R(40, 120), ["solid-fuel"] = R(20, 60) } })
   b:scatter_deco(lib.DEAD_TREES, 8, nil, { -16, -4, 8, 16 })
   b:scatter_deco({ "medium-scorchmark", "big-scorchmark" }, 5, nil, { -16, -4, 8, 16 })
+  b:tiles_rect("nuclear-ground", 12, 4, 12, 9):tiles_rect("nuclear-ground", 11, 10, 13, 15)
+  b:deco("big-scorchmark", 11.5, 10.5):deco("medium-scorchmark", 12.5, 5.5)
   b:tiles_blob("dirt-6", -4, -6, 12, 0.5)
-end):weight(0.5):far(1200)
+end):weight(0.5):far(1200):tag("oil")
 
 def("pd-landfill-earthworks", function(b)
   -- Abandoned earthworks: heaps of dirt, the landfill stock in the middle.

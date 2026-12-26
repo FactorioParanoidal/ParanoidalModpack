@@ -9,6 +9,9 @@ local KIND = { name = "cemetery", tier = "citadel", size = 128, weight = 1, reli
   requires_enemy_bases = true, fauna_free_guardian = "bm_fake_human_melee_8" }
 
 local WRATH_MAX = 20
+-- Between the rows, away from loot, levers and the crypt's stop station.
+local TABLETS = { {-34,-34,"I"}, {30,-34,"II"}, {30,30,"III"}, {-34,30,"IV"} }
+local function memory(key, ...) return { "pd-trail.names-" .. key, ... } end
 local DEAD = { "bm_fake_human_melee_3", "bm_fake_human_melee_4", "bm_fake_human_pistol_gunner_3" }
 
 function KIND.layout(plan, site)
@@ -41,6 +44,15 @@ function KIND.layout(plan, site)
       end
     end
   end
+  -- Draw all fates first. Reading a tablet never reveals, changes or
+  -- consumes a grave. Existing rooms without the four plots stay playable.
+  if site.parent then
+    d.memorial = { taken={}, count=0, labels={} }
+    for _, t in ipairs(TABLETS) do
+      plan:reserve(t[1]-1, t[2]-1, t[1]+1, t[2]+1)
+      plan:fill("stone-path", t[1]-1, t[2]-1, t[1]+1, t[2]+1)
+    end
+  end
   plan:sprinkle({ "dead-grey-trunk", "dead-tree-desert", "dry-tree" }, 40, { force = "neutral" })
   d.wrath = 0
   if site.parent then d.finds = 0 end
@@ -52,6 +64,15 @@ function KIND.built(site, K)
   if site.parent then
     K.text(site, K.abs(site, 0, 12), { "pd-hall.grave-stop-sign" }, { 0.6, 0.9, 1 }, 1, nil, true)
     K.text(site, K.abs(site, -0.5, -5.5), { "pd-hall.grave-wake" }, { 1, 0.5, 0.4 }, 1, nil, true)
+    local m = site.data.memorial
+    if m then
+      for i,t in ipairs(TABLETS) do
+        local at = K.abs(site,t[1]+0.5,t[2]+0.5)
+        K.circle(site,at,2.4,{0.64,0.84,1},nil,false,true)
+        m.labels[i] = K.ground_text(site,at,t[3],{0.95,0.86,0.52},1.6,true)
+      end
+      K.text(site,K.abs(site,0,50),memory("sign"),{0.64,0.84,1},1,nil,true)
+    end
   end
 end
 
@@ -72,7 +93,26 @@ local function can_stop(site, player, K)
     and K.dist(player.physical_position, K.abs(site, 0, 12)) <= 4
 end
 
+local function tablet(site, player, K)
+  local d = site.data
+  if not d.memorial or d.founder or d.swarm or site.state ~= "dormant"
+    or player.physical_surface_index ~= site.surface then return end
+  for i,t in ipairs(TABLETS) do
+    if not d.memorial.taken[i] and K.dist(player.physical_position,K.abs(site,t[1]+0.5,t[2]+0.5)) <= 2.4 then return i end
+  end
+end
+
 function KIND.action(site, player, action, K)
+  local i = tablet(site,player,K)
+  if i and action == "read-" .. i then
+    local m = site.data.memorial
+    m.taken[i], m.count = true, m.count+1
+    local label = m.labels[i]
+    if label and label.valid then label.text, label.color = memory("plate-" .. i), {0.5,1,0.66} end
+    K.say(site,memory(i))
+    if m.count == #TABLETS then K.say(site,memory("whole")) end
+    return
+  end
   if action ~= "stop-dig" or not can_stop(site, player, K) then return end
   site.data.stopped = true
   seal(site, K)
@@ -83,11 +123,26 @@ function KIND.hud(site, player, flow, K)
   local d = site.data
   if d.founder then K.station(flow, { "pd-hall.grave-fight" }); return end
   if d.swarm then K.station(flow, { "pd-hall.grave-retry" }); return end
-  if d.stopped then K.station(flow, { "pd-hall.grave-stopped" }); return end
+  local i = tablet(site,player,K)
+  local tip = { "pd-hall.grave-consequence" }
+  if d.memorial then
+    local m = d.memorial
+    tip = { "", tip, "\n", m.count == #TABLETS and memory("whole") or memory("progress",m.count) }
+    -- Return visitors and a second reader can see the copied inscriptions
+    -- in field order without triggering another read or revealing a fate.
+    for n = 1, #TABLETS do
+      if m.taken[n] then tip[#tip+1], tip[#tip+2] = "\n", memory(n) end
+    end
+  end
+  if i then
+    K.station(flow,memory("reading",d.memorial.count,d.wrath),"read-" .. i,memory("read",TABLETS[i][3]),tip)
+    return
+  end
+  if d.stopped then K.station(flow, { "pd-hall.grave-stopped" }, nil, nil, tip); return end
   local stop = can_stop(site, player, K)
   local warning = d.wrath >= WRATH_MAX - 2 and "grave-danger" or "grave-risk"
-  K.station(flow, { "pd-hall." .. warning, d.wrath, WRATH_MAX }, stop and "stop-dig", { "pd-hall.grave-stop" },
-    { "pd-hall.grave-consequence" })
+  local status = d.wrath == WRATH_MAX-1 and memory("last") or { "pd-hall." .. warning, d.wrath, WRATH_MAX }
+  K.station(flow, status, stop and "stop-dig", { "pd-hall.grave-stop" }, tip)
 end
 
 local function rise(site, K, pos, count, target, tier)
@@ -181,11 +236,29 @@ function KIND.destroyed(site, tag, _, K)
       local route = site.data.swarm and "swarm" or site.data.stopped and "sealed" or "direct"
       site.result = { "pd-hall.grave-" .. route, site.data.wrath }
       if site.data.finds then site.result = { "pd-hall.grave-finds", site.result, site.data.finds } end
+      local m = site.data.memorial
+      if m and m.count > 0 then
+        local intact = m.count == #TABLETS and site.data.wrath == 0
+        site.result = { "", site.result, "\n", intact and memory("intact") or memory("result",m.count) }
+      end
       if not (site.data.stopped or site.data.swarm) then seal(site, K) end
     end
     K.say(site, { "pd-legendary-cemetery.founder-dead" })
     K.solve(site, nil)
   end
+end
+
+function KIND.solved(site,K)
+  local m = site.data.memorial
+  if not m then return end
+  for i,t in ipairs(TABLETS) do
+    if m.taken[i] then
+      local at = K.abs(site,t[1]+0.5,t[2]+0.5)
+      K.light(site,at,2,{0.6,0.8,1},true)
+      K.ground_text(site,at,memory("plate-" .. i),{1,1,1},1.6,true)
+    end
+  end
+  if m.count == #TABLETS then K.text(site,K.abs(site,0,12),memory("whole"),{1,0.88,0.6},1.2,nil,true) end
 end
 
 return KIND

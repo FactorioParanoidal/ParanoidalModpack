@@ -21,9 +21,10 @@ end)
 
 def("pd-abandoned-biofarm", function(b)
   b:put("bi-bio-farm", -8, -8, { dmg = DMG(100, 400) })
-  b:put("wooden-chest", 3, -6, { items = { seedling = R(5, 20), ["bi-seed"] = R(10, 40), wood = R(10, 40) } })
+  b:put("wooden-chest", 3, -6, { station = "seed", items = { seedling = R(5, 20), ["bi-seed"] = R(10, 40), wood = R(10, 40) } })
   b:put("wooden-chest", 3, -4, { items = { ["bi-ash"] = R(5, 20), ["angels-solid-compost"] = R(5, 20) } })
   b:scatter_deco(lib.TREE, 8, nil, { 2, -8, 8, 8 })
+  for x = -7, 1, 2 do b:tiles_rect("dirt-6", x, 2, x, 6) end
   b:tiles_rect("grass-1", -8, 2, 1, 7, 0.6)
 end)
 
@@ -239,8 +240,14 @@ def("pd-refugee-camp", function(b)
 end)
 
 def("pd-robot-graveyard", function(b)
-  b:put("steel-chest", -1, -1, { items = { ["flying-robot-frame"] = R(0, 3), ["electronic-circuit"] = R(5, 20), battery = R(0, 5), ["construction-robot"] = R(0, 1) } })
-  b:scatter_deco({ "construction-robot-remnants", "logistic-robot-remnants", "defender-remnants", "distractor-remnants" }, 14)
+  b:put("steel-chest", -1, -1, { station = "drones", items = { ["flying-robot-frame"] = R(0, 3), ["electronic-circuit"] = R(5, 20), battery = R(0, 5), ["construction-robot"] = R(0, 1) } })
+  -- The procession has folded around the recorder. Its leader is missing.
+  local hulls = { "construction-robot-remnants", "logistic-robot-remnants", "defender-remnants", "distractor-remnants" }
+  local formation = { {4,4}, {3,3}, {1,1}, {2,2}, {1,1}, {4,4}, {1,3} }
+  for i, pair in ipairs(formation) do
+    local x, y = math.min(i, 8 - i) * 1.4, (i-4)*1.8
+    b:deco(hulls[pair[1]], -x, y):deco(hulls[pair[2]], x, y)
+  end
   b:tiles_rect("refined-concrete", -3, -3, 2, 2)
 end):weight(0.5):far(900)
 
@@ -358,7 +365,7 @@ def("pd-stone-circle", function(b)
     local a = i * math.pi / 4
     b:try_put("huge-rock", math.floor(5 * math.cos(a)) - 1, math.floor(5 * math.sin(a)) - 1)
   end
-  b:put("wooden-chest", -1, -1, { items = {
+  b:put("wooden-chest", -1, -1, { station = "dial", items = {
     ["bob-alien-artifact"] = R(1, 4), ["bob-alien-artifact-purple"] = R(0, 2), ["bob-alien-artifact-yellow"] = R(0, 2) } })
   b:tiles_rect("rough-stone-path", -1, -1, 0, 0)
 end):weight(0.4):tag("rare")
@@ -386,11 +393,12 @@ end):far(1100):tag("danger")
 def("pd-curio-cabinet", function(b)
   -- Late items nobody can use yet. A museum piece.
   b:tiles_rect("refined-concrete", -4, -4, 3, 3)
-  b:put("steel-chest", -3, -3, { items = { ["rocket-fuel"] = R(0, 3) } })
-  b:put("steel-chest", 0, -3, { items = { ["low-density-structure"] = R(0, 2) } })
-  b:put("steel-chest", 2, -3, { items = { ["processing-unit"] = R(0, 3) } })
-  b:put("steel-chest", -3, 1, { items = { ["speed-module"] = R(0, 1) } })
-  b:put("steel-chest", 2, 1, { items = { ["uranium-238"] = R(0, 5) } })
+  -- Four travelling labels from the main exhibition and its missing no. 13.
+  b:put("steel-chest", -3, -3, { station = "case1", items = { ["rocket-fuel"] = R(0, 3) } })
+  b:put("steel-chest", 0, -3, { station = "case2", items = { ["low-density-structure"] = R(0, 2) } })
+  b:put("steel-chest", 2, -3, { station = "case4", items = { ["processing-unit"] = R(0, 3) } })
+  b:put("steel-chest", -3, 1, { station = "case5", items = { ["speed-module"] = R(0, 1) } })
+  b:put("steel-chest", 2, 1, { station = "case13", items = { ["uranium-238"] = R(0, 5) } })
   b:put("deadlock-floor-lamp", -1, 0)
   b:ring("stone-wall", -5, -5, 4, 4, { door = { { 0, 4 }, { -1, 4 } } })
 end):weight(0.25):far(1500):tag("rare")
@@ -512,8 +520,11 @@ def("pd-flo-trap-pumping-station", function(b)
   b:put("iron-chest", 6, 6, { items = { ["solid-fuel"] = R(10, 40), ["crude-oil-barrel"] = R(2, 8), ["advanced-circuit"] = R(2, 10) } })
   b:scatter_deco(lib.DEAD_TREES, 4, nil, { -8, 0, 4, 8 })
   b:scatter_deco({ "small-scorchmark", "medium-scorchmark" }, 3, nil, { -8, 0, 4, 8 })
+  -- A burnt trail leads from the open pipe to the edge, even with notices off.
+  b:tiles_rect("nuclear-ground", 5, 2, 5, 4):tiles_rect("nuclear-ground", 4, 5, 6, 7)
+  b:deco("medium-scorchmark", 5.5, 5.5):deco("small-scorchmark", 5.5, 2.5)
   b:tiles_blob("dirt-6", -3, -3, 6, 0.5)
-end):weight(0.7):far(700)
+end):weight(0.7):far(700):tag("oil")
 
 def("pd-landfill-yard", function(b)
   -- First paint wins. A shortcut across the washout is optional; the stock

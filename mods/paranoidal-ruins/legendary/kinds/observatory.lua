@@ -11,6 +11,8 @@ local ENDS = { { 0, -58 }, { 58, 0 }, { 0, 57 }, { -58, 0 } }
 local function msg(key, ...) return { "pd-hall.scope-" .. key, ... } end
 local function flank(site, wave) return ((site.seed or 0) + wave - 1) % #ENDS + 1 end
 local function side(i) return msg("side-" .. i) end
+local function watch(key, ...) return { "pd-trail.scope-" .. key, ... } end
+local function health(scope) return math.ceil(100 * scope.health / scope.max_health) end
 local WAVE_UNITS = { "medium-biter", "medium-spitter", "big-biter", "big-spitter", "behemoth-biter" }
 
 KIND.allow_build = function(name, type)
@@ -48,6 +50,12 @@ end
 
 local function stop_ritual(site, K, message)
   local d = site.data
+  local r = d.ritual
+  if r then
+    if r.warning and r.warning.valid then r.warning.destroy() end
+    if r.pointer and r.pointer.valid then r.pointer.destroy() end
+    if r.ring and r.ring.valid then r.ring.destroy() end
+  end
   d.ritual = nil
   for _, u in ipairs(K.list(site, "wave")) do u.destroy() end
   if site.lists then site.lists.wave = nil end
@@ -92,9 +100,16 @@ function KIND.tick(site, ctx, K)
     K.text(site, K.abs(site, 0, -4), { "pd-legendary.timer", K.clock(left) }, { 0.7, 0.8, 1 }, 1.8, 61)
   end
   if left <= 0 then
+    if site.parent then site.result = watch("result",health(scope)) end
     stop_ritual(site, K, { "pd-legendary-observatory.done" })
     K.solve(site, ctx.players[1] and ctx.players[1].player)
     return
+  end
+  if site.parent and r.next_wave < r.ends and ctx.tick < r.next_wave and r.next_wave-ctx.tick <= 300
+    and r.warned ~= r.next_wave then
+    r.warned = r.next_wave
+    local e = ENDS[flank(site,r.wave+1)]
+    r.warning = K.circle(site,K.abs(site,e[1]*0.75,e[2]*0.75),3.5,{1,0.55,0.14},r.next_wave-ctx.tick,false)
   end
   if ctx.tick >= r.next_wave then
     r.wave = r.wave + 1
@@ -122,15 +137,41 @@ function KIND.tick(site, ctx, K)
   end
 end
 
+-- A manual sighting uses only this ritual's living attackers. The line
+-- tracks the nearest one at the instant of the ping, not a homing weapon.
+function KIND.action(site, player, action, K)
+  if action ~= "sight" or not site.parent or player.physical_surface_index ~= site.surface then return end
+  local r, now = site.data.ritual, K.now(site)
+  if not r or now >= r.ends or now < (r.next_ping or 0) then return end
+  local scope = K.get(site,"telescope")
+  if not scope then return end
+  r.next_ping = now + 300
+  local at, target, best = scope.position
+  for _, u in ipairs(K.list(site,"wave")) do
+    if u.surface_index == site.surface then
+      local p = u.position
+      local rr = (p.x-at.x)^2 + (p.y-at.y)^2
+      if not best or rr < best then target, best = u, rr end
+    end
+  end
+  if not target then player.print(watch("quiet")); return end
+  local tint = {1,0.38,0.24}
+  r.ring = K.circle(site,target,1.8,tint,240,false)
+  r.pointer = K.line(site,scope,target,tint,240,3,0.7)
+end
+
 function KIND.hud(site, _, flow, K)
   local d, now = site.data, K.now(site)
   local r = d.ritual
-  if d.rebuild_at then K.station(flow, msg("rebuild", K.clock(d.rebuild_at - now)))
-  elseif not r then K.station(flow, msg("first", side(flank(site, 1))))
-  elseif r.next_wave >= r.ends then K.station(flow, msg("hold", K.clock(r.ends - now)))
-  else
-    K.station(flow, msg("wave", side(flank(site, r.wave + 1)), K.clock(r.next_wave - now), K.clock(r.ends - now)))
-  end
+  if d.rebuild_at then K.station(flow, msg("rebuild", K.clock(d.rebuild_at - now))); return end
+  if not r then K.station(flow, msg("first", side(flank(site, 1)))); return end
+  local status = r.next_wave >= r.ends and msg("hold", K.clock(r.ends - now))
+    or msg("wave", side(flank(site, r.wave + 1)), K.clock(r.next_wave - now), K.clock(r.ends - now))
+  local scope = K.get(site,"telescope")
+  if not scope then K.station(flow,status); return end
+  local wait = (r.next_ping or 0)-now
+  K.station(flow,status,"sight",wait > 0 and watch("wait",K.clock(wait)) or watch("ping",health(scope)),
+    watch("tip",health(scope)))
 end
 
 function KIND.destroyed(site, tag, _, K)

@@ -188,7 +188,9 @@ def("pd-old-well", function(b)
   b:tiles_rect("water", -1, -1, 0, 0)
   b:reserve(-1, -1, 0, 0)
   b:ring("stone-wall", -2, -2, 1, 1, { gap = 0.2, dead = 0.2 })
-  b:put("wooden-chest", 2, 2, { items = { ["water-barrel"] = R(0, 3), barrel = R(1, 4) } })
+  b:put("wooden-chest", 2, 2, { station = "well", items = { ["water-barrel"] = R(0, 3), barrel = R(1, 4) } })
+  -- The track ends at the windlass, not in the water.
+  b:tiles_rect("dirt-7", -1, 2, 2, 2):tiles_rect("dirt-7", 2, 0, 2, 1)
 end)
 
 def("pd-masonry", function(b)
@@ -338,8 +340,9 @@ def("pd-homemade-generator", function(b)
 end)
 
 def("pd-torch-circle", function(b)
-  for _, p in ipairs({ { -3, -3 }, { 2, -3 }, { -3, 2 }, { 2, 2 }, { -1, -4 }, { 0, 3 } }) do
-    b:put("torch", p[1], p[2], { dead = 0.3 })
+  for i, p in ipairs({ { -3, -3 }, { 2, -3 }, { -3, 2 }, { 2, 2 }, { -1, -4 }, { 0, 3 } }) do
+    b:put("torch", p[1], p[2], { station = "wick" .. i, dead = 0.3 })
+    b:tiles_rect("dirt-7", p[1], p[2], p[1], p[2])
   end
   b:put("wooden-chest", -1, -1, { items = { wood = R(5, 20), ["bi-ash"] = R(2, 10) } })
 end)
@@ -385,9 +388,10 @@ def("pd-bait-trap", function(b)
 end):far(500):tag("danger")
 
 def("pd-already-looted", function(b)
-  b:put("wooden-chest", 0, 0, { items = { stone = R(1, 3), wood = R(0, 1) } })
-  b:scatter("wooden-chest", 3, { dead = 1 })
-  b:scatter_deco(lib.SCORCH, 2)
+  b:put("wooden-chest", 0, 0, { station = "crate", items = { stone = R(1, 3), wood = R(0, 1) } })
+  for i = 1, 3 do b:put("wooden-chest", -i, -i, { dead = 1 }) end
+  b:deco("small-scorchmark", -1, -2):deco("small-scorchmark", -3, -2)
+  for i = 0, 3 do b:tiles_rect("dirt-6", i, i, math.min(3, i + 1), i) end
 end)
 
 def("pd-sinkhole", function(b)

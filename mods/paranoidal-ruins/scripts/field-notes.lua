@@ -3,6 +3,7 @@
 -- family; a signal is not a discovery, a map tag or an admission requirement.
 local C = require("legendary.config")
 local K = require("legendary.kit")
+local album = require("scripts.album")
 local N = {}
 local ORDER = { "frozen", "oilfield", "director", "reactor", "forge", "observatory" }
 -- Passive field marks share a worksite's equipment, never the active pads,
@@ -55,6 +56,7 @@ function N.lesson(force, kind)
   local L = storage.legend
   local traces = L and L.traces and L.traces[force.index]
   if traces and traces[kind] then return msg("link-" .. kind) end
+  return album.lesson(force, kind)
 end
 
 function N.discover(player, ruin)

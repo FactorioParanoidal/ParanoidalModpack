@@ -1,6 +1,7 @@
 -- Runtime of relic buildings (rewards of legendary ruins). Relics whose effect needs a script
 -- are registered when built; the rest are plain prototypes (see prototypes/legendary.lua).
 local F = require("legendary.feats")
+local album = require("scripts.album")
 
 local R = {}
 local GATE = "pd-relic-forerunner-gate"
@@ -25,6 +26,19 @@ R.SCRIPTED = {
   ["pd-relic-funeral-bell"] = 0,
   ["pd-relic-eternal-spring"] = 60,
 }
+
+-- Predict a check, never a delivery. on_tick samples on the 60-tick grid,
+-- not on the exact placement tick. A rescue check must also pass next_drop.
+function R.next_check(r, now)
+  local period = R.SCRIPTED[r.name]
+  if not period or period == 0 then return end
+  local start = math.ceil(r.born/60)*60
+  local n = math.max(1, math.floor((now-start)/period)+1)
+  if r.name == "pd-relic-rescue-beacon" then
+    n = math.max(n, math.ceil(((r.next_drop or r.born+RESCUE_EVERY)-start)/period))
+  end
+  return start+n*period
+end
 
 function R.names()
   local list = {}
@@ -67,7 +81,9 @@ function R.on_built(entity, reg, cloned)
   -- the first supply pod 30 minutes after placing too: rebuilding the beacon gives no early pod
   if entity.name == "pd-relic-rescue-beacon" then L.relics[id].next_drop = game.tick + RESCUE_EVERY end
   L.relic_reg[reg] = id
-  if not cloned and entity.name == "pd-relic-star-telescope" then R.telescope(entity, true) end
+  if not cloned and entity.name == "pd-relic-star-telescope" then
+    L.relics[id].sightings = R.telescope(entity, true)
+  end
 end
 
 -- Any relic built (scripted or not) is reported to other mods.
@@ -120,11 +136,13 @@ end
 
 -- Minelayer: plants land mines from its inventory around itself, and makes one itself every minute.
 local MINES = { "land-mine", "bob-poison-mine", "bob-slowdown-mine", "bob-distractor-mine" }
+function R.mine_count(e)
+  return e.surface.count_entities_filtered({ position = e.position, radius = 14, type = "land-mine", force = e.force, limit = 24 })
+end
 local function minelayer(r)
   local e = r.entity
   local surface = e.surface
-  local count = surface.count_entities_filtered({ position = e.position, radius = 14, type = "land-mine", force = e.force, limit = 24 })
-  if count >= 24 then return end
+  if R.mine_count(e) >= 24 then return end
   local inv = e.get_inventory(defines.inventory.chest)
   local names = {}
   for _, content in ipairs(inv.get_contents()) do
@@ -139,6 +157,7 @@ local function minelayer(r)
   if not stock and r.cycles % 6 ~= 0 then return end
   local name, quality = stock and stock.name or "land-mine", stock and stock.quality
   if not prototypes.entity[name] or prototypes.entity[name].type ~= "land-mine" then return end
+  r.mine_failed = true
   for _ = 1, 12 do
     local a, d = math.random() * 2 * math.pi, 5 + math.random() * 9
     local pos = { x = e.position.x + math.cos(a) * d, y = e.position.y + math.sin(a) * d }
@@ -149,6 +168,7 @@ local function minelayer(r)
         if stock and inv.remove({ name = name, count = 1, quality = quality }) ~= 1 then
           mine.destroy()
         else
+          r.mine_failed = nil
           script.raise_script_built({ entity = mine })
         end
         return
@@ -222,13 +242,17 @@ local function replace_with_normal(inv, i, output)
 end
 
 -- Scales of Themis: k+1 items of defect grade -k become one standard item.
+function R.trade_size(quality)
+  local grade = tonumber((quality or ""):match("^ic%-defect%-([1-5])$"))
+  if grade then return grade+1 end
+end
 local function scales(r)
+  r.last_made, r.last_blocked = 0, 0
   local inv = r.entity.get_inventory(defines.inventory.chest)
   for _, content in ipairs(inv.get_contents()) do
     if not inv.valid then return end
-    local grade = tonumber((content.quality or ""):match("^ic%-defect%-([1-5])$"))
-    if grade then
-      local need = grade + 1
+    local need = R.trade_size(content.quality)
+    if need then
       local last = inv.supports_bar() and inv.get_bar() - 1 or #inv
       local count = 0
       for i = 1, last do if matches(inv[i], content) then count = count + inv[i].count end end
@@ -258,7 +282,14 @@ local function scales(r)
           spend(inv, content, extra * need, last)
           made = made + extra
         end
-        if made > 0 then F.force(r.entity.force, "themis", { member = r.name, amount = made * need }) end
+        -- Only the final shortfall is blocked: the input slot itself may
+        -- have accepted the entire output. Log no hypothetical exchanges.
+        r.last_blocked = r.last_blocked + (batches - made)
+        if made > 0 then
+          r.last_made = r.last_made + made
+          album.exchanged(r.entity.force, content, made * need, made)
+          F.force(r.entity.force, "themis", { member = r.name, amount = made * need })
+        end
       end
     end
   end
@@ -266,27 +297,32 @@ end
 
 local REPAIR_TYPES = { "ammo-turret", "electric-turret", "fluid-turret", "artillery-turret", "turret", "wall", "gate" }
 local function banner(r)
-  local e = r.entity
+  local e, helped = r.entity, 0
   for _, t in pairs(e.surface.find_entities_filtered({ position = e.position, radius = 24, force = e.force, type = REPAIR_TYPES })) do
     if t.valid and t.health and t.health < t.max_health then
       t.health = math.min(t.max_health, t.health + t.max_health * 0.03)
+      helped = helped + 1
     end
   end
+  r.helped = helped
 end
 
 local function spring(r)
-  local e = r.entity
+  local e, helped = r.entity, 0
   for _, c in pairs(e.surface.find_entities_filtered({ position = e.position, radius = 12, type = "character" })) do
     if c.valid and c.health and not e.force.is_enemy(c.force) and c.health < c.max_health then
       c.health = math.min(c.max_health, c.health + 25)
+      helped = helped + 1
     end
   end
+  r.helped = helped
 end
 
 local function hammer(r)
   local e = r.entity
+  r.refused = nil
   if prototypes.item["artillery-shell"] and e.get_item_count("artillery-shell") < 5 then
-    e.insert({ name = "artillery-shell", count = 1 })
+    r.refused = e.insert({ name = "artillery-shell", count = 1 }) == 0
   end
 end
 
@@ -301,6 +337,7 @@ local function rescue(r)
   -- not zero, without resetting any timer already stored in the save.
   if game.tick < (r.next_drop or (r.born + RESCUE_EVERY)) then return end
   r.next_drop = game.tick + RESCUE_EVERY
+  r.landed, r.pod = false, nil
   local e = r.entity
   local surface = e.surface
   local pos = surface.find_non_colliding_position("crash-site-chest-1", {
@@ -308,6 +345,7 @@ local function rescue(r)
   if not pos then return end
   local pod = surface.create_entity({ name = "crash-site-chest-1", position = pos, force = "neutral" })
   if not pod then return end
+  r.landed, r.pod = true, pod
   for _ = 1, 4 do
     local g = POD_GOODS[math.random(#POD_GOODS)]
     if prototypes.item[g[1]] then pod.insert({ name = g[1], count = math.random(g[2], g[3]) }) end
@@ -317,7 +355,7 @@ local function rescue(r)
 end
 
 local function eternal_spring(r)
-  if prototypes.fluid["crude-oil"] then r.entity.insert_fluid({ name = "crude-oil", amount = 1200 }) end
+  r.flow = prototypes.fluid["crude-oil"] and r.entity.insert_fluid({ name = "crude-oil", amount = 1200 }) or 0
 end
 
 -- Star telescope: shows the owner force every legendary ruin of its surface.
@@ -354,6 +392,7 @@ function R.telescope(entity, announce)
     -- gives the owner a useful reminder without charting any extra terrain.
     force.print({ "pd-hall.scope-quiet", known_open, outstanding })
   end
+  return new
 end
 
 local HANDLERS = {
@@ -363,7 +402,7 @@ local HANDLERS = {
   ["pd-relic-healing-spring"] = spring,
   ["pd-relic-hammer"] = hammer,
   ["pd-relic-rescue-beacon"] = rescue,
-  ["pd-relic-star-telescope"] = function(r) R.telescope(r.entity) end,
+  ["pd-relic-star-telescope"] = function(r) r.sightings = R.telescope(r.entity) end,
   ["pd-relic-eternal-spring"] = eternal_spring,
 }
 
@@ -402,6 +441,17 @@ local function other_rider(vehicle, player, char)
   if rider and rider.valid and rider ~= player and rider.physical_vehicle == vehicle then return rider end
 end
 
+-- A blocked landing neither earns a traversal nor consumes the rider's
+-- cooldown. Suppress repeated movement messages at this particular exit.
+local function blocked(player, record, target)
+  if not (record and target.valid) then return end
+  if record.blocked_target == target.unit_number and game.tick-record.blocked_at < 300 then return end
+  record.blocked_target, record.blocked_at = target.unit_number, game.tick
+  local at = target.position
+  local gps = string.format("[gps=%d,%d,%s]", math.floor(at.x), math.floor(at.y), target.surface.name)
+  player.print({ "pd-service.blocked", gps }, { sound=defines.print_sound.never })
+end
+
 function R.on_player_changed_position(player)
   local L = storage.legend
   if not (L and L.relics) or not next(L.relics) or gate_moving[player.index] then return end
@@ -432,8 +482,9 @@ function R.on_player_changed_position(player)
   if source == target then return end
   local at = target.position
   local mover = player.physical_vehicle or char
+  local record = L.relics[source.unit_number]
   local dest = target.surface.find_non_colliding_position(mover.name, { x = at.x, y = at.y + 1.6 }, 4, 0.5)
-  if not dest then return end
+  if not dest then return blocked(player,record,target) end
   -- A vehicle move may report a second passenger before the pilot returns.
   local body = mover ~= char and mover.unit_number
   if body and moving_vehicles[body] then return end
@@ -444,7 +495,8 @@ function R.on_player_changed_position(player)
   local moved = mover.teleport(dest)
   if body then moving_vehicles[body] = nil end
   gate_moving[id] = nil
-  if not moved then return end
+  if not moved then return blocked(player,record,target) end
+  if record then record.blocked_at, record.blocked_target = nil, nil end
   L.gate_cooldown = L.gate_cooldown or {}
   L.gate_cooldown[id] = game.tick
   -- The vehicle guard ends with teleport(). A subsequent position event

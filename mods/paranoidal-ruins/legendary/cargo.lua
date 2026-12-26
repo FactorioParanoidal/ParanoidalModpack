@@ -2,6 +2,7 @@
 -- the actual stacks. A room, a player and a physical chest are NOT reward IDs.
 local C = require("legendary.config")
 local P = require("legendary.plan")
+local album = require("scripts.album")
 local M = {}
 
 M.categories = { "arms", "gear", "modules", "industry" }
@@ -285,15 +286,16 @@ end
 -- Keep shortages as exact, persistent balances. No fall-through to a second
 -- random roll, no spill under a vault, no duplicate if a run is reconstructed.
 local function transfer(pending, target)
-  local moved = 0
+  local moved, scales = 0, false
   for _, stack in ipairs(pending) do
     if stack.count > 0 and prototypes.item[stack.name] and (not stack.quality or prototypes.quality[stack.quality]) then
       local n = target.insert(stack)
+      if n > 0 and stack.name == "pd-relic-themis-scales" then scales = true end
       stack.count, moved = stack.count - n, moved + n
     end
   end
   for i = #pending, 1, -1 do if pending[i].count == 0 then table.remove(pending, i) end end
-  return moved
+  return moved, scales
 end
 
 -- Shared by the Colosseum's pause display and actual settlement.
@@ -348,7 +350,10 @@ function M.pay(site)
     end
   end
   offer.pending, offer.paid, offer.packs = pending, true, nil
-  if not next(offer.teams) then offer.teams[offer.force] = true end
+  if not next(offer.teams) then
+    -- Keep the fallback right to collect without inventing an entrant.
+    offer.teams[offer.force], offer.claim_only = true, true
+  end
 end
 
 function M.owed(site)
@@ -370,9 +375,10 @@ function M.collect(site, player)
       or not (player.character and player.character.valid) then return end
   local inv = player.get_main_inventory()
   if not (inv and inv.valid) then return end
-  local n = transfer(site.cargo.pending, inv)
+  local n, scales = transfer(site.cargo.pending, inv)
   -- A partial stack changes the receipt even when the row count is unchanged.
   if n > 0 then site.cargo.revision = (site.cargo.revision or 0) + 1 end
+  if scales and site.kind == "bazaar" and not site.forced then album.received_scales(player.force) end
   player.print({ "pd-expedition.received", n, #site.cargo.pending })
 end
 

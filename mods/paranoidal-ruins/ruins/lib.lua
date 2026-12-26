@@ -9,6 +9,13 @@ local lib = {}
 
 lib.HALF = { small = 4, medium = 8, large = 16 }
 
+-- Both the builder and the journal use [-half, half). Touching an edge
+-- does not remove any tiles, even for an off-centre mine on a chunk seam.
+function lib.overlaps_chunk(ruin, chunk)
+  local x, y, h = chunk.x * 32, chunk.y * 32, ruin.half
+  return ruin.x + h > x and ruin.x - h < x + 32 and ruin.y + h > y and ruin.y - h < y + 32
+end
+
 -- Footprints (width, height) of entities used with put()/try_put(); default 1x1.
 local SIZES = {
   ["wooden-chest"] = { 1, 1 }, ["iron-chest"] = { 1, 1 }, ["steel-chest"] = { 1, 1 },
@@ -337,7 +344,7 @@ function Builder:safe_distance(distance) self.meta.safe_distance = distance retu
 ---Chance to actually build a selected ruin; a miss still consumes its anti-repeat slot.
 function Builder:chance(chance) self.meta.spawn_chance = chance return self end
 
----Tag for discovery map markers: "danger" or "rare".
+---Tag for discovery map markers: "danger", "oil" or "rare".
 function Builder:tag(tag) self.meta.pd_tag = tag return self end
 
 function Builder:build()

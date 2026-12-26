@@ -30,6 +30,7 @@ local function price_text(list)
 end
 
 local function msg(key, ...) return { "pd-hall.market-" .. key, ... } end
+local function bill(key, ...) return { "pd-trail.bill-" .. key, ... } end
 
 local function available(offer)
   for _, p in ipairs(offer.price) do
@@ -73,7 +74,8 @@ local function offer_text(stall, offer)
     local quality = prototypes.quality[C.tier(g[3])]
     goods[#goods+1] = { "", "[item=" .. g[1] .. "]×", g[2], " (", quality.localised_name, ") " }
   end
-  return msg("offer", price_text(offer.price), goods, stall.uses)
+  local text = msg("offer", price_text(offer.price), goods, stall.uses)
+  return stall.paused and { "", bill("paused"), "\n", text } or text
 end
 
 function KIND.built(site, K)
@@ -96,15 +98,56 @@ local function result(site, route)
   site.result = msg(route, trades)
 end
 
+-- A price check never moves a stack. Count only normal-quality pieces,
+-- like K.debit; report other grades separately even if the chest is full.
+local function balance(box, price)
+  local inv = box.get_inventory(defines.inventory.chest)
+  if not inv then return msg("unavailable") end
+  local missing, ignored = {}, 0
+  for _, row in ipairs(price) do
+    local name = row[1]
+    if not prototypes.item[name] then return msg("unavailable") end
+    local paid = inv.get_item_count({name=name, quality="normal"})
+    ignored = ignored + inv.get_item_count_filtered({name=name}) - paid
+    if paid < row[2] then missing[#missing+1] = {name, row[2]-paid} end
+  end
+  local text = #missing > 0 and bill("short",price_text(missing)) or bill("ready")
+  return ignored > 0 and { "", text, "\n", bill("other",ignored) } or text
+end
+
+local function action_for(i, stall) return (stall.paused and "resume-" or "pause-") .. i end
+
+function KIND.action(site, player, action, K)
+  if not site.parent or site.state ~= "dormant" or site.data.robbed or player.physical_surface_index ~= site.surface then return end
+  local i = tonumber(action:match("%-(%d)$"))
+  local stall = site.data.stalls[i]
+  -- A stale click from the other viewer must not undo the first click.
+  if not stall or stall.uses <= 0 or action ~= action_for(i,stall) then return end
+  local box, offer = K.get(site, "stall-" .. i), OFFERS[stall.offer]
+  if not box or K.dist(player.physical_position,box.position) > 5 or not available(offer) then return end
+  stall.paused = not stall.paused
+  if stall.label and stall.label.valid then stall.label.text = offer_text(stall,offer) end
+  K.float(site,box.position,bill(stall.paused and "paused" or "open"),{1,0.86,0.46})
+end
+
 function KIND.hud(site, player, flow, K)
   local d = site.data
   if d.robbed then K.station(flow, msg("closed")); return end
+  local at = player.physical_position
   for i, stall in ipairs(d.stalls) do
-    local box = K.get(site, "stall-" .. i)
-    if box and K.dist(player.physical_position, box.position) <= 5 then
-      K.station(flow, msg("left", stall.uses), nil, nil, offer_text(stall, OFFERS[stall.offer]))
+    local box, offer = K.get(site, "stall-" .. i), OFFERS[stall.offer]
+    if box and K.dist(at, box.position) <= 5 then
+      local tip = offer_text(stall,offer)
+      if stall.uses <= 0 or not available(offer) then K.station(flow,tip); return end
+      K.station(flow,stall.paused and bill("paused") or msg("left",stall.uses),action_for(i,stall),
+        bill(stall.paused and "resume" or "pause"),{ "", tip, "\n", balance(box,offer.price), "\n", bill("rule") })
       return
     end
+  end
+  local tribute = K.get(site,"tribute")
+  if tribute and K.dist(at,tribute.position) <= 5 then
+    K.station(flow,bill("tribute"),nil,nil,{ "", balance(tribute,TRIBUTE), "\n", msg("rules") })
+    return
   end
   K.station(flow, msg("choice"), nil, nil, msg("rules"))
 end
@@ -116,7 +159,7 @@ function KIND.tick(site, ctx, K)
     for i, stall in ipairs(d.stalls) do
       local chest = K.get(site, "stall-" .. i)
       local offer = OFFERS[stall.offer]
-      if chest and stall.uses > 0 then
+      if chest and stall.uses > 0 and not stall.paused then
         local inv = chest.get_inventory(defines.inventory.chest)
         if inv and available(offer) and K.debit(inv, offer.price) then
           for _, g in ipairs(offer.goods) do

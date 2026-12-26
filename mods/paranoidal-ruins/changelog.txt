@@ -1,6 +1,13 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
   Features:
+    - Six for one: inspect both original chests at a working Defect yard, follow the loose album insert to the Bazaar and use the Scales of Themis. A return lead follows actual collection; the seal records a real exchange. No new loot or chapter requirements.
+    - New oil trap sites have a scorched trail at the pipe end. Discovery marks them with a crude oil icon. The journal explains the risk without revealing the site to OreRadar in advance.
+    - The relic service log distinguishes a shortage of matching rejects from normal outputs that did not fit at the last exchange.
+    - Field album: 34 entries across 21 existing ruins, five endings and nine links to natural expedition victories. Use /ruins album and /ruins leads. Inspect original display cases, trace the convoy, work a shift, light apartment 301 or follow the rebuilt boardwalk. No additional loot or admission requirements.
+    - Replay the open-air cinema and stadium by opening their original boxes. The projection can change after expeditions. Races use real belt items and keep the first result; replays do not restock supplies.
+    - Broken Gates route log, shared stall holds and price checks, optional memorial inscriptions, circuit numbers and measured shadows, pump finder, telescope ping, flock observation ring and Sunwell rebound preview. Expedition records keep the relevant outcomes.
+    - /ruins relics lists scripted relics of your team on your physical surface. Temporary personal markers, gate routes, last readings and check times do not activate the relics. A blocked gate reports the exit without consuming the cooldown.
     - The City at 25:00: 24 new street scenes, eight per size. Discovery messages include temporary chalk drawings. Two runners circle the stadium on real belts; the runway and open-air cinema can be relit.
     - Added five trials and five citadels with original controls, murals and ten placeable relics. Find the signal hidden in the windows of the city. Each different natural hall cleared lights one window for participating forces; /ruins expeditions reads the message again.
     - The orrery and loom can also be the first natural legendary find. Old rooms, stock, frequency settings and existing chunks are left intact.
@@ -13,6 +20,9 @@ Version: 9.0.0
     - Russian hardcoded player-facing text: 15 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-11-01
   Bugfixes:
+    - A hall victory now credits each participating force, not a late visitor or only the finisher. The Codex counts distinct types. Losing a monument no longer erases its victory; recovery still uses the original shared balance.
+    - Deleting a chunk that only touches an ordinary ruin no longer removes its pending discovery or radar signal. The field album uses the same footprint.
+    - Rejected placement on water or an occupied site no longer retires a layout or starts a new no-repeat cycle. A missed extra roll for the infested ship colony still consumes its turn.
     - New field layouts keep combustible poles away from the sorting arm and leave a real break in the power line at standard quality. Paired filters check both arms before setup.
     - Timed relics wait for the first full interval. Rebuilding the Hammer no longer grants an early shell.
     - Hall preparation skips occupied surface names and rejects missing mandatory controls before allocating a surface. Expedition credit follows participating forces, not a mid-visit force change.

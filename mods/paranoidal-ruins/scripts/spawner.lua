@@ -365,15 +365,12 @@ local function choose(size, surface, center)
     end
   end
   if #candidates == 0 then return nil end
-  local ruin = pick_weighted(candidates, total)
-  if cfg.avoid_repeats then
-    if not bag or not fresh then
-      bag = { used = {}, cycle = bag and bag.cycle + 1 or 1 }
-      storage.bags[size] = bag
-    end
-    bag.used[ruin_name(ruin)] = true
+  -- Propose a rollover, but do not retire a template on water or an
+  -- occupied plot. No re-roll here: the next queued chunk gets its own draw.
+  if cfg.avoid_repeats and (not bag or not fresh) then
+    bag = { used = {}, cycle = bag and bag.cycle + 1 or 1 }
   end
-  return appearance(ruin)
+  return pick_weighted(candidates, total), bag
 end
 
 -- Queue: ruins of new chunks are built at the next multiple of the spawn interval (the BnL debris
@@ -394,9 +391,17 @@ on_spawn_tick = function()
     for _, item in ipairs(queue) do
       local surface = item.surface
       if M.surface_allowed(surface) and surface.is_chunk_generated({ math.floor(item.center.x / 32), math.floor(item.center.y / 32) }) then
-        local ruin = choose(item.size, surface, item.center)
+        local ruin, bag = choose(item.size, surface, item.center)
         if ruin then
-          local built, work = build(ruin, M.HALF[item.size], item.center, surface)
+          local appears = appearance(ruin)
+          local built, work
+          if appears then built, work = build(ruin, M.HALF[item.size], item.center, surface) end
+          -- A deliberately missed appearance (infected colony) still uses
+          -- its turn. Otherwise a final 25% slot becomes a guaranteed spawn.
+          if bag and (built or not appears) then
+            bag.used[ruin_name(ruin)] = true
+            storage.bags[item.size] = bag
+          end
           if built then spawned(ruin, item.size, item.center, surface, work) end
         end
       end

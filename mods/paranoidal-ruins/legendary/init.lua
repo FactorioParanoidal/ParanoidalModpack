@@ -20,6 +20,7 @@ local M = {}
 M.kinds = kinds
 M.panel = G
 M.anchor_command = R.anchor_command
+M.relic_report = require("legendary.relic-log").report
 
 function M.on_init()
   S.state()

@@ -5,10 +5,13 @@
 -- writes nothing to storage.
 
 local spawner = require("scripts.spawner")
+local overlaps_chunk = require("ruins.lib").overlaps_chunk
 local balance_base = require("ruins.base-balance")
 local legendary = require("legendary.init")
+local victory = require("legendary.victory")
 local notes = require("scripts.field-notes")
 local worksites = require("scripts.worksites")
+local album = require("scripts.album")
 local postcard = require("scripts.postcards")
 local city_audio = require("scripts.city-audio")
 local infected_ship = require("scripts.infected-ship")
@@ -26,7 +29,7 @@ local own = {
 local DISCOVERY_MARGIN = 20
 local CHECK_INTERVAL = 120
 
----@type table<string, string> "<size>/<ruin name>" -> "danger"|"rare"
+---@type table<string, string> "<size>/<ruin name>" -> "danger"|"oil"|"rare"
 local tags = {}
 ---@type table<string, integer> size -> number of distinct ruins in the current set
 local totals = {}
@@ -162,7 +165,13 @@ local function total_types(types)
   return n
 end
 
-local ICONS = { danger = "signal-skull", rare = "signal-star" }
+local ICONS = { danger = "signal-skull", rare = "signal-star", oil = "signal-skull" }
+local function discovery_icon(tag)
+  if tag == "oil" and prototypes.fluid["crude-oil"] then return { type = "fluid", name = "crude-oil" } end
+  return { type = "virtual", name = ICONS[tag] or "signal-map-marker" }
+end
+-- A landmark, not a sensor for the other mod's armed traps or actual tank level.
+local OIL_HINT = script.active_mods["paranoidal-flammable-fluids"] and "pd-ruins.oil-hint" or "pd-ruins.oil-trace"
 local SIGNAL_ICON = { type = "virtual", name = "signal-question-mark" }
 
 -- Radar signals: ruin.signals[force index] is true while the force waits for the chunk to be
@@ -229,7 +238,6 @@ local function retire_chunk_ruins(event)
   if not pending or not next(pending) then return end
   local surface = event.surface_index
   for _, pos in ipairs(event.positions) do
-    local x0, y0 = pos.x * 32, pos.y * 32
     -- Even a large normal ruin is at most 16 tiles from its center chunk.
     for dx = -1, 1 do
       for dy = -1, 1 do
@@ -238,9 +246,7 @@ local function retire_chunk_ruins(event)
         if bucket then
           for i = #bucket, 1, -1 do
             local ruin = bucket[i]
-            local half = ruin.half
-            if ruin.x + half >= x0 and ruin.x - half < x0 + 32
-              and ruin.y + half >= y0 and ruin.y - half < y0 + 32 then
+            if overlaps_chunk(ruin, pos) then
               table.remove(bucket, i)
               clear_signals(ruin, key, bucket)
             end
@@ -275,10 +281,15 @@ local function discover(player, ruin)
   -- tick of the first ruin this force found (journal statistics for other mods)
   storage.first_found = storage.first_found or {}
   storage.first_found[force.index] = storage.first_found[force.index] or game.tick
-  if ruin.work then worksites.discover(player, ruin, setting("pd-ruins-discovery-messages")) end
-  if tags[key] ~= "danger" then notes.discover(player, ruin) end
+  local announce = setting("pd-ruins-discovery-messages")
+  if ruin.work then
+    worksites.discover(player, ruin, announce)
+    album.discover(player, ruin, announce)
+  end
+  local tag = tags[key]
+  if tag ~= "danger" and tag ~= "oil" then notes.discover(player, ruin) end
 
-  if setting("pd-ruins-discovery-messages") then
+  if announce then
     postcard(ruin, force)
     local caption = ruin_caption(ruin.size, ruin.name)
     if first then
@@ -292,14 +303,15 @@ local function discover(player, ruin)
     else
       player.print({ "pd-ruins.discovered-again", caption })
     end
-    if tags[key] == "danger" then player.print({ "pd-ruins.danger-hint" }) end
+    if tag == "danger" then player.print({ "pd-ruins.danger-hint" })
+    elseif tag == "oil" then player.print({ OIL_HINT }) end
   end
   if setting("pd-ruins-map-tags") then
     local surface = game.surfaces[ruin.surface]
     if surface then
       force.add_chart_tag(surface, {
         position = { ruin.x, ruin.y },
-        icon = { type = "virtual", name = ICONS[tags[key]] or "signal-map-marker" },
+        icon = discovery_icon(tag),
       })
     end
   end
@@ -309,10 +321,14 @@ local MAX_REACH = spawner.HALF.large + DISCOVERY_MARGIN
 local function check_players()
   infected_ship.sync_evolution()
   local pending = storage.pending
-  if not pending or next(pending) == nil then return end
+  local waiting = pending and next(pending)
+  if not waiting and not storage.ruin_album then return end
+  local show = setting("pd-ruins-discovery-messages")
   for _, player in pairs(game.connected_players) do
     if player.valid and player.character and player.character.valid then
       local pos, surface = player.physical_position, player.physical_surface_index
+      if storage.ruin_album then album.observe(player, surface, pos, show, CHECK_INTERVAL) end
+      if not waiting then goto next_player end
       -- Off-grid mines may be within 36 tiles even two chunks away.
       local ymin, ymax = math.floor((pos.y - MAX_REACH) / 32), math.floor((pos.y + MAX_REACH) / 32)
       for x = math.floor((pos.x - MAX_REACH) / 32), math.floor((pos.x + MAX_REACH) / 32) do
@@ -335,6 +351,7 @@ local function check_players()
         end
       end
     end
+    ::next_player::
   end
 end
 
@@ -342,11 +359,13 @@ local function show_progress(command)
   local player = command.player_index and game.get_player(command.player_index)
   if not player then return end
   if command.parameter then
-    if command.parameter:match("^%s*supply%s*$") then return worksites.report(player) end
-    local page = command.parameter:match("^%s*expeditions%s+(%d+)%s*$")
-    if page or command.parameter:match("^%s*expeditions%s*$") then
-      return legendary.panel.journal(player, tonumber(page) or 1)
-    end
+    local section, number = command.parameter:match("^%s*(%a+)%s+(%d+)%s*$")
+    section = section or command.parameter:match("^%s*(%a+)%s*$")
+    local page = tonumber(number) or 1
+    if section == "supply" then return worksites.report(player) end
+    if section == "expeditions" then return legendary.panel.journal(player, page) end
+    if section == "relics" then return legendary.relic_report(player, page) end
+    if section == "album" or section == "leads" then return album.report(player, page, section == "leads") end
   end
   local _, found = journal()
   local mine = found[player.force.index] or {}
@@ -355,6 +374,11 @@ local function show_progress(command)
   player.print({ "pd-ruins.progress", count, total_types(types),
     sizes.small.found, sizes.small.total, sizes.medium.found, sizes.medium.total,
     sizes.large.found, sizes.large.total })
+  for key in pairs(mine) do
+    if tags[key] == "oil" then player.print({ OIL_HINT }); break end
+  end
+  album.brief(player)
+  legendary.relic_report(player)
   notes.report(player)
   if storage.ruin_caches and next(storage.ruin_caches) then worksites.nearest(player) end
   -- no spoilers: the legendary ruins are counted only after the first one is found
@@ -476,6 +500,7 @@ end)
 script.on_event({ defines.events.on_surface_deleted, defines.events.on_surface_cleared }, function(event)
   legendary.on_surface_removed(event.surface_index)
   infected_ship.discard(event.surface_index)
+  album.discard(event.surface_index)
   local pending = storage.pending
   if not pending then return end
   local prefix = event.surface_index .. ":"
@@ -496,6 +521,7 @@ script.on_nth_tick(CHECK_INTERVAL, check_players)
 
 -- Legendary ruins (legendary/init.lua) ------------------------------------------------------
 script.on_event(defines.events.on_tick, legendary.on_tick)
+script.on_event(defines.events.on_gui_opened, album.opened)
 script.on_event(defines.events.on_gui_click, legendary.panel.click)
 script.on_event(defines.events.on_gui_closed, legendary.panel.closed)
 script.on_event({ defines.events.on_player_display_resolution_changed, defines.events.on_player_display_scale_changed }, legendary.panel.resized)
@@ -527,6 +553,7 @@ script.on_event(defines.events.on_player_respawned, legendary.on_player_respawne
 script.on_event(defines.events.on_chunk_deleted, function(event)
   spawner.discard_queued(event.surface_index, event.positions)
   infected_ship.discard(event.surface_index, event.positions)
+  album.discard(event.surface_index, event.positions)
   retire_chunk_ruins(event)
   legendary.on_chunk_deleted(event)
 end)
@@ -563,6 +590,7 @@ script.on_event(defines.events.on_forces_merged, function(event)
       end
     end
   end
+  album.merge(a, force)
   legendary.on_forces_merged(event)
 end)
 do
@@ -648,14 +676,7 @@ remote.add_interface("AbandonedRuins-paranoidal", {
     local legendary_found = legendary.found(mine, eligible)
     local solved, first_legend, first_won = 0, nil, nil
     if legendary_found > 0 and storage.legend then
-      for _, site in pairs(storage.legend.sites or {}) do
-        local t = not site.parent and not (site.portal and site.forced) and site.found and site.found[force_index]
-        if type(t) == "number" and (not first_legend or t < first_legend) then first_legend = t end
-        if site.state == "solved" and t then
-          if eligible[site.kind] then solved = solved + 1 end
-          if type(site.solved) == "number" and (not first_won or site.solved < first_won) then first_won = site.solved end
-        end
-      end
+      solved, first_legend, first_won = victory.summary(storage.legend.sites or {}, force_index, eligible)
     end
     return {
       found_types = count, total_types = total_types(types), found_total = visits, sizes = sizes,

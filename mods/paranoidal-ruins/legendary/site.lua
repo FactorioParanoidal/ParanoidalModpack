@@ -1014,9 +1014,12 @@ function S.on_surface_removed(surface_index)
   for id, site in pairs(L.sites) do
     if site.surface == surface_index then
       if site.state ~= "lost" then S.lose(site) end
+      -- An older save may still have the sole victory date on this room,
+      -- even if its own chunk was already removed before the surface.
+      if site.parent then E.keep_victory(L.sites[site.parent], site) end
       -- A surviving room still needs its return target; a surviving monument
       -- retains its receipt, even if a different mod removed the whole room.
-      if not (site.portal and (site.room or cargo.owed(site))) then L.sites[id] = nil end
+      if not (site.portal and (site.room or site.solved or cargo.owed(site))) then L.sites[id] = nil end
       L.awake[id] = nil
     end
   end
