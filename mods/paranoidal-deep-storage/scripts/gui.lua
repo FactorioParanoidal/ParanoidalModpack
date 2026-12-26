@@ -12,6 +12,8 @@ local item_unit = require "scripts.item-unit"
 local fluid_unit = require "scripts.fluid-unit"
 local variants = require "scripts.variants"
 local quantum = require "scripts.quantum.panel"
+local reading = require "scripts.amount"
+local stock_gui = require "scripts.stock-gui"
 local telemetry_gui = require "scripts.telemetry-gui"
 local archive = require "scripts.archive"
 local archive_gui = require "scripts.archive-gui"
@@ -97,7 +99,9 @@ local function read_unit(view, unit, is_fluid, pass)
 	s.count, s.in_tank, s.quality = unit.count, in_tank, unit.quality
 	s.physical = not proto and 0 or
 		(is_fluid and (in_tank and in_tank.name == item and in_tank.amount or 0) or item_unit.inventory_count(unit))
-	s.total = proto and (s.count + s.physical) or 0
+	if not proto then s.total, s.low = 0, nil
+	elseif is_fluid then s.total, s.low = reading.volume(s.count, s.physical, unit.residual)
+	else s.total, s.low = reading.items(s.count, s.physical) end
 	s.temperature = is_fluid and proto and fluid_unit.observed_temperature(unit, s.total, in_tank and in_tank.name == item and in_tank.temperature or nil) or nil
 	s.energy, s.buffer, s.marked = source.energy, source.electric_buffer_size, entity.to_be_deconstructed()
 	s.empty, s.refused, s.archive_physical = nil, nil, nil
@@ -175,10 +179,18 @@ local function update_power_and_status(content_flow, view, unit, s)
 		view.energy, view.buffer, view.marked = energy, buffer, marked
 	end
 	local factor = shared.unit_quality_factor(unit)
-	if view.factor ~= factor then
-		present(view, "discount", content_flow.electric_flow, "consumption", "tooltip",
-			{"", {"pds-quantum.power-tip"}, factor < 1 and {"", "\n", {"mod-gui.quality-power-discount", math.floor((1-factor)*100+0.5)}} or ""})
-		view.factor = factor
+	local job, cold = unit.archive_job, unit.archive
+	if view.factor ~= factor or view.ordinary ~= unit.power or view.job ~= job or view.cold ~= cold then
+		local tip = {"", {"pds-quantum.power-tip"}}
+		if factor < 1 then tip[#tip+1]={"", "\n", {"mod-gui.quality-power-discount", math.floor((1-factor)*100+0.5)}} end
+		if job then
+			tip[#tip+1]={"", "\n", {"pds-interface.work-load", format_energy(unit.power or 0)}}
+		elseif cold then
+			local standby=cold.reference*.1
+			tip[#tip+1]={"", "\n", {"pds-interface.standby",format_energy(math.max(0,(unit.power or 0)-standby)),format_energy(standby)}}
+		end
+		present(view, "discount", content_flow.electric_flow, "consumption", "tooltip",tip)
+		view.factor,view.ordinary,view.job,view.cold=factor,unit.power,job,cold
 	end
 
 	local key, icon, detail
@@ -222,10 +234,11 @@ local function refresh_quantum(player, root, view, unit_data, s, force, pass)
 		quantum.invalidate(player, root, q)
 		q.draw = nil
 	end
-	if quantum.due(q, tick, force) then
+	if quantum.due(q, tick, force, s) then
 		local sample = q.sample or {}
 		q.sample = sample
 		sample.prototype, sample.quality, sample.amount, sample.fluid = s.proto, s.quality, s.total, s.is_fluid
+		sample.low = s.low
 		sample.pending = not s.proto and (s.item ~= nil or
 			(s.is_fluid and s.in_tank ~= nil) or (not s.is_fluid and not item_empty(unit_data, s)))
 		local delivered, demand = display_power(unit_data, s)
@@ -259,6 +272,7 @@ local function untrack_closed(player)
 	local pending = storage.open_guis[player.index]
 	if pending and pending ~= true and pending.valid and player.opened == pending then return end
 	if not item_root(player) and not player.gui.screen[FLUID_GUI] and storage.open_guis[player.index] then
+		quantum.end_view(player.index)
 		storage.open_guis[player.index] = nil
 		if not next(storage.open_guis) then sync_refresh_handler() end
 	end
@@ -348,26 +362,7 @@ local function update_item_gui(player, gui, force, pass)
 	present(view, "can_select", content_flow, "mu_no_input_item", "enabled", access)
 
 	if locked then
-		local flow = content_flow.storage_flow
-		local material_changed = view.item ~= item or view.quality_name ~= quality
-		if material_changed then
-			view.item, view.quality_name = item, quality
-			view.item_name = proto.localised_name
-			local tier = quality and quality ~= "normal" and prototypes.quality[quality]
-			view.material_name = tier and {"", view.item_name, " (", tier.localised_name, ")"} or view.item_name
-			present(view, "sprite", flow, "content_sprite", "sprite", "item/" .. item)
-			present(view, "quality", flow, "content_sprite", "quality", quality)
-			present(view, "icon_tip", flow, "content_sprite", "elem_tooltip", {type = "item-with-quality", name = item, quality = quality})
-		end
-		if material_changed or view.total ~= total then
-			present(view, "amount", flow, "current_storage", "caption",
-				{"", "[font=default-semibold][color=255,230,192]", view.material_name, ":[/color][/font] ", shared.compactify(total)})
-		end
-		if view.total ~= total or view.physical ~= s.physical or view.counter ~= s.count then
-			present(view, "split", flow, "current_storage", "tooltip",
-				{"mod-gui.exact-amount-split", shared.format_exact(total), shared.format_exact(s.physical), shared.format_exact(s.count)})
-			view.total, view.physical, view.counter = total, s.physical, s.count
-		end
+		stock_gui.update(view, content_flow.storage_flow, unit_data, s, present)
 
 		local io_flow = content_flow.io_flow
 		local free = not unit_data.archive_job
@@ -486,13 +481,18 @@ local function recover_buffer(player, element)
 	local unit = get_item_unit(player, element)
 	local bag = player.get_main_inventory()
 	if not (unit and bag and unit.entity.force == player.force) or unit.archive_job then return end
+	local changed = false
 	for i = 1, #unit.inventory do
 		local stack = unit.inventory[i]
-		if stack.valid_for_read and (not shared.storable_stack(stack) or
-			unit.item and (stack.name ~= unit.item or stack.quality.name ~= unit.quality)) then
-			bag.transfer_from_stack(stack)
+		if stack.valid_for_read then
+			local matched=unit.item and stack.name==unit.item and stack.quality.name==unit.quality
+			if (unit.item and not matched) or not shared.storable_stack(stack) then
+				local moved=bag.transfer_from_stack(stack)
+				if matched and moved>0 then changed=true end
+			end
 		end
 	end
+	if changed then item_unit.recovered(unit) end
 end
 
 local function prime_unit(player, element)
@@ -570,25 +570,10 @@ local function update_fluid_gui(player, gui, force, pass)
 	local s = read_unit(view, unit_data, true, pass)
 	if not s then quantum.invalidate(player, gui, view.quantum); return end
 	local content_flow = view.body
-	local item, proto, total = s.item, s.proto, s.total
-	local locked = proto ~= nil
+	local locked, total = s.proto ~= nil, s.total
 
 	present(view, "storage", content_flow, "storage_flow", "visible", locked)
-	if locked then
-		local flow = content_flow.storage_flow
-		if view.item ~= item then
-			present(view, "sprite", flow, "content_sprite", "sprite", "fluid/" .. item)
-			present(view, "icon_tip", flow, "content_sprite", "elem_tooltip", {type = "fluid", name = item})
-		end
-		if view.item ~= item or view.total ~= total then
-			local volume = shared.format_fractional(total)
-			local amount_text = total < 1000 and volume or shared.compactify(total)
-			present(view, "amount", flow, "current_storage", "caption",
-				{"", "[font=default-semibold][color=255,230,192]", proto.localised_name, ":[/color][/font] ", amount_text})
-			present(view, "volume_tip", flow, "current_storage", "tooltip", {"pds-quantum.stock-fluid", volume})
-			view.item, view.total = item, total
-		end
-	end
+	if locked then stock_gui.update(view, content_flow.storage_flow, unit_data, s, present) end
 
 	present(view, "select", content_flow, "select_flow", "visible", not locked and not s.in_tank)
 	present(view, "can_select", content_flow.select_flow, "fmu_fluid_select", "enabled", access)
@@ -774,7 +759,7 @@ local function apply_auto(player, element)
 	if not (unit and element.parent == auto.threshold and auto.threshold.visible) then return end
 	local row, config = auto.threshold, unit.archive_auto
 	local text, scale = row.pds_archive_threshold.text, row.units.selected_index
-	if not (config and config.enabled) or archive_gui.editor_stale(row, config) and archive.threshold(text, scale) ~= config.threshold then
+	if not (config and config.enabled) or archive_gui.editor_stale(row, config) then
 		archive_gui.sync_editor(row, config, false, true)
 		view.archive_dirty = true
 		flying_text(player, {"pds-archive.auto-changed"})
@@ -845,12 +830,13 @@ function M.on_gui_click(event)
 		local tags=root.tags;tags.inventory_open=not tags.inventory_open;root.tags=tags
 		rebuild(player,root,update)
 		return
-	elseif element.name==quantum.toggle_name or element.name==quantum.cycle_name then
+	elseif element.name==quantum.toggle_name or element.name==quantum.cycle_name or element.name==quantum.pause_name then
 		-- Reattachment alone takes no extra observation on a cold/load peer.
 		view=view or view_for(root.tags.fluid and fluid_views or item_views,player,root)
 		view.quantum=view.quantum or {}
 		local changed
 		if element.name==quantum.toggle_name then changed=quantum.toggle(player,root,view.quantum,element)
+		elseif element.name==quantum.pause_name then changed=quantum.pause(player,root,element)
 		else changed=quantum.cycle(player,root,element,event.button==defines.mouse_button_type.right) end
 		if changed then update(player,root,true) end
 		return
@@ -860,6 +846,14 @@ function M.on_gui_click(event)
 		handler(player,element,event)
 		refresh_after_click(player)
 	end
+end
+
+function M.on_gui_selection_state_changed(event)
+	local element=event.element
+	if not (element and element.valid and element.name==quantum.select_name and element.get_mod()==script.mod_name) then return end
+	local player=game.get_player(event.player_index)
+	local root,update=active_gui(player)
+	if root and layout.current(root) and quantum.select(player,root,element) then update(player,root,true) end
 end
 
 function M.on_gui_confirmed(event)
@@ -892,7 +886,7 @@ function M.on_display_changed(event)
 	local root, update = active_gui(player)
 	if not root then return end
 	if layout.needs_reflow(player,root) then rebuild(player,root,update)
-	else layout.fit(player,root); update(player,root) end
+	else layout.fit(player,root); quantum.resize(player,root); update(player,root) end
 end
 
 function M.on_gui_elem_changed(event)

@@ -1,6 +1,7 @@
 -- A party belongs to the active counter or the cold archive, never both.
 -- Jobs pay for one nominal work tick at a time from a dedicated input-only buffer.
 local shared = require "scripts.shared"
+local reading = require "scripts.amount"
 local telemetry = require "scripts.telemetry"
 local M = {technology="pds-memory-archive", speed="pds-memory-archive-speed-1", auto="pds-memory-archive-auto",
 	power_name="pds-archive-workpower", busy_signal="pds-archive-busy"}
@@ -38,7 +39,6 @@ end
 -- Parse decimal groups as digits, not floating-point multiplication: protect
 -- exact stock accounting even at the highest supported threshold.
 local scale_digits = {3, 6, 9, 12}
-local max_digits = "9007199254740991"
 function M.threshold(text, scale)
 	local shift = scale_digits[scale]
 	if not shift or #text > 32 then return end
@@ -46,15 +46,17 @@ function M.threshold(text, scale)
 	if not whole then whole, fraction = text:match("^%s*(%d+)%s*$"), "" end
 	if not whole then return end
 	whole, fraction = whole:gsub("^0+", ""), fraction:gsub("0+$", "")
-	if #fraction > shift then return end
-	local digits = (whole .. fraction .. string.rep("0", shift - #fraction)):gsub("^0+", "")
-	if digits == "" or #digits > #max_digits or (#digits == #max_digits and digits > max_digits) then return end
+	local count = reading.integer(whole, fraction, shift)
+	if not count or count == 0 then return end
 	local value = whole ~= "" and whole or "0"
 	if fraction ~= "" then value = value .. "." .. fraction end
-	return tonumber(digits), value
+	return count, value
 end
 
 local function configure_auto(unit, config)
+	-- A second operator can choose a different scale with the same item count,
+	-- or re-arm while a draft is open. Do not equate that to an unchanged form.
+	config.revision=((unit.archive_auto and unit.archive_auto.revision) or 0)+1
 	unit.archive_auto = config
 	local job = unit.archive_job
 	if job and job.operation == "unpack" then
@@ -139,49 +141,94 @@ end
 local function snapshot_buffer(entity, inv)
 	local state = {minable=entity.minable_flag, override=entity.get_inventory_size_override(chest), filters={}}
 	state.bar = inv.supports_bar() and inv.get_bar() or nil
-	if inv.supports_filters() then
+	if inv.supports_filters() and inv.is_filtered() then
+		-- A locked buffer usually has 300 identical filters. Store one immutable
+		-- description for the run, preserving every index, hole and comparator.
+		local last
 		for i = 1, #inv do
 			local f = inv.get_filter(i)
 			if type(f) == "string" then state.filters[i] = f
-			elseif f then state.filters[i] = {name=id(f.name), quality=id(f.quality), comparator=f.comparator} end
+			elseif f then
+				local name, quality = id(f.name), id(f.quality)
+				if not last or last.name ~= name or last.quality ~= quality or last.comparator ~= f.comparator then
+					last = {name=name, quality=quality, comparator=f.comparator}
+				end
+				state.filters[i] = last
+			end
 		end
 	end
 	return state
 end
 
-local function restore_buffer(unit, state)
+local function restore_layout(inv, state)
+	if state.bar and inv.supports_bar() then inv.set_bar(min(#inv + 1, state.bar)) end
+	if not inv.supports_filters() then return true end
+	local clear = inv.is_filtered()
+	if not clear and not next(state.filters) then return true end
+	local previous, valid, refused
+	for i = 1, #inv do
+		local f = state.filters[i]
+		if f and f ~= previous then
+			previous = f
+			if type(f) == "string" then valid = prototypes.item[f] ~= nil
+			else valid = (not f.name or prototypes.item[f.name]) and (not f.quality or prototypes.quality[f.quality]) end
+		end
+		if not valid then f = nil end
+		if f or clear then
+			local applied = inv.set_filter(i, f)
+			if applied == false then refused = refused or i end
+		end
+	end
+	if refused then return false, "filter refused at slot " .. refused end
+	return true
+end
+
+local function restore_buffer(unit, state, finishing)
 	local entity = unit.entity
 	local override = state.override
 	if (override or entity.prototype.get_inventory_size(chest,entity.quality)) ~= shared.buffer_slots then override = shared.buffer_slots end
 	local old = entity.get_inventory(chest)
 	local overflow = old and old.valid and #old > shared.buffer_slots and not old.is_empty() and game.create_inventory(#old) or nil
-	entity.set_inventory_size_override(chest, override, overflow)
+	local inv
+	if finishing and not overflow then
+		local ok, err = pcall(entity.set_inventory_size_override, chest, override)
+		inv = entity.get_inventory(chest)
+		if not (inv and inv.valid and #inv == shared.buffer_slots) then
+			return false, ok and "wrong buffer size" or tostring(err)
+		end
+	else
+		entity.set_inventory_size_override(chest, override, overflow)
+		inv = entity.get_inventory(chest)
+	end
 	if overflow then
 		for i=1,#overflow do if overflow[i].valid_for_read then shared.spill_stack(entity,overflow[i]) end end
 		shared.preserve_overflow(entity,overflow)
 	end
-	local inv = entity.get_inventory(chest)
 	unit.inventory = inv
-	if state.bar and inv.supports_bar() then inv.set_bar(min(#inv + 1, state.bar)) end
-	if inv.supports_filters() then
-		for i = 1, #inv do
-			local f = state.filters[i]
-			if type(f) == "string" and not prototypes.item[f] then f = nil
-			elseif type(f) == "table" and ((f.name and not prototypes.item[f.name]) or
-				(f.quality and not prototypes.quality[f.quality])) then f = nil end
-			inv.set_filter(i, f)
-		end
+	if not finishing then return restore_layout(inv, state) end
+	-- A successful resize alone is not a successful reopen. If a native
+	-- filter or bar write failed, keep both the stock and payment decision.
+	local ok, applied, reason = pcall(restore_layout, inv, state)
+	if ok and applied then return true end
+	if inv.valid and inv.is_empty() then
+		pcall(entity.set_inventory_size_override, chest, 0)
+		unit.inventory = entity.get_inventory(chest)
 	end
+	return false, tostring(ok and reason or applied)
 end
 
 function M.migrate_filters(unit, old_item, old_quality)
 	local job = unit.archive_job
 	if not job or (old_item == unit.item and old_quality == unit.quality) then return end
+	local replacement
 	for i, filter in pairs(job.buffer.filters) do
 		if filter == old_item or type(filter) == "table" and filter.name == old_item and
 			(filter.quality or "normal") == (old_quality or "normal") then
-			job.buffer.filters[i] = {name=unit.item, quality=unit.quality,
-				comparator=type(filter)=="table" and filter.comparator or nil}
+			local comparator = type(filter) == "table" and filter.comparator or nil
+			if not replacement or replacement.comparator ~= comparator then
+				replacement = {name=unit.item, quality=unit.quality, comparator=comparator}
+			end
+			job.buffer.filters[i] = replacement
 		end
 	end
 end
@@ -231,6 +278,11 @@ local function set_source(unit, job, cap)
 	return true
 end
 
+-- All long jobs use the same 240 sine samples. Keep only that one bounded
+-- half-wave in Lua locals. Short jobs use the exact same formula directly.
+local long_cycle = 480
+local sine = {}
+
 -- Complete cycles contain mirrored equal-duration samples; odd tail uses 100%.
 -- Modulo arithmetic and a job-local seed vary the waves without drawing from map RNG.
 function M.work_energy(job, index)
@@ -242,7 +294,13 @@ function M.work_energy(job, index)
 	local amplitude = 0.35 + 0.60 * seed / 8190
 	local half = span / 2
 	local sign = ((slot < half) == (seed % 2 == 0)) and 1 or -1
-	return job.reference * (1 + sign * amplitude * math.sin(math.pi * (slot % half + 0.5) / half))
+	local phase = slot % half
+	local sample = span == long_cycle and sine[phase]
+	if not sample then
+		sample = math.sin(math.pi * (phase + 0.5) / half)
+		if span == long_cycle then sine[phase] = sample end
+	end
+	return job.reference * (1 + sign * amplitude * sample)
 end
 
 function M.sync()
@@ -262,7 +320,21 @@ local function finish(unit, completed)
 	local job = unit.archive_job
 	if not job then return false end
 	local guard = unit.archive_guard
-	restore_buffer(unit, job.buffer)
+	local restored, reason = restore_buffer(unit, job.buffer, true)
+	if not restored then
+		-- Hold the original stock and the terminal decision together. No
+		-- further debit, unfreeze or second cancellation during recovery.
+		if not job.reopen then
+			job.reopen = {completed=completed}
+			if job.source and job.source.valid then job.source.destroy() end
+			job.source, job.supply, job.received, job.report_need = nil, 0, 0, 0
+			if completed then job.progress = 1 end
+			unit.archive_epoch = (unit.archive_epoch or 0) + 1
+			log("Memory unit "..unit.entity.unit_number..": retrying archive buffer reopen: "..reason)
+		end
+		job.reopen.at = game.tick + retry_delay
+		return false
+	end
 	if completed then
 		if job.operation == "pack" then
 			local a, now = unit.archive, game.ticks_played
@@ -295,11 +367,12 @@ end
 function M.start(unit, operation)
 	local available, reason, amount, physical = M.available(unit, operation)
 	if not available then return nil, reason end
-	local q = job_cost(unit, operation, amount)
+	local job = job_cost(unit, operation, amount)
 	local entity, number = unit.entity, unit.entity.unit_number
-	local job = {operation=operation, reference=q.reference, merged_reference=q.merged_reference, ticks=q.ticks, index=0, paid=0,
-		seed=((number % 8191) * 17 + game.tick % 8191) % 8191,
-		cycle=max(2, min(480, 2 * floor(q.ticks / 24))), progress=0, supply=0}
+	job.operation, job.index, job.paid = operation, 0, 0
+	job.seed = ((number % 8191) * 17 + game.tick % 8191) % 8191
+	job.cycle = max(2, min(long_cycle, 2 * floor(job.ticks / 24)))
+	job.progress, job.supply = 0, 0
 	job.need = M.work_energy(job, 0)
 	if not set_source(unit, job, job.need) then return nil, "no-source" end
 	job.buffer = close_buffer(unit, physical)
@@ -332,11 +405,14 @@ function M.observe_auto(unit, total)
 end
 
 -- Called only by the normal unit visit after the ordinary power check.
-function M.try_auto(unit, total)
+function M.try_auto(unit, total, physical)
 	local c = unit.archive_auto
 	if not (c and c.enabled and c.threshold) or unit.archive_job then return false end
 	if total < c.threshold then M.observe_auto(unit, total); return false end
 	if c.held or (c.retry and game.tick < c.retry.at) or not M.auto_unlocked(unit.entity.force) then return false end
+	-- The exchange already counted the matching native stock. It may rule
+	-- out an impossible pack, never authorise one: start still checks live slots.
+	if physical and physical > shared.item_room(unit) then c.retry = nil; return false end
 	local ok, why = M.start(unit,"pack")
 	if why == "isolation" or why == "no-source" then
 		-- A failed start is not a request to wait for a new stock cycle.
@@ -350,6 +426,7 @@ end
 function M.auto_status(unit, sample)
 	local c, job = unit.archive_auto, unit.archive_job
 	if job then
+		if job.reopen then return "auto-busy" end
 		if job.operation == "unpack" and not job.rearm_auto and unit.count + unit.archive.count >= c.threshold then
 			return "auto-unpack-hold", "auto-unpack-tip"
 		end
@@ -370,6 +447,7 @@ function M.auto_status(unit, sample)
 end
 
 function M.cancel(unit)
+	if unit.archive_job and unit.archive_job.reopen then return false end
 	local ok = finish(unit, false)
 	if ok and not next(storage.pds_archive_jobs) then M.sync() end
 	return ok
@@ -403,18 +481,19 @@ function M.clone_buffer(source, clone)
 end
 
 local function pay(unit, job)
+	if job.reopen then
+		if game.tick >= job.reopen.at then finish(unit, job.reopen.completed) end
+		return
+	end
+	if job.index >= job.ticks then finish(unit, true); return end
 	local remaining = job.need - job.paid
-	job.report_need = job.need
-	if not set_source(unit, job, remaining) then
-		job.received, job.supply = 0, 0
+	if job.report_need ~= job.need then job.report_need = job.need end
+	local payment = set_source(unit, job, remaining) and min(remaining, job.source.energy) or 0
+	if payment <= 0 then
+		if job.received ~= 0 or job.supply ~= 0 then job.received, job.supply = 0, 0 end
 		return
 	end
 	local source = job.source
-	local payment = min(remaining, source.energy)
-	if payment <= 0 then
-		job.received, job.supply = 0, 0
-		return
-	end
 	source.energy = 0
 	job.received, job.supply = payment, min(1, payment / job.need)
 	job.paid = job.paid + payment
@@ -429,7 +508,8 @@ local function pay(unit, job)
 	-- Publish the next capacity before the native electrical update; do not
 	-- charge the old quota and discard excess on a falling wave.
 	local next_cap = job.need - job.paid
-	if source.electric_buffer_size ~= next_cap then source.electric_buffer_size = next_cap end
+	-- set_source just verified or installed 'remaining' on this same source.
+	if remaining ~= next_cap then source.electric_buffer_size = next_cap end
 end
 
 handler = function()

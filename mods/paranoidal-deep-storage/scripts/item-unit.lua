@@ -14,8 +14,10 @@
 --   lag_id              - update slot
 
 local shared = require "scripts.shared"
+local reading = require "scripts.amount"
 local variants = require "scripts.variants"
 local registry = require "scripts.registry"
+local parts = require "scripts.parts"
 local telemetry = require "scripts.telemetry"
 local archive = require "scripts.archive"
 
@@ -26,6 +28,7 @@ M.powersource_name = "memory-unit-powersource"
 M.combinator_name = "memory-unit-combinator"
 
 local chest = defines.inventory.chest
+M.inventory_id = chest
 local combinator_shift_x = 2.25
 local combinator_shift_y = 1.75
 
@@ -34,11 +37,6 @@ local function quality_exists(name) return prototypes.quality[name] ~= nil end
 
 function M.combinator_position(position)
 	return {position.x + combinator_shift_x, position.y + combinator_shift_y}
-end
-
-local function attach_parts(unit_data)
-	shared.attach_powersource(unit_data, M.powersource_name)
-	shared.attach_combinator(unit_data, M.combinator_name, M.combinator_position(unit_data.entity.position))
 end
 
 local function comfortable_slots(entity)
@@ -227,7 +225,7 @@ function M.forget(unit_number, unit_data, lost)
 	archive.forget(unit_number, unit_data)
 	registry.set(storage.units, unit_number, nil)
 	shared.clear_warning(unit_data)
-	shared.release_parts(unit_data)
+	parts.release(unit_data)
 	shared.destroy_render(unit_data.text)
 	shared.destroy_render(unit_data.icon)
 	shared.destroy_render(unit_data.icon_quality)
@@ -242,30 +240,8 @@ function M.forget(unit_number, unit_data, lost)
 end
 
 -- False if the unit is gone. Lost hidden parts are recreated instead of deleting the unit.
-function M.ensure_valid(unit_data, unit_number, migrating)
-	local entity = unit_data.entity
-	if not (entity and entity.valid) then
-		M.forget(unit_number, unit_data, true)
-		return false
-	end
-	if not (unit_data.inventory and unit_data.inventory.valid) then unit_data.inventory = entity.get_inventory(chest) end
-	local repaired = false
-	if not (unit_data.powersource and unit_data.powersource.valid) then
-		shared.attach_powersource(unit_data, M.powersource_name)
-		repaired = true
-	end
-	if not (unit_data.combinator and unit_data.combinator.valid) then
-		shared.attach_combinator(unit_data, M.combinator_name, M.combinator_position(entity.position))
-		if not unit_data.item then shared.clear_combinator(unit_data.combinator) end
-		repaired = true
-	end
-	if repaired then
-		unit_data.previous_total = nil
-		-- Migration resolves old item/quality names and reacquires the native
-		-- inventory before its mandatory final refresh. Do not query them here.
-		if not migrating then shared.update_power_usage(unit_data, M.total(unit_data)) end
-	end
-	return true
+function M.ensure_valid(unit_data, unit_number)
+	return parts.ensure(M, unit_data, unit_number)
 end
 
 local function update_display(unit_data, total)
@@ -282,16 +258,21 @@ function M.refresh_indicators(unit_data)
 end
 
 function M.update_exterior(unit_data, total, force)
-	local previous = unit_data.previous_total
-	unit_data.previous_total = total
-	shared.update_combinator(unit_data.combinator, {type = "item", name = unit_data.item, quality = unit_data.quality},
-		total, not force and previous or nil)
+	shared.publish_signal(unit_data, "item", unit_data.item, unit_data.quality, total, force)
 	shared.update_power_usage(unit_data, total)
 end
 
-local function publish(unit_data, total, force)
-	if shared.indicators_enabled() then update_display(unit_data, total) end
-	if force or total ~= unit_data.previous_total then M.update_exterior(unit_data, total, force) end
+local function publish(unit_data, total, force, service)
+	if shared.indicators_enabled() then
+		if service then
+			if not shared.get_render(unit_data.text) then unit_data.text = nil end
+			if not shared.get_render(unit_data.icon) or (unit_data.quality ~= "normal" and not shared.get_render(unit_data.icon_quality)) then
+				M.update_icon(unit_data)
+			end
+		end
+		update_display(unit_data, total)
+	end
+	if force or service or total ~= unit_data.previous_total then M.update_exterior(unit_data, total, force) end
 end
 
 -- Never debit a native slot for an amount the active and cold counters cannot represent together.
@@ -303,67 +284,66 @@ local function bank(unit, inventory, requested)
 	return moved
 end
 
-function M.update(unit_data, unit_number, force)
-	if not M.ensure_valid(unit_data, unit_number) then return end
-	-- The native storage filter is independent of power and archive exchange.
-	-- Leave an unlocked unit's player selection intact until detection can run.
-	if unit_data.item then sync_storage_filter(unit_data) end
-	if unit_data.archive_job then
-		local previous = unit_data.previous_total
-		shared.update_combinator(unit_data.combinator, {type="virtual", name=archive.busy_signal, quality="normal"}, 1,
-			not force and previous == -1 and 1 or nil)
-		unit_data.previous_total = -1 -- different from all published active counts
-		shared.update_power_usage(unit_data, unit_data.count)
-		return
-	end
-	if not force and not shared.has_power(unit_data) then
-		-- Native exchange can change the physical buffer without powering deep stock
-		-- moves. Keep the signal, demand and Alt display at the observed amount.
-		if unit_data.item then
-			local total = M.total(unit_data)
-			archive.observe_auto(unit_data, total)
-			telemetry.observe(unit_data, game.tick, total, nil, true)
-			publish(unit_data, total)
-		else archive.observe_auto(unit_data, 0) end
-		return
-	end
-	if not unit_data.item and not M.detect_item(unit_data) then
-		archive.observe_auto(unit_data, 0)
-		return
-	end
-
-	local inventory = unit_data.inventory
-	local item, quality = unit_data.item, unit_data.quality
-	local comfortable = unit_data.comfortable
-	local inventory_count = M.inventory_count(unit_data)
-	local moved = false
-
-	if inventory_count > comfortable then
-		if not unit_data.output_only then
-			local removed = bank(unit_data, inventory, inventory_count - comfortable)
-			inventory_count = inventory_count - removed
-			moved = removed > 0
+-- Return the physical count after the actual transfer. Always preserve the
+-- observed order of slots; sort only after something really moved.
+local function exchange(unit, physical)
+	local excess = physical - unit.comfortable
+	local inventory = unit.inventory
+	if excess > 0 and not unit.output_only then
+		local moved = bank(unit, inventory, excess)
+		if moved > 0 then inventory.sort_and_merge() end
+		return physical - moved
+	elseif excess < 0 and unit.count > 0 then
+		local count = math.min(-excess, unit.count, 4294967295)
+		local moved = inventory.insert{name=unit.item, quality=unit.quality, count=count}
+		if moved > 0 then
+			unit.count = unit.count - moved
+			inventory.sort_and_merge()
 		end
-	elseif inventory_count < comfortable and unit_data.count > 0 then
-		local to_add = math.min(comfortable - inventory_count, unit_data.count)
-		local added = inventory.insert {name = item, count = to_add, quality = quality}
-		unit_data.count = unit_data.count - added
-		inventory_count = inventory_count + added
-		moved = added > 0
+		return physical + moved
 	end
+	return physical
+end
 
-	-- An item that can no longer be stored is released once everything was taken out.
-	if unit_data.output_only and not unit_data.archive and unit_data.count == 0 and inventory_count == 0 then
-		M.reset(unit_data)
+-- Recovery and low power can observe a threshold dip but must never start
+-- work. A forced observation also leaves the minute sampling clock alone.
+local function observe(unit, physical, powered, force, service)
+	local total, low = reading.items(unit.count, physical)
+	telemetry.observe(unit, game.tick, total, nil, not force, low)
+	if unit.archive_auto then
+		if force or not powered then archive.observe_auto(unit, total)
+		elseif archive.try_auto(unit, total, physical) then return end
+	end
+	publish(unit, total, force, service)
+end
+
+function M.recovered(unit)
+	local physical = M.inventory_count(unit)
+	if unit.output_only and not unit.archive and unit.count == 0 and physical == 0 then M.reset(unit); return end
+	observe(unit, physical, false, true)
+end
+
+function M.update(unit, unit_number, force, service)
+	if not M.ensure_valid(unit, unit_number) then return end
+	-- Synchronise a locked storage filter even while the exchange is frozen.
+	if unit.item then sync_storage_filter(unit) end
+	if unit.archive_job then
+		shared.publish_signal(unit, "virtual", archive.busy_signal, "normal", 1, force)
+		shared.update_power_usage(unit, unit.count)
+		return
+	end
+	local powered = force or shared.has_power(unit)
+	if not unit.item and (not powered or not M.detect_item(unit)) then
+		if unit.archive_auto then archive.observe_auto(unit, 0) end
 		return
 	end
 
-	if moved then inventory.sort_and_merge() end
-	local total = unit_data.count + inventory_count
-	telemetry.observe(unit_data, game.tick, total, nil, not force)
-	if force then archive.observe_auto(unit_data, total)
-	elseif archive.try_auto(unit_data, total) then return end
-	publish(unit_data, total, force)
+	local physical = M.inventory_count(unit)
+	if powered then
+		physical = exchange(unit, physical)
+		if unit.output_only and not unit.archive and unit.count == 0 and physical == 0 then M.reset(unit); return end
+	end
+	observe(unit, physical, powered, force, service)
 end
 
 local function resize_chest(unit_data, overflow)
@@ -382,7 +362,7 @@ function M.fix_buffer_size(unit_data)
 	local size = #inventory
 	if size == shared.buffer_slots then return end
 	if inventory.is_empty() then
-		-- No stacks can overflow. Nonempty legacy buffers still take the lossless path below.
+		-- No stacks to sort, move or protect.
 		resize_chest(unit_data)
 		return
 	end
@@ -395,6 +375,12 @@ function M.fix_buffer_size(unit_data)
 		end
 	end
 	inventory.sort_and_merge()
+	if size < shared.buffer_slots then
+		-- Preserve the original bank and sort order but skip a temporary
+		-- inventory: expanding a chest cannot evict stacks.
+		resize_chest(unit_data)
+		return
+	end
 
 	local overflow = game.create_inventory(size)
 	resize_chest(unit_data, overflow)
@@ -410,12 +396,13 @@ end
 -- Contents of a packed unit (or of a unit taken over from deep-storage-unit). Renamed items follow
 -- recorded migrations.
 function M.restore_from_tags(unit_data, tags)
-	local count = shared.packed_amount(tags.count)
-	if not count or count > shared.item_room(unit_data) or count % 1 ~= 0 then
+	local count = shared.packed_item_count(tags.count)
+	if not count or count > shared.item_room(unit_data) then
 		return shared.retain_stock(unit_data.entity, tags, "invalid or inexact packed count")
 	end
-	local item = shared.resolve("item", tags.name, item_exists, tags.pds_item_revision)
+	local item, reason = shared.resolve("item", tags.name, item_exists, tags.pds_item_revision)
 	if not item then
+		if count > 0 and reason ~= "removed" then return shared.retain_stock(unit_data.entity, tags, "unresolved packed item") end
 		game.print {"mod-gui.migrated-item", shared.compactify(count), tags.name}
 		return
 	end
@@ -439,18 +426,8 @@ function M.refresh(unit_data, unit_number)
 end
 
 -- One record per body, even when an earlier clone handler opened its native GUI.
-local function new_record(entity)
-	local unit_number = entity.unit_number
-	local unit_data = {
-		entity = entity,
-		count = 0,
-		inventory = entity.get_inventory(chest),
-		lag_id = math.random(0, shared.update_slots - 1)
-	}
-	attach_parts(unit_data)
-	registry.set(storage.units, unit_number, unit_data)
-	script.register_on_object_destroyed(entity)
-	return unit_data
+local function new_record(entity, source)
+	return parts.register(M, storage.units, {entity=entity, inventory=entity.get_inventory(chest)}, source)
 end
 
 function M.register(entity, tags)
@@ -463,18 +440,9 @@ end
 
 -- Revalidates a stored unit after a configuration change (mod update, prototype migrations).
 function M.migrate(unit_number, unit_data, item_revision, quality_revision)
-	unit_data.count = unit_data.count or 0
+	if not parts.prepare_migration(M, unit_data, unit_number) then return end
 	unit_data.storage_unit = nil
-	-- Caches: the quality chain, the setting or the power source may have changed.
-	unit_data.power, unit_data.power_factor = nil, nil
-	shared.separate_shared_parts(unit_data)
-	if not M.ensure_valid(unit_data, unit_number, true) then return end
-	local entity = unit_data.entity
-	script.register_on_object_destroyed(entity)
-	unit_data.inventory = entity.get_inventory(chest)
-	if not unit_data.lag_id or unit_data.lag_id >= shared.update_slots then
-		unit_data.lag_id = math.random(0, shared.update_slots - 1)
-	end
+	unit_data.inventory = unit_data.entity.get_inventory(chest)
 	-- Render objects were cleared by the caller.
 	unit_data.text, unit_data.shown, unit_data.icon, unit_data.icon_quality = nil, nil, nil, nil
 
@@ -506,9 +474,9 @@ function M.on_cloned(source, destination)
 	local name = source.name
 	if variants.variants[name] then
 		local source_data = storage.units[source.unit_number]
-		local unit_data = storage.units[destination.unit_number] or new_record(destination)
+		local unit_data = storage.units[destination.unit_number] or new_record(destination, source_data)
 		if source_data then
-			shared.note_body_clone(source, destination)
+			parts.note_body_clone(source, destination)
 			-- No archived or frozen party follows a clone. Ordinary active
 			-- stock keeps its pre-archive clone behaviour.
 			archive.clone_buffer(source_data, unit_data)
@@ -533,7 +501,7 @@ function M.on_cloned(source, destination)
 	if name == M.combinator_name then
 		position = {position.x - combinator_shift_x, position.y - combinator_shift_y}
 	end
-	shared.adopt_cloned_part(M, storage.units, source, destination, position)
+	parts.adopt_cloned_part(M, storage.units, source, destination, position)
 end
 
 -- Mined unit: the unit item in the buffer is replaced by a packed unit with the contents.
@@ -563,7 +531,7 @@ function M.pack(unit_data, entity, buffer)
 			item,
 			unit_data.quality or "normal"
 		}
-	})
+	}, unit_data.shell_witness)
 end
 
 -- Before mining or deconstruction the chest is emptied into the counter.

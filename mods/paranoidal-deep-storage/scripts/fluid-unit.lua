@@ -13,7 +13,9 @@
 --   lag_id       - update slot
 
 local shared = require "scripts.shared"
+local reading = require "scripts.amount"
 local registry = require "scripts.registry"
+local parts = require "scripts.parts"
 local telemetry = require "scripts.telemetry"
 
 local M = {}
@@ -33,27 +35,13 @@ local function fluid_exists(name) return prototypes.fluid[name] ~= nil end
 
 -- A small real transfer can be less than one step of a large Lua number.
 -- Keep the rounding residue with its own balance, not in the native segment.
-local function two_sum(a, b)
-	local sum = a + b
-	local step = sum - a
-	return sum, (a - (sum - step)) + (b - step)
-end
-
 local function bank(unit, delta)
 	if delta == 0 then return end
-	local sum, low = two_sum(unit.count, delta)
-	if unit.residual then low = low + unit.residual end
-	if low ~= 0 then sum, low = two_sum(sum, low) end
-	unit.count, unit.residual = sum, low ~= 0 and low or nil
+	unit.count, unit.residual = reading.volume(unit.count, delta, unit.residual)
 end
 
 function M.combinator_position(position)
 	return {position.x, position.y + combinator_offset_y}
-end
-
-local function attach_parts(unit_data)
-	shared.attach_powersource(unit_data, M.powersource_name)
-	shared.attach_combinator(unit_data, M.combinator_name, M.combinator_position(unit_data.entity.position))
 end
 
 -- Half of the tank's own volume (the capacity alone may report a whole connected segment).
@@ -64,15 +52,18 @@ function M.comfortable(entity)
 end
 
 -- Amount and temperature of the locked fluid in the tank.
-function M.buffer(unit_data)
-	local fluid = unit_data.entity.get_fluid(1)
+function M.buffer(unit_data, fluid)
+	-- false is a witnessed empty tank. nil requires a fresh native read.
+	if fluid == nil then fluid = unit_data.entity.get_fluid(1) end
 	if fluid and fluid.name == unit_data.item then return fluid.amount, fluid.temperature end
 	return 0, nil
 end
 
 -- Everything stored, tank included.
 function M.total(unit_data)
-	return unit_data.count + M.buffer(unit_data)
+	local physical = M.buffer(unit_data)
+	local total = reading.volume(unit_data.count, physical, unit_data.residual)
+	return total
 end
 
 -- The physical reading belongs to the native segment. An isolated unit can
@@ -121,11 +112,13 @@ function M.render_animation(unit_data)
 	}.id
 end
 
-local function accepts(entity, fluid)
-	local native = entity.get_fluid(1)
+local function accepts(entity, fluid, native)
+	if native == nil then native = entity.get_fluid(1) end
 	if native and native.name ~= fluid then return false end
 	local current = entity.get_fluid_filter(1)
-	return (current and current.name == fluid) or entity.set_fluid_filter(1, fluid)
+	if current and current.name == fluid then return true, native or false end
+	-- A filter change can redistribute the segment. Never reuse that sample.
+	return entity.set_fluid_filter(1, fluid)
 end
 
 -- The counter keeps the identity of the consumed item even if the native network refuses the filter.
@@ -133,7 +126,12 @@ end
 function M.lock(unit_data, fluid, temperature, filter_set)
 	if unit_data.item ~= fluid then telemetry.clear(unit_data) end
 	unit_data.item = fluid
-	unit_data.temperature = temperature or prototypes.fluid[fluid].default_temperature
+	-- A rename or old tag can supply a temperature outside the new fluid's
+	-- valid range. Do not feed such a value back into a native segment.
+	local proto = prototypes.fluid[fluid]
+	local value = tonumber(temperature)
+	if not value or value ~= value or math.abs(value) == math.huge then value = proto.default_temperature end
+	unit_data.temperature = math.max(proto.default_temperature, math.min(value, proto.max_temperature))
 	unit_data.previous_total = nil
 	unit_data.filter_blocked = not (filter_set or accepts(unit_data.entity, fluid)) or nil
 	M.render_animation(unit_data)
@@ -141,10 +139,11 @@ end
 
 -- A new lock can be refused by the native segment. Do not publish a selection
 -- which the tank did not accept. Existing packed balances keep their identity.
-function M.try_lock(unit_data, fluid, temperature)
-	if not accepts(unit_data.entity, fluid) then return false end
+function M.try_lock(unit_data, fluid, temperature, observed)
+	local accepted, native = accepts(unit_data.entity, fluid, observed)
+	if not accepted then return false end
 	M.lock(unit_data, fluid, temperature, true)
-	return true
+	return true, native
 end
 
 -- Back to an empty unit without a filter. The counter is dropped: callers make sure it is empty
@@ -165,14 +164,14 @@ end
 function M.detect_item(unit_data)
 	local fluid = unit_data.entity.get_fluid(1)
 	if not fluid then return false end
-	return M.try_lock(unit_data, fluid.name, fluid.temperature)
+	return M.try_lock(unit_data, fluid.name, fluid.temperature, fluid)
 end
 
 -- Drops the record and the hidden parts. `lost`: the unit vanished without an event (logged).
 function M.forget(unit_number, unit_data, lost)
 	registry.set(storage.fluid_units, unit_number, nil)
 	shared.clear_warning(unit_data)
-	shared.release_parts(unit_data)
+	parts.release(unit_data)
 	shared.destroy_render(unit_data.text)
 	shared.destroy_render(unit_data.animation)
 	if lost and unit_data.item and (unit_data.count or 0) > EPSILON then
@@ -183,26 +182,7 @@ end
 
 -- False if the unit is gone. Lost hidden parts are recreated instead of deleting the unit.
 function M.ensure_valid(unit_data, unit_number)
-	local entity = unit_data.entity
-	if not (entity and entity.valid) then
-		M.forget(unit_number, unit_data, true)
-		return false
-	end
-	local repaired = false
-	if not (unit_data.powersource and unit_data.powersource.valid) then
-		shared.attach_powersource(unit_data, M.powersource_name)
-		repaired = true
-	end
-	if not (unit_data.combinator and unit_data.combinator.valid) then
-		shared.attach_combinator(unit_data, M.combinator_name, M.combinator_position(entity.position))
-		if not unit_data.item then shared.clear_combinator(unit_data.combinator) end
-		repaired = true
-	end
-	if repaired then
-		unit_data.previous_total = nil
-		shared.update_power_usage(unit_data, M.total(unit_data))
-	end
-	return true
+	return parts.ensure(M, unit_data, unit_number)
 end
 
 function M.refresh_indicators(unit_data)
@@ -213,32 +193,42 @@ function M.refresh_indicators(unit_data)
 end
 
 function M.update_exterior(unit_data, total, force)
-	local previous = unit_data.previous_total
-	unit_data.previous_total = total
-	shared.update_combinator(unit_data.combinator, {type = "fluid", name = unit_data.item, quality = "normal"},
-		total, not force and previous or nil)
+	shared.publish_signal(unit_data, "fluid", unit_data.item, "normal", total, force)
 	shared.update_display_text(unit_data, total)
 	shared.update_power_usage(unit_data, total)
 end
 
-local function publish(unit_data, total, force)
+local function publish(unit_data, total, force, service)
 	local previous = unit_data.previous_total
-	if force or not previous or (total ~= previous and (math.abs(total-previous) > EPSILON or
+	if service and shared.indicators_enabled() then
+		if not shared.get_render(unit_data.text) then unit_data.text = nil end
+		if not shared.get_render(unit_data.animation) then M.render_animation(unit_data) end
+	end
+	if force or service or not previous or (total ~= previous and (math.abs(total-previous) > EPSILON or
 		math.floor(total) ~= math.floor(previous) or math.ceil(total/1000) ~= math.ceil(previous/1000))) then
 		M.update_exterior(unit_data, total, force)
 	end
 end
 
-function M.update(unit_data, unit_number, force)
+local function observe(unit, physical, temperature, force, service)
+	local total, low = reading.volume(unit.count, physical, unit.residual)
+	telemetry.observe(unit, game.tick, total, M.observed_temperature(unit, total, temperature), not force, low)
+	publish(unit, total, force, service)
+end
+
+function M.update(unit_data, unit_number, force, service)
 	if not M.ensure_valid(unit_data, unit_number) then return end
-	if unit_data.item and not accepts(unit_data.entity, unit_data.item) then
+	local accepted, native = true, nil
+	if unit_data.item then accepted, native = accepts(unit_data.entity, unit_data.item) end
+	if not accepted then
 		if not unit_data.filter_blocked then
 			unit_data.filter_blocked = true
+			telemetry.rebase(unit_data)
 			M.render_animation(unit_data)
 		end
-		if unit_data.previous_total ~= false or force then
+		if unit_data.previous_total ~= false or force or service then
 			shared.clear_warning(unit_data)
-			shared.clear_combinator(unit_data.combinator)
+			unit_data.signal_conflict = not shared.clear_combinator(unit_data.combinator) or nil
 			shared.update_display_text(unit_data, unit_data.count)
 			shared.update_power_usage(unit_data, unit_data.count)
 			unit_data.previous_total = false
@@ -250,19 +240,20 @@ function M.update(unit_data, unit_number, force)
 	end
 	if not force and not shared.has_power(unit_data) then
 		if unit_data.item then
-			local amount, physical_temperature = M.buffer(unit_data)
-			local total = unit_data.count + amount
-			telemetry.observe(unit_data, game.tick, total, M.observed_temperature(unit_data, total, physical_temperature), true)
-			publish(unit_data, total)
+			local amount, physical_temperature = M.buffer(unit_data, native)
+			observe(unit_data, amount, physical_temperature, false, service)
 		end
 		return
 	end
-	if not unit_data.item and not M.detect_item(unit_data) then return end
+	if not unit_data.item then
+		accepted, native = M.detect_item(unit_data)
+		if not accepted then return end
+	end
 
 	local entity = unit_data.entity
 	local item = unit_data.item
 	local comfortable = unit_data.comfortable
-	local amount, buffer_temperature = M.buffer(unit_data)
+	local amount, buffer_temperature = M.buffer(unit_data, native)
 	if amount > EPSILON then M.mix_temperature(unit_data, buffer_temperature) end
 
 	local moved = 0
@@ -284,12 +275,11 @@ function M.update(unit_data, unit_number, force)
 	if amount > EPSILON and buffer_temperature and buffer_temperature - unit_data.temperature > TEMPERATURE_EPSILON then
 		amount, buffer_temperature = cool_owned_buffer(unit_data, entity, amount, buffer_temperature)
 	end
-	if unit_data.count < EPSILON then unit_data.count, unit_data.residual = 0, nil end
+	if unit_data.count < EPSILON and (unit_data.count ~= 0 or unit_data.residual) then
+		unit_data.count, unit_data.residual = 0, nil
+	end
 
-	local total = unit_data.count + amount
-	local temperature = M.observed_temperature(unit_data, total, amount > EPSILON and buffer_temperature or nil)
-	telemetry.observe(unit_data, game.tick, total, temperature, not force)
-	publish(unit_data, total, force)
+	observe(unit_data, amount, amount > EPSILON and buffer_temperature or nil, force, service)
 end
 
 -- Banks just this tank's share, leaving the rest of the segment in the network.
@@ -313,14 +303,17 @@ function M.restore_from_tags(unit_data, tags)
 	if not count or (residual ~= nil and not (type(residual) == "number" and math.abs(residual) <= count * 2^-52)) then
 		return shared.retain_stock(unit_data.entity, tags, "invalid packed fluid amount")
 	end
-	local fluid = shared.resolve("fluid", tags.name, fluid_exists, tags.pds_fluid_revision)
+	if residual then
+		count, residual = reading.merge_volume(0, nil, count, residual)
+		if not count then return shared.retain_stock(unit_data.entity, tags, "packed fluid amount overflow") end
+	end
+	local fluid, reason = shared.resolve("fluid", tags.name, fluid_exists, tags.pds_fluid_revision)
 	if not fluid then
+		if count > 0 and reason ~= "removed" then return shared.retain_stock(unit_data.entity, tags, "unresolved packed fluid") end
 		game.print {"mod-gui.migrated-fluid", shared.compactify(count), tags.name}
 		return
 	end
-	local temperature = tonumber(tags.temperature)
-	if temperature and (temperature ~= temperature or math.abs(temperature) == math.huge) then temperature = nil end
-	M.lock(unit_data, fluid, temperature)
+	M.lock(unit_data, fluid, tags.temperature)
 	unit_data.count, unit_data.residual = count, residual
 end
 
@@ -335,18 +328,8 @@ function M.refresh(unit_data, unit_number)
 end
 
 -- One record per body, even when an earlier clone handler opened its native GUI.
-local function new_record(entity)
-	local unit_number = entity.unit_number
-	local unit_data = {
-		entity = entity,
-		count = 0,
-		comfortable = M.comfortable(entity),
-		lag_id = math.random(0, shared.update_slots - 1)
-	}
-	attach_parts(unit_data)
-	registry.set(storage.fluid_units, unit_number, unit_data)
-	script.register_on_object_destroyed(entity)
-	return unit_data
+local function new_record(entity, source)
+	return parts.register(M, storage.fluid_units, {entity=entity, comfortable=M.comfortable(entity)}, source)
 end
 
 function M.register(entity, tags)
@@ -358,17 +341,8 @@ end
 
 -- Revalidates a stored unit after a configuration change (mod update, prototype migrations).
 function M.migrate(unit_number, unit_data, revision_before_change)
-	unit_data.count = unit_data.count or 0
-	-- Caches: the quality chain, the setting or the power source may have changed.
-	unit_data.power, unit_data.power_factor = nil, nil
-	shared.separate_shared_parts(unit_data)
-	if not M.ensure_valid(unit_data, unit_number) then return end
-	local entity = unit_data.entity
-	script.register_on_object_destroyed(entity)
-	unit_data.comfortable = M.comfortable(entity)
-	if not unit_data.lag_id or unit_data.lag_id >= shared.update_slots then
-		unit_data.lag_id = math.random(0, shared.update_slots - 1)
-	end
+	if not parts.prepare_migration(M, unit_data, unit_number) then return end
+	unit_data.comfortable = M.comfortable(unit_data.entity)
 	-- Render objects were cleared by the caller.
 	unit_data.text, unit_data.shown, unit_data.animation = nil, nil, nil
 
@@ -386,31 +360,35 @@ function M.migrate(unit_number, unit_data, revision_before_change)
 	M.refresh(unit_data, unit_number)
 end
 
+-- Early observation may already have banked fluid on the destination.
+-- Decide identity and both words of the sum before mutating that balance.
+local function merge_clone(unit, source)
+	local occupied = unit.count > EPSILON
+	local count, low = reading.merge_volume(unit.count, unit.residual, source.count, source.residual)
+	if not count or (occupied and unit.item ~= source.item) then
+		if source.count > EPSILON then
+			shared.retain_stock(unit.entity, {name=source.item, temperature=source.temperature,
+				count=source.count, pds_fluid_residual=source.residual}, "cloned fluid conflicts with the destination balance")
+		end
+		return
+	end
+	local temperature = source.temperature
+	if occupied and unit.temperature then
+		temperature = source.count > EPSILON and temperature and math.min(temperature, unit.temperature) or unit.temperature
+	end
+	unit.count, unit.residual = count, low
+	M.lock(unit, source.item, temperature)
+end
+
 -- Cloned unit or one of its hidden parts (clone_area clones all of them, in any order).
 function M.on_cloned(source, destination)
 	local name = source.name
 	if name == M.name then
 		local source_data = storage.fluid_units[source.unit_number]
-		local unit_data = storage.fluid_units[destination.unit_number] or new_record(destination)
+		local unit_data = storage.fluid_units[destination.unit_number] or new_record(destination, source_data)
 		if source_data then
-			shared.note_body_clone(source, destination)
-			-- Early observation may already have banked fluid from the destination's segment.
-			if source_data.item and ((unit_data.count > EPSILON and unit_data.item ~= source_data.item)
-				or unit_data.count + source_data.count == math.huge) then
-				if source_data.count > EPSILON then
-					shared.retain_stock(destination, {name=source_data.item, temperature=source_data.temperature,
-						count=source_data.count, pds_fluid_residual=source_data.residual},
-						"cloned fluid conflicts with the destination balance")
-				end
-			elseif source_data.item then
-				local temperature = source_data.temperature
-				if unit_data.count > EPSILON and unit_data.temperature then
-					temperature = source_data.count > EPSILON and temperature and math.min(temperature, unit_data.temperature) or unit_data.temperature
-				end
-				bank(unit_data, source_data.count)
-				if source_data.residual then bank(unit_data, source_data.residual) end
-				M.lock(unit_data, source_data.item, temperature)
-			end
+			parts.note_body_clone(source, destination)
+			if source_data.item then merge_clone(unit_data, source_data) end
 		end
 		M.refresh(unit_data, destination.unit_number)
 		return
@@ -420,7 +398,7 @@ function M.on_cloned(source, destination)
 	if name == M.combinator_name then
 		position = {position.x, position.y - combinator_offset_y}
 	end
-	shared.adopt_cloned_part(M, storage.fluid_units, source, destination, position)
+	parts.adopt_cloned_part(M, storage.fluid_units, source, destination, position)
 end
 
 -- Mined unit: the unit item in the buffer is replaced by a packed unit with the contents.

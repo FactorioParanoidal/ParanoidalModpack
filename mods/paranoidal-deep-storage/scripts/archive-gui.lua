@@ -80,7 +80,7 @@ end
 function M.editor_stale(row, config)
 	local seen = row.tags
 	local value, scale = editor_values(config)
-	return seen.value ~= value or seen.scale ~= scale
+	return seen.value ~= value or seen.scale ~= scale or seen.revision ~= (config and config.revision or nil)
 end
 
 function M.editor_dirty(row)
@@ -96,7 +96,7 @@ function M.sync_editor(row, config, applied, acknowledge)
 	elseif not acknowledge then
 		return -- A refresh did not author or acknowledge this player's draft.
 	end
-	row.tags = {value=value, scale=scale}
+	row.tags = {value=value, scale=scale, revision=config and config.revision or nil}
 end
 
 function M.same_epoch(box, unit)
@@ -153,7 +153,7 @@ function M.update(view, body, unit, sample, tick, access, present)
 	local a, j, force, config = unit.archive, unit.archive_job, unit.entity.force, unit.archive_auto
 	local researched = archive.researched(force)
 	if not (a or j or researched or config) then
-		if box then box.visible = false; M.set_offer(box,unit,nil) end
+		if box and box.visible then box.visible = false; M.set_offer(box,unit,nil); view.archive_dirty = true end
 		return
 	end
 	box = box or build(body, unit.entity.unit_number)
@@ -165,7 +165,7 @@ function M.update(view, body, unit, sample, tick, access, present)
 	labels.archive, labels.job, labels.access, labels.tick, labels.automatic, labels.config = a, j, access, tick, automatic, config
 	labels.item, labels.quality, labels.researched = unit.item, unit.quality, researched
 	view.archive_dirty = nil
-	box.visible = true
+	if not box.visible then box.visible = true end
 	local operation = M.offer(box,unit)
 	if j or not access or not operation or operation == "pack" and not researched then
 		M.set_offer(box,unit,nil); operation = nil
@@ -193,7 +193,7 @@ function M.update(view, body, unit, sample, tick, access, present)
 	visible(box,"meter",j ~= nil)
 	local actions = box.actions
 	local offer = not j and operation ~= nil
-	visible(actions,"pds_archive_cancel",j ~= nil)
+	visible(actions,"pds_archive_cancel",j ~= nil and not j.reopen)
 	present(labels,"can-cancel",actions,"pds_archive_cancel","enabled",access)
 	visible(actions,"pds_archive_offer",not j and not offer and researched == true)
 	visible(actions,"pds_archive_unpack",not j and not offer and a ~= nil)
@@ -216,11 +216,21 @@ function M.update(view, body, unit, sample, tick, access, present)
 			if pixels > 0 then fill.style.width = pixels end
 			labels.pixels = pixels
 		end
-		local power = not (j.source and j.source.valid) and "source-missing" or
-			(j.supply == 0 and "stalled" or (j.supply < 0.99 and "slow" or "working"))
-		local percent = math.floor(j.progress*100)
-		caption(box,"phase",{L.."phase-"..j.operation,percent})
-		present(labels,"phase-tip",box,"phase","tooltip",{L.."phase-tip",{L..power},mw(j.report_need or j.need)})
+		local tip
+		if j.reopen then
+			caption(box,"phase",{L..(j.reopen.completed and "reopen" or "reopen-cancel")})
+			tip = {L.."reopen-tip"}
+		else
+			local power = not (j.source and j.source.valid) and "source-missing" or
+				(j.supply == 0 and "stalled" or (j.supply < 0.99 and "slow" or "working"))
+			caption(box,"phase",{L.."phase-"..j.operation,math.floor(j.progress*100)})
+			-- A lower bound in work ticks, including any partially paid tick.
+			local left = math.max(0, math.ceil((j.ticks-j.index)/60))
+			tip = {"",{L.."phase-tip",{L..power},mw(j.report_need or j.need)},"\n",
+				{L.."work-left",shared.format_exact(math.floor(left/60)),string.format("%02d",left%60)}}
+		end
+		present(labels,"phase-tip",box,"phase","tooltip",tip)
+		present(labels,"meter-tip",box,"meter","tooltip",tip)
 	end
 	visible(box,"confirmation",offer)
 	visible(actions,"pds_archive_dismiss",offer)

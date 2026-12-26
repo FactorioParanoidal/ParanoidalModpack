@@ -3,7 +3,9 @@ Version: 9.0.0
 Date: 2026-11-01
   Major Features:
     - One mod instead of deep-storage-unit 9.8.0 (Memory Storage, Paranoidal fork of 1.6.8 by notnotmelon, with the logistic memory units after Logistic Memory Units by restjack) and fluid-memory-storage 9.8.0 (Fluid Memory Storage, Paranoidal fork of 1.7.9 by notnotmelon). Prototype, technology, recipe, setting and locale key names are unchanged; gameplay, power formula, quality discount, refused items, temperature rule, packed units and windows work as before.
-    - A wide quantum view below compact storage controls shows stock, scale, signed net change and configured demand. Eleven procedural views can be switched per player, for both item and fluid units.
+    - Keep the eleven classic quantum views and their saved IDs. Select any of 27 views directly, or cycle with left and right clicks. Pause background motion without freezing the stock reading.
+    - Add six animated projections: Hypercube, Accretion reactor, Living mercury, Infinite metropolis, Quantum forge and Aurora of matter.
+    - Add ten stationary quantity-only projections: Soroban, Scriptorium, Prime harp, Pascal's stairway, Difference prism, Walsh spectrum, Morton districts, Alternating cedar, Paper dragon and Square cascade. Include binary rails for fractions, scaling and overflow.
     - A new 128x80 procedural renderer uses exact binary microtiles, separate geometry/pigment/detail caches and persistent sparse GUI cells. The display is 384x240; no prerecorded stock frames are used.
     - Show observed stock records, the last full minute's net balance, cautious depletion estimates, and fluid temperature statistics above the quantum view.
     - Append the whole active party to the existing cold archive by paying only for the new party's packing work.
@@ -11,6 +13,13 @@ Date: 2026-11-01
     - Use the press artwork and native pictograms for archive actions, show elapsed dates in days/hours/minutes, and confirm packing and unpacking with an exact item count only.
     - Research cold item archiving and infinite acceleration. Temporarily lock exchange to pack or unpack a party, with powered progress, cancellation, and a separate cold-storage demand.
   Optimizations:
+    - Stop safety scans at the last occupied slot, including filtered and barred stacks. Reuse prototype properties during transfers, not the state of individual items.
+    - Share identical slot filter descriptions in each archive snapshot. Reuse the 240 half-wave samples of long jobs and avoid a second capacity read per paid tick.
+    - Skip impossible automatic packing attempts at the exact counter limit. Avoid a full registry rebuild after a verified tail replacement.
+    - Reuse the first tank reading on detection when the filter already matches. Build circuit filters only for actual writes.
+    - Draw only the selected projection on one lazy, hidden camera surface. Reuse polygon slots, vertices, rear arcs, city geometry and liquid sampling columns. Release the player's objects on close, hide or return to classic views.
+    - Refresh quantity changes on the next window visit without a new poll. Reuse the integer figure when only the fractional rail changes. Do not redraw unchanged numeric views.
+    - Reuse the verified tank reading until a filter or transfer can change it. Cache full tool durability per prototype and quality, not wear or contents.
     - Share physical stack observations within one window refresh. Keep fresh reads for transfers and archive starts.
     - Reuse sparse renderer work lists and the gravity grid, draw both halves of the interference pattern from one field, and avoid copying the full frame for fine marks.
     - Merge filled polygon spans one tile row at a time in the quantum display. Keep the original intersection rounding and shared brightness bit.
@@ -34,6 +43,14 @@ Date: 2026-11-01
     - Reuse atlas filenames and sheet offsets at startup without changing sprite IDs, raw dimensions or colours.
     - Bound sprite-name caches per open view and index single cells by their widget. Release Mosaic tiers with the view, compute seed addresses directly, and cache power levels only at the current demand.
   Bugfixes:
+    - Keep packed stock registered if a hidden helper cannot be created. Resolve helper clones by donor before repairing a missing neighbour, and allow legacy bodies of other forces to reclaim their wires.
+    - Retry a paid or cancelled archive reopen after bar or filter restoration fails, without a second charge or an early stock transfer.
+    - Validate both parts of a fluid balance before accepting a packed or cloned amount. Use the same exact decimal conversion for legacy item counts and archive thresholds.
+    - Keep adjacent item readings distinct when the physical buffer takes the sum above 2^53. Carry the low word through exact text, numeric views, peak comparisons, balance and rate differences.
+    - Reject fractional packed item text before floating-point conversion. Retain unresolved imports separately from explicitly removed prototypes. Count matching cargo before mining to avoid packing it as a missing shell.
+    - Republish stock after recovery removes matching worn items. Recheck idle circuit slots and missing indicators on staggered visits. Do not write to a shared logistic group or a non-manual section.
+    - Preserve competing threshold drafts even across equal-value reapplications. If reopening the empty buffer fails, retry without paying twice or transferring the party early.
+    - Respect current fluid temperature limits on restored locks. Restart the balance interval after a refused filter. Avoid missing locale keys at extreme volumes and zero labels for subunit readings.
     - Carry rounding remainders through fluid transfers, mining, packing and cloning so a small transfer is not lost against a large stored volume. Keep the existing dust threshold and lower-temperature rule.
     - Do not overwrite a different damaged shell in the mining buffer just because it is the last one of the same name and quality. Keep ambiguous payloads for manual recovery.
     - Stop opening an item or fluid panel when an open event has already replaced it. Keep the new target's pending registration.
@@ -69,6 +86,7 @@ Date: 2026-11-01
     - Bezel marks keep their neutral colour when the drawing or a transport trail crosses their tiles.
     - Fractional line endpoints are clipped before rounding can put them below the drawing area.
   Changes:
+    - Show the native buffer target, stock split, circuit value and limits, provisional peak, time to the first balance, archive demand and remaining work at full power in English and Russian.
     - Unify storage controls, stock telemetry, archive and quantum view in one bounded pane. Use a native player-inventory widget instead of the dummy column for plain units; retain native logistic requests and filters.
     - Replace abbreviated show/hide buttons with a latched chart icon; click the drawing to cycle all eleven views, with the current view named in its tooltip.
     - Remove the large checkerboard preview and overlapping status/power row. Bound archive buttons and wrap long labels; keep stock telemetry visible with the drawing hidden.

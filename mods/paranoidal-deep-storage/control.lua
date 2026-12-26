@@ -7,8 +7,10 @@ local item_unit = require "scripts.item-unit"
 local fluid_unit = require "scripts.fluid-unit"
 local variants = require "scripts.variants"
 local gui = require "scripts.gui"
+local optics = require "scripts.quantum.vector.stage"
 local takeover = require "scripts.takeover"
 local registry = require "scripts.registry"
+local parts = require "scripts.parts"
 local archive = require "scripts.archive"
 
 local update_slots = shared.update_slots
@@ -32,27 +34,30 @@ local function setup()
 	end
 end
 
-local function update_list(list, units, kind)
+-- Recheck a stable external signal/indicator once a minute, spread over the
+-- existing visits. Never schedule a sweep of the whole registry.
+local function update_list(list, units, kind, phase)
 	for i = 1, #list do
 		local unit_number = list[i]
 		local unit_data = units[unit_number]
-		if unit_data then kind.update(unit_data, unit_number) end
+		if unit_data then kind.update(unit_data, unit_number, false, unit_number % 60 == phase) end
 	end
 end
 
 local sync_scheduler
 local function update_units(event)
-	shared.expire_clone_proofs(event.tick)
+	parts.expire_clone_proofs(event.tick)
 	if storage.pds_pending_parts then
-		shared.retire_unclaimed_parts(event.tick)
+		parts.retire_unclaimed_parts(event.tick, item_unit, fluid_unit)
 		if not storage.pds_pending_parts then sync_scheduler() end
 	end
 	shared.hide_due_warnings(event.tick)
 	local slot = event.tick % update_slots
 	local units, fluids = storage.units, storage.fluid_units
 	local item_bucket, fluid_bucket = registry.due(units, slot), registry.due(fluids, slot)
-	update_list(item_bucket, units, item_unit)
-	update_list(fluid_bucket, fluids, fluid_unit)
+	local phase = math.floor(event.tick / 60) % 60
+	update_list(item_bucket, units, item_unit, phase)
+	update_list(fluid_bucket, fluids, fluid_unit, phase)
 end
 
 local scheduled = false
@@ -69,7 +74,7 @@ registry.population_changed = function()
 	-- No later phase can consume cancelled pulses once the last body is gone.
 	if not scheduled then
 		storage.pds_warning_hides = nil
-		shared.expire_clone_proofs()
+		parts.expire_clone_proofs()
 	end
 end
 
@@ -235,7 +240,10 @@ local function pre_mined(event)
 	end
 	-- A connected segment would redistribute after every mark, including a
 	-- cancelled one. Fluid is banked exactly once by fluid_unit.pack at mining.
-	if kind ~= fluid_unit then kind.pre_mined(unit_data) end
+	if kind ~= fluid_unit then
+		kind.pre_mined(unit_data)
+		if event.name ~= defines.events.on_marked_for_deconstruction then shared.shell_witness(unit_data, event.tick) end
+	end
 end
 
 script.on_event(defines.events.on_pre_player_mined_item, pre_mined, unit_filter)
@@ -274,7 +282,8 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
 		change_unit_power(fluid_unit, storage.fluid_units)
 	elseif event.setting == shared.indicators_setting then
 		shared.reset_indicators()
-		if not shared.indicators_enabled() then rendering.clear(script.mod_name) end
+		-- Refresh only world objects. The player's camera geometry belongs to
+		-- an open GUI, not to the world-indicator setting.
 		refresh_indicators(item_unit, storage.units)
 		refresh_indicators(fluid_unit, storage.fluid_units)
 	end
@@ -288,11 +297,15 @@ script.on_event(defines.events.on_player_removed, function(event)
 	gui.on_player_removed(event)
 end)
 
+script.on_event(defines.events.on_force_created, optics.force_created)
+script.on_event(defines.events.on_surface_cleared, optics.surface_cleared)
 script.on_event(defines.events.on_gui_click, gui.on_gui_click)
+script.on_event(defines.events.on_gui_selection_state_changed, gui.on_gui_selection_state_changed)
 script.on_event(defines.events.on_gui_elem_changed, gui.on_gui_elem_changed)
 script.on_event(defines.events.on_gui_confirmed, gui.on_gui_confirmed)
 script.on_event(defines.events.on_gui_checked_state_changed, gui.on_gui_checked_state_changed)
-script.on_event({defines.events.on_player_display_resolution_changed, defines.events.on_player_display_scale_changed}, gui.on_display_changed)
+script.on_event({defines.events.on_player_display_resolution_changed, defines.events.on_player_display_scale_changed,
+	defines.events.on_player_display_density_scale_changed}, gui.on_display_changed)
 script.on_event(defines.events.on_gui_opened, gui.on_gui_opened)
 script.on_event(defines.events.on_gui_closed, gui.on_gui_closed)
 script.on_event({defines.events.on_player_changed_surface, defines.events.on_player_changed_force}, gui.on_player_changed_surface)

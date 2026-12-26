@@ -49,9 +49,10 @@ function M.fit(player, root)
 	-- GUI locations are pixels; style sizes are layout units. Never recenter a live view.
 	local p = tags.screen and root.location
 	if p then
-		local width = tags.width
-		root.location = {math.max(0, math.min(p.x, resolution.width-width*scale)),
-			math.max(0, math.min(p.y, resolution.height-(height+80)*scale))}
+		local x, y = p.x or p[1], p.y or p[2]
+		local left = math.max(0, math.min(x, math.floor(resolution.width-tags.width*scale)))
+		local top = math.max(0, math.min(y, math.floor(resolution.height-(height+80)*scale)))
+		if left ~= x or top ~= y then root.location = {x=left, y=top} end
 	end
 end
 

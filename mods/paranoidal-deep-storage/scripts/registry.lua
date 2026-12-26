@@ -28,7 +28,10 @@ function M.set(units, id, record)
 			local p = changed(index, old.lag_id)
 			if not p.removed then p.removed = {} end
 			p.removed[id] = true
-			if index.tail == id then index.tail = nil end
+			-- Keep one predecessor for repeated build / undo / build at the
+			-- tail. Any earlier loss still takes the conservative rebuild path.
+			if index.tail == id then index.tail, index.previous = index.previous, nil
+			elseif index.previous == id then index.previous = nil end
 		elseif record and record.lag_id ~= nil then
 			local p = index.pending[record.lag_id]
 			-- Only append when the native iterator actually placed this key after the
@@ -37,7 +40,7 @@ function M.set(units, id, record)
 				and not (p and p.removed and p.removed[id]) then
 				p = p or changed(index, record.lag_id)
 				p[#p+1] = id
-				index.tail = id
+				index.previous, index.tail = index.tail, id
 			else indexes[units] = nil end
 		else indexes[units] = nil end
 	end
@@ -54,7 +57,7 @@ function M.due(units, slot)
 		for id, unit in pairs(units) do
 			local bucket = index[unit.lag_id]
 			if bucket then bucket[#bucket+1] = id end
-			index.tail = id
+			index.previous, index.tail = index.tail, id
 		end
 		indexes[units] = index
 	else

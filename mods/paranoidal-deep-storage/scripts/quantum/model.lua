@@ -1,4 +1,5 @@
 -- Pure observation and number scales, shared by the mod and its atlas preview.
+local reading = require "scripts.amount"
 local M = {sample_period = 12, rate_window = 60, history_window = 480}
 local floor, log, min, max, abs = math.floor, math.log, math.min, math.max, math.abs
 local HUGE = 1.7976931348623157e308
@@ -69,27 +70,27 @@ end
 
 -- One record per *open view*. A missing sample is not a zero count. Changing material
 -- starts a new trace; moving the same contents between the buffer and counter does not.
-function M.observe(state, tick, identity, amount, epsilon)
+function M.observe(state, tick, identity, amount, epsilon, low)
 	local history = state.history
 	local last = history and history[#history]
 	if not last or state.identity ~= identity or tick < last.tick or tick - last.tick > M.rate_window then
 		state.identity = identity
-		state.history = {{tick = tick, amount = amount}}
+		state.history = {{tick = tick, amount = amount, low = low}}
 		state.rate, state.steady_since = nil, tick
 		return true
 	end
 	if tick - last.tick < M.sample_period then return false end
-	if last.amount ~= amount then
+	if last.amount ~= amount or last.low ~= low then
 		state.steady_since = tick
 	elseif not state.steady_since then
 		-- An already open window from an older save has no equal-run timestamp.
 		local i = #history
-		while i > 1 and history[i-1].amount == amount do i = i-1 end
+		while i > 1 and history[i-1].amount == amount and history[i-1].low == low do i = i-1 end
 		state.steady_since = history[i].tick
 	end
 	local cutoff = tick - M.history_window
 	while #history > 1 and history[2].tick <= cutoff do table.remove(history, 1) end
-	history[#history + 1] = {tick = tick, amount = amount}
+	history[#history + 1] = {tick = tick, amount = amount, low = low}
 	local begin = history[1]
 	for i = #history - 1, 2, -1 do
 		if history[i].tick <= tick - M.rate_window then
@@ -97,7 +98,7 @@ function M.observe(state, tick, identity, amount, epsilon)
 			break
 		end
 	end
-	local delta = amount - begin.amount
+	local delta = reading.delta(amount, low, begin.amount, begin.low)
 	local rate = abs(delta) <= epsilon and 0 or delta * (60 / (tick - begin.tick))
 	state.rate = max(-HUGE, min(HUGE, rate))
 	return true
