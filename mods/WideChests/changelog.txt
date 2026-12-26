@@ -2,6 +2,7 @@
 Version: 6.2.4
 Date: 31.5.2025
   Optimizations:
+    - Remove duplicate pre-2.0 selection colors. The merge tool keeps its blue and red borders in the two selection modes.
     - Removed an unused local loop counter from initialization.
     - Keep freshly generated picture layers instead of deep-copying them again when merging plain chests without shared values or overrides.
     - Skip over-area sizes, redundant protection and damage effect copies, and single-frame animation arithmetic when generating merged chests.

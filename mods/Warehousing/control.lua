@@ -3,5 +3,3 @@
  *
  * See License.txt in the project directory for license information.
 --]]
-
-local WAREHOUSING_VERSION = "1.0.3"
