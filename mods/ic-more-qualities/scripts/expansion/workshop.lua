@@ -873,6 +873,7 @@ function M.on_tick(ctx)
         local record = s.records[id]
         if record and record.due == tick then
             if not record.entity.valid then
+                if M.on_lost then M.on_lost("workshop", record) end
                 M.forget(id)
             else
                 M.step(record, ctx)

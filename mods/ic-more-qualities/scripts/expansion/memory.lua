@@ -16,10 +16,12 @@ local function key_of(surface_index, position)
 end
 
 -- Settings of a live record (works also after its entity became invalid).
-local function export_record(kind, record)
+local function export_record(kind, record, include_defaults)
     if kind == "workshop" then
         local settings = workshop.export_settings(record)
-        if settings.reset_positive or settings.circuit or settings.mode ~= "normal" then return {workshop = settings} end
+        if include_defaults or settings.reset_positive or settings.circuit or settings.mode ~= "normal" then
+            return {workshop = settings}
+        end
     elseif kind == "post" then
         return {post = post.export_settings(record)}
     elseif kind == "mode" and record.mode and record.mode ~= "normal" then
@@ -27,11 +29,11 @@ local function export_record(kind, record)
     end
 end
 
-function M.export(entity)
+function M.export(entity, include_defaults)
     if not (entity and entity.valid) then return nil end
     if entity.name == names.workshop then
         local record = workshop.get(entity)
-        return record and export_record("workshop", record)
+        return record and export_record("workshop", record, include_defaults)
     elseif entity.name == names.post then
         local record = post.get(entity)
         return record and export_record("post", record)
@@ -48,16 +50,30 @@ local function apply_mode(entity, mode, hooks)
     return replacement or entity, reason
 end
 
+-- A late destruction notice must not overwrite a blueprint, clone or paste
+-- already applied to the new building. Bind precedence to the recipient,
+-- not to its coordinates (another replacement can reuse them immediately).
+local function apply_device(owner, record, settings, inherited)
+    if not record or type(settings) ~= "table" then return end
+    if inherited then
+        if record.explicit_tick and game.tick - record.explicit_tick <= REPLACE_TICKS then return end
+    else
+        record.explicit_tick = game.tick
+        -- A handoff already waiting at this spot belongs to this recipient,
+        -- not to a subsequent replacement within the same two ticks.
+        M.consume(record.entity, nil, true)
+    end
+    owner.apply_settings(record, settings)
+end
+
 -- Applies exported settings; hooks.track_machine lets the defect scheduler follow a replaced machine.
 -- Returns the building to continue with and an optional mode warning.
-function M.import(entity, settings, hooks)
+function M.import(entity, settings, hooks, inherited)
     if not (entity and entity.valid and type(settings) == "table") then return entity end
     if entity.name == names.workshop and settings.workshop then
-        local record = workshop.track(entity)
-        if record then workshop.apply_settings(record, settings.workshop) end
+        apply_device(workshop, workshop.track(entity), settings.workshop, inherited)
     elseif entity.name == names.post and settings.post then
-        local record = post.track(entity)
-        if record then post.apply_settings(record, settings.post) end
+        apply_device(post, post.track(entity), settings.post, inherited)
     elseif settings.mode and modes.eligible(entity) then
         return apply_mode(entity, settings.mode, hooks)
     end
@@ -89,10 +105,10 @@ function M.on_settings_pasted(event, hooks)
     if not (source and source.valid and destination and destination.valid) then return destination end
     if source.name == names.workshop and destination.name == names.workshop then
         local from, to = workshop.get(source), workshop.track(destination)
-        if from and to then workshop.apply_settings(to, workshop.export_settings(from)) end
+        if from and to then apply_device(workshop, to, workshop.export_settings(from)) end
     elseif source.name == names.post and destination.name == names.post then
         local from, to = post.get(source), post.track(destination)
-        if from and to then post.apply_settings(to, post.export_settings(from)) end
+        if from and to then apply_device(post, to, post.export_settings(from)) end
     elseif modes.eligible(source) and modes.eligible(destination) then
         return apply_mode(destination, modes.mode_name(source), hooks)
     end
@@ -190,7 +206,7 @@ function M.remember(kind, record)
 end
 
 -- Returns the building to continue with (a remembered mode may replace it).
-function M.consume(entity, hooks)
+function M.consume(entity, hooks, discard_only)
     local replaced = storage.ic_replaced
     -- Called for every built furnace, container and assembler: no key string without a remembered spot.
     if not replaced or next(replaced) == nil then return entity end
@@ -216,7 +232,8 @@ function M.consume(entity, hooks)
         return entity
     end
     replaced[key] = nil
-    return M.import(entity, settings, hooks)
+    if discard_only then return entity end
+    return M.import(entity, settings, hooks, true)
 end
 
 function M.on_forces_merged(event)

@@ -66,6 +66,9 @@ local hooks = {track_machine = function(entity, old_id, keep)
     if old_id then automation.track_replaced(entity, old_id, keep) else automation.track(entity) end
 end}
 memory.hooks = hooks
+-- A scheduled look can precede the destruction notification by one tick.
+workshop.on_lost = memory.remember
+post.on_lost = memory.remember
 modes.on_lost = memory.remember
 -- Report only replacements made during placement or its short fast-replace handoff,
 -- not later UI changes. No second native build event and no guessed nearest machine.
@@ -274,7 +277,8 @@ events.on(defines.events.on_entity_cloned, function(event)
     local source, destination = event.source, event.destination
     if not enabled() then modes.defer_revert(destination); return end
     if not (destination and destination.valid and building_types[destination.type]) then return end
-    local settings = memory.export(source)
+    -- A clone explicitly carries even the defaults omitted from a blueprint.
+    local settings = memory.export(source, true)
     if settings then destination = memory.import(destination, settings, hooks) end
     if not (destination and destination.valid) then return end
     if modes.split(destination.name) then modes.adopt(destination) end

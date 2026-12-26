@@ -23,6 +23,7 @@ Date: 2026. 10. 14
     - Keep earlier machine deadlines when waking crafters after research loss; share chunk discovery with defect silhouettes.
     - Propagate science gates through technology children and payloads. Skip category scans on fixed machines and the white recipe pass when quality is unrestricted.
   Bugfixes:
+    - Preserve workshop and control post settings when a scheduled check detects removal before the destruction event. A late handoff no longer overwrites settings from a blueprint, clone or paste.
     - Retry protected mode reversions, reject ambiguous fluid segment mappings and keep an in-flight craft's weaker origin across mode changes.
     - Handle zero-chance placeholders and fractional item returns consistently. Account for ordinary recipes on mixed recyclers and blocked furnaces.
     - Keep category filters separate from allowed effects and preserve machine-specific defect energy multipliers.
