@@ -203,7 +203,8 @@ end
 
 local function impact(surface, position, force)
   if not (force and force.valid) then force = game.forces[target_force] end
-  if not force or outbreak.active() then return false end
+  local limit = config.get("first-infected-drills")
+  if not force or outbreak.active() or limit <= 0 then return false end
   local drills = {}
   for _, drill in pairs(surface.find_entities_filtered{position = position, radius = impact_radius, type = "mining-drill", force = force}) do
     if infection.can_infect(drill, true) then drills[#drills + 1] = drill end
@@ -212,12 +213,7 @@ local function impact(surface, position, force)
   table.sort(drills, function(a, b) return util.distance(a.position, position) < util.distance(b.position, position) end)
   splash(surface, position)
   local away = replicators(surface)
-  outbreak.begin(surface, position, type(away) == "table" and away or nil)
-  local first, count = nil, 0
-  for _, drill in ipairs(drills) do
-    if count >= config.get("first-infected-drills") then break end
-    if infection.infect(drill, true) then first, count = first or drill, count + 1 end
-  end
+  local first = outbreak.begin(surface, position, type(away) == "table" and away or nil, drills, limit)
   if first then announce(force, first) end
   return first ~= nil
 end

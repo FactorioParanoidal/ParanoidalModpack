@@ -1,6 +1,7 @@
 -- Infected entities in one array, worked through a few at a time. Each spreads to what it's physically connected to.
 local shared = require("shared")
 local config = require("script.config")
+local contents = require("script.contents")
 
 local infection = {}
 
@@ -174,21 +175,37 @@ local function draw_streak(entity, width)
   return {streak}
 end
 
+-- Keep reverse processing order (including reinfection rolls), but shift each survivor at most once.
+-- False marks a removal without making a hole in the array or changing its length during the scan.
+local function compact(list, first)
+  local write = first
+  for read = first + 1, #list do
+    local entry = list[read]
+    if entry then
+      list[write] = entry
+      write = write + 1
+    end
+  end
+  for i = #list, write, -1 do list[i] = nil end
+end
+
 local function grow_streaks(state)
-  for i = #state.growing, 1, -1 do
-    local entry = state.growing[i]
+  local list, first = state.growing
+  for i = #list, 1, -1 do
+    local entry = list[i]
     local growth = (game.tick - entry.started) / creep_growth_time
     if not (entry.streak.valid and entry.entity.valid) or growth >= 1 then
       if entry.streak.valid and entry.entity.valid then
         entry.streak.y_scale = 1
         entry.streak.target = streak_target(entry.entity, 1)
       end
-      table.remove(state.growing, i)
+      list[i], first = false, i
     else
       entry.streak.y_scale = growth
       entry.streak.target = streak_target(entry.entity, growth)
     end
   end
+  if first then compact(list, first) end
 end
 
 -- Over the ground around it, and a smaller patch on top so that it shows on the thing itself.
@@ -288,7 +305,8 @@ function infection.can_infect(entity, forced)
   return forced or not infection.zone_filter or infection.zone_filter(entity)
 end
 
-function infection.infect(entity, forced)
+-- A carriage regrown from the depot starts as an empty player shell, not necessarily its original owner's.
+function infection.infect(entity, forced, original_force)
   if not infection.can_infect(entity, forced) then return false end
   local conversion = infection.conversions[entity.type]
   local record =
@@ -317,7 +335,7 @@ function infection.infect(entity, forced)
   record.marker_number = record.marker and record.marker.unit_number
   script.register_on_object_destroyed(entity)
   -- It's the Beast's now, so nothing of the Beast's will attack it, until the infection's shot off and it goes back.
-  record.previous_force = entity.force
+  record.previous_force = original_force or entity.force
   record.previous_status = entity.custom_status
   if seized[entity.type] then record.was_disabled = entity.disabled_by_script end
   entity.force = "the-beast"
@@ -375,11 +393,11 @@ function infection.degrade(entity)
   local spec =
   {
     name = entity.name, position = entity.position, direction = entity.direction, quality = quality, force = entity.force,
-    fast_replace = true, spill = false, raise_built = true, create_build_effect_smoke = false
+    mirror = entity.mirroring, fast_replace = true, spill = false, raise_built = true, create_build_effect_smoke = false
   }
   if entity.type == "underground-belt" then spec.type = entity.belt_to_ground_type end
-  local replaced = entity.surface.create_entity(spec)
-  if not (replaced and replaced.valid) then return entity end
+  local replaced = contents.fast_replace(entity, spec)
+  if not (replaced and replaced.valid) or replaced == entity then return entity end
   -- create_entity doesn't check what's there: if the old one is still standing it wasn't a replacement but a second
   -- building on top of it, which goes again (raised, as it was raised as built).
   if entity.valid then
@@ -679,13 +697,13 @@ end
 -- Something that got its infection shot off goes straight back if what's next to it still has it, so turrets have to keep
 -- holding it off for as long as it's there, until their ammo runs out.
 local function check_recovering(state)
-  local list = state.recovering
+  local list, first = state.recovering
   for i = #list, 1, -1 do
     local entry = list[i]
     if not entry.entity.valid or infection.is_infected(entry.entity) then
-      table.remove(list, i)
+      list[i], first = false, i
     elseif game.tick >= entry.tick then
-      table.remove(list, i)
+      list[i], first = false, i
       for _, target in pairs(targets_seen_as(entry.entity, game.forces["the-beast"])) do
         if target.valid and target.unit_number and state.by_unit_number[target.unit_number] then
           infection.infect(entry.entity)
@@ -694,14 +712,15 @@ local function check_recovering(state)
       end
     end
   end
+  if first then compact(list, first) end
 end
 
 local function on_tick_check()
   local state = data()
-  check_active(state)
-  check_dormant(state)
-  check_recovering(state)
-  grow_streaks(state)
+  if #state.list > 0 then check_active(state) end
+  if #state.dormant > 0 then check_dormant(state) end
+  if #state.recovering > 0 then check_recovering(state) end
+  if #state.growing > 0 then grow_streaks(state) end
 end
 
 local function on_entity_died(event)

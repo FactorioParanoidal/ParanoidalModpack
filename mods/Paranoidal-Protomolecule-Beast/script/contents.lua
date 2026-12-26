@@ -16,18 +16,25 @@ end
 local function relight(burner, saved)
   if not (burner and saved) or burner.currently_burning then return end
   local item = prototypes.item[saved.name]
-  if not (item and item.fuel_value > 0 and item.fuel_category and burner.fuel_categories[item.fuel_category]) then return end
-  burner.currently_burning = {name = saved.name, quality = quality(saved.quality)}
-  burner.remaining_burning_fuel = math.min(saved.remaining, burner.remaining_burning_fuel)
+  if not (item and item.fuel_value > 0) then return end
+  -- 2.1: items list categories, burners expose a set. The setter itself accepts incompatible fuel.
+  local accepted = burner.fuel_categories
+  for _, category in ipairs(item.fuel_categories or {}) do
+    if accepted[category] then
+      burner.currently_burning = {name = saved.name, quality = quality(saved.quality)}
+      burner.remaining_burning_fuel = math.min(saved.remaining, burner.remaining_burning_fuel)
+      return
+    end
+  end
 end
 
-local function move_inventory(pack, inventory, entry)
+local function move_inventory(pack, inventory, entry, first_slot)
   if not (inventory and inventory.valid) or inventory.is_empty() then return true end
   local copy = game.create_inventory(#inventory)
   entry.inventory = copy
   pack.inventories = pack.inventories or {}
   pack.inventories[#pack.inventories + 1] = entry
-  for slot = 1, #inventory do
+  for slot = first_slot or 1, #inventory do
     local stack = inventory[slot]
     if stack.valid_for_read and not copy[slot].transfer_stack(stack) then return false end
   end
@@ -136,6 +143,32 @@ local function restore_items(entity, pack, equipment)
   contents.spill(entity.surface, entity.position, pack)
 end
 
+-- A defect can shrink a chest. With spill=false the engine must not refund the building, but it would
+-- also delete overflow. Move only the disappearing slots; return them to the original on failure.
+function contents.fast_replace(entity, spec)
+  local surface = entity.surface
+  local pack = {}
+  if entity.type == "container" or entity.type == "logistic-container" then
+    local index = defines.inventory.chest
+    local size = entity.prototype.get_inventory_size(index, spec.quality)
+    local inventory = size and entity.get_inventory(index)
+    if inventory and size < #inventory and not move_inventory(pack, inventory, {index = index}, size + 1) then
+      restore_items(entity, pack, {})
+      return nil
+    end
+  end
+  local replacement = surface.create_entity(spec)
+  if pack.inventories then
+    local target = entity.valid and entity or replacement
+    if target and target.valid then
+      restore_items(target, pack, {})
+    else
+      contents.spill(surface, spec.position, pack)
+    end
+  end
+  return replacement
+end
+
 -- A failed take must return just the stacks. The original grid, fluids and burning item never left the entity.
 function contents.take(entity)
   if not (entity and entity.valid) then return false end
@@ -177,6 +210,13 @@ function contents.restore(entity, pack)
     if index <= entity.fluids_count and prototypes.fluid[fluid.name] then entity.set_fluid(index, fluid) end
   end
   restore_items(entity, pack, installed)
+end
+
+-- A carriage can come back directly, via a walker or from the depot. Only a raid launch has a health floor.
+function contents.restore_body(entity, cargo, minimum_health)
+  contents.restore(entity, cargo.contents)
+  if cargo.color then entity.color = cargo.color end
+  if cargo.health then entity.health = entity.max_health * math.max(minimum_health or 0, cargo.health) end
 end
 
 return contents

@@ -315,12 +315,12 @@ end
 
 local group_by_name = shared.group_by_name
 
-local function release(gathering, failed)
+local function release(key, gathering, failed)
   for _, inserter in pairs(gathering.inserters) do
     if inserter.valid then
       local record = data().by_unit_number[inserter.unit_number]
-      if record then
-        if failed then record.failed_body, record.retry_after = record.gathering, game.tick + errand_rest end
+      if record and record.gathering == key then
+        if failed then record.failed_body, record.retry_after = key, game.tick + errand_rest end
         record.gathering = nil
       end
     end
@@ -378,6 +378,7 @@ local function form_compound(gathering)
   -- the samples it gives (a lit pole gives the pole as well).
   local owner = infection.previous_force(body)
   local cargo = {place = source, quality = body.quality.name, samples = gathering.samples, owner = owner and owner.name or "player"}
+  if group.train then cargo.color, cargo.health = body.color, body.get_health_ratio() end
   local compound = stand_up(body, name, carriers, cargo)
   if not compound then return nil end
   if orientation then compound.orientation = orientation end
@@ -425,11 +426,11 @@ local function check_gatherings()
     end
     if retry then gathering.next_approach = game.tick + think_period end
     if not alive or game.tick >= gathering.timeout then
-      release(gathering, alive)
+      release(key, gathering, alive)
       state.gatherings[key] = nil
     elseif arrived == #gathering.inserters then
       state.gatherings[key] = nil
-      if not form_compound(gathering) then release(gathering, true) end
+      if not form_compound(gathering) then release(key, gathering, true) end
     end
   end
 end
@@ -823,20 +824,22 @@ end
 
 -- Where it stands, as a building of its owner's with what was in it, or spilled as its item with what was in it if it
 -- can't stand there (rolling stock off the rails, no room).
-local function set_down(surface, name, position, force, quality, pack)
+local function set_down(surface, position, cargo, quality)
+  local name, force = cargo.place, cargo.owner or "player"
   local prototype = prototypes.entity[name]
-  if not prototype then return contents.spill(surface, position, pack) end
+  if not prototype then return contents.spill(surface, position, cargo.contents) end
   if not game.forces[force] then force = "player" end
+  quality = quality or cargo.quality
   quality = quality and prototypes.quality[quality] and quality or nil
   local spot = surface.find_non_colliding_position(name, position, 8, 0.5)
   local built = spot and surface.create_entity{name = name, position = spot, force = force, quality = quality, raise_built = true, create_build_effect_smoke = false}
-  if built and built.valid then return contents.restore(built, pack) end
+  if built and built.valid then return contents.restore_body(built, cargo) end
   local items = prototype.items_to_place_this
   local item = items and items[1]
   if item then
-    surface.spill_item_stack{position = position, stack = {name = item.name, count = item.count or 1, quality = quality}, enable_looted = true, force = force}
+    surface.spill_item_stack{position = position, stack = {name = item.name, count = item.count or 1, quality = quality, health = cargo.health}, enable_looted = true, force = force}
   end
-  contents.spill(surface, position, pack)
+  contents.spill(surface, position, cargo.contents)
 end
 
 -- When the outbreak is over, whatever a creature had taken is set down where it stands: what it carried, and the
@@ -853,13 +856,13 @@ outbreak.put_down = function(record)
     local info = shared.creature_info(entity.name)
     if info then cargo = {place = info.source, owner = "player"} end
   end
-  if cargo then set_down(surface, cargo.place, position, cargo.owner or "player", shared.random_defect(cargo.place) or cargo.quality, cargo.contents) end
+  if cargo then set_down(surface, position, cargo, shared.random_defect(cargo.place)) end
   for _, carrier in pairs(carriers_of(entity, record)) do
     local name = shared.is_walled(carrier) and carrier:sub(1, -8) or carrier
     local count = 1
     local inserter = lone_names[name]
     if not inserter and pair_names[name] then inserter, count = pair_names[name], 2 end
-    for _ = 1, inserter and count or 0 do set_down(surface, inserter, position, "player", shared.random_defect(inserter)) end
+    for _ = 1, inserter and count or 0 do set_down(surface, position, {place = inserter}, shared.random_defect(inserter)) end
   end
 end
 
@@ -1068,7 +1071,7 @@ function units.disembark(surface, passenger, position)
   if not entity then
     for _, lost in pairs{passenger.cargo or {}, passenger.carried or {}} do
       if available and lost.place then
-        set_down(surface, lost.place, position, lost.owner or "player", lost.quality, lost.contents)
+        set_down(surface, position, lost)
       else
         contents.discard(lost.contents)
       end

@@ -42,6 +42,7 @@ local raid_arrive_extra = 8
 local raid_retry = 2 * minute
 local raid_bite = 3
 local raid_bite_radius = 8
+local raid_zone_key = "raid"
 local raid_search_step = 48
 local raid_search_radius = 64
 local raid_search_steps = 40
@@ -765,8 +766,9 @@ local function new_sums(state)
   state.armed, state.copies = {}, {}
 end
 
--- Called by the arrival as it lands, before anything is infected.
-function outbreak.begin(surface, position, away)
+-- Site selection can generate chunks and invalidate the chosen drills. Keep the previous outcome on a miss.
+function outbreak.begin(surface, position, away, drills, limit)
+  local previous = data()
   local state =
   {
     phase = "landing", surface = surface.index, landing = position, zones = {}, tier = 0, progress = 0,
@@ -778,16 +780,35 @@ function outbreak.begin(surface, position, away)
   state.effects = effects_of(0)
   open_zone(state, surface, position, config.get("outpost-radius") + landing_zone_extra, config.get("landing-minutes") * minute)
   state.site = pick_site(surface, position, away)
+  local first, count = nil, 0
+  for _, drill in ipairs(drills) do
+    if count >= limit then break end
+    if infection.infect(drill, true) then first, count = first or drill, count + 1 end
+  end
+  if not first then storage.outbreak = previous end
+  return first
 end
 
+local function present(units, record, surface)
+  return record.entity.valid and record.entity.surface.index == surface and units.by_unit_number[record.unit_number] == record
+end
+
+function outbreak.has_creatures(state)
+  local units = storage.units
+  if not units then return false end
+  for _, record in pairs(units.list) do
+    if present(units, record, state.surface) then return true end
+  end
+  return false
+end
+
+-- Only consumers that mutate the live list need a snapshot.
 function outbreak.creatures(state)
   local result = {}
   local units = storage.units
   if not units then return result end
   for _, record in pairs(units.list) do
-    if record.entity.valid and record.entity.surface.index == state.surface and units.by_unit_number[record.unit_number] == record then
-      result[#result + 1] = record
-    end
+    if present(units, record, state.surface) then result[#result + 1] = record end
   end
   return result
 end
@@ -874,11 +895,13 @@ end
 -- Once a carrier gets to the site. Without one it lives on as a seed (seed.lua) in what it infected, however long that
 -- takes, and a carrier it grows later has its own time to get there.
 local function update_founding(state)
-  local home = state.site
+  local home, units = state.site, storage.units
   local nearest, nearest_distance
-  for _, record in pairs(creatures(state)) do
-    local distance = distance_squared(record.entity.position, home)
-    if not nearest or distance < nearest_distance then nearest, nearest_distance = record, distance end
+  for _, record in pairs(units and units.list or {}) do
+    if present(units, record, state.surface) then
+      local distance = distance_squared(record.entity.position, home)
+      if not nearest or distance < nearest_distance then nearest, nearest_distance = record, distance end
+    end
   end
   if not nearest then
     state.carriers_since = nil
@@ -1010,10 +1033,11 @@ local function start_raid(state, ride)
   local home = outbreak.home()
   local wanted = raid_party + raid_party_per_tier * state.tier + state.effects.party
   local function pick_party()
-    local party = {}
-    for _, record in pairs(creatures(state)) do
+    local party, units = {}, storage.units
+    if not units then return party end
+    for _, record in pairs(units.list) do
       if #party >= wanted then break end
-      if record.attack ~= "robot" and not record.gathering and not record.cargo and not record.raid
+      if present(units, record, state.surface) and record.attack ~= "robot" and not record.gathering and not record.cargo and not record.raid
         and (not ride or outbreak.can_board(record))
         and distance_squared(record.entity.position, home) <= raid_pick_radius * raid_pick_radius then
         party[#party + 1] = record
@@ -1068,10 +1092,14 @@ local function end_raid(state)
     if record and record.raid == state.raid.id then record.raid = nil end
   end
   for _, clone in pairs(state.raid.clones or {}) do dissolve(clone) end
+  -- A party can die or take the last power building before the maximum duration. Leave spore zones alone.
+  if state.raid.arrived then outbreak.close_zone(raid_zone_key) end
   state.raid = nil
   local interval = config.get("raid-interval-minutes") * minute
   state.next_raid = game.tick + math.floor(interval * (0.7 + math.random() * 0.6))
 end
+
+outbreak.end_raid = end_raid
 
 -- Power is worth everything: whoever's at home and free comes over to carry it off.
 local function recruit(state, raid)
@@ -1092,6 +1120,23 @@ local function within_bite(target, position)
   return distance_squared(target.position, position) <= raid_bite_radius * raid_bite_radius
 end
 
+-- Before arrival we need the first member in reach; afterwards we only need to know if anyone survived.
+local function raid_presence(state, raid)
+  local units = storage.units
+  if not units then return false end
+  local reach = not raid.arrived and config.get("raid-radius") + raid_arrive_extra
+  local alive = false
+  for _, unit_number in pairs(raid.members) do
+    local record = units.by_unit_number[unit_number]
+    if record and record.entity.valid and record.raid == raid.id and record.entity.surface.index == state.surface then
+      if not reach then return true end
+      alive = true
+      if distance_squared(record.entity.position, raid.position) <= reach * reach then return true, record.entity.surface end
+    end
+  end
+  return alive
+end
+
 local function update_raid(state)
   local raid = state.raid
   -- Aboard a train on the way: nobody to count until they get out (lair_rails.lua).
@@ -1099,15 +1144,8 @@ local function update_raid(state)
     if game.tick >= raid.started + raid_travel_timeout then return end_raid(state) end
     return
   end
-  local units = storage.units
-  local alive = {}
-  for _, unit_number in pairs(raid.members) do
-    local record = units and units.by_unit_number[unit_number]
-    if record and record.entity.valid and record.raid == raid.id and record.entity.surface.index == state.surface then
-      alive[#alive + 1] = record
-    end
-  end
-  if #alive == 0 then return end_raid(state) end
+  local alive, surface = raid_presence(state, raid)
+  if not alive then return end_raid(state) end
   local duration = config.get("raid-duration-minutes") * minute
   if raid.arrived then
     if game.tick < raid.arrived + duration then return end
@@ -1115,32 +1153,27 @@ local function update_raid(state)
     return end_raid(state)
   end
   if game.tick >= raid.started + raid_travel_timeout then return end_raid(state) end
-  local reach = config.get("raid-radius") + raid_arrive_extra
-  for _, record in pairs(alive) do
-    if distance_squared(record.entity.position, raid.position) <= reach * reach then
-      local surface = record.entity.surface
-      raid.arrived = game.tick
-      -- The bite: what it came for, and a little of what's right by it, power first, then what it attacks with.
-      local bitten = 0
-      if raid.target.valid and raid.target.surface == surface and within_bite(raid.target, raid.position) and infection.infect(raid.target, true) then bitten = 1 end
-      local nearby = surface.find_entities_filtered{position = raid.position, radius = raid_bite_radius, type = liftable_types(), force = raid.forces, limit = 12}
-      local function rank(entity) return shared.is_energy_type[entity.type] and 2 or shared.is_assault_type[entity.type] and 1 or 0 end
-      table.sort(nearby, function(a, b) return rank(a) > rank(b) end)
-      for _, entity in ipairs(nearby) do
-        if bitten >= raid_bite then break end
-        if takeable(entity) and infection.infect(entity, true) then
-          bitten = bitten + 1
-          if shared.is_energy_type[entity.type] then raid.energy = true end
-        end
-      end
-      -- The bite can turn an ordinary raid into an energy raid.
-      local hold = raid.energy and duration * energy_hold or duration
-      open_zone(state, surface, raid.position, config.get("raid-radius"), hold)
-      if raid.energy then recruit(state, raid) end
-      if not raid.ruin and config.get("raid-clones") > 0 then clone_at_raid(state, raid, surface) end
-      return
+  if not surface then return end
+  raid.arrived = game.tick
+  -- The bite: what it came for, and a little of what's right by it, power first, then what it attacks with.
+  local bitten = 0
+  if raid.target and raid.target.valid and raid.target.surface == surface and within_bite(raid.target, raid.position)
+    and infection.infect(raid.target, true) then bitten = 1 end
+  local nearby = surface.find_entities_filtered{position = raid.position, radius = raid_bite_radius, type = liftable_types(), force = raid.forces, limit = 12}
+  local function rank(entity) return shared.is_energy_type[entity.type] and 2 or shared.is_assault_type[entity.type] and 1 or 0 end
+  table.sort(nearby, function(a, b) return rank(a) > rank(b) end)
+  for _, entity in ipairs(nearby) do
+    if bitten >= raid_bite then break end
+    if takeable(entity) and infection.infect(entity, true) then
+      bitten = bitten + 1
+      if shared.is_energy_type[entity.type] then raid.energy = true end
     end
   end
+  -- The bite can turn an ordinary raid into an energy raid.
+  local hold = raid.energy and duration * energy_hold or duration
+  open_zone(state, surface, raid.position, config.get("raid-radius"), hold, raid_zone_key)
+  if raid.energy then recruit(state, raid) end
+  if not raid.ruin and config.get("raid-clones") > 0 then clone_at_raid(state, raid, surface) end
 end
 
 -- Near its core everything of its own heals, and the core itself.
@@ -1165,6 +1198,10 @@ local function update()
   if not game.get_surface(state.surface) then
     return end_outbreak(state, "the-beast.extinct")
   end
+  -- A script may have removed the core without a death event. Don't tap another network in a dead lair.
+  if state.phase == "lair" and not (state.core and state.core.valid) then
+    return end_outbreak(state, "the-beast.core-destroyed")
+  end
   if state.phase == "landing" and game.tick >= state.landing_until then state.phase = "founding" end
   -- Nothing of it is left before a core formed: no creature and no infected building (the player's turrets shot off every
   -- infection at the outpost, or the player cured or destroyed the last of it). It ends at once; a building cured with
@@ -1172,9 +1209,9 @@ local function update()
   -- otherwise it didn't take hold. That is the only way it ends before a core: with something infected left and no
   -- carrier, it lives on as a seed in it (seed.lua) and grows one of its own.
   if state.phase == "landing" or state.phase == "founding" then
-    local alive = #creatures(state)
-    if alive > 0 then state.had_creatures = true end
-    if alive == 0 and not infection.any(state.surface) then
+    local alive = outbreak.has_creatures(state)
+    if alive then state.had_creatures = true end
+    if not alive and not infection.any(state.surface) then
       return end_outbreak(state, state.had_creatures and "the-beast.extinct" or "the-beast.repelled")
     end
   end

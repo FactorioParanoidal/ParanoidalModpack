@@ -1273,7 +1273,9 @@ local function body_of(group, source)
     local visualisation = source.graphics_set and source.graphics_set.base_visualisation
     local base, base_shadow = body_animation(north(visualisation and visualisation.animation), still_layer, turret_color)
     local head, head_shadow = body_animation(sprite, rotated_animation_layer, turret_color)
-    if not (base and head) then return nil end
+    -- Some turrets (Bio Industries' dart turret) draw the entire body in the rotating sheet.
+    -- Still reject a declared but unreadable base, and never publish an invisible head.
+    if not head or (visualisation and not base) then return nil end
     return {base_animation = base, shadow_base_animation = base_shadow, animation = head, shadow_animation = head_shadow}
   end
   if group.vehicle then

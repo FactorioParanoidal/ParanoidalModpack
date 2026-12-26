@@ -1,4 +1,22 @@
 ---------------------------------------------------------------------------------------------------
+Version: 9.0.5
+Date: 2026-12-27
+  Changes:
+    - Separate carriage storage, deployment and return from rail layout and routing. Existing depot records keep their format.
+    - Correct a typo in the Russian railway junction alert.
+  Optimizations:
+    - Compact batches of expired infection effects and recovery checks without repeatedly shifting the queue. Keep the same check order and delays.
+    - Skip empty train checks, index creature groups and avoid copying whole unit lists to find a carrier or assemble a raid.
+  Bugfixes:
+    - Restore a burning item when any of its Factorio 2.1 fuel categories matches the burner. Preserve the remaining fuel energy and quality.
+    - Move items out of disappearing chest slots before a defect reduces capacity. Return them on failure or spill the excess. Preserve mirroring on replacement.
+    - Preserve carriage colour, health and ownership through walkers and the depot. Roll back incomplete trains before transferring their cargo.
+    - Do not start an outbreak if none of the landing targets can be infected.
+    - Apply the power cap once per network, including subnetworks joined by a closed switch. Stop drawing from a disconnected host and clear the power reading when the outbreak ends.
+    - Close a raid's infection zone when the party leaves early without closing independent spore zones. Do not release helpers reassigned to another gathering.
+    - Retry rail approaches and routes after obstructions or repairs. Leave a failed train its station hold, return the party after station loss and stop split raid trains at core death.
+    - Allow a turret with a complete rotating sprite but no separate base, such as the Bio Industries dart turret, to form a sentry.
+---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026-11-03
   Changes:

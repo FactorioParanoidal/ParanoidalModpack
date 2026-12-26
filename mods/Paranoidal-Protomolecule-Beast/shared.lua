@@ -86,10 +86,12 @@ shared.lone_pace = 3.5
 shared.pair_pace = 4.5
 shared.paces = {strider = 2.5, harvester = 2.5, watcher = 2.5, glimmer = 3.5, spewer = 1.5, sentry = 3, corruptor = 3, tripod = 3.5, pylon = 3, ["big-pylon"] = 2, ["doom-locomotive"] = 2.5, ["doom-wagon"] = 2.5, dynamo = 2, stoker = 1.5, heart = 1.2, cell = 3, mirror = 2.5, vane = 2.5, howitzer = 1.5, crawler = 3}
 
+-- The array still determines generation order. Runtime lookups use the same immutable definitions.
+local groups = {}
+for _, group in ipairs(shared.compounds) do groups[group.name] = group end
+
 function shared.group_by_name(name)
-  for _, group in pairs(shared.compounds) do
-    if group.name == name then return group end
-  end
+  return groups[name]
 end
 
 -- Any other building of these types becomes the same kind of creature as the base game's, if it's no bigger than

@@ -93,7 +93,7 @@ local absorbable =
 -- A body takes this much mass a tile.
 local mass_per_tile = 2
 
--- The draw: it starts at leech_start and never goes below leech_floor. While the network keeps up it creeps up each
+-- The draw starts at leech_start and stays above leech_floor, both subject to the cap. It creeps up each
 -- second by creep_own of itself, creep_network of what the network can produce and creep_floor; when the network falls
 -- short it drops to back_off of itself and lies low for quiet ticks. One on each of at most leech_max networks.
 local leech_start = 20e3
@@ -162,13 +162,28 @@ local function tap_point(host, network)
   end
 end
 
+-- A closed power switch leaves two copper subnetworks with distinct IDs but one power budget.
+-- Compare up to three live parent networks; never persist them or use LuaObjects as table keys.
+local function untapped(seen, sub)
+  if not sub or seen[sub.id] then return nil end
+  local parent = sub.parent_network
+  for _, other in pairs(seen) do
+    if other == parent then return nil end
+  end
+  return parent
+end
+
 -- One more draw on a network it hasn't tapped yet, from something it has infected, a pole first, as it lives in the
 -- copper. How many it put on.
 local function attach(s, surface)
-  if #s.leeches >= leech_max then return 0 end
+  local initial = math.min(leech_start, config.get("leech-max-mw") * 1e6)
+  if initial <= 0 or #s.leeches >= leech_max then return 0 end
   prune(s.bad)
   local taken = {}
-  for _, leech in pairs(s.leeches) do taken[leech.network] = true end
+  for _, leech in pairs(s.leeches) do
+    local sub = leech.entity.valid and leech.entity.electric_network
+    if sub then taken[sub.id] = sub.parent_network end
+  end
   local poles, others = {}, {}
   for _, host in pairs(infection.infected_on(surface.index, host_scan)) do
     local list = host.type == "electric-pole" and poles or others
@@ -179,23 +194,36 @@ local function attach(s, surface)
     for _, host in pairs(list) do
       if #s.leeches >= leech_max then return attached end
       local bad = s.bad[host.unit_number]
-      local network = not (bad and game.tick < bad) and host.electric_network_id
-      if network and not taken[network] then
+      local sub = not (bad and game.tick < bad) and host.electric_network
+      local parent = untapped(taken, sub)
+      if parent then
+        local network = sub.id
         local position = tap_point(host, network)
         if not position then s.bad[host.unit_number] = game.tick + bad_host_ticks end
         local entity = position and surface.create_entity{name = leech_name, position = position, force = target_force}
         if entity then
           entity.destructible = false
-          entity.power_usage = leech_start / 60
-          entity.electric_buffer_size = leech_start / 60 * 2
-          s.leeches[#s.leeches + 1] = {entity = entity, host = host, network = network, watts = leech_start, since = game.tick}
-          taken[network] = true
+          entity.power_usage = initial / 60
+          entity.electric_buffer_size = initial / 60 * 2
+          s.leeches[#s.leeches + 1] = {entity = entity, host = host, network = network, watts = initial, since = game.tick}
+          taken[network] = parent
           attached = attached + 1
         end
       end
     end
   end
   return attached
+end
+
+-- A wire may have been cut since attachment. A machine, unlike a pole, may still touch a secondary network.
+local function connected(host, network)
+  if host.electric_network_id == network then return true end
+  if host.type ~= "electric-pole" then
+    for _, sub in ipairs(host.electric_networks or {}) do
+      if sub.id == network then return true end
+    end
+  end
+  return false
 end
 
 -- Each draw creeps up on what its network can spare while the network keeps up; once the network falls short (the
@@ -209,16 +237,17 @@ local function draw(s, ticks)
     local leech = s.leeches[index]
     local entity, host = leech.entity, leech.host
     local sub = entity.valid and host.valid and infection.is_infected(host) and entity.electric_network or nil
-    local network = sub and entity.electric_network_id
-    if not network then
+    local network = sub and sub.id
+    local parent = untapped(seen, sub)
+    if not network or entity.surface ~= host.surface or not connected(host, network) then
       if host.valid then s.bad[host.unit_number] = game.tick + bad_host_ticks end
       remove_leech(s, index)
-    elseif seen[network] then
+    elseif not parent then
       remove_leech(s, index)
     else
-      seen[network] = true
+      seen[network] = parent
       leech.network = network
-      local flow = sub.parent_network.flow_last_tick
+      local flow = parent.flow_last_tick
       local satisfaction = flow.consumption_satisfaction
       if not (satisfaction == satisfaction) then satisfaction = 0 end
       satisfaction = math.max(0, math.min(1, satisfaction))
@@ -233,7 +262,7 @@ local function draw(s, ticks)
       elseif game.tick >= (leech.quiet_until or 0) then
         watts = watts + (watts * creep_own + flow.maximum_production * 60 * creep_network + creep_floor) * seconds
       end
-      leech.watts = math.max(leech_floor, math.min(cap, watts))
+      leech.watts = math.min(cap, math.max(leech_floor, watts))
       entity.power_usage = leech.watts / 60
       entity.electric_buffer_size = leech.watts / 60 * 2
     end
@@ -439,7 +468,7 @@ local function update(state)
   if not surface then return end
   local ticks = math.max(0, game.tick - (s.last or game.tick))
   s.last = game.tick
-  local leech_on = config.get("power-leech")
+  local leech_on = config.get("power-leech") and config.get("leech-max-mw") > 0
   if not leech_on and #s.leeches > 0 then clear_leeches(s) end
   local drawn, power = 0, 0
   if #s.leeches > 0 then drawn, power = draw(s, ticks) end
@@ -466,7 +495,7 @@ local function update(state)
   local radius = config.get("outpost-radius") + zone_extra + zone_growth * clamp((s.growth - widen_from) / (1 - widen_from))
   outbreak.keep_zone(zone_key, surface, state.landing, radius, zone_ticks)
   -- A carrier is on its way to the lair's site.
-  if #outbreak.creatures(state) > 0 then return end
+  if outbreak.has_creatures(state) then return end
   if s.growth >= creep_from and game.tick >= s.next_crawl then
     s.next_crawl = game.tick + math.floor(crawl_ticks / pace)
     crawl(state, s, surface)
@@ -493,7 +522,10 @@ table.insert(outbreak.on_every_update, update)
 
 -- Over: its draws come off the player's network.
 table.insert(outbreak.on_end, function(state)
-  if state.seed then clear_leeches(state.seed) end
+  if state.seed then
+    clear_leeches(state.seed)
+    state.seed.power = 0
+  end
   state.leech_power = 0
 end)
 

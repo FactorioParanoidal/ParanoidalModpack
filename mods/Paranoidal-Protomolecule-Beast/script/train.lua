@@ -157,7 +157,9 @@ end
 
 -- Much more often, or at full speed it'd be right past a station between one check and the next.
 local function check_moving_trains()
-  local state, raid_trains = data(), {}
+  local state = data()
+  if not next(state.carriages) then return end
+  local raid_trains = {}
   for _, entry in pairs(state.carriages) do
     if entry.arrived and not entry.done_holding and watched(entry) then
       local the_train = entry.entity.train
@@ -171,6 +173,7 @@ end
 
 local function check_trains()
   local state = data()
+  if not next(state.carriages) and not next(state.holds) then return end
   local driven, raid_trains, holding = {}, {}, {}
   for unit_number, entry in pairs(state.carriages) do
     if not watched(entry) then
