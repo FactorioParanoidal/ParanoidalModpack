@@ -71,7 +71,7 @@ local function machine(variant, stage)
         collision_box = collision, selection_box = main and square(4.5) or table.deepcopy(collision),
         graphics_set = {animation = animation(stage, cargo)},
         working_sound = {
-            sound = {filename = '__base__/sound/electric-mining-drill.ogg', volume = 1}, apparent_volume = 2,
+            sound = {filename = '__base__/sound/electric-mining-drill.ogg', volume = 1},
         },
         crafting_categories = {'rsc-stage' .. stage}, fixed_recipe = variant.recipes[stage], crafting_speed = 1,
         energy_source = {type = 'electric', usage_priority = 'secondary-input', emissions_per_minute = {pollution = 200}},

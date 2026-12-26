@@ -137,7 +137,7 @@ local function stage_recipe(stage, variant)
         icon = '__Rocket-Silo-Construction__/graphics/icon/stage' .. stage .. '.png', icon_size = 64,
         order = 'rsc-stage' .. stage, categories = {'rsc-stage' .. stage},
         subgroup = stage == 2 and 'fluid-recipes' or 'defensive-structure',
-        enabled = true, hidden = true, hide_from_stats = true, hidden_from_player_crafting = true,
+        enabled = true, hidden = true, hide_from_stats = true, hide_from_player_crafting = true,
         always_show_made_in = false, main_product = stage == 2 and '' or nil,
         energy_required = sites.excavation(stage) and 1 or 5, raise_on_crafted = true,
         ingredients = variant == sites.probe and probe_inputs(stage) or inputs[stage], results = results(stage),
