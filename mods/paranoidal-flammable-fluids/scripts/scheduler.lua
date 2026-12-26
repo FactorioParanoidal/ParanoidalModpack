@@ -90,9 +90,11 @@ end
 
 function M.sync()
   local want = M.pending()
-  if want == ticking then return end
-  ticking = want
-  script.on_event(defines.events.on_tick, want and on_tick or nil)
+  if want ~= ticking then
+    ticking = want
+    script.on_event(defines.events.on_tick, want and on_tick or nil)
+  end
+  return want
 end
 
 -- Index original positions, not copies of tasks (some handlers reschedule the same table).
@@ -290,8 +292,7 @@ on_tick = function(event)
     end
 
   end
-  if not M.pending() then storage.sched = nil end
-  M.sync()
+  if not M.sync() then storage.sched = nil end
 end
 
 return M
