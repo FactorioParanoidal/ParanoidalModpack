@@ -19,6 +19,7 @@ Version: 2.0.19
     - Removed the unused light 64-pixel selector button image and its nil entry. Disabled shortcut icons remain available.
     - Paranoidal: Retire two unused character selector design images; all three icon schemes remain available.
   Locale:
+    - Filled the empty English character preview navigation and Enable all tooltips. The availability button now identifies the character selector window by its title.
     - Removed the retired debug chat option's labels. Debug logging is unchanged.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.

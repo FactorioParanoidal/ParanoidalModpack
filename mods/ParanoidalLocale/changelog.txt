@@ -38,6 +38,7 @@ Version: 1.26.0
     - Updated Ukrainian refining tip references to the active ore, slag and water prototype IDs.
     - Fixed the Russian Factory Planner belt, pump, rocket and solver labels to match the actual arguments and selected scope.
   Locale:
+    - В сообщениях Teleporters исправлен перевод меток на карте. В Minime добавлены подсказки для смены страниц и кнопки «Включить всех», заголовок окна больше не подставляется как имя игрока.
     - Убрано старое название технологии транспортных энергощитов. Сохранён ключ действующей серии исследований.
     - Removed Russian labels for retired Nanobots and Rampant options.
     - Removed Russian labels for the retired aircraft legacy statistics and minime debug chat options.
