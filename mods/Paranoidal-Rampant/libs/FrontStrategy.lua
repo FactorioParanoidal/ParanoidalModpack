@@ -42,9 +42,39 @@ local function state(map,p,tick)
     return p.phase
 end
 
+local function answers(p,r)
+    return p.seat==r.seat and r.seen>p.question and inside(p,r) and roles.priority(r.kind)>=3
+        and (not p.resisted or r.cover<p.resisted or (r.number~=p.stoppedAt and r.cover<=1))
+end
+
+local function reopen(b,p,tick)
+    p.phase,p.progress,p.resisted,p.review='prepare',tick,nil,nil
+    count(b,'reopened')
+end
+
+-- A new sighting can arrive while the old assault is still pinned, or
+-- before its costly result reaches us. Reconcile after settlement, using
+-- only surviving receipts. Retry a reversible barrier only at an ordinary
+-- opportunity, not on every sweep. Never refresh an observation's time.
+local function reconcile(map,b,p,tick,intel)
+    local d=life.resolve(map,p.base,p.seat)
+    if not d or d.recovery>tick then return end
+    p.review=nil
+    for _,r in ipairs(b.reports) do
+        if not r.air and r.fromTile and r.tile and not r.dangerSide and r.expires-tick>=1800
+            and answers(p,r) and not resting(b,r,tick) and intel.current(map,r,tick) then
+            if not intel.blocked(map,b,d,r,tick) then
+                reopen(b,p,tick)
+                return
+            end
+            p.review='blocked'
+        end
+    end
+end
+
 -- No timer of its own. Run on a delivery, an admission or the existing
 -- operations sweep. Silence asks a question; it never scores a defeat.
-function strategy.update(map,b,tick)
+function strategy.update(map,b,tick,intel,admission)
     local p=b.plan
     if not p then return end
     local phase=state(map,p,tick)
@@ -53,6 +83,10 @@ function strategy.update(map,b,tick)
         return
     end
     p.phase=phase
+    if intel and p.review and (admission or p.review~='blocked')
+        and not p.active and phase=='recon' and tick>=p.settle then
+        reconcile(map,b,p,tick,intel)
+    end
     return p
 end
 
@@ -76,8 +110,8 @@ end
 -- Only ground reports delivered to their own living seat can nominate a
 -- strategic objective. A fresh, more important report can replace an idea,
 -- not pre-empt a committed force. Repeated looks do not prolong the plan.
-function strategy.observe(map,b,d,r,tick)
-    if r.air or not r.fromTile or r.fromRevision~=r.fromTile.passRevision or not r.tile
+function strategy.observe(map,b,d,r,tick,blocked)
+    if r.air or r.dangerSide or not r.fromTile or r.fromRevision~=r.fromTile.passRevision or not r.tile
         or r.expires-tick<1800 or d.recovery>tick then return end
     local p=strategy.update(map,b,tick)
     if resting(b,r,tick) then return end
@@ -86,13 +120,15 @@ function strategy.observe(map,b,d,r,tick)
         if p.number==r.number and r.seen>p.seen then
             p.seen,p.cover,p.fromX,p.fromY=r.seen,r.cover,r.fromX,r.fromY
         end
-        if not p.active and (p.phase=='recon' or p.phase=='await') and r.seen>p.question and rank>=3
-            and (not p.resisted or r.cover<p.resisted or (r.number~=p.stoppedAt and r.cover<=1)) then
-            p.phase,p.progress,p.resisted='prepare',tick,nil
-            count(b,'reopened')
+        if not p.active and (p.phase=='recon' or p.phase=='await') and answers(p,r) then
+            -- Delivery before the last witnesses return is not permission
+            -- to reopen early. Apply the same veto as a deferred report.
+            if tick<(p.settle or 0) then p.review=true
+            elseif blocked then p.review='blocked'
+            else reopen(b,p,tick) end
         end
     end
-    if rank<3 then return end
+    if blocked or rank<3 then return end
     local distance=(r.x-d.site.x-16)^2+(r.y-d.site.y-16)^2
     if distance<80^2 or distance>640^2 then return end
     if not p or (not p.active and not p.round and rank>p.rank and r.seen>=p.seen) then start(b,d,r,tick) end
@@ -147,7 +183,7 @@ function strategy.begin(b,d,op,tick)
         or (not r.turret and roles.priority(r.kind)<3) then return end
     p.active,p.round,p.phase,p.saveUntil=op.id,op.id,'attack',nil
     p.result,p.fought,p.settle,p.resisted=nil,nil,nil,nil
-    p.opening,p.contested=nil,nil
+    p.opening,p.contested,p.review=nil,nil,nil
 end
 
 function strategy.issued(b,op,a,tick,w)
@@ -167,7 +203,10 @@ function strategy.release(b,op,tick)
     if not p or p.active~=op.id then return end
     p.active=nil
     if not p.result then
-        p.phase,p.question='await',p.fought or tick
+        p.phase,p.question,p.review='await',p.fought or op.started or tick,true
+        local r=op.main.report
+        local reinforced=r.revision and r.revision.reinforced
+        if not p.fought and type(reinforced)=='number' then p.resisted,p.stoppedAt=reinforced,r.number end
         p.settle=tick+900 -- allow the last witness to finish reporting
     end
 end
@@ -188,13 +227,21 @@ function strategy.result(b,w,m,tick)
         if not hit or costly then
             p.contested,p.opening=true,nil
         elseif w.role=='main' and not p.contested then
-            p.opening={seat=w.seat,group=m.group,at=m.hitTick,expires=tick+7200,hit=m.destroyed,
-                x=w.site.x,y=w.site.y,force=m.force}
+            local o=p.opening
+            if m.updates and o and o.group==m.group then
+                o.at,o.hit=m.hitTick,m.destroyed -- same opportunity, no extra time
+            else
+                p.opening={seat=w.seat,group=m.group,at=m.hitTick,expires=tick+7200,hit=m.destroyed,
+                    x=w.site.x,y=w.site.y,force=m.force}
+            end
         end
         return
     end
     if not p.fought or p.round~=w.operation then return end
     local old=p.result
+    if m.updates and hit and m.destroyed==w.site.number and (old=='gain' or old=='costly') then
+        p.lastHit=m.destroyed -- refine the address, never increment the round twice
+    end
     if old=='costly' then return end
     if old=='gain' then
         if hit and not costly then return end
@@ -217,7 +264,7 @@ function strategy.result(b,w,m,tick)
     else
         if not old then p.setbacks=p.setbacks+1 end
         p.phase,p.resisted,p.stoppedAt='recon',not hit and m.cover or nil,w.site.number
-        p.saveUntil=nil
+        p.saveUntil,p.review=nil,true
     end
     p.progress,p.question,p.settle=tick,m.hitTick or m.tick,tick+900
 end

@@ -684,7 +684,16 @@ end
 local function attackAgain(map, record, tick)
     record.state = "attack"
     record.stateTick = tick
-    record.target = operations.rally(map,record,tick) or pickTarget(map) or record.target
+    local rally=operations.rally(map,record,tick)
+    if rally then
+        -- A borrowed address must not become the fallback for the next
+        -- attack after the source, alliance or operation disappears.
+        record.ownTarget=record.ownTarget or record.target
+        record.target=rally
+    else
+        record.target=pickTarget(map) or record.ownTarget or record.target
+        record.ownTarget=nil
+    end
     orderAttack(record)
 end
 

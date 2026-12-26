@@ -192,7 +192,13 @@ local function placeSquad(map, chunk, squadDirection, settlers)
     if not squadPosition then
         return nil
     end
-    return createSquad(squadPosition, map, nil, settlers), squadPosition
+    local origin = map.universe.position
+    local x,y = origin.x,origin.y
+    local group = unitGroupUtils.tryCreate(map, squadPosition)
+    origin.x,origin.y = x,y -- a nested strike used the same placement buffer
+    if not group then return end
+    if mapUtils.getChunkByXY(map, chunk.x, chunk.y) ~= chunk then group.destroy(); return end
+    return createSquad(squadPosition, map, group, settlers), squadPosition
 end
 
 -- Commands up to unitCount nearby units to join the squad; returns the number of units found
@@ -204,9 +210,24 @@ local function fillSquad(map, squad, unitCount)
 end
 
 local function dropSquad(squad)
-    if (squad.group.valid) then
+    if squad.group.valid and not squad.map.universe.groupNumberToSquad[squad.groupNumber] then
         squad.group.destroy()
     end
+end
+
+-- A synchronous group listener can use createSquad_ExtCtrl, spending the
+-- balance, the last slot or this very nest. Recheck after creation and
+-- recruitment without rerolling or changing the price of an admitted group.
+local function keepSlot(map,squad,source,price,limit,gate)
+    local u=map.universe
+    if squad.group.valid and not u.groupNumberToSquad[squad.groupNumber]
+        and map.surface.valid and u.maps[map.surface.index]==map
+        and (gate or aiPredicates.attackAllowed)(map,game.tick)
+        and (not price or map.points>=price) and (not limit or u.squadCount<limit)
+        and (not source or game.tick>=(source.nextSquadTick or 0))
+        and (not squad.settlers or u.builderCount<u.AI_MAX_BUILDER_COUNT) then return true end
+    dropSquad(squad)
+    return false
 end
 
 local function printSpending(map, cost, label, position)
@@ -278,7 +299,7 @@ function aiAttackWave.formSettlers(map, chunk)
                                                                         map)
             if (squadPath ~= -1) then
                 local squad, squadPosition = placeSquad(map, chunk, squadDirection, true)
-                if squad then
+                if squad and keepSlot(map,squad,chunk,AI_SETTLER_COST) then
                     squad.maxDistance = gaussianRandomRange(universe.expansionMaxDistance * 0.5,
                                                             universe.expansionMaxDistanceDerivation,
                                                             10,
@@ -288,6 +309,7 @@ function aiAttackWave.formSettlers(map, chunk)
                     end
                     local foundUnits = fillSquad(map, squad, settlerWaveScaling(map))
                     if (foundUnits > 0) then
+                        if not keepSlot(map,squad,chunk,AI_SETTLER_COST) then return false end
                         squad.kamikaze = mRandom() < map.kamikazeThreshold
                         universe.builderCount = universe.builderCount + 1
                         local rangeKf = 1
@@ -335,12 +357,13 @@ function aiAttackWave.formResourceSettlers(map, chunk)
                                   map)
     if (squadPath ~= -1) then
         local squad, squadPosition = placeSquad(map, chunk, squadDirection, true)
-        if squad then
+        if squad and keepSlot(map,squad,chunk,settlerCost) then
             squad.maxDistance = 17 * CHUNK_SIZE
             squad.siege = false
 
             local foundUnits = fillSquad(map, squad, 6)
             if (foundUnits > 0) then
+                if not keepSlot(map,squad,chunk,settlerCost) then return false end
                 squad.kamikaze = false
                 universe.builderCount = universe.builderCount + 1
 
@@ -381,12 +404,13 @@ function aiAttackWave.formVengenceSquad(map, chunk)
                                                                      map)
         if (squadPath ~= -1) then
             local squad, squadPosition = placeSquad(map, chunk, squadDirection)
-            if squad then
+            if squad and keepSlot(map,squad,chunk,finalVengenceSquadCost,universe.AI_MAX_SQUAD_COUNT,aiPredicates.canHunt) then
                 squad.vengence = true
                 squad.rabid = mRandom() < 0.03
 
                 local foundUnits = fillSquad(map, squad, mMin(attackWaveScaling(map), getAttackWaveMaxSize(universe)*0.8))
                 if (foundUnits > 0) then
+                    if not keepSlot(map,squad,chunk,finalVengenceSquadCost,universe.AI_MAX_SQUAD_COUNT,aiPredicates.canHunt) then return false end
                     squad.kamikaze = mRandom() < map.kamikazeThreshold
                     universe.groupNumberToSquad[squad.groupNumber] = squad
                     universe.squadCount = universe.squadCount + 1
@@ -416,7 +440,7 @@ local spiderUnitWeight = 4
 
 -- squads that found too few units take nearby spider units (each counts as spiderUnitWeight units)
 local function addSpiders(map, squad, scaledWaveSize, foundUnits)
-    if (scaledWaveSize - foundUnits) > spiderUnitWeight then
+    if (scaledWaveSize - foundUnits) > spiderUnitWeight and squad.group.valid then
         local placesLeft = scaledWaveSize - foundUnits
         local foundSpiders = map.surface.find_entities_filtered({
             force  = squad.group.force,
@@ -425,15 +449,13 @@ local function addSpiders(map, squad, scaledWaveSize, foundUnits)
             type = "spider-unit"
             })
         for _, spiderUnit in pairs(foundSpiders) do
-            squad.group.add_member(spiderUnit)
-            foundUnits = foundUnits + 1
-            placesLeft = placesLeft - spiderUnitWeight
-            if placesLeft <= 0 then
-                break
+            if spiderUnit.valid and not isForeign(spiderUnit.name)
+                and unitGroupUtils.transfer(map.universe, spiderUnit, nil, squad.group) > 0 then
+                squad.hasSpiders = true
+                foundUnits = foundUnits + 1
+                placesLeft = placesLeft - spiderUnitWeight
+                if placesLeft <= 0 then break end
             end
-        end
-        if #foundSpiders > 0 then
-            squad.hasSpiders = true
         end
     end
     return foundUnits
@@ -452,19 +474,19 @@ local function formTacticExtras(map, chunk, tick, tactic, firstSquad, squadDirec
                 break
             end
             local squad, squadPosition = placeSquad(map, chunk, squadDirection)
-            if not squad then
-                break
-            end
+            if not squad or not keepSlot(map,squad,nil,cost,universe.AI_MAX_SQUAD_COUNT) then break end
             local foundUnits = fillSquad(map, squad, unitCount)
             if foundUnits <= 0 then
                 dropSquad(squad)
                 break
             end
+            if not keepSlot(map,squad,nil,cost,universe.AI_MAX_SQUAD_COUNT) then break end
             squad.kamikaze = mRandom() < map.kamikazeThreshold
             map.points = map.points - cost
             universe.squadCount = universe.squadCount + 1
             universe.groupNumberToSquad[squad.groupNumber] = squad
             squad.startSize = foundUnits
+            if squad.group.is_script_driven and not squad.group.has_command then squad.unordered=true end
             if universe.colonyMind then squad.formationCost = cost end
             local actual, doctrine = aiBrain.fitTactic(tactic,stage1,foundUnits)
             aiBrain.prepareSquad(map,squad,chunk,actual,doctrine,{excludeSector=firstSquad.goalSector},tick)
@@ -517,13 +539,13 @@ function aiAttackWave.formSquads(map, chunk, tick, remoteInterfaceParameters, pl
     local squadCreated = false
     local squad
     local finalSquadCost = map.finalSquadCost
-    local canCreateSquad = (remoteInterfaceParameters and remoteInterfaceParameters.ignoreSquadLimit) or (universe.squadCount < (universe.AI_MAX_SQUAD_COUNT*0.7))
+    local limit = not (remoteInterfaceParameters and remoteInterfaceParameters.ignoreSquadLimit) and universe.AI_MAX_SQUAD_COUNT*0.7
     if external then
         finalSquadCost = 0
     elseif remoteInterfaceParameters then
         finalSquadCost = mMin(finalSquadCost, map.points)
     end
-    if canCreateSquad  and
+    if (not limit or universe.squadCount<limit) and
         (external or attackWaveValidCandidate(chunk, map)) and
         (external or ((map.points - finalSquadCost) >= 0)) and
         (remoteInterfaceParameters or plan or (mRandom() < map.formSquadThreshold))
@@ -540,8 +562,9 @@ function aiAttackWave.formSquads(map, chunk, tick, remoteInterfaceParameters, pl
                 if not point then return false end
                 plan={tactic="feint",waypoint=point,sector=sector}
             end
+            local source = not plan and not external and chunk
             squad, squadPosition = placeSquad(map, chunk, squadDirection)
-            if squad then
+            if squad and keepSlot(map,squad,source,not external and finalSquadCost,limit) then
                 -- tactic (new behaviour only; remote-created squads keep the old one)
                 local tactic, weak
                 local spec
@@ -590,6 +613,7 @@ function aiAttackWave.formSquads(map, chunk, tick, remoteInterfaceParameters, pl
                 -- an ordered attack does not send a few units on a long march: below minUnits the squad is dropped
                 local minUnits = (external and remoteInterfaceParameters.minUnits) or 1
                 if (foundUnits >= minUnits) then
+                    if not keepSlot(map,squad,source,not external and squadCost,limit) then return false end
                     squad.kamikaze = mRandom() < map.kamikazeThreshold
 
                     squadCreated = true
@@ -603,9 +627,12 @@ function aiAttackWave.formSquads(map, chunk, tick, remoteInterfaceParameters, pl
 
                     map.points = map.points - squadCost
                     map.vengenceLimiter = mMax(0, map.vengenceLimiter - 2)
+                    -- A second arm belongs to this admission. A new caller does not.
+                    chunk.nextSquadTick = mMax(chunk.nextSquadTick or 0,tick+1800)
 
                     if tactic then
                         squad.startSize = foundUnits
+                        if squad.group.is_script_driven and not squad.group.has_command then squad.unordered=true end
                         if universe.colonyMind then squad.formationCost=squadCost end
                         local actual, doctrine, short = aiBrain.fitTactic(tactic,spec,foundUnits,plan)
                         local missionPlan = plan
@@ -646,7 +673,6 @@ function aiAttackWave.formSquads(map, chunk, tick, remoteInterfaceParameters, pl
                         end
                     end
                     if ordinary then field.launch(map, chunk, tick) end
-                    chunk.nextSquadTick = tick + 1800	-- 30 sec
                     printSpending(map, squadCost, "Squad", squadPosition)
                 else
                     squadCreated = nil

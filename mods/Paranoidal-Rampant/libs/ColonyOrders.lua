@@ -30,6 +30,13 @@ local function endTicket(map, r, status, tick)
     local sq = r.group and u.groupNumberToSquad and u.groupNumberToSquad[r.group]
     if sq and sq.map ~= map then sq = nil end
     if sq and sq.colonySlot == r.id then sq.colonySlot = nil end
+    -- These vetoes concern only this ticket. Before any order, return
+    -- its paid ordinary assault to the one gathering-time comparison.
+    -- Never overrule a local job, ambiguous choice or credible resistance.
+    if r.status=='gathering' and sq and sq.watch and not sq.goal and not sq.onTheWay
+        and (status=='target-lost' or status=='occupied' or status=='out-of-range') then
+        sq.watch.free=true
+    end
     r.losses = sq and math.max(0,(sq.losses or 0)-(r.lossBase or 0)) or r.losses
     if r.funnel then
         funnel.stop(r.funnel,"funnel-after","status-" .. status)
@@ -167,10 +174,12 @@ end
 -- Accounting only: the ordinary retreating squad has already selected its partner.
 function orders.regroupRecord(map, partner, tick)
     local r = ticket(map)
-    if not (r and r.crew and r.group == partner.groupNumber and tick < r.untilTick and current(map,r)) then return end
-    if r.status == 'gathering' and partner.colonySlot == r.id then return r end
-    local g = partner.goal
-    if (r.status == 'approach' or r.status == 'issued') and g and g == map.objectiveRaid and g.colonyRecord == r then return r end
+    if not (r and r.crew and r.group==partner.groupNumber and tick<r.untilTick and current(map,r)
+        and task.owns(map,partner,partner.group) and gates.attackAllowed(map,tick)) then return end
+    if r.status=='gathering' and partner.colonySlot==r.id then return r end
+    local g=partner.goal
+    if (r.status=='approach' or r.status=='issued') and g and g.colonyRecord==r and orders.owner(map,partner,g,tick)
+        and (not g.commandAttempt or partner.group.state==defines.group_state.finished or task.groundOrder(partner,g,route.ownsMove)) then return r end
 end
 
 -- At finished-gathering, *after* flyers have been split and before packing.

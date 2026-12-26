@@ -73,7 +73,7 @@ function roles.value(profile, r, distance, leader)
     elseif profile == 'flank' and cover == 0 then value = value+4
     elseif profile == 'screen' then value = value-cover
     elseif profile == 'rush' and distance <= 320 then value = value+3 end
-    return value + (leader and 3 or 0)
+    return value + (leader and 3 or 0) + (r.rebuilt and 1 or 0)
 end
 
 -- A banner is a live local signal, not command authority over the champion.

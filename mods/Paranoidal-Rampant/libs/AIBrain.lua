@@ -490,7 +490,7 @@ local function contact(squad, p, tick, credit, cause)
     if not a then
         if (credit and credit<1) or (p.x-squad.originX)^2+(p.y-squad.originY)^2 <= 64^2 then return end
         a = {x=p.x, y=p.y, epoch=squad.map.universe.frontRevision, order=squad.map.orderEpoch,
-            size=mMax(1,squad.startSize or 1), lost=0, credit=0}
+            began=tick, size=mMax(1,squad.startSize or 1), lost=0, credit=0}
         squad.firstFight = a
     elseif (p.x-a.x)^2+(p.y-a.y)^2 > 96^2 then return end
     a.tick = tick
@@ -906,7 +906,7 @@ end
 function aiBrain.raidGoal(map, entry, tick, exact)
     fronts.used(map, entry)
     local chunk = entry.chunk
-    local goal = exact and field.objective(map, chunk, tick)
+    local goal = exact and field.objective(map, chunk, tick, aiBrain.operations.committed)
         or {x = chunk.x + 16, y = chunk.y + 16, kind = "strike", reach = 40}
     goal.targetChunk, goal.epoch = chunk, map.universe.frontRevision
     goal.revision, goal.defence = chunk.passRevision, entry.turrets
@@ -1036,14 +1036,25 @@ local function pressure(owner,histogram,name,amount,limit,tick,epoch)
 end
 
 function aiBrain.recordUnitDamage(map, damageName, tick, squad)
-    -- Apply the same per-sortie cap to the fallback prior. Otherwise a
-    -- single wipe could prescribe the mutation even at a distant nest.
+    local epoch=map.universe.frontRevision
+    if squad and (squad.external or squad.flight or squad.interrupted or squad.merged or squad.mixedUnits
+        or (squad.sourceDiplomacy and squad.sourceDiplomacy~=epoch)
+        or (squad.learn and (squad.orderEpoch or 0)~=(map.orderEpoch or 0))) then return end
+    local ai=getMapAI(map)
     if squad and squad.learn then
         if (squad.damageReports or 0)>=10 then return end
         squad.damageReports=(squad.damageReports or 0)+1
+    else
+        -- Strays and dissolving groups have no reliable sortie identity.
+        -- Together they may add one weak sample per decay period, never
+        -- turn one untracked wipe into the whole surface's prescription.
+        if not ai.unownedAt or ai.unownedEpoch~=epoch or tick-ai.unownedAt>=DAMAGE_PERIOD then
+            ai.unownedAt,ai.unownedEpoch,ai.unownedCount=tick,epoch,0
+        end
+        if ai.unownedCount>=10 then return end
+        ai.unownedCount=ai.unownedCount+1
     end
-    local ai = getMapAI(map)
-    pressure(ai,ai.dmg,damageName,1,4000,tick,map.universe.frontRevision)
+    pressure(ai,ai.dmg,damageName,1,4000,tick,epoch)
 end
 
 local function localDamage(base, name, amount, tick, epoch)
@@ -1139,7 +1150,16 @@ local function dominantDamage(map, base, localOnly)
         if n>first then best,second,first=name,first,n
         elseif n>second then second=n end
     end
-    if first>=owner.dmgTotal*0.35 and first>second then return best,first/owner.dmgTotal end
+    if first<owner.dmgTotal*0.35 or first<=second then return end
+    -- A smaller but coherent local sample can contradict the remote
+    -- favourite without yet being strong enough to choose a faction.
+    if owner~=base and base and base.damageAt and base.damagedBy
+        and (base.dmgTotal or 0)*damageFactor(base,tick,epoch)>=20 then
+        for name,n in pairs(base.damagedBy) do
+            if name~=best and n*2>base.dmgTotal then return end
+        end
+    end
+    return best,first/owner.dmgTotal
 end
 aiBrain.dominantDamage = dominantDamage
 
@@ -1309,6 +1329,30 @@ local function addCandidate(count, name, score)
     return count
 end
 
+-- A general tactical prior can survive a truce. An order to press or to
+-- explore, earned in a particular engagement, cannot cross that boundary.
+local function currentBattle(map,ai)
+    return ai.battleEpoch==map.universe.frontRevision and ai.battleOrder==map.orderEpoch
+end
+
+local function scheduled(ai,key,tick)
+    local probing,feigning
+    for _,plan in ipairs(ai.followUps) do
+        if tick<plan.expires and regionKey(plan.chunk.x,plan.chunk.y)==key then
+            if plan.tactic=='probe' then probing=true else feigning=true end
+        end
+    end
+    return probing,feigning
+end
+
+-- A priority bid may move the existing roll, never waive the ordinary
+-- two-stage admission checks. No getMapAI allocation for a rejected bid.
+function aiBrain.patrolSlot(map,chunk,tick,expected)
+    local ai=map.ai
+    return expected>=TACTICS.probe.minWave and map.points>=map.finalSquadCost*1.5
+        and (not ai or (#ai.followUps<6 and not scheduled(ai,regionKey(chunk.x,chunk.y),tick)))
+end
+
 -- tactic for a new attack squad from the chunk, or nil (old behaviour)
 function aiBrain.chooseTactic(map, chunk, tick, expectedWave)
     local universe = map.universe
@@ -1332,12 +1376,7 @@ function aiBrain.chooseTactic(map, chunk, tick, expectedWave)
         -- without a queue slot. A feint or a local probe cannot.
         local slot=#ai.followUps<6
         local district=universe.colonyOrders and aiBrain.life.source(map,chunk)
-        local probing, feigning
-        for _, plan in ipairs(ai.followUps) do
-            if tick < plan.expires and regionKey(plan.chunk.x, plan.chunk.y) == key then
-                if plan.tactic == 'probe' then probing = true else feigning = true end
-            end
-        end
+        local probing,feigning=scheduled(ai,key,tick)
         if not probing and (slot or district) and (not district or tick>=(district.patrolAfter or 0)) then
             -- Revisit an unresolved front only with the normal patrol's
             -- budget, two-stage queue slot, regional limit and cooldown.
@@ -1394,7 +1433,7 @@ function aiBrain.chooseTactic(map, chunk, tick, expectedWave)
         end
         tacticScores[i] = score
     end
-    local exploring = ai.exploreUntil > tick
+    local exploring = ai.exploreUntil > tick and currentBattle(map,ai)
     return softmaxPick(tacticNames, tacticScores, count, exploring and 0.3 or 0.15, exploring and 0.15 or 0.06), weak
 end
 
@@ -1605,7 +1644,10 @@ local function probeContact(map, squad, unit, position, credit)
         -- An isolated survivor can certify arrival, not a cheap passage.
         -- Casualties before reaching the waypoint are route cost, not guns
         -- at the destination. An abandoned patrol cannot later vouch for it.
-        if not credit and squad.goal then leg.losses=leg.losses+1 end
+        if squad.goal then
+            if not credit then leg.losses=leg.losses+1
+            elseif credit>=2 then leg.gain=true end
+        end
         return
     end
     if (position.x-leg.x)^2+(position.y-leg.y)^2 > 96^2 then return end
@@ -1619,9 +1661,9 @@ end
 local function routeValue(map, leg, tick)
     local c = leg.tile
     if not c or tick >= leg.expires or tick-leg.seen >= 10800 or not chunkIsLive(map, c)
-        or leg.revision ~= c.passRevision or leg.losses*2 >= leg.size then return end
+        or leg.revision ~= c.passRevision or not aiBrain.intel.affordable(leg.losses,leg.size,leg.gain) then return end
     local cover = turretsAround(map, c)
-    if cover > 2 or cover > leg.cover or (leg.losses*3 >= leg.size and not leg.gain) then return end
+    if cover > 2 or cover > leg.cover then return end
     return (leg.gain and 3 or 0) - cover - 4*leg.losses/leg.size
 end
 
@@ -1745,6 +1787,7 @@ function aiBrain.onSquadKill(squad, entity, unit)
             squad.minorCredit=paid+value
         end
         if squad.learn and not squad.flight and unit then
+            if not squad.retreated and (value>=2 or emplacement[entity.type]) then squad.valuableKill=true end
             if not squad.retreated and value>=1 then passed(squad.map,squad,unit.position,game.tick) end
             contact(squad, entity.position, game.tick, value)
             if squad.scoutRoute then probeContact(squad.map, squad, unit, entity.position, value) end
@@ -1753,6 +1796,22 @@ function aiBrain.onSquadKill(squad, entity, unit)
         squad.killCredit = (squad.killCredit or ((squad.kills or 1) - 1 - (squad.otherKills or 0))) + value
         return value
     end
+end
+
+-- The state and tactic estimators have their own priors. A streak, unlike
+-- either prior, spans state changes, and a long retreat can end much later
+-- than another arm of the same battle. Date its vote at contact, not teardown.
+local function newBattle(ai,fight,tick)
+    if not fight then return false end
+    local at=fight.began or fight.tick or tick
+    local recent=ai.battles or {}
+    for _,v in ipairs(recent) do
+        if math.abs(at-v.at)<1800 and (fight.x-v.x)^2+(fight.y-v.y)^2<=96^2 then return false end
+    end
+    if #recent==4 then table.remove(recent,1) end
+    recent[#recent+1]={at=at,x=fight.x,y=fight.y}
+    ai.battles=recent
+    return true
 end
 
 -- learning from a finished squad (disbanded, wiped out or merged)
@@ -1801,25 +1860,28 @@ function aiBrain.onSquadEnd(map, squad, tick)
         return      -- a redirected mission is not evidence for the ordinary assault tactic
     end
     if not fight and squad.engageX then
-        fight={x=squad.engageX,y=squad.engageY,epoch=map.universe.frontRevision,order=map.orderEpoch}
+        fight={x=squad.engageX,y=squad.engageY,epoch=map.universe.frontRevision,order=map.orderEpoch,tick=squad.lastHostile}
     end
+    -- Survival and minor damage still teach the tactic. They do not prove
+    -- a breakthrough, nor does incidental damage on a failed exact raid.
+    local win=reward>0.6 and (squad.objectiveAchieved or (not squad.objectiveIssued and squad.valuableKill))
     if squad.tactic then
         updateValue(ai.tactics, squad.tactic, reward, tick, fight, origin)
     end
-    if squad.aiState then
-        local _,independent=updateValue(ai.states,squad.aiState,reward,tick,fight,origin)
-        if not independent then
-            if reward>=0.2 then ai.failStreak=0 end
-            if reward<=0.6 then ai.winStreak=0 end
-            return
-        end
-    end
+    if squad.aiState then updateValue(ai.states,squad.aiState,reward,tick,fight,origin) end
     debugPrint(map, string.format("Тактика «%s»: бой завершён, уничтожено %d, потеряно %d/%d, результат %.2f, оценка тактики «%s» %.2f",
         chatNames.name(squad.tactic), kills, losses, size, reward, chatNames.name(squad.tactic),
         (squad.tactic and ai.tactics[squad.tactic] and ai.tactics[squad.tactic].v) or 0))
     if squad.lastHostile and tick-squad.lastHostile>FRESH then return end
-    if not ai.lastBattle or tick-ai.lastBattle>FRESH or ai.battleEpoch~=map.universe.frontRevision
-        or ai.battleOrder~=map.orderEpoch then ai.failStreak,ai.winStreak=0,0 end
+    if not currentBattle(map,ai) then
+        ai.exploreUntil,ai.pressUntil,ai.lastBattle=0,0,nil
+    end
+    if not ai.lastBattle or tick-ai.lastBattle>FRESH then ai.failStreak,ai.winStreak,ai.battles=0,0,nil end
+    if not newBattle(ai,fight,tick) then
+        if reward>=0.2 then ai.failStreak=0 end
+        if not win then ai.winStreak=0 end
+        return
+    end
     ai.lastBattle,ai.battleEpoch,ai.battleOrder=tick,map.universe.frontRevision,map.orderEpoch
     if reward < 0.2 then
         ai.failStreak = ai.failStreak + 1
@@ -1833,7 +1895,7 @@ function aiBrain.onSquadEnd(map, squad, tick)
             end
             debugPrint(map, "Серия поражений: ИИ пересматривает тактику")
         end
-    elseif reward > 0.6 then
+    elseif win then
         ai.winStreak = ai.winStreak + 1
         ai.failStreak = 0
         if ai.winStreak >= 4 then
@@ -1856,7 +1918,7 @@ function aiBrain.adjustPlannedState(map, state, ctx, tick)
         return state
     end
     local ai = getMapAI(map)
-    if (ai.pressUntil > tick) and (state == AI_STATE_AGGRESSIVE) and (mRandom() < 0.35) then
+    if ai.pressUntil>tick and currentBattle(map,ai) and state==AI_STATE_AGGRESSIVE and mRandom()<0.35 then
         state = AI_STATE_ONSLAUGHT  -- the planner demotes it if there are too few active nests
     end
     local current, samples = valueOf(ai.states,state,tick)
@@ -1924,9 +1986,11 @@ function aiBrain.report(map)
     records("Состояния", ai.states, chatNames.states)
     records("Авианалёты", ai.flight, chatNames.names)
     local damageName, share = dominantDamage(map, nil)
+    local current=currentBattle(map,ai)
+    local streak=current and ai.lastBattle and tick-ai.lastBattle<=FRESH
     lines[#lines + 1] = string.format("Итогов боёв: %d; последняя тактика: %s; серия поражений: %d; серия побед: %d; пересмотр тактики: %s; усиление атаки: %s",
-        ai.outcomes, chatNames.name(ai.lastTactic), ai.failStreak, ai.winStreak, ai.exploreUntil > tick and "да" or "нет",
-        ai.pressUntil > tick and "да" or "нет")
+        ai.outcomes, chatNames.name(ai.lastTactic), streak and ai.failStreak or 0, streak and ai.winStreak or 0,
+        current and ai.exploreUntil>tick and "да" or "нет", current and ai.pressUntil>tick and "да" or "нет")
     lines[#lines + 1] = string.format("Цели: слабые места %d, укреплённые позиции %d, инфраструктура %d, засады %d, артиллерия %d, последующие удары %d; основной тип урона: %s",
         #ai.weak, #ai.strong, #ai.infra, #ai.heatTop, #ai.artillery, #ai.followUps,
         damageName and (damageName .. " " .. mFloor(share * 100) .. "%") or "-")
@@ -1953,16 +2017,18 @@ function aiBrain.learningData(map)
         end
         return result
     end
+    local current=currentBattle(map,ai)
+    local streak=current and ai.lastBattle and game.tick-ai.lastBattle<=FRESH
     return {
         campaign = aiBrain.operations.snapshot(map,game.tick),
         tactics = copy(ai.tactics),
         states = copy(ai.states),
         flights = copy(ai.flight),
         outcomes = ai.outcomes,
-        failStreak = ai.failStreak,
-        winStreak = ai.winStreak,
-        rethinking = ai.exploreUntil > game.tick,
-        pressing = ai.pressUntil > game.tick,
+        failStreak = streak and ai.failStreak or 0,
+        winStreak = streak and ai.winStreak or 0,
+        rethinking = current and ai.exploreUntil>game.tick,
+        pressing = current and ai.pressUntil>game.tick,
         weakTargets = #ai.weak,
         strongTargets = #ai.strong,
         dominantDamage = dominantDamage(map, nil)

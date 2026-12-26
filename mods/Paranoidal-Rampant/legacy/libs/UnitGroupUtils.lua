@@ -74,6 +74,35 @@ function unitGroupUtils.findNearbySquad(map, chunk)
     return nil
 end
 
+-- A creation listener can disband or adopt the group before the native
+-- call returns. Only a fresh, empty group is ours to recruit into.
+function unitGroupUtils.tryCreate(map, position, force)
+    local surface, u = map.surface, map.universe
+    if not surface.valid or u.maps[surface.index] ~= map then return end
+    local ok, group = pcall(surface.create_unit_group, {position=position, force=force})
+    if not ok then
+        if group == 'UnitGroup creation failed for unknown reason.' then return end
+        error(group, 0)
+    end
+    if group.valid and surface.valid and u.maps[surface.index] == map and group.surface == surface
+        and not u.groupNumberToSquad[group.unique_id] and group.is_script_driven ~= false
+        and not group.parent_group and not group.has_command and #group.members == 0 then return group end
+end
+
+-- add_member has no success result. Preserve the actual owner, including
+-- an idle champion, and count only packs whose carriers really joined.
+function unitGroupUtils.transfer(u, member, from, to)
+    local cmd = member.valid and member.commandable
+    if not cmd or cmd.parent_group ~= from or not to.valid or to == from
+        or member.surface ~= to.surface or member.force ~= to.force
+        or (u.champions and u.champions.units and u.champions.units[member.unit_number]) then return 0 end
+    to.add_member(member)
+    cmd = member.valid and member.commandable
+    if not cmd or cmd.parent_group ~= to or not to.valid then return 0 end
+    local pack = u.compressedUnits[member.unit_number]
+    return pack and pack.count or 1, pack and pack.count > 1 and not pack.decompressing
+end
+
 function unitGroupUtils.createSquad(position, map, group, settlers)
     local unitGroup = group or map.surface.create_unit_group({position=position})
 

@@ -10,7 +10,9 @@ local function live(map, squad, group)
 end
 
 function task.owns(map, squad, group)
-    return not squad.closing and map.universe.groupNumberToSquad[squad.groupNumber] == squad
+    -- Cleanup retains the ledger until its rotation. A detected handoff
+    -- is final even if the native command later matches our signature again.
+    return not squad.closing and not squad.interrupted and map.universe.groupNumberToSquad[squad.groupNumber] == squad
         and live(map, squad, group)
 end
 
@@ -45,8 +47,10 @@ end
 -- A champion can be between private groups. A provisional replacement
 -- awaiting rollback and its source must not be spent as separate units.
 local function reserved(u, id, heroes)
-    return (heroes and heroes[id]) or (u.pendingRollbacks and (u.pendingRollbacks[id] or u.rollbackTargets[id]))
+    return (heroes and heroes[id]) or (u.pendingRollbacks and u.pendingRollbacks[id])
+        or (u.rollbackTargets and u.rollbackTargets[id])
 end
+task.reserved=reserved
 
 function task.recruit(map, squad, request)
     local id = squad.groupNumber
@@ -58,7 +62,7 @@ function task.recruit(map, squad, request)
     local group, u = squad.group, map.universe
     if not live(map, squad, group) or u.groupNumberToSquad[id] then return 0 end
     local heroes = u.champions and u.champions.units
-    if found > 0 and ((heroes and next(heroes)) or u.pendingRollbacks) then
+    if found > 0 and ((heroes and next(heroes)) or u.pendingRollbacks or u.rollbackTargets) then
         -- set_multi_command has no per-unit exclusion. Reject a conflicting
         -- assignment before any debit or movement. Disband unlinks, not kills.
         for _, member in pairs(group.members) do
@@ -87,6 +91,9 @@ function task.accept(map, squad, cost, extra)
     local u = map.universe
     u.squadCount = u.squadCount + 1
     if cost then
+        -- Recruitment commands the members, not the group. Remember only
+        -- a known empty command slot until the first dispatch or gathering.
+        if squad.group.is_script_driven and not squad.group.has_command then squad.unordered=true end
         map.points = map.points - cost
         if not extra then map.vengenceLimiter = math.max(0, map.vengenceLimiter - 2) end
     end
@@ -95,10 +102,37 @@ end
 
 function task.beginGather(map, squad, group)
     if squad.onTheWay or squad.gathered or not task.owns(map, squad, group) then return false end
+    if squad.unordered and squad.learn and not squad.external and not squad.flight
+        and (not group.is_script_driven or (group.has_command and group.state~=defines.group_state.finished)) then
+        squad.interrupted=true
+        return false
+    end
+    squad.unordered=nil
     -- Even an idle squad with no scent (and hence no onTheWay) has finished
     -- gathering. A later callback must not re-split, re-pack or re-dispatch it.
     squad.pendingGather, squad.gathered = nil, true
     return true
+end
+
+-- Scent moves, an ambush, a retreat and the one-tick recall have no
+-- durable goal. Keep their scalar signature, not a reference to the shared
+-- command template (its destination changes with the very next squad).
+local function ordinary(u,sq,cmd)
+    local r=sq.ordinaryOrder or {}
+    r.review=nil
+    if cmd==u.compoundMoveCommand or cmd==u.compoundAttackCommand then
+        local last=cmd.commands[2]
+        r.kind=cmd==u.compoundMoveCommand and 'move' or 'attack'
+        r.moveX,r.moveY,r.moveDistraction=last.destination.x,last.destination.y,last.distraction
+    elseif cmd==u.wonderCommand then
+        r.kind,r.wait,r.radius='wander',cmd.ticks_to_wait,cmd.radius
+    elseif cmd.type==defines.command.stop then
+        r.kind,r.wait,r.distraction='stop',cmd.ticks_to_wait,cmd.distraction
+    elseif cmd.type==defines.command.compound and cmd.commands[2] and cmd.commands[2].type==defines.command.stop then
+        local p=cmd.commands[1].destination
+        r.kind,r.wait,r.moveX,r.moveY='retreat',cmd.commands[2].ticks_to_wait,p.x,p.y
+    else return end
+    return r
 end
 
 -- Serialise effects, not ticks: a recall and a retreat may both be correct.
@@ -107,8 +141,17 @@ end
 function task.issue(map, squad, group, cmd, tick, goal, recall)
     if not task.owns(map, squad, group) or (goal and squad.goal ~= goal) then return end
     local attempt = (squad.commandAttempt or 0) + 1
-    squad.commandAttempt, squad.onTheWay, squad.gathered = attempt, true, nil
-    if goal and not squad.external then goal.commandAttempt = attempt end
+    squad.commandAttempt, squad.onTheWay, squad.gathered, squad.unordered = attempt, true, nil, nil
+    if squad.learn and not squad.external and not squad.flight then
+        squad.ordinaryOrder=not goal and ordinary(map.universe,squad,cmd) or nil
+        squad.idleUntil=nil
+    end
+    if goal and not squad.external then
+        goal.commandAttempt = attempt
+        -- A callback can cancel the first command before beginRaid records
+        -- its outcome. Publish its signature, not a premature issued flag.
+        if goal.kind=='objective' then goal.targeting=cmd.type==defines.command.attack end
+    end
     if recall then
         squad.nextCommandTick = tick + 1
     elseif tick then
@@ -146,35 +189,61 @@ function task.attacking(cmd,entity)
     return cmd and cmd.type==defines.command.attack and cmd.target==entity and cmd.distraction==defines.distraction.none
 end
 
--- Compound commands lose completed legs; identify the final attack, not a
--- particular remaining length. This check is needed only for a live order.
-function task.flightOrder(sq,g)
+local function flightMove(cmd,x,y,radius,distraction)
+    return cmd and cmd.type==defines.command.go_to_location and not cmd.destination_entity
+        and cmd.distraction==distraction and cmd.radius==radius
+        and cmd.destination and cmd.destination.x==x and cmd.destination.y==y
+end
+
+-- Compound commands lose completed legs. Check the surviving suffix; older
+-- saves without the approach signature keep the final-attack check.
+function task.flightOrder(sq,g,completed)
     local group=sq.group
-    if not group or not group.valid or not group.is_script_driven or group.force.name~='enemy'
+    if sq.interrupted or not g or not group or not group.valid or not group.is_script_driven or group.force.name~='enemy'
         or (g.commandAttempt and g.commandAttempt~=sq.commandAttempt) then return false end
+    -- Dispatch can accept completion of the same attempt. An event claiming
+    -- new combat credit must still match the running command below.
+    if completed and (group.state==defines.group_state.finished or (g.confirmed and not group.has_command)) then return true end
     local cmd=group.command
-    if g.kind=='survey' then
-        return cmd and cmd.type==defines.command.go_to_location and cmd.distraction==defines.distraction.by_damage
-            and cmd.radius==8 and cmd.destination and cmd.destination.x==g.x and cmd.destination.y==g.y
+    if g.kind=='survey' or g.kind=='return' then
+        local home=g.kind=='return'
+        if g.viaX then
+            if not cmd or cmd.type~=defines.command.compound or cmd.structure_type~=defines.compound_command.return_last then return false end
+            local parts=cmd.commands
+            if #parts~=1 and (#parts~=2 or not flightMove(parts[1],g.viaX,g.viaY,8,defines.distraction.none)) then return false end
+            cmd=parts[#parts]
+        end
+        return flightMove(cmd,g.x,g.y,home and 16 or 8,home and defines.distraction.none or defines.distraction.by_damage)
     end
     if not cmd or cmd.type~=defines.command.compound or cmd.structure_type~=defines.compound_command.return_last then return false end
-    local last=cmd.commands[#cmd.commands]
+    local parts=cmd.commands
+    local last=parts[#parts]
+    if g.routed and #parts>1 then
+        local i=#parts-1
+        if not flightMove(parts[i],g.x,g.y,10,defines.distraction.by_damage) then return false end
+        i=i-1
+        if i>0 and g.seaX then
+            if not flightMove(parts[i],g.seaX,g.seaY,12,defines.distraction.none) then return false end
+            i=i-1
+        end
+        if i>0 and (i~=1 or not g.viaX or not flightMove(parts[i],g.viaX,g.viaY,8,defines.distraction.none)) then return false end
+    end
     if g.kind=='objective' then return task.attacking(last,g.entity) end
     return task.area(last,g.x,g.y,24,defines.distraction.by_anything)
 end
 
 -- The same signature gates recall, retreat and the evidence that can
 -- release another group. A distraction is separate from group.command.
-function task.groundOrder(sq,g,ownsMove)
+function task.groundOrder(sq,g,ownsMove,observed)
     local group=sq.group
-    if not (g.commandAttempt or (g.colonyRecord and (g.dispatched or g.issued)))
+    if sq.interrupted or not (g.commandAttempt or (g.colonyRecord and (g.dispatched or g.issued)))
         or sq.commandAttempt~=g.commandAttempt or not group or not group.valid
         or not group.is_script_driven or group.force.name~='enemy' then return false end
-    local cmd=group.command
+    local cmd=observed or group.command
     if not cmd then return false end
     if g.area then return task.area(cmd,g.x,g.y,18,defines.distraction.by_enemy) end
     if g.holding then return holding(cmd) end
-    if not g.issued then return ownsMove and ownsMove(cmd,g) end
+    if not g.issued and not g.targeting then return ownsMove and ownsMove(cmd,g) end
     if g.kind=='objective' then return task.attacking(cmd,g.entity) end
     -- Upgrade's one-tick wander can have already fallen off the compound.
     if cmd.type~=defines.command.compound or cmd.structure_type~=defines.compound_command.return_last then return false end
@@ -183,8 +252,59 @@ function task.groundOrder(sq,g,ownsMove)
     return task.area(parts[#parts],g.x,g.y,48,defines.distraction.by_anything)
 end
 
+-- No signature in an older save is not evidence that a command changed.
+local function ordinaryOrder(sq,ownsMove)
+    local r=sq.ordinaryOrder
+    if not r then return true end
+    local cmd=sq.group.command
+    if not cmd then return false end
+    if r.kind=='move' then return ownsMove(cmd,r) end
+    if r.kind=='stop' then return cmd.type==defines.command.stop and cmd.ticks_to_wait==r.wait and cmd.distraction==r.distraction end
+    if r.kind=='wander' then return cmd.type==defines.command.wander and cmd.radius==r.radius
+        and cmd.ticks_to_wait==r.wait and not cmd.wander_in_group end
+    if cmd.type~=defines.command.compound or cmd.structure_type~=defines.compound_command.return_last then return false end
+    local parts=cmd.commands
+    local first,last=parts[1],parts[#parts]
+    if not last or #parts>2 then return false end
+    if r.kind=='attack' then
+        return (#parts==1 or (first.type==defines.command.wander and first.ticks_to_wait==1))
+            and task.area(last,r.moveX,r.moveY,48,r.moveDistraction)
+    end
+    return last.type==defines.command.stop and last.ticks_to_wait==r.wait and last.distraction==defines.distraction.by_enemy
+        and (#parts==1 or (first.type==defines.command.go_to_location and first.radius==6
+            and first.distraction==defines.distraction.none and first.destination
+            and first.destination.x==r.moveX and first.destination.y==r.moveY))
+end
+
+-- A ledger entry is not authority over a replacement command. Check before
+-- crediting combat, redirecting survivors or destroying the native group.
+function task.handedOff(sq,group,ownsMove)
+    if not (sq.learn or sq.flight) or sq.external or not group or not group.valid then return false end
+    if sq.interrupted or not group.is_script_driven or group.force.name~='enemy' then return true end
+    if group.state==defines.group_state.finished or not group.has_command then return false end
+    if sq.flightOrder then return not task.flightOrder(sq,sq.flightOrder) end
+    local g=sq.goal or (sq.localRaid and sq.localRaid.goal)
+    if g and g.commandAttempt then
+        -- The loss handler may need the same command for the same event.
+        -- Never cache this native snapshot across orders or callbacks.
+        local observed=group.command
+        return not task.groundOrder(sq,g,ownsMove,observed),observed
+    end
+    return not ordinaryOrder(sq,ownsMove)
+end
+
 function task.stopOwned(map,sq,g,tick,ownsMove)
-    if not task.owns(map,sq,sq.group) or not task.groundOrder(sq,g,ownsMove) then return end
+    if not task.owns(map,sq,sq.group) then return end
+    if not task.groundOrder(sq,g,ownsMove) then
+        -- A recall can precede the rotating ownership check. Keep the
+        -- handoff visible to disbanding even after the ticket is gone.
+        if g.commandAttempt and g.commandAttempt==sq.commandAttempt and sq.group.has_command
+            and sq.group.state~=defines.group_state.finished then sq.interrupted=true end
+        return
+    end
+    -- A closed exact goal may remain until dispatch for withdrawal only.
+    -- Its old attack must not shadow the one-tick stop's own signature.
+    if sq.goal==g and g.done then g.commandAttempt=nil end
     return task.issue(map,sq,sq.group,{type=defines.command.stop,ticks_to_wait=1,
         distraction=defines.distraction.none},tick,nil,true)
 end
@@ -200,7 +320,9 @@ function task.transfer(u, member, from, to)
     cmd = member.valid and member.commandable
     if not cmd or cmd.parent_group ~= to or not to.valid then return 0 end
     local pack = u.compressedUnits[member.unit_number]
-    return pack and pack.count or 1
+    -- A queued pack already follows its live carrier. Only an unqueued
+    -- pack needs to wake the receiver's ordinary compression checks.
+    return pack and pack.count or 1, pack and pack.count>1 and not pack.decompressing
 end
 
 return task

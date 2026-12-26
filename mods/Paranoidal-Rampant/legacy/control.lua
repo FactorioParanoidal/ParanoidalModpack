@@ -1084,6 +1084,7 @@ local function onGroupFinishedGathering(event)
         return
     end
     local squad = universe.groupNumberToSquad[group.unique_id]
+    if squad and squadAttack.takenBeforeGather(map,squad,group) then return end
     if (not group.is_script_driven) or (squad and not squad.vengence) then
         if (not group.is_script_driven) and (not settings.global["rampantFixed--allowDaytimeNonRampantActions"].value) then
             if (map.state == constants.AI_STATE_PEACEFUL) or (universe.aiNocturnalMode and (group.surface.darkness <= 0.65)) then
@@ -1100,6 +1101,7 @@ local function onGroupFinishedGathering(event)
         end
         if squad.learn and (not squad.settlers) and (not squad.undergoundAttack) and aiBrain.active(universe) then
             flyerAI.splitFlight(map, squad)	-- flyers leave the ground squad and act as a flight of their own
+            if not group.valid or universe.groupNumberToSquad[group.unique_id] ~= squad then return end
         end
         if squad.goal and squad.goal.journalRaid then aiBrain.field.raidPhase(map,squad,squad.goal,game.tick,'gather') end
         if squad.colonySlot then aiBrain.colony.orders.gathered(map,squad,game.tick,aiBrain) end
@@ -1172,7 +1174,7 @@ local function onForceCreated(event)
 end
 
 local function onForceDiplomacyChanged(event)
-    if universe.colonySurface then aiBrain.colony.invalidate(universe,game.tick) end
+    if universe.colonySurface or universe.colonyFollowSurface then aiBrain.colony.invalidate(universe,game.tick) end
     upgrade.rebuildActivePlayerForces(universe)
     universe.frontRevision = (universe.frontRevision or 0) + 1
     -- local otherForce = event.force
@@ -1203,7 +1205,7 @@ local function onForceDiplomacyChanged(event)
 end
 
 local function onForceMerged(event)
-    if universe.colonySurface then aiBrain.colony.invalidate(universe,game.tick) end
+    if universe.colonySurface or universe.colonyFollowSurface then aiBrain.colony.invalidate(universe,game.tick) end
     upgrade.rebuildActivePlayerForces(universe)
     universe.frontRevision = (universe.frontRevision or 0) + 1
     -- for i=#universe.activePlayerForces,1,-1 do
@@ -1227,7 +1229,18 @@ end
 
 local function onSurfaceDeleted(event)
     local surfaceIndex = event.surface_index
-    if (universe.mapIterator == surfaceIndex) then
+    local oldMap = universe.maps[surfaceIndex]
+    -- Menu pauses call us directly, with no engine event. Only retirement
+    -- of the physical world discards its pending bodies and hive count.
+    if event.name==defines.events.on_surface_deleted then
+        if universe.surfaceIgnoringSet then universe.surfaceIgnoringSet[surfaceIndex]=nil end
+        if universe.newSurfaceStasus then universe.newSurfaceStasus[surfaceIndex]=nil end
+    end
+    if event.name==defines.events.on_surface_deleted or event.name==defines.events.on_surface_cleared then
+        squadCompression.retireSurface(universe,surfaceIndex)
+        superHives.retireSurface(universe,surfaceIndex)
+    end
+    if universe.mapIterator==surfaceIndex or (oldMap and universe.activeMap==oldMap) then
         universe.mapIterator, universe.activeMap = nil, nil
     end
     if (universe.suspendMapsIterator == surfaceIndex) then
@@ -1235,8 +1248,11 @@ local function onSurfaceDeleted(event)
     end
 
     if universe.processMapAIIterator == surfaceIndex then universe.processMapAIIterator = nil end
-    if universe.colonySurface==surfaceIndex then aiBrain.colony.invalidate(universe,game.tick) end
-    local oldMap = universe.maps[surfaceIndex]
+    if universe.colonyFollowSurface==surfaceIndex then universe.colonyFollowSurface=nil end
+    if universe.colonySurface==surfaceIndex then
+        if oldMap and oldMap.surface.valid then aiBrain.colony.invalidate(universe,game.tick)
+        else universe.colonySurface=nil end
+    end
     if oldMap then aiBrain.field.forgetMap(oldMap) end
     universe.maps[surfaceIndex] = nil
     --game.print("onSurfaceDeleted: surfaceIndex =".. tostring(surfaceIndex))	-- debug

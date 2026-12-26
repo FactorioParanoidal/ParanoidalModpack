@@ -3,6 +3,7 @@
 -- or evidence that no other flight is operating elsewhere.
 local air = {}
 local gates = require('AIPredicates')
+local task = require('SquadTask')
 local live = require('ChunkQueue').isLive
 
 function air.issued(map,sq,goal,tick)
@@ -31,12 +32,10 @@ function air.forecast(map,r,a,b,tick)
         or sq.flightPhase~='strike' or sq.flightObjective or sq.returnAfterStrike or sq.strikeUntil~=v.ends
         or (sq.doctrineEpoch or 0)~=(u.doctrineEpoch or 0) or (sq.orderEpoch or 0)~=(map.orderEpoch or 0)
         or not g or not g.valid or g.surface~=map.surface or g.unique_id~=v.id or not gates.flyerEvolutionAllows(map.surface) then return end
-    local goal=raid.goal;local cmd=g.command
+    local goal=raid.goal
     if not goal or not goal.issued or goal.done or goal.kind~='strike' or not live(map,goal.targetChunk)
-        or not cmd or cmd.type~=defines.command.compound then return end
-    local legs=cmd.commands;local area=legs and legs[#legs];local p=area and area.destination
-    if not area or area.type~=defines.command.attack_area or not p or p.x~=goal.x or p.y~=goal.y or area.radius~=24 then return end
-    local function overlaps(q) return (p.x-q.x)^2+(p.y-q.y)^2<=area.radius^2 end
+        or sq.flightOrder~=goal or not task.flightOrder(sq,goal) then return end
+    local function overlaps(q) return (goal.x-q.x)^2+(goal.y-q.y)^2<=24^2 end
     local one,two=overlaps(a),overlaps(b);if one==two then return end
     r.airGroup,r.airTick,r.airSite,r.airOther=v.id,v.stamp,one and a.unit or b.unit,one and b.unit or a.unit
 end

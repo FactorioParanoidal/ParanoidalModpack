@@ -18,6 +18,7 @@ local field = aiBrain.field
 local colonyOutcome = require("legacy/libs/ColonyOutcome")
 local attackAllowed = require("legacy/libs/AIPredicates").attackAllowed
 local unitUtils = require("legacy/libs/UnitUtils")
+local transferMember = require("legacy/libs/UnitGroupUtils").transfer
 local foreignEnemies = require("legacy/libs/ForeignEnemies")
 
 
@@ -712,16 +713,19 @@ function squadAttack.retreatSquad(map, squad, beatenRaid)
     return true
 end
 
--- another attack squad on the same or a neighbouring chunk
+-- The retreat command moves the donor, not its last dispatch index.
 local function findRegroupPartner(map, squad)
-    local chunk = squad.chunk
-    if (not chunk) or (chunk == -1) then
-        return nil
-    end
+    local chunk = mapUtils.getChunkByPosition(map, squad.group.position)
+    if chunk == -1 then return end
     local function suitable(other)
-        return (other ~= squad) and other.group and other.group.valid and (not other.settlers) and (not other.flight)
-            and (not other.excluded) and (not other.merged) and (other.status ~= SQUAD_RETREATING)
-            and (other.status ~= SQUAD_BUILDING) and (other.map == map)
+        local g = other.group
+        if other == squad or not g or not g.valid or g == squad.group or other.settlers or other.flight
+            or other.excluded or other.merged or other.external or other.status == SQUAD_RETREATING
+            or other.status == SQUAD_BUILDING or other.map ~= map or g.surface ~= map.surface
+            or not g.is_script_driven or g.force ~= squad.group.force
+            or map.universe.groupNumberToSquad[other.groupNumber] ~= other then return end
+        local x,y = positionToChunkXY(g.position)
+        return math.abs(x-chunk.x) <= constants.CHUNK_SIZE and math.abs(y-chunk.y) <= constants.CHUNK_SIZE
     end
     for _, other in pairs(getSquadsOnChunk(map, chunk)) do
         if suitable(other) then
@@ -1010,10 +1014,18 @@ end
 
 -- Remember the last fresh empty table; never persist a scheduler cache.
 local compactedSquads
-local function disbandSquad(universe, squads, groupId)
+local function disbandSquad(universe, squads, groupId, handedOff)
     local squad = squads[groupId]
     local map = squad.map
     if map and map.surface.valid and universe.maps[map.surface.index] == map and (squad.learn or squad.flight) then
+        if handedOff then
+            -- Release the assignment without scoring another controller's battle.
+            squad.learn=nil
+            local r=map.colonyShadow and map.colonyShadow.ticket
+            if r and r.group==groupId and r.status=='gathering' and r.id==squad.colonySlot then
+                field.colony.orders.stop(map,game.tick)
+            end
+        end
         aiBrain.onSquadEnd(map, squad, game.tick)	-- what the AI learns from this squad
     end
     if not squad.excluded then
@@ -1026,7 +1038,7 @@ local function disbandSquad(universe, squads, groupId)
     if squad.map then
         removeSquadFromChunk(squad.map, squad)
         local group = squad.group
-        if group and group.valid then
+        if not handedOff and group and group.valid then
             squadCompression.squadDecompress(universe, group.surface, squad, group, nil, true)
             group.destroy()
         end
@@ -1035,6 +1047,18 @@ local function disbandSquad(universe, squads, groupId)
     end
     squads[groupId] = nil
     compactedSquads = nil
+end
+
+-- This check precedes splitting and compression. Only groups known to
+-- have had no order at payment qualify, never an old save or a re-gather.
+function squadAttack.takenBeforeGather(map,squad,group)
+    if not squad.unordered or squad.group~=group or squad.map~=map then return false end
+    squad.unordered=nil
+    if not squad.learn or squad.onTheWay or squad.external or squad.flight then return false end
+    if group.is_script_driven and (not group.has_command or group.state==defines.group_state.finished) then return false end
+    local u=map.universe
+    disbandSquad(u,u.groupNumberToSquad,group.unique_id,true)
+    return true
 end
 
 -- A squad back from a retreat joins a nearby attack squad, or comes again from another side.
@@ -1046,27 +1070,20 @@ local function regroupSquad(map, squad)
         local members = group.members
         local partnerGroup = partner.group
         local record = (partner.colonySlot or partner.colonyMission) and field.colony.orders.regroupRecord(map, partner, game.tick)
-        local moved, joined = 0, 0
+        local moved = 0
         for i = 1, #members do
-            local member = members[i]
-            if member.valid then
-                partnerGroup.add_member(member)
-                moved = moved + 1
-                if record then
-                    local cmd = member.valid and member.commandable
-                    if cmd and cmd.parent_group == partnerGroup then
-                        local pack = universe.compressedUnits[member.unit_number]
-                        joined = joined + (pack and pack.count or 1)
-                    end
-                end
+            local units, packed = transferMember(universe, members[i], group, partnerGroup)
+            moved = moved + units
+            if packed then partner.compressed = true end
+        end
+        if moved > 0 then
+            if record and record == field.colony.orders.regroupRecord(map, partner, game.tick) then
+                colonyOutcome.reinforce(record, squad, moved)
             end
+            if partner.startSize then partner.startSize = partner.startSize + moved end
+            squad.merged = true
+            aiBrain.debugPrint(map, tostring(squad.tactic) .. " squad joins a " .. tostring(partner.tactic) .. " squad (" .. moved .. " units)")
         end
-        if joined > 0 then colonyOutcome.reinforce(record, squad, joined) end
-        if partner.startSize then
-            partner.startSize = partner.startSize + moved
-        end
-        squad.merged = true
-        aiBrain.debugPrint(map, tostring(squad.tactic) .. " squad joins a " .. tostring(partner.tactic) .. " squad (" .. moved .. " units)")
         disbandSquad(universe, universe.groupNumberToSquad, squad.groupNumber)
         return true
     end
@@ -1153,6 +1170,7 @@ function squadAttack.squadDispatch(map, squad)
     end
     local group = squad.group
     if group and group.valid then
+        squad.unordered=nil
         local members
         if not squad.detected then
             members = group.members

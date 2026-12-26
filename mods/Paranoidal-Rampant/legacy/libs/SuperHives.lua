@@ -111,8 +111,19 @@ local function forget(data, unitNumber)
         hiveClock.drop(data.clock, unitNumber)
         data.records[unitNumber] = nil
         local index = record.surfaceIndex
-        data.counts[index] = mMax(0, (data.counts[index] or 1) - 1)
+        if record.revision==(data.revisions and data.revisions[index]) then
+            data.counts[index]=mMax(0,(data.counts[index] or 1)-1)
+        end
     end
+end
+
+-- Delayed removal of old records must not debit the next world at this ID.
+function superHives.retireSurface(universe,index)
+    local data=universe.superHives
+    if not data then return end
+    data.revisions=data.revisions or {}
+    data.revisions[index]=(data.revisions[index] or 0)+1
+    data.counts[index]=nil
 end
 
 -- aura colour by faction (constants.superHiveAuraColor), built on first use from the startup faction set
@@ -193,6 +204,7 @@ function superHives.register(universe, entity)
     data.records[unitNumber] = {
         entity = entity,
         surfaceIndex = index,
+        revision = data.revisions and data.revisions[index],
         x = position.x,
         y = position.y,
         nextPulse = game.tick + mRandom(PULSE_TICKS)

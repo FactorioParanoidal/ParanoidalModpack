@@ -117,6 +117,17 @@ local function qualityName(entity)
 end
 
 -- One pack visit per call, including stale packs and temporary failures.
+-- A spawned body is spent, but it can carry the rest only after joining.
+-- Never take a body already assigned elsewhere by another controller.
+local function joinReleased(group, surface, unit)
+    if not (group and group.valid and group.is_unit_group and group.surface==surface and group.force==unit.force) then return false end
+    local cmd = unit.commandable
+    if cmd and cmd.parent_group then return cmd.parent_group==group end
+    group.add_member(unit)
+    cmd = unit.valid and unit.commandable
+    return cmd and cmd.parent_group==group and group.valid
+end
+
 local function processDecompressEntry(universe, entry, tick, budget)
     local index = entry.packIndex
     local pack = entry.packs[index]
@@ -139,7 +150,8 @@ local function processDecompressEntry(universe, entry, tick, budget)
     end
     local surface = hasCarrier and entity.surface
     if detached then
-        surface = detached.surface or (not detached.nativeSurface and game.surfaces[detached.surfaceIndex])
+        surface=detached.surface or (not detached.nativeSurface and game.surfaces[detached.surfaceIndex])
+        if surface and surface.valid and surface.index~=detached.surfaceIndex then surface=nil end
     end
     if not (surface and surface.valid) then
         -- A removed surface has no valid destination. Preserve the record without
@@ -151,8 +163,6 @@ local function processDecompressEntry(universe, entry, tick, budget)
         entry.packIndex = index + 1
         return 0, not entry.packs[index + 1]
     end
-    local commandable = hasCarrier and entity.commandable
-    local group = (commandable and commandable.parent_group) or (detached and detached.group)
     local spawn = detached and detached.spawn or {
         name = entity.name, position = entity.position, direction = entity.direction,
         force = entity.force, quality = qualityName(entity)
@@ -184,8 +194,14 @@ local function processDecompressEntry(universe, entry, tick, budget)
         pack.retryDelay, pack.retryTick = nil, nil
         pack.count = pack.count - 1
         released = released + 1
-        if group and group.valid and group.is_unit_group then group.add_member(newEntity) end
-        addImmunity(universe, newEntity, tick + 1)
+        local commandable = hasCarrier and entity.valid and entity.commandable
+        local group = (commandable and commandable.parent_group) or (detached and detached.group)
+        joinReleased(group,surface,newEntity)
+        if newEntity.valid then addImmunity(universe,newEntity,tick+1) end
+        if hasCarrier and (universe.compressedUnits[id]~=pack or not entity.valid) then
+            entry.released=entry.released+released
+            return attempts,false
+        end
     end
     if hasCarrier and released > 0 then
         if pack.count > 1 then
@@ -204,6 +220,36 @@ local function processDecompressEntry(universe, entry, tick, budget)
     return attempts, not entry.packs[entry.packIndex]
 end
 
+-- A clear keeps LuaSurface valid; a deletion can recycle the numeric index.
+-- End detached releases in both representations, not on a mere AI pause.
+function squadCompression.retireSurface(u,index)
+    local function retired(r)
+        if r.surfaceIndex then return r.surfaceIndex==index end
+        return r==u.maps[index] or (r.surface and r.surface.valid and r.surface.index==index)
+    end
+    for _,entry in pairs(u.decompressSquads or {}) do
+        for i=entry.packIndex,#entry.packs do
+            local p=entry.packs[i]
+            if p and p.detached and retired(p.detached) then p.count,p.retryTick=0,nil end
+        end
+    end
+    for group,records in pairs(u.decomressQueue or {}) do
+        for k,r in pairs(records) do
+            if retired(r) or (group.valid and group.surface.index==index) then records[k]=nil end
+        end
+        if not next(records) then u.decomressQueue[group]=nil end
+    end
+    for id,sq in pairs(u.undergroundSquads or {}) do
+        if sq.map and retired(sq.map) then u.undergroundSquads[id]=nil end
+    end
+    local lost=u.unplacedDecompression
+    if lost then
+        for i=#lost,1,-1 do
+            if retired(lost[i]) then lost[i]=lost[#lost]; lost[#lost]=nil end
+        end
+    end
+end
+
 -- Legacy underground queue: convert one record at a time, even if its group
 -- has dissolved. A save that has already lost both references is ambiguous.
 local function importLegacyPack(universe)
@@ -216,12 +262,13 @@ local function importLegacyPack(universe)
     universe.legacyDecompressionCursor = next(legacy, group)
     local key, record = next(members)
     if key then
-        local surface = group and group.valid and group.surface
-        local surfaceIndex = record.surfaceIndex or (surface and surface.index)
+        local surface=record.surface or (group and group.valid and group.surface) or nil
+        local surfaceIndex=record.surfaceIndex or (surface and surface.valid and surface.index)
+        if not surface and surfaceIndex then surface=game.surfaces[surfaceIndex] end
         local detached = {count = record.count, spawn = {
             name = record.name, quality = record.quality, position = record.position,
             direction = record.direction, force = record.force
-        }, surfaceIndex = surfaceIndex, group = group and group.valid and group or nil}
+        }, surface=surface,nativeSurface=true,surfaceIndex=surfaceIndex,group=group and group.valid and group or nil}
         if surfaceIndex then
             local entry = newDecompressEntry(universe)
             entry.startTick = game.tick - DECOMPRESS_SPREAD_TICKS
@@ -557,8 +604,14 @@ local function squadSmoothCompress(map, squad, compressedSize)
                                     force = unitSample.force,
                                     })
                 if newEntity and newEntity.valid then
+                    if not joinReleased(group,surface,newEntity) then
+                        local cmd=newEntity.valid and newEntity.commandable
+                        if newEntity.valid and ((cmd and cmd.parent_group) or not newEntity.destroy()) then
+                            compressData.count=compressData.count-1
+                        end
+                        break
+                    end
                     entities[#entities+1] = newEntity
-                    group.add_member(newEntity)
                 end
             end
         elseif unitsToCreate < 0 then
@@ -682,28 +735,26 @@ function squadCompression.onUnitKilled(universe, surface, entity, eventForce, ca
         if canCreateUnitOnSurface(spawn.name, surface) then newEntity = surface.create_entity(spawn) end
         destroy_RenderingText(compressedUnit.textId)
         compressedUnit.textId = nil
-        if not (newEntity and newEntity.valid) then
-            compressedUnits[entity.unit_number] = nil
-            compressedUnit.entity = nil
-            compressedUnit.detached = {surface = surface, nativeSurface = true, surfaceIndex = surface.index, spawn = spawn, group = group}
-            compressedUnit.retryTick = game.tick + 30
-            if not compressedUnit.decompressing then
-                addPackToEntry(newDecompressEntry(universe), compressedUnit)
-            end
-            return
-        end
-        if newEntity.valid then
-            if compressedUnit.count > 1 then
-                -- the same record moves to the new carrier, so a gradual decompression in progress continues
-                compressedUnit.entity = newEntity
-                compressedUnit.textId = draw_CompressedText(compressedUnit.count, surface, newEntity)
-                compressedUnits[newEntity.unit_number] = compressedUnit
-            end
-        end
         compressedUnits[entity.unit_number] = nil
-
-        if group and group.valid and group.is_unit_group then
-            group.add_member(newEntity)
+        compressedUnit.entity = nil
+        local created = newEntity and newEntity.valid
+        local joined = created and joinReleased(group,surface,newEntity)
+        if not created or (not joined and (group or (newEntity.commandable and newEntity.commandable.parent_group))) then
+            -- Refused admission is not failed creation. Queue only the bodies
+            -- that still need to be created, using the existing slot if any.
+            if created then compressedUnit.count=compressedUnit.count-1 end
+            if compressedUnit.count>0 then
+                compressedUnit.detached = {surface = surface, nativeSurface = true, surfaceIndex = surface.index, spawn = spawn, group = group}
+                compressedUnit.retryTick = game.tick + 30
+                if not compressedUnit.decompressing then
+                    addPackToEntry(newDecompressEntry(universe), compressedUnit)
+                end
+            end
+            if not created then return end
+        elseif compressedUnit.count > 1 then
+            compressedUnit.entity = newEntity
+            compressedUnit.textId = draw_CompressedText(compressedUnit.count, surface, newEntity)
+            compressedUnits[newEntity.unit_number] = compressedUnit
         end
 
         if eventForce and (eventForce.name ~= "enemy") and cause and cause.valid then
@@ -713,7 +764,7 @@ function squadCompression.onUnitKilled(universe, surface, entity, eventForce, ca
             end
 
             local incomingRange = mathUtils.euclideanDistancePoints(entity.position.x, entity.position.y, cause.position.x, cause.position.y)
-            if group then
+            if group and group.valid then
                 local squad = universe.groupNumberToSquad[group.unique_id] or universe.nonRampantCompressedSquads[group.unique_id]
                 if incomingRange < 70 then
                     squadCompression.squadDecompress(universe, surface, squad, group, cause, true)

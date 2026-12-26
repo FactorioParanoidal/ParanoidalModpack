@@ -264,6 +264,7 @@ local function digOut(undergroundSquad, targetPosition)
                         queuedMembers[#queuedMembers + 1] = {
                             count = left,
                             surfaceIndex = surface.index,
+                            surface = surface,
                             name = entityName,
                             position = {x = releasePosition.x, y = releasePosition.y},
                             quality = qualityName,

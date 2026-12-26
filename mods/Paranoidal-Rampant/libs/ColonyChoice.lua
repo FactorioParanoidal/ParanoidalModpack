@@ -95,6 +95,7 @@ function choice.pick(map, r, squad, tick, brain)
         if q.state=="candidate" then
             local e,c=field.resolveReserve(map,q,tick)
             if not e or tick>=q.seen+7200 then q.state="target-lost"
+            elseif brain.operations.committed(map,q.unit,tick) then q.state="occupied"
             elseif (q.x-p.x)^2+(q.y-p.y)^2>RANGE2 then q.state="out-of-range"
             else
                 if r.railWatch then rail.describe(map,r,q,e.entity) end

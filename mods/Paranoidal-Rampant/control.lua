@@ -717,10 +717,12 @@ local function onDeath(event)
                         if squad and (squad.group~=group or squad.map~=map or squad.closing or not aiBrain.field.modeCurrent(map,squad)) then
                             squad=nil
                         end
-                        if damageName then aiBrain.recordUnitDamage(map, damageName, tick, squad) end
-                        if squad then
+                        local ours,observed=true
+                        if squad then ours,observed=squadAttack.groundControl(squad) end
+                        if ours and damageName then aiBrain.recordUnitDamage(map, damageName, tick, squad) end
+                        if ours and squad then
                             if hostileLoss and squad.watch then
-                                aiBrain.intel.combat(map,squad,entity,cause,event.force.name,tick,false)
+                                aiBrain.intel.combat(map,squad,entity,cause,event.force.name,tick,false,nil,observed)
                             end
                             if hostileLoss and squad.feintPlan then aiBrain.feintContact(map,squad,entityPosition,cause,event.force.name,tick,entity) end
                             local adverse
@@ -917,7 +919,8 @@ local function onDeath(event)
 				local causeGroup = causeCommandable and causeCommandable.parent_group
 				if causeGroup then
 					local squad = universe.groupNumberToSquad[causeGroup.unique_id]
-                    if squad and squad.group == causeGroup and squad.map == map and not squad.closing then
+                    if squad and squad.group == causeGroup and squad.map == map and not squad.closing
+                        and squadAttack.groundControl(squad) then
 						squad.kills = (squad.kills or 0) + 1
 						if aiBrain.field.modeCurrent(map, squad) then
 							local credit = aiBrain.onSquadKill(squad, entity, cause)
@@ -1145,8 +1148,8 @@ local function onGroupFinishedGathering(event)
             if not squadAttack.task.owns(map, squad, group) then return end
 		end
         if squad.goal and squad.goal.journalRaid then aiBrain.field.raidPhase(map,squad,squad.goal,game.tick,'gather') end
-        if squad.colonySlot then aiBrain.colony.orders.gathered(map,squad,game.tick,aiBrain)
-        elseif squad.watch then aiBrain.operations.offer(map,squad,game.tick) end
+        if squad.colonySlot then aiBrain.colony.orders.gathered(map,squad,game.tick,aiBrain) end
+        if squad.watch and squad.watch.free then aiBrain.operations.offer(map,squad,game.tick) end
 		if squad.flight then
 			-- flights are dispatched at once and never compressed
 		elseif (not squad.undergoundAttack) or squad.hasSpiders then
@@ -1219,7 +1222,7 @@ local function onForceCreated(event)
 end
 
 local function onForceDiplomacyChanged(event)
-    if universe.colonySurface then aiBrain.colony.invalidate(universe,game.tick) end
+    if universe.colonySurface or universe.colonyFollowSurface then aiBrain.colony.invalidate(universe,game.tick) end
 	upgrade.rebuildActivePlayerForces(universe)
     universe.frontRevision = (universe.frontRevision or 0) + 1
 	-- local otherForce = event.force
@@ -1250,7 +1253,7 @@ local function onForceDiplomacyChanged(event)
 end 
 
 local function onForceMerged(event)
-    if universe.colonySurface then aiBrain.colony.invalidate(universe,game.tick) end
+    if universe.colonySurface or universe.colonyFollowSurface then aiBrain.colony.invalidate(universe,game.tick) end
 	upgrade.rebuildActivePlayerForces(universe)
     universe.frontRevision = (universe.frontRevision or 0) + 1
     -- for i=#universe.activePlayerForces,1,-1 do
@@ -1279,8 +1282,11 @@ local function onSurfaceDeleted(event)
                 ends = oldMap.truceEndTick or 0, wave = oldMap.externalWaveSize}
         end
     else
-        if universe.disabledAI then universe.disabledAI[surfaceIndex] = nil end
+        -- Clearing entities does not replace a manually disabled surface.
+        -- Its truce dates and external wave override belong to that same
+        -- surface, but never to the next user of a deleted index.
         if not event.cleared then
+            if universe.disabledAI then universe.disabledAI[surfaceIndex] = nil end
             if universe.surfaceIgnoringSet then universe.surfaceIgnoringSet[surfaceIndex] = nil end
             if universe.newSurfaceStasus then universe.newSurfaceStasus[surfaceIndex] = nil end
             universe.surfaceRevision = (universe.surfaceRevision or 0) + 1
@@ -1289,7 +1295,7 @@ local function onSurfaceDeleted(event)
         squadCompression.retireSurface(universe, surfaceIndex)
     end
     if oldMap then surfaceState.work.retire(universe, surfaceIndex) end
-    if (universe.mapIterator == surfaceIndex) or universe.activeMap == oldMap then
+    if universe.mapIterator==surfaceIndex or (oldMap and universe.activeMap==oldMap) then
         universe.mapIterator, universe.activeMap = nil, nil
     end
     if (universe.suspendMapsIterator == surfaceIndex) then
@@ -1297,7 +1303,13 @@ local function onSurfaceDeleted(event)
     end
 	
     if universe.processMapAIIterator == surfaceIndex then universe.processMapAIIterator = nil end
-    if universe.colonySurface==surfaceIndex then aiBrain.colony.invalidate(universe,game.tick) end
+    if universe.colonyFollowSurface==surfaceIndex then universe.colonyFollowSurface=nil end
+    if universe.colonySurface==surfaceIndex then
+        -- on_surface_deleted runs AFTER deletion. Closing a live ticket can
+        -- access the surface or issue a recall; neither is valid any more.
+        if oldMap and oldMap.surface.valid then aiBrain.colony.invalidate(universe,game.tick)
+        else universe.colonySurface=nil end
+    end
     if oldMap then aiBrain.field.forgetMap(oldMap) end
 	universe.maps[surfaceIndex] = nil
     if not next(universe.maps) then universe.resourceRound = nil end

@@ -9,6 +9,8 @@ local mathUtils = require("MathUtils")
 local unitUtils = require("UnitUtils")
 local foreignEnemies = require("ForeignEnemies")
 local canCreateUnitOnSurface = require("AIPredicates").canCreateUnitOnSurface
+local handedOff = require("SquadTask").handedOff
+local ownsMove = require("ColonyRoute").ownsMove
 
 local championUnits = unitUtils.championUnits
 local isForeign = foreignEnemies.isForeign
@@ -109,9 +111,30 @@ end
 -- If a carrier is lost in flight, change that same slot's representation.
 local function detach(universe, pack, surface, spawn, group, retryTick)
     pack.entity = nil
-    pack.detached = {surface = surface, surfaceIndex = surface.index, spawn = spawn, group = group}
+    local id=group and group.valid and group.unique_id
+    local owner=id and universe.groupNumberToSquad[id]
+    pack.detached = {surface=surface,surfaceIndex=surface.index,spawn=spawn,group=group,
+        assigned=owner and owner.group==group and id or nil}
     pack.retryTick = retryTick
     if not pack.decompressing then addPackToEntry(newDecompressEntry(universe), pack) end
+end
+
+-- A borrowed army must not be re-recruited by the delayed release queue.
+-- Its uncompressed bodies still exist at the carrier or detachment site.
+local function recipient(u,pack,group)
+    if not group or not group.valid then return end
+    local id=group.unique_id
+    if id==pack.handoff then return end
+    local sq=u.groupNumberToSquad[id]
+    if sq and (sq.group~=group or sq.interrupted) then return end
+    if pack.detached and pack.detached.assigned and (not sq or id~=pack.detached.assigned) then return end
+    -- Releases run before the rotating command check. A live replacement
+    -- can also arrive between two admissions from the same pack.
+    if sq and sq.onTheWay and handedOff(sq,group,ownsMove) then
+        sq.interrupted,pack.handoff=true,id
+        return
+    end
+    return group
 end
 
 -- add_member has no success result. Creation spends one body regardless
@@ -120,8 +143,10 @@ local function joinReleased(group, surface, unit)
     if not (group and group.valid and group.is_unit_group and group.surface == surface and group.force == unit.force) then
         return false
     end
+    local commandable = unit.commandable
+    if commandable and commandable.parent_group then return commandable.parent_group==group end
     group.add_member(unit)
-    local commandable = unit.valid and unit.commandable
+    commandable = unit.valid and unit.commandable
     return commandable and commandable.parent_group == group and group.valid
 end
 
@@ -218,8 +243,9 @@ local function processDecompressEntry(universe, entry, tick, budget)
         released = released + 1
         -- The parent can change during an earlier admission in this slice.
         -- The scheduling groupId is not authority to redirect a live pack.
-        local commandable = hasCarrier and entity.commandable
-        joinReleased((commandable and commandable.parent_group) or (detached and detached.group), surface, newEntity)
+        local commandable = hasCarrier and entity.valid and entity.commandable
+        local parent=(commandable and commandable.parent_group) or (detached and detached.group)
+        joinReleased(recipient(universe,pack,parent),surface,newEntity)
         if detached and newEntity.valid then
             if detached.slowdown then
                 surface.create_entity{name = "slowdown-sticker-rampant", position = newEntity.position, target = newEntity}
@@ -260,13 +286,14 @@ end
 -- may move a detached army into the next physical world at this address.
 function squadCompression.retireSurface(universe, index)
     local function retired(record)
-        local surface = record.surface or (record.group and record.group.valid and record.group.surface)
-        return record.surfaceIndex == index or (surface and (not surface.valid or surface.index == index))
+        if record.surfaceIndex then return record.surfaceIndex==index end
+        local surface=record.surface or (record.group and record.group.valid and record.group.surface)
+        return record==universe.maps[index] or (surface and surface.valid and surface.index==index)
     end
     for _, entry in pairs(universe.decompressSquads or {}) do
         for i = entry.packIndex, #entry.packs do
             local pack = entry.packs[i]
-            if pack.detached and retired(pack.detached) then pack.count, pack.retryTick = 0, nil end
+            if pack and pack.detached and retired(pack.detached) then pack.count, pack.retryTick = 0, nil end
         end
     end
     for group, records in pairs(universe.decomressQueue or {}) do
@@ -416,6 +443,7 @@ function squadCompression.squadDecompress(universe, surface, squad, group, cause
 			local compressedUnit = compressedUnits[compressIndex]
 			if compressedUnit then
 				if (compressedUnit.count > 1) then
+                    if squad and squad.interrupted then compressedUnit.handoff=group.unique_id end
 					if not compressedUnit.decompressing then
 						if not entry then
 							local groupId = group.unique_id
@@ -797,9 +825,10 @@ function squadCompression.onUnitKilled(universe, surface, entity, eventForce, ca
 
     local spawn = {name = entity.name, position = entity.position, direction = entity.direction,
                    force = entity.force, quality = qualityName(entity)}
-    local group = entity.commandable and entity.commandable.parent_group
+    local parent=entity.commandable and entity.commandable.parent_group
     local newEntity
     if canCreateUnitOnSurface(spawn.name, surface) then newEntity = surface.create_entity(spawn) end
+    local group=recipient(universe,compressedUnit,parent)
     if not (newEntity and newEntity.valid) then
         detach(universe, compressedUnit, surface, spawn, group, game.tick + 30)
         return
@@ -807,7 +836,7 @@ function squadCompression.onUnitKilled(universe, surface, entity, eventForce, ca
 
     local joined = joinReleased(group, surface, newEntity)
     if compressedUnit.count > 1 then
-        if group and not joined then
+        if not joined and (group or not newEntity.valid or (newEntity.commandable and newEntity.commandable.parent_group)) then
             -- The replacement already exists (or was spent in a callback).
             -- Its refusal must not divert every subsequent release as well.
             compressedUnit.count = compressedUnit.count - 1

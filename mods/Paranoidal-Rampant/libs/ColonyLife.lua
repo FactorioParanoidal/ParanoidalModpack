@@ -120,7 +120,7 @@ local function discard(b, d, amount)
     if amount > 0 then d.stock = d.stock-amount; account(b,'lost',amount) end
 end
 
-local function distance2(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
+local function nearHeart(p,site) return (p.x-site.x-16)^2+(p.y-site.y-16)^2<=128^2 end
 
 -- Super-hives signal only on an actual pulse. A fallen heart can no longer
 -- increase income. Its neighbours retain what they already produced.
@@ -129,6 +129,10 @@ function life.heartbeat(map, entity, tick)
     local c = life.at(map,entity.position.x,entity.position.y)
     local base = c and owner(map,c)
     if centre(map,c,base) then
+        -- A distant pulse must not displace a local heart merely because
+        -- the shared queue visited that hive last.
+        local d=active(map,base)
+        if d and not nearHeart(entity.position,d.site) then return end
         base.broodHeart = {entity=entity, seen=tick, epoch=map.universe.colonyEpoch}
     end
 end
@@ -142,7 +146,7 @@ local function heart(map, base, site, tick)
         base.broodHeart = nil
         return false
     end
-    return distance2(e.position,site) <= 128^2
+    return nearHeart(e.position,site)
 end
 
 -- Revoke the seat even when a worm keeps the chunk assigned until a
@@ -173,6 +177,7 @@ function life.visit(map, base, chunk, tick)
             discard(b,d,math.ceil(d.stock/2))
             d.recovery, d.due = max(d.recovery,tick+RECOVERY), tick+PERIOD
             d.ready,d.growthCursor,d.alarmUntil,d.answered,d.patrolAfter=nil,nil,nil,nil,nil
+            d.woundX,d.woundY,d.surveyAfter=nil,nil,nil
             account(b,'successions')
         end
         map.universe.campaignSeat = (map.universe.campaignSeat or 0) + 1
@@ -239,8 +244,8 @@ function life.damage(map, c, entity, tick, force)
     -- A minor loss must not pull the one relief force off a stricken heart.
     if severe or tick >= (d.alarmUntil or 0) then d.woundX, d.woundY = c.x,c.y end
     if core then
-        base.broodHeart=nil
-        if d.core then
+        if base.broodHeart and base.broodHeart.entity==entity then base.broodHeart=nil end
+        if d.core and not heart(map,base,d.site,tick) then
             d.capacity,d.core=d.capacity-3,nil
             if d.stock>d.capacity then discard(b,d,d.stock-d.capacity) end
         end
@@ -257,10 +262,10 @@ end
 
 -- Prefer a damaged neighbourhood or a resource-bearing frontier *within*
 -- the already admitted growth work. Never start a new build/placement here.
-function life.growthSite(map, base, choices, original, tick)
+function life.growthSite(map, base, choices, original, tick, paid)
     if not life.enabled(map) then return original end
     local d = active(map,base)
-    if not d or base.forcedGrowthTick or d.stock < (tick < d.recovery and 2 or 4) then return original end
+    if not d or base.forcedGrowthTick or (not paid and d.stock < (tick < d.recovery and 2 or 4)) then return original end
     local healing, best, chosen = tick < d.recovery, nil, original
     local spread = (base.alignment.arachnids or 0) + (base.alignment.acid or 0) >= 0.25
     -- Keep the ordinary random candidate, rotate through five alternatives.
@@ -298,19 +303,37 @@ function life.saving(b,d,tick,cost)
         and d.stock>=cost and d.stock-cost<3
 end
 
--- Purchase a shorter *next* interval only after successful growth and a
--- fresh owner check. A failed placement neither charges nor leaves a ticket.
-function life.develop(map, base, chunk, tick, interval)
+-- Quote only the *next* interval after successful growth. Reselection
+-- replaces the ordinary queue entry, so it also cancels this unpaid quote.
+-- No debit, refund, pinned base or second clock outside the growth queue.
+function life.develop(map, base, chunk, tick, interval, entry)
     if not life.enabled(map) or not centre(map,chunk,base) then return interval end
-    local d = active(map,base)
+    local d=active(map,base)
     if not d then return interval end
-    local healing = tick < d.recovery
-    local cost = healing and 2 or 4
-    local b = life.board(map,true)
-    if not healing and life.saving(b,d,tick,cost) then return interval end
-    if not life.spend(b,d,cost) then return interval end
-    account(b,healing and 'repairs' or 'expansions')
+    local healing=tick<d.recovery
+    local cost=healing and 2 or 4
+    if d.stock<cost or (not healing and life.saving(life.board(map,true),d,tick,cost)) then return interval end
+    entry.early={seat=d.id,cost=cost,ordinary=tick+interval}
     return floor(interval*(healing and 0.65 or 0.85))
+end
+
+-- The price buys an earlier attempt, not a guaranteed nest. Charge once
+-- only when a source is available and the attempt would actually be early.
+-- A successor, an emergency or a missed turn cannot inherit a discount.
+function life.admitGrowth(map,base,entry,tick)
+    local q=entry.early
+    entry.early=nil
+    if tick>=q.ordinary or base.forcedGrowthTick then return true end
+    local d=life.enabled(map) and active(map,base)
+    if d and d.id==q.seat and (tick<d.recovery)==(q.cost==2) then
+        local b=life.board(map,true)
+        if (q.cost==2 or not life.saving(b,d,tick,q.cost)) and life.spend(b,d,q.cost) then
+            account(b,q.cost==2 and 'repairs' or 'expansions')
+            return true,true
+        end
+    end
+    entry.tick=q.ordinary
+    return false
 end
 
 function life.retire(map, base)

@@ -325,7 +325,7 @@ function field.claimObjective(map,entity,chunk,tick)
     return goal
 end
 
-function field.objective(map, targetChunk, tick)
+function field.objective(map, targetChunk, tick, committed)
     local old = map.objectiveRaid
     if old then
         if not field.lockAvailable(map,tick) then return nil end
@@ -341,7 +341,8 @@ function field.objective(map, targetChunk, tick)
             if floor(p.x / CHUNK) * CHUNK == targetChunk.x and floor(p.y / CHUNK) * CHUNK == targetChunk.y
                 and (not map.universe.safeBuildings or (field.isProtected and not field.isProtected(e.entity))) then
                 local weight = reserveTypes[e.entity.type] and math.max(2,e.weight) or e.weight
-                if not score or weight>score or (weight==score and e.entity.unit_number<best.entity.unit_number) then
+                if (not score or weight>score or (weight==score and e.entity.unit_number<best.entity.unit_number))
+                    and not (committed and committed(map,e.entity.unit_number,tick)) then
                     best, score = e, weight
                 end
             end
@@ -439,17 +440,25 @@ function field.incoming(map,c,air,tick)
     if not number then return end
     local sq=map.universe.groupNumberToSquad[number]
     if sq and sq.inboundTarget==c and not sq.retreated and not sq.merged and not sq.external
-        and task.owns(map,sq,sq.group) and (sq.orderEpoch or 0)==(map.orderEpoch or 0) and field.modeCurrent(map,sq) then
+        and (not sq.disbandTick or tick<=sq.disbandTick) and task.owns(map,sq,sq.group)
+        and (sq.orderEpoch or 0)==(map.orderEpoch or 0) and field.modeCurrent(map,sq) then
         local raid=sq.localRaid
         local g=raid and raid.goal or sq.goal
-        if g and not g.done and (not g.untilTick or tick<g.untilTick) then
+        if g and not g.done and (not g.untilTick or tick<g.untilTick)
+            and (g.kind~='objective' or (map.objectiveRaid==g and field.targetLive(map,g))) then
             if air then
                 if raid and raid.flight and g.targetChunk==c and sq.flightPhase=='strike'
-                    and sq.strikeUntil and tick<sq.strikeUntil and g.epoch==map.universe.frontRevision then return true end
+                    and sq.strikeUntil and tick<sq.strikeUntil and g.epoch==map.universe.frontRevision
+                    and sq.flightOrder==g and task.flightOrder(sq,g) then return true end
+            elseif g.commandAttempt and task.handedOff(sq,sq.group,route.ownsMove) then
+                -- A reservation isn't an incoming attack after a handoff.
+                -- Leave the hard lock and physical cleanup to their owner.
+                sq.interrupted=true
             elseif g.kind=='stage' then
                 local wave=map.ai.waves[sq.waveId]
                 if wave and wave.target==c and wave.epoch==map.universe.frontRevision then return true end
-            elseif (g.targetChunk==c or g.weakSite==c) and g.epoch==map.universe.frontRevision then return true end
+            elseif (g.kind~='objective' or sq.goal==g) and (g.targetChunk==c or g.weakSite==c)
+                and g.epoch==map.universe.frontRevision then return true end
         end
     end
     c[slot]=nil
@@ -529,6 +538,9 @@ function field.recordRaidLoss(map, squad, threshold, tick, position, unit, force
     local goal = raid and raid.goal or squad.goal
     local c = goal and goal.targetChunk
     if not c or not position or goal.done or not field.modeCurrent(map, squad) then return end
+    if raid and raid.flight and (squad.flightOrder~=goal or squad.flightPhase~='strike'
+        or goal.epoch~=map.universe.frontRevision or (squad.orderEpoch or 0)~=(map.orderEpoch or 0)
+        or not task.flightOrder(squad,goal)) then return end
     -- Ground squads approach before the attack order; flights receive their
     -- compound at launch. Only a death inside the assigned chunk can testify
     -- to its defence. The squad-wide retreat counter still counts every loss.
@@ -556,7 +568,7 @@ function field.recordRaidLoss(map, squad, threshold, tick, position, unit, force
     if not exactGround then
         if threshold and raid.targetLosses>=threshold then
             if raid.flight then
-                field.finishRaid(map,squad,task.flightOrder(squad,goal) and 'repelled' or 'unconfirmed',tick)
+                field.finishRaid(map,squad,'repelled',tick)
             elseif task.groundOrder(squad,goal) then
                 -- As for an exact raid, only the actual withdrawal settles
                 -- this fight. Keep the receipt through the exit/owner check.

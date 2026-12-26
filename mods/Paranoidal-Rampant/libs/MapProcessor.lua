@@ -938,8 +938,13 @@ function mapProcessor.processGrowingBases(universe, tick)
         map.basesToGrow[baseId] = nil
         return
     end
+    local admitted,paid
+    if growingData.early then
+        admitted,paid=colonyLife.admitGrowth(map,base,growingData,tick)
+        if not admitted then return end
+    end
     local source = chunksArray[mRandom(#chunksArray)]
-    if universe.colonyOrders then source = colonyLife.growthSite(map,base,chunksArray,source,tick) end
+    if universe.colonyOrders then source = colonyLife.growthSite(map,base,chunksArray,source,tick,paid) end
     growed = growChunk(map, base, source, 0)
 	if not growed then
 		base.growFails = (base.growFails or 0) + 1
@@ -967,7 +972,7 @@ function mapProcessor.processGrowingBases(universe, tick)
 	else
         local interval = GROWING_COOLDOWN
         if growed and universe.colonyOrders and growingBases[baseId] == growingData then
-            interval = colonyLife.develop(map,base,source,tick,interval)
+            interval = colonyLife.develop(map,base,source,tick,interval,growingData)
         end
         growingData.tick = tick + interval
     end

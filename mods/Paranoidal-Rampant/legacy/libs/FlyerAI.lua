@@ -164,6 +164,7 @@ end
 local colonyAir = require("legacy/libs/ColonyAir")
 local function strike(map, squad, entry, kind, tick)
     local group = squad.group
+    if not group.valid or not evolutionAllows(map) or not aiPredicates.attackAllowed(map,tick) then return false end
     local chunk = entry.chunk
     field.note(map, "air-selected", tick)
     local goal = aiBrain.raidGoal(map, entry, tick, true)
@@ -210,6 +211,7 @@ local function strike(map, squad, entry, kind, tick)
     field.beginRaid(map, squad, goal, tick)
     squad.onTheWay = true -- start_moving can raise finished_gathering before it returns
     group.start_moving()
+    if not group.valid then squad.disbandTick = tick; return true end
     local position = group.position
     local travel = aiBrain.distance(position.x, position.y, tx, ty) / FLYER_SPEED
     squad.flightPhase = "strike"
@@ -327,7 +329,8 @@ function flyerAI.splitFlight(map, squad)
     local count = 0
     for i = 1, #members do
         local member = members[i]
-        if member.valid and flyerNameSet[member.name] and not (champions and champions[member.unit_number]) then
+        if member.valid and flyerNameSet[member.name] and not (champions and champions[member.unit_number])
+            and member.commandable and member.commandable.parent_group == group then
             count = count + 1
             flyers = flyers or {}
             flyers[count] = member
@@ -340,31 +343,40 @@ function flyerAI.splitFlight(map, squad)
     local origin = flyers[1].position
     local entry, kind = pickTarget(map, ai, origin.x, origin.y, FLIGHT_RANGE, nil, tick)
     if not entry or not aiPredicates.attackAllowed(map, tick) then return end
-    local units = count + countPackedUnits(universe, flyers)
     if count == #members then
+        local units = count + countPackedUnits(universe, flyers)
         if not squad.excluded then universe.squadCount = universe.squadCount - 1 end
         if squad.goal and squad.goal.kind == "objective" then
             aiBrain.field.closeObjective(map, squad.goal, false, tick)
         end
         squad.goal, squad.pendingGoal = nil, nil
         squad.flight, squad.excluded = true, true
-        squad.startSize = units
+        squad.startSize, squad.losses, squad.kills = units, 0, 0
         squad.hitChunks, squad.hops = {}, 0
         squad.originPosition = origin
         squad.disbandTick = tick + 20 * 3600
-        strike(map, squad, entry, kind, tick)
+        if not strike(map, squad, entry, kind, tick) then squad.disbandTick = tick end
         return
     end
-    local flightGroup = map.surface.create_unit_group({position = origin, force = group.force})
-    for i = 1, count do
-        flightGroup.add_member(flyers[i])
+    local flightGroup = unitGroupUtils.tryCreate(map, origin, group.force)
+    if not flightGroup then return end
+    local units = 0
+    if group.valid and universe.groupNumberToSquad[squad.groupNumber] == squad
+        and aiPredicates.attackAllowed(map,tick) and evolutionAllows(map) then
+        for i = 1, count do
+            units = units + unitGroupUtils.transfer(universe, flyers[i], group, flightGroup)
+        end
     end
-    -- packed flyers count with their whole pack: sizes and losses are in units
+    if not flightGroup.valid then return end
+    if units == 0 then
+        if #flightGroup.members == 0 then flightGroup.destroy() end
+        return
+    end
     local flight = registerFlight(map, flightGroup, units, tick)
     if squad.startSize then
         squad.startSize = mMax(1, squad.startSize - units)
     end
-    strike(map, flight, entry, kind, tick)
+    if not strike(map, flight, entry, kind, tick) then flight.disbandTick = tick end
 end
 
 local flyerQuery = {position = {0, 0}, radius = GATHER_RADIUS, force = "enemy", type = "unit", name = nil, limit = GATHER_LIMIT}
@@ -424,21 +436,30 @@ local function tryLaunch(map, tick)
         return
     end
     for i = #found, count + 1, -1 do found[i] = nil end
-    local units = count + countPackedUnits(universe, found)
-    local cost = FLIGHT_COST + units
-    if map.points < cost then return end
-    local group = map.surface.create_unit_group({position = found[1].position, force = found[1].force})
+    if map.points < FLIGHT_COST + count + countPackedUnits(universe, found) then return end
+    local group = unitGroupUtils.tryCreate(map, found[1].position, found[1].force)
+    if not group then return end
+    local joined, units = 0, 0
     for i = 1, count do
-        group.add_member(found[i])
+        local n = unitGroupUtils.transfer(universe, found[i], nil, group)
+        if n > 0 then joined, units = joined + 1, units + n end
     end
+    if not group.valid then return end
+    local cost = FLIGHT_COST + units
+    if joined < MIN_FLIGHT_SIZE or map.points < cost or not evolutionAllows(map)
+        or not aiPredicates.attackAllowed(map,tick) then group.destroy(); return end
     local flight = registerFlight(map, group, units, tick)
+    -- A listener on start_moving must see the remaining budget, not the
+    -- money already committed to the flight. No order means no payment.
+    map.points = map.points - cost
     if launch(map, flight, tick) then
         field.launch(map, chunk, tick)
         ai.lastFlightTick = tick
-        map.points = map.points - cost
         if universe.aiPointsPrintSpendingToChat then
             game.print(map.surface.name .. ": Очки: -" .. cost .. ". [Полёт] Всего: " .. string.format("%.2f", map.points))
         end
+    else
+        map.points = map.points + cost
     end
     -- the next flight: sooner when the AI is aggressive (temperament) or a ground strike is under way
     local delay = 2400 + mFloor(mRandom() * 3000 * (1.2 - (map.temperament or 0.5) * 0.6))
@@ -473,6 +494,7 @@ end
 -- group finished its command (target cleared, or arrived home)
 function flyerAI.dispatch(map, squad, members)
     local tick = game.tick
+    if squad.disbandTick and squad.disbandTick <= tick then return end
     if #(members or squad.group.members) == 0 then
         squad.disbandTick = tick     -- the whole flight was shot down: no new command for an empty group
         return

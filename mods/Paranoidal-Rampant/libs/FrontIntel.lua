@@ -8,6 +8,7 @@ local roles = require('FrontRoles')
 local field = require('FieldTactics')
 local gates = require('AIPredicates')
 local task = require('SquadTask')
+local route = require('ColonyRoute')
 local min, max, abs = math.min, math.max, math.abs
 local LIFE, EXPERIENCE = 14400, 21600
 local TURRETS = {'turret','ammo-turret','electric-turret','fluid-turret'}
@@ -47,13 +48,13 @@ function intel.assign(map,sq,chunk,tick,air)
     local d = life.source(map,chunk)
     if not d then return end
     local b = life.board(map,true)
-    sq.watch = {board=b.id, base=d.base, seat=d.id, air=air, next=tick+60, scans=0,
+    sq.watch = {board=b.id, base=d.base, seat=d.id, air=air, formed=tick, next=tick+60, scans=0,
         untilTick=tick+18000, size=sq.startSize or 1}
 end
 
 function intel.owner(map,sq,tick)
     local w = sq.watch
-    if not w or w.air ~= (sq.flight == true) or tick >= w.untilTick or sq.merged
+    if not w or w.air ~= (sq.flight == true) or tick >= w.untilTick or sq.merged or sq.interrupted
         or not task.owns(map,sq,sq.group) or sq.group.force.name ~= 'enemy'
         or sq.group.is_script_driven == false or not field.modeCurrent(map,sq)
         or (sq.orderEpoch or 0) ~= (map.orderEpoch or 0) then return end
@@ -70,12 +71,12 @@ function intel.origin(map,sq)
     if d then return d.site end
 end
 
-local function witness(sq,air,site,patrol)
+local function witness(sq,air,site,patrol,exclude)
     local members = sq.group.members
     local first,second
     for i=1,min(#members,12) do
         local e=members[i]
-        if roles.member(sq,e,air) and (not site or near(e.position,site,80)) then
+        if e~=exclude and roles.member(sq,e,air) and (not site or near(e.position,site,80)) then
             if not patrol then return e end
             if not first then first=e
             elseif not second then second=e
@@ -113,22 +114,103 @@ local function differs(old,r)
 end
 
 local function contradict(old,r)
-    if old.seat==r.seat and old.number==r.number and r.seen>old.seen and differs(old,r) then
+    -- A surviving forward observer can disprove earlier low cover, not
+    -- certify a new route or an improvement. Its warning may arrive after
+    -- another scout has already seen the defence change back.
+    if r.denial and (r.cover<=old.cover or r.x~=old.x or r.y~=old.y or r.force~=old.force or r.tile~=old.tile) then return end
+    -- put() gives the first delivery precedence on a conflicting tie.
+    -- Apply the same rule to packets still in transit, even after eviction.
+    if old.seat==r.seat and old.number==r.number and (r.seen>old.seen
+        or (r.seen==old.seen and not old.delivered)) and differs(old,r) then
         old.superseded=true
-        if old.revision then old.revision.closed=true end
+        -- Equal observations share a revision. A late warning only closes
+        -- observations older than itself, not a fresher one on that chain.
+        local rev=not r.denial and old.revision or {}
+        old.revision,rev.closed=rev,true
+        if r.cover>old.cover and r.x==old.x and r.y==old.y and r.force==old.force and r.tile==old.tile then
+            rev.reinforced=r.cover
+        end
+    end
+end
+
+-- A courier can outlive all 16 register entries. Index only group IDs
+-- carrying a packet or using a borrowed approach, never a history of sites.
+-- No packet can invalidate another before it has actually been delivered.
+local function carrying(b,sq)
+    b.carriers=b.carriers or {}
+    b.carriers[sq.groupNumber]=true
+end
+
+function intel.receipt(map,sq,r,board)
+    sq.goal.receipt,sq.goal.board=r,board
+    local b=life.board(map)
+    if b and b.id==board and sq.watch and sq.watch.board==board then carrying(b,sq) end
+end
+
+local function notify(map,b,r)
+    if not b.carriers then return end
+    for id in pairs(b.carriers) do
+        local sq=map.universe.groupNumberToSquad[id]
+        local w=sq and sq.watch
+        local leg=sq and sq.goal and sq.goal.receipt
+        if w and w.board==b.id and (w.packet or leg) then
+            if w.packet then contradict(w.packet,r) end
+            if leg then contradict(leg,r) end
+        else b.carriers[id]=nil end
+    end
+end
+
+local function revokeUses(map,b,r)
+    notify(map,b,r)
+    for _,op in ipairs(b.operations) do
+        contradict(op.main.report,r)
+        if op.main.landing then contradict(op.main.landing,r) end
+        if op.second then
+            contradict(op.second.report,r)
+            if op.second.landing then contradict(op.second.landing,r) end
+        end
+    end
+    -- At most six outstanding plans, including older saves without an index.
+    local pending=map.ai and map.ai.followUps
+    if not pending then return end
+    for _,plan in ipairs(pending) do
+        if plan.board==b.id then
+            if plan.receipt then contradict(plan.receipt,r) end
+            for _,a in ipairs(plan.couriers or {}) do
+                if a.receipt then contradict(a.receipt,r)
+                elseif not (b.carriers and b.carriers[a.group]) then
+                    local sq=map.universe.groupNumberToSquad[a.group]
+                    local w=sq and sq.watch
+                    if w and w.courier==plan and w.packet then contradict(w.packet,r) end
+                end
+            end
+        end
     end
 end
 
 local function put(map,b,d,r,tick)
-    local list,slot,oldest=b.reports
+    local list,slot,oldest,duplicate=b.reports
     for i,old in ipairs(list) do
         if old.seat==r.seat and old.number==r.number then
             -- Delivery order is not observation order. An old returning
             -- courier may not reopen a site contradicted by a newer flight.
-            if old.seen >= r.seen and (old.air==r.air or differs(old,r)) then return end
+            if old.seen>=r.seen then
+                if differs(old,r) then return end
+                if old.air==r.air then duplicate=old end
+            end
             if old.air==r.air then slot=i end
         end
         if not old.pinned and (not oldest or old.expires<list[oldest].expires) then oldest=i end
+    end
+    if duplicate then
+        -- Two actual patrols can see the same site, but only one may have
+        -- made an affordable passage. Keep the second route on its own
+        -- follow-up without refreshing, relaying or replacing the newer fact.
+        if r.patrolCost==nil or duplicate.superseded or (duplicate.revision and duplicate.revision.closed) then return end
+        duplicate.revision=duplicate.revision or {}
+        r.revision,r.delivered,r.witness=duplicate.revision,tick,nil
+        life.count(b,'routeReports')
+        return true
     end
     slot=slot or (#list<16 and #list+1 or oldest)
     if not slot then life.count(b,'overflow'); return end
@@ -143,51 +225,45 @@ local function put(map,b,d,r,tick)
             end
         end
     end
-    for _,op in ipairs(b.operations) do
-        contradict(op.main.report,r)
-        if op.second then contradict(op.second.report,r) end
-    end
-    -- Outstanding plans (at most six) can also predate this mechanism
-    -- or outlive eviction of the matching report from the local register.
-    local pending=map.ai and map.ai.followUps
-    if pending then
-        for _,plan in ipairs(pending) do
-            if plan.board==b.id then
-                if plan.receipt then contradict(plan.receipt,r) end
-                if plan.couriers then
-                    for _,a in ipairs(plan.couriers) do
-                        if a.receipt then contradict(a.receipt,r) end
-                    end
-                end
-            end
-        end
-    end
+    revokeUses(map,b,r)
     r.delivered,r.witness=tick,nil
     share(map,b,d,r)
     list[slot]=r
-    strategy.observe(map,b,d,r,tick)
+    if r.rebuilt then life.count(b,'rebuilds') end
+    strategy.observe(map,b,d,r,tick,b.obstacles and intel.blocked(map,b,d,r,tick))
     life.count(b,r.air and 'airReports' or 'reports')
     return true
 end
 
 -- An aerial sighting can send a probe, not certify passage for an army.
--- Require a recent ground witness on this tile or a still connected strip.
-function intel.foothold(map,b,d,r,tick)
+local function landing(map,d,r,land,tick)
+    local c=land.fromTile
+    return not land.air and not land.dangerSide and c and land.force==r.force and tick-land.seen<7200
+        and intel.access(map,d,land) and intel.current(map,land,tick)
+        and (c==r.tile or life.connected(map,c,r.tile))
+end
+
+-- Carry one real receipt through staging, not a permanent permission bit.
+-- Unrelated eviction is harmless. Only search again on loss of this proof.
+function intel.foothold(map,b,d,r,tick,known)
     if not r.air then return true end
     if not r.tile then return false end
+    if known and landing(map,d,r,known,tick) then return true,known end
     for _,land in ipairs(b.reports) do
-        local c=land.fromTile
-        if not land.air and c and land.force==r.force and tick-land.seen<7200
-            and c.passRevision==land.fromRevision and life.at(map,land.fromX,land.fromY)==c
-            and intel.access(map,d,land) and intel.current(map,land,tick)
-            and (c==r.tile or life.connected(map,c,r.tile)) then return true end
+        if land~=known and landing(map,d,r,land,tick) then return true,land end
     end
     return false
 end
 
--- A failed local step is not a defeat. A different approach or a new
--- observation after terrain work can try again, even before the timeout.
+-- Identical price boundary for a normal probe and a returning courier.
+function intel.affordable(losses,size,gain)
+    return losses*2<size and (losses*3<size or gain)
+end
+
+-- A bad passage is not bad intelligence about the building. A new
+-- ground sighting or a different approach can still exploit that site.
 function intel.blocked(map,b,d,r,tick)
+    if r.dangerSide and r.dangerSide==direction(d,r) then return true end
     for _,v in ipairs(b.obstacles or {}) do
         if v.seat==d.id and tick<v.retry and v.number==r.number and v.side==direction(d,r) then
             if v.cover then
@@ -200,18 +276,75 @@ function intel.blocked(map,b,d,r,tick)
     return false
 end
 
-function intel.obstacle(map,sq,tick,cover)
+function intel.obstacle(map,sq,tick,cover,eye)
     local w=sq.watch
     if not w or not w.site or w.barrier or w.air then return end
     local b,d=intel.owner(map,sq,tick)
     if not b then return end
-    local p=sq.group.position
-    local e=witness(sq,false,p)
+    local p=cover and w.site or sq.group.position
+    local e=eye or (not cover and witness(sq,false,p))
     if not e then return end
     local c=life.at(map,p.x,p.y)
     if not cover and not c then return end
     w.barrier={seat=d.id,x=p.x,y=p.y,number=w.site.number,side=direction(d,w.site),
-        tile=c,revision=c and c.passRevision,cover=cover,seen=tick,eye=e,retry=tick+3600}
+        tile=c,revision=c and c.passRevision,cover=cover,seen=tick,eye=e,retry=tick+3600,
+        denial=cover and true,force=w.site.force}
+end
+
+-- A cluster of real casualties on the way in is not a wall, a verdict
+-- on the destination, or evidence about the far bank. Compare the two
+-- proposed legs with the small danger area, not the whole launch sector.
+local function crosses(a,b,p)
+    local x,y=b.x-a.x,b.y-a.y
+    local length=x*x+y*y
+    if length==0 then return false end
+    local t=((p.x-a.x)*x+(p.y-a.y)*y)/length
+    if t<=0 then return false end
+    t=min(1,t)
+    return (p.x-a.x-t*x)^2+(p.y-a.y-t*y)^2<=28^2
+end
+
+function intel.risky(map,b,d,r,origin,via,tick)
+    if not b.riskUntil or tick>=b.riskUntil then return false end
+    for _,v in ipairs(b.obstacles) do
+        if v.front and v.seat==d.id and v.force==r.force and tick<v.retry and near(v.front,r,144)
+            and v.tile.passRevision==v.revision and life.at(map,v.x,v.y)==v.tile
+            and (crosses(origin,via,v) or crosses(via,r,v)) then return true end
+    end
+    return false
+end
+
+-- A courier can witness the crossing before it knows which building lies
+-- beyond it. Pin the survivor now, never reconstruct a route from a death count.
+local function crossing(map,sq,w,unit,force,tick)
+    local p,v=unit.position,w.crossing
+    if v and v.eye then return end
+    if not v or v.force~=force or tick-v.seen>=1800 or not near(v,p,64) or v.tile.passRevision~=v.revision
+        or life.at(map,v.x,v.y)~=v.tile then
+        local c=life.at(map,p.x,p.y)
+        if not c then return end
+        v={x=p.x,y=p.y,seat=w.seat,force=force,tile=c,revision=c.passRevision,seen=tick,n=0}
+        w.crossing=v
+    end
+    v.n=v.n+1
+    if v.n*3<w.size then return end
+    v.eye=witness(sq,false,v,false,unit)
+    if not v.eye then return end
+    v.seen,v.retry=tick,tick+3600
+    return v
+end
+
+local function approachLoss(map,sq,w,unit,r,tick,localFight,observed)
+    local g=sq.goal
+    if sq.retreated or w.mixed or not g or g.operation~=w.operation or g.area
+        or not task.groundOrder(sq,g,route.ownsMove,observed) then return end
+    if localFight then w.lost=(w.lost or 0)+1; return end
+    if w.warned or near(unit.position,r,64) then return end
+    local v=crossing(map,sq,w,unit,r.force,tick)
+    if v then
+        v.front={x=r.x,y=r.y}
+        w.warning,w.warned,w.crossing=v,true,nil
+    end
 end
 
 function intel.bias(map,b,d,r,air,size,tick,profile)
@@ -226,55 +359,208 @@ function intel.bias(map,b,d,r,air,size,tick,profile)
     return recent.value * (tick-recent.tick<7200 and 3 or 1)
 end
 
+-- A later, independent patrol can recognise another installation on
+-- the exact footprint of one we witnessed being destroyed. This is a
+-- small clue about investment, not proof of production or a new target.
+local function rememberSite(b,w,n,p)
+    local r=w.site
+    if w.operation and r and p.destroyed==r.number and roles.priority(r.kind)>=3 then
+        n.removed={number=r.number,kind=r.kind,x=r.x,y=r.y,at=p.hitTick or p.tick}
+        b.rebuildUntil=max(b.rebuildUntil or 0,n.untilTick)
+    end
+end
+
+local function rebuilt(b,w,sq,q,tick)
+    if not b.rebuildUntil or tick>=b.rebuildUntil or roles.priority(q.kind)<3 then return end
+    for _,n in ipairs(b.lessons) do
+        local old=n.removed
+        if old and n.seat==w.seat and n.group~=sq.groupNumber and n.force==q.entity.force.name
+            and old.at<tick and tick<n.untilTick and old.kind==q.kind and old.number~=q.number
+            and old.x==q.x and old.y==q.y then return true end
+    end
+end
+
+-- A cheap hit beside the objective can precede a very expensive assault.
+-- The journey and the local fight can cross their thresholds separately.
+local function priceBand(w,lost,cost)
+    if lost*3>=w.size then return 2 end
+    if (cost or lost)*3>=w.size then return 1 end
+    return 0
+end
+
+-- A sector score can change without another sighting of the battery.
+-- Keep at most one warning per slot with its own clock and original ally.
+-- Older saves kept the warning directly on the lesson.
+function intel.flak(n,tick)
+    local a=n.flak or (n.air and n.aa and n)
+    if a and tick<a.retry then return a end
+end
+
+local function battery(n,p,retry)
+    return {x=p.aaX or p.x,y=p.aaY or p.y,force=p.force,seat=n.seat,base=n.base,to=n.to,
+        group=p.group,strike=p.strike,retry=retry,gain=p.hit}
+end
+
+-- A shot learned separately from the sector result has its own messenger.
+-- It is a new fact for today's neighbour, not a forward of an old warning.
+local function reportGun(map,b,d,n,p)
+    local a=battery(n,p,p.tick+3600)
+    a.to=nil
+    share(map,b,d,a)
+    n.flak=a
+end
+
 local function learn(map,b,d,w,p,tick)
-    if p.corrects then
-        -- The same ground assault took its observed objective after the
-        -- casualty report. Amend only the surviving entry, never resurrect
-        -- it, renew its lifetime or send a second lesson to the neighbour.
+    -- Last witnessed destruction of the assigned building, not a sector
+    -- score or a campaign win. Keep no coordinates, handles or live orders.
+    local r=w.site
+    if w.operation and w.issued and p.strike==w.issued and r and p.destroyed==r.number then
+        b.lastTaken={operation=w.operation,kind=r.kind,air=r.air,cover=r.cover,seen=r.seen,
+            basis=w.basis,issued=w.issued,hit=p.hitTick or p.tick,lost=p.cost or p.lost,size=w.size}
+    end
+    -- Sector lessons can coalesce or be evicted. An operation must still
+    -- hear from both arms, but may count each round only once.
+    if w.operation then strategy.result(b,w,p,tick) end
+    local earlier=p.corrects or p.updates
+    if earlier then
+        -- Amend only the surviving entry. Never resurrect it, renew its
+        -- lifetime, or send a second lesson to the neighbour.
         for _,n in ipairs(b.lessons) do
-            if n.tick==p.corrects and n.group==p.group and n.strike==p.strike and n.seat==d.id
+            if n.tick==earlier and n.group==p.group and n.strike==p.strike and n.seat==d.id
                 and not n.air and n.force==p.force and n.cover==p.cover and tick<n.untilTick then
-                n.value=0
-                life.count(b,'repulses',-1)
-                life.count(b,'costly')
-                strategy.result(b,w,p,tick)
+                if not n.costly and (p.corrects or p.lost*3>=w.size) then
+                    life.count(b,n.gain and 'gains' or 'repulses',-1)
+                    life.count(b,'costly')
+                    n.value,n.gain,n.costly=0,true,true
+                end
+                rememberSite(b,w,n,p)
                 break
             end
         end
         return
     end
-    -- Sector lessons can coalesce simultaneous reports. An operation must
-    -- still hear from both of its arms, even on the same tick.
-    if w.operation then strategy.result(b,w,p,tick) end
+    if w.operation and not w.air and p.hit and p.strike==w.issued and r and p.destroyed~=r.number then
+        -- Scalars only, until this watch ends. One provisional hit can
+        -- receive two price changes and the actual objective, not more votes.
+        w.secondary={tick=p.tick,hitTick=p.hitTick,number=p.destroyed,kind=p.kind,
+            level=priceBand(w,p.lost,p.cost)}
+    end
+    if w.air and p.hit then
+        -- A kill under a different gun may mitigate, but never erase,
+        -- the witnessed cost of this same approach. No cross-leg credit.
+        for _,n in ipairs(b.lessons) do
+            local a=intel.flak(n,tick)
+            if a and a.group==p.group and a.strike==p.strike and a.seat==d.id and a.force==p.force then a.gain=true end
+        end
+    end
     local size=p.size or w.size
     local result=p.hit and (p.lost*3<size and 1 or 0) or -1
-    local value,profile,side=result,w.profile or 'line',direction(d,p)
-    local list,slot,oldest=b.lessons
+    if p.refines then
+        -- One leg may deliver a hit and a firing position in either order.
+        -- Never cast another vote or amend another flight's newer result.
+        for _,n in ipairs(b.lessons) do
+            if n.air and n.tick==p.refines and n.seat==d.id and n.force==p.force and n.group==p.group
+                and n.strike==p.strike and tick<n.untilTick then
+                if p.aa then reportGun(map,b,d,n,p) end
+                if p.hit and (not n.gain or (not n.costly and result==0)) then
+                    life.count(b,n.gain and 'gains' or 'repulses',-1)
+                    life.count(b,result>0 and 'gains' or 'costly')
+                    n.value,n.gain,n.costly=result==0 and 0 or min(2,p.before+1),true,result==0
+                end
+                break
+            end
+        end
+        return
+    end
+    local value,profile,side=p.flakOnly and 0 or result,w.profile or 'line',direction(d,p)
+    local list,slot,oldest,previous=b.lessons
     for i,n in ipairs(list) do
         if n.seat==d.id and comparable(n,p,w.air,size,tick,profile,side) then
-            if n.tick>=p.tick or (n.group==p.group and n.strike==p.strike) then return end
+            if n.tick>=p.tick or (n.group==p.group and n.strike==p.strike) then
+                -- An older score cannot replace a newer one. A surviving
+                -- witness can still identify a previously unknown battery.
+                if p.aa and not intel.flak(n,tick) then
+                    reportGun(map,b,d,n,p)
+                    life.count(b,'flak')
+                end
+                return
+            end
             if value~=0 then value=min(2,max(-2,n.value+value)) end
-            slot=i; break
+            slot,previous=i,n; break
         end
         if not oldest or n.tick<list[oldest].tick then oldest=i end
     end
     slot=slot or (#list<16 and #list+1 or oldest)
     local n={x=p.x,y=p.y,base=d.base,seat=d.id,force=p.force,cover=p.cover,air=w.air,band=band(size),
-        side=side,profile=profile,group=p.group,strike=p.strike,value=value,tick=p.tick,aaX=p.aaX,aaY=p.aaY,
-        untilTick=p.tick+EXPERIENCE,retry=p.tick+(value < -1 and 7200 or 3600),aa=p.aa,gain=p.hit}
+        side=side,profile=profile,group=p.group,strike=p.strike,value=value,tick=p.tick,
+        untilTick=p.tick+EXPERIENCE,retry=p.tick+(value < -1 and 7200 or 3600),gain=p.hit,
+        costly=(w.operation or w.air) and result==0 or nil}
+    rememberSite(b,w,n,p)
     share(map,b,d,n)
+    if w.air then
+        n.flak=p.aa and battery(n,p,n.retry) or (previous and intel.flak(previous,tick))
+        if p.tail then
+            p.tail.refines,p.tail.before,p.tail.hit=p.tick,previous and previous.value or 0,p.hit or p.tail.hit
+        elseif not p.flakOnly and p.strike==w.leg and (not p.hit or not p.aa) then
+            w.airReceipt={tick=p.tick,hit=p.hit,aa=p.aa,before=previous and previous.value or 0}
+        end
+    end
     list[slot]=n
+    if p.flakOnly then life.count(b,'flak'); return end
     if result<0 and not w.air then w.repulsed=p.tick end
     life.count(b,result<0 and 'repulses' or result>0 and 'gains' or 'costly')
 end
 
+-- Two previous legs can each leave a flak alert and an outcome in
+-- transit. The current leg can add one alert. All share the same relay.
+local function defer(w,m)
+    if not m.eye then return end
+    local pending=w.debrief or {}
+    if #pending<5 then
+        m.size=w.size
+        if m.tail then m.tail.size=w.size end
+        pending[#pending+1]=m
+        w.debrief=pending
+    end
+end
+
+-- Local air combat has two distinct facts: a loss under an observed gun
+-- and a useful hit. Never let the second ride on the first observer's
+-- clock or survive on that observer's word. One pair per leg, no chain.
+local function airCombat(sq,w,unit,p,force,tick,hit,aa)
+    if not hit then w.lost=(w.lost or 0)+1 end
+    local lost,m=w.lost or 0,w.outcome
+    if m then
+        m.lost=lost
+        if m.tail then m.tail.lost=lost; return end
+    end
+    local first=w.airReceipt or m
+    if first then
+        if first.refines or (hit and first.hit) or (not hit and (not aa or first.aa)) then return end
+    elseif not hit and not aa and lost*3<w.size then return end
+    local eye=hit and unit or witness(sq,true,p,false,unit)
+    if not eye then return end
+    local v={x=p.x,y=p.y,force=force,tick=tick,cover=w.site.cover,group=sq.groupNumber,
+        strike=w.leg,aa=aa,hit=hit,lost=lost,sent=tick,eye=eye}
+    if m then m.tail=v; return end
+    if first then
+        v.refines,v.before,v.hit=first.tick,first.before,first.hit or hit
+        w.airReceipt=nil
+    end
+    w.outcome=v
+end
+
 -- Combat requires the real attacker and victim, not a disappearance or a
 -- group centroid. Only a valuable kill or the actual objective is a gain.
-function intel.combat(map,sq,unit,target,force,tick,hit,credit)
+function intel.combat(map,sq,unit,target,force,tick,hit,credit,observed)
     local w=sq.watch
-    if not w or not sq.onTheWay then return end
-    local late=hit and w.repulsed and not sq.retreated and not w.mixed and w.site and w.site.entity==target
-    if (w.learned and not late and ((w.role~='main' and w.role~='diversion') or w.contact or hit))
+    if not w or not sq.onTheWay or sq.interrupted then return end
+    if w.air and (sq.flightPhase~='strike' or not task.flightOrder(sq,sq.flightOrder)) then return end
+    local first=not w.mixed and not sq.retreated and w.secondary
+    local late=hit and (first or w.repulsed) and not sq.retreated and not w.mixed and w.site and w.site.entity==target
+    local losses=not hit and first and first.level<2
+    local flight=w.airReceipt
+    if (w.learned and not late and not losses and not flight and ((w.role~='main' and w.role~='diversion') or w.contact or hit))
         or not target or not target.valid or target.surface~=map.surface
         or not map.universe.activePlayerForceSet[force] or target.force.name~=force
         or not roles.member(sq,unit,w.air) or not near(unit.position,target.position,64) then return end
@@ -285,11 +571,29 @@ function intel.combat(map,sq,unit,target,force,tick,hit,credit)
     -- A contact can wake the last remaining scan, but cannot originate a
     -- sighting on behalf of a dead fighter. Still use a surviving observer.
     if not w.seen and not w.woken and not w.survey then w.woken,w.scanAfter=true,tick end
+    if w.courier and not w.air and not w.seen and not w.mixed and not sq.retreated then
+        if not hit then crossing(map,sq,w,unit,force,tick)
+        elseif (credit or 0)>=2 then w.routeGain=true end
+    end
     local aa=w.air and not hit and guns[target.type]
     local localFight=r and force==r.force and near(r,p,64) and near(r,unit.position,80)
-    if not localFight and not aa then return end
+    if w.role and not w.issued and not hit and r and r.force==force then
+        approachLoss(map,sq,w,unit,r,tick,localFight,observed)
+        return
+    end
+    if not localFight then
+        if aa and not w.flakReported then
+            local eye=witness(sq,true,p,false,unit)
+            if eye then
+                w.flakReported=true
+                defer(w,{x=p.x,y=p.y,aa=true,aaX=p.x,aaY=p.y,cover=-1,flakOnly=true,force=force,
+                    group=sq.groupNumber,strike=w.leg,tick=tick,eye=eye,sent=tick,lost=1})
+            end
+        end
+        return
+    end
     if w.role then
-        local cmd=sq.group.command
+        local cmd=observed or sq.group.command
         if not w.issued or not sq.goal or sq.goal.operation~=w.operation or sq.commandAttempt~=w.attempt
             or sq.retreated or not task.area(cmd,r.x,r.y,18,defines.distraction.by_enemy) then return end
     end
@@ -301,21 +605,33 @@ function intel.combat(map,sq,unit,target,force,tick,hit,credit)
             w.signal={x=p.x,y=p.y,force=force,tick=tick,mobile=mobile}
         end
     end
-    if late and intel.current(map,r,tick) then
-        -- Still require the ordinary live relay. A kill elsewhere, a lost
-        -- witness or a replacement at this address cannot change the result.
+    if losses or (late and intel.current(map,r,tick)) then
+        -- An update has its own surviving witness and transmission time.
+        -- The victim has not yet been included in the caller's loss count.
+        local lost=(w.lost or 0)+(hit and 0 or 1)
+        local cost=max(lost,(sq.losses or 0)-(sq.otherLosses or 0)-(w.initialLosses or 0)+(hit and 0 or 1))
+        if losses then
+            w.lost=lost
+            local level=priceBand(w,lost,cost)
+            if level<=first.level then return end
+            first.level=level
+        end
+        local kind=hit and target.type or first.kind
         w.outcome={x=p.x,y=p.y,force=force,tick=tick,cover=r.cover,group=sq.groupNumber,
-            strike=w.issued,corrects=w.repulsed,destroyed=target.unit_number,kind=target.type,defence=guns[target.type]}
-        w.repulsed=nil
+            strike=w.issued,corrects=w.repulsed,updates=first and first.tick,hit=true,lost=lost,cost=cost,
+            destroyed=hit and target.unit_number or first.number,kind=kind,defence=guns[kind],
+            hitTick=hit and tick or first.hitTick,sent=tick,eye=hit and unit or witness(sq,false,p,false,unit)}
+        if hit then w.repulsed,w.secondary=nil,nil end
         return
     end
-    if w.learned or w.mixed or (hit and target~=r.entity and (credit or 0)<2) then return end
+    if w.mixed or (hit and target~=r.entity and (credit or 0)<2) then return end
+    if w.air then return airCombat(sq,w,unit,p,force,tick,hit,aa) end
+    if w.learned then return end
     local outcome=w.outcome
     if outcome and (outcome.force~=force or not near(outcome,p,64)) then return end
     if not hit then w.lost=(w.lost or 0)+1 end
-    if not outcome and (aa or hit or (w.lost or 0)*3>=w.size) then
-        outcome={x=p.x,y=p.y,force=force,tick=tick,cover=localFight and r.cover or -1,
-            group=sq.groupNumber,strike=w.issued or w.leg}
+    if not outcome and (hit or (w.lost or 0)*3>=w.size) then
+        outcome={x=p.x,y=p.y,force=force,tick=tick,cover=r.cover,group=sq.groupNumber,strike=w.issued}
         w.outcome=outcome
     end
     if outcome then
@@ -326,10 +642,12 @@ function intel.combat(map,sq,unit,target,force,tick,hit,credit)
             outcome.cost=max(outcome.lost,(sq.losses or 0)-(sq.otherLosses or 0)
                 -(w.initialLosses or 0)+(hit and 0 or 1))
         end
-        if aa and not outcome.aa then outcome.aa,outcome.aaX,outcome.aaY=true,p.x,p.y end
         if hit then
             outcome.hit=true
             if w.operation and (not outcome.destroyed or target==r.entity) then
+                -- An objective taken while a partial report is in transit
+                -- cannot arrive on the earlier messenger's clock.
+                if outcome.sent then outcome.eye,outcome.sent=unit,tick end
                 outcome.destroyed,outcome.kind,outcome.defence=target.unit_number,target.type,guns[target.type]
                 outcome.hitTick=tick
             end
@@ -341,6 +659,40 @@ end
 function intel.cover(map,r)
     return map.surface.count_entities_filtered{position={x=r.x,y=r.y},radius=22,
         type=TURRETS,force=map.universe.activePlayerForces,limit=5}
+end
+
+local function better(a,b)
+    return a.score>b.score or (a.score==b.score and a.number<b.number)
+end
+
+-- Use the guns actually in this sample to shortlist candidates. They are
+-- not a full defence census: confirm the winner's cover with the normal
+-- local query. An exposed first choice still costs just one such query.
+local function chooseSight(map,visible,profile)
+    local n=#visible
+    if n==0 then return end
+    for i=1,n do
+        local q=visible[i]
+        for j=1,n do
+            local gun=visible[j]
+            if gun.turret and near(gun,q,22) then
+                q.cover=q.cover+1
+                if q.cover==5 then break end
+            end
+        end
+        q.score=roles.value(profile,q,0)
+    end
+    table.sort(visible,better)
+    local best
+    for i=1,min(n,3) do
+        local q=visible[i]
+        if best and not better(q,best) then break end
+        q.cover=intel.cover(map,q)
+        q.score=roles.value(profile,q,0)
+        if not best or better(q,best) then best=q end
+    end
+    best.score=nil
+    return best
 end
 
 local function observe(map,sq,w,tick)
@@ -357,27 +709,27 @@ local function observe(map,sq,w,tick)
         if c then span=max(span,(a.x-c.x)^2+(a.y-c.y)^2) end
         radius=radius+min(12,math.sqrt(span))
     end
-    local best,score,eye,p
     local targets=map.surface.find_entities_filtered{position=a,radius=radius,force=map.universe.activePlayerForces,
         type=LOOK,limit=16}
+    if not targets[1] then return end
+    local visible={}
     for _,e in ipairs(targets) do
         local pos=e.position
         local from=near(a,pos,42) and a or (b and near(b,pos,42) and b) or (c and near(c,pos,42) and c)
         if from and permitted(map,e) then
-            local value=roles.priority(e.type)
-            if not best or value>score or (value==score and e.unit_number<best.unit_number) then
-                best,score,p=e,value,from
-                eye=from==a and first or from==b and second or third
-            end
+            local q={entity=e,number=e.unit_number,kind=e.type,turret=guns[e.type],cover=0,
+                x=pos.x,y=pos.y,fromX=from.x,fromY=from.y,witness=from==a and first or from==b and second or third}
+            q.rebuilt=rebuilt(map.campaign,w,sq,q,tick)
+            visible[#visible+1]=q
         end
     end
-    if not best then return end
-    local q=best.position
-    local tile=not w.air and life.at(map,p.x,p.y)
-    return {base=w.base,seat=w.seat,source=sq.groupNumber,air=w.air,number=best.unit_number,entity=best,
-        fromTile=tile,fromRevision=tile and tile.passRevision,
-        x=q.x,y=q.y,fromX=p.x,fromY=p.y,kind=best.type,force=best.force.name,cover=intel.cover(map,q),
-        tile=life.at(map,q.x,q.y),turret=guns[best.type],seen=tick,expires=tick+LIFE,witness=eye}
+    local r=chooseSight(map,visible,w.profile or 'line')
+    if not r then return end
+    local tile=not w.air and life.at(map,r.fromX,r.fromY)
+    r.base,r.seat,r.source,r.air=w.base,w.seat,sq.groupNumber,w.air
+    r.fromTile,r.fromRevision=tile,tile and tile.passRevision
+    r.force,r.tile,r.seen,r.expires=r.entity.force.name,life.at(map,r.x,r.y),tick,tick+LIFE
+    return r
 end
 
 -- A flight may change targets twice. Freeze an unfinished result, including
@@ -386,16 +738,31 @@ end
 function intel.nextLeg(sq,w,tick)
     local m=w.outcome
     if m then
-        local pending=w.debrief or {}
         if not m.sent then m.eye,m.sent=witness(sq,true,m),tick end
-        if m.eye and #pending<2 then
-            m.size=w.size
-            pending[#pending+1]=m
-            w.debrief=pending
-        end
+        defer(w,m)
     end
     w.size=max(1,sq.startSize-(sq.losses or 0))
     w.outcome,w.learned,w.seen,w.woken,w.assigned=nil,nil,nil,nil,nil
+    w.scanAfter,w.flakReported,w.airReceipt=nil,nil,nil
+end
+
+local function deliverObstacle(b,sq,w,key,tick)
+    local v=w[key]
+    if not v or tick<v.seen+90 then return end
+    w[key]=nil
+    if w.mixed or tick>=v.retry or not roles.member(sq,v.eye,false) then return end
+    v.eye=nil
+    b.obstacles=b.obstacles or {}
+    b.obstacles[b.cursor or 1]=v
+    b.cursor=(b.cursor or 1)%8+1
+    if v.front then b.riskUntil=max(b.riskUntil or 0,v.retry) end
+    if v.denial then
+        -- Reject stale orders as well as future bids. No new target entry,
+        -- no knowledge for another seat and no expiry extension.
+        for _,r in ipairs(b.reports) do contradict(r,v) end
+        revokeUses(sq.map,b,v)
+    end
+    life.count(b,v.front and 'crossfires' or 'blocked')
 end
 
 local function relay(map,b,d,sq,w,tick)
@@ -407,7 +774,16 @@ local function relay(map,b,d,sq,w,tick)
         elseif tick>=w.arrival and (not w.courier or near(e.position,{x=d.site.x+16,y=d.site.y+16},80))
             and (not w.survey or (sq.flightPhase=='return' and near(e.position,sq.originPosition,80))) then
             w.packet=nil
+            if w.courier then w.returned=true end
             if intel.current(map,r,tick) and put(map,b,d,r,tick) and w.courier then
+                -- Only the same returned eye can connect this costly approach
+                -- to a site. Never restart its clock on the journey home.
+                local v=w.crossing
+                if r.dangerSide and v and v.eye==e and v.force==r.force and not near(v,r,64)
+                    and v.tile.passRevision==v.revision and life.at(map,v.x,v.y)==v.tile then
+                    v.front={x=r.x,y=r.y}
+                    w.warning=v
+                end
                 local plan=w.courier
                 if plan.couriers then
                     for _,a in ipairs(plan.couriers) do
@@ -421,17 +797,16 @@ local function relay(map,b,d,sq,w,tick)
             end
         end
     end
-    local v=w.barrier
-    if v and tick>=v.seen+90 then
-        w.barrier=nil
-        if tick<v.retry and roles.member(sq,v.eye,false) then
-            v.eye=nil
-            b.obstacles=b.obstacles or {}
-            b.obstacles[b.cursor or 1]=v
-            b.cursor=(b.cursor or 1)%8+1
-            life.count(b,'blocked')
-        end
+    if r and not w.packet then
+        -- An unassigned observer temporarily uses its own packet as a site.
+        -- A lost or rejected packet must not survive as a targeting witness.
+        r.witness=nil
+        if w.courier then w.crossing=nil end
+        if w.site==r and not r.delivered then w.site=nil end
+        if b.carriers and not (sq.goal and sq.goal.receipt) then b.carriers[sq.groupNumber]=nil end
     end
+    if w.barrier then deliverObstacle(b,sq,w,'barrier',tick) end
+    if w.warning then deliverObstacle(b,sq,w,'warning',tick) end
     if (w.courier and not w.delivered) or (w.survey and (sq.flightPhase~='return' or w.packet)) then return end
     local m=w.signal or (w.debrief and w.debrief[1]) or w.outcome
     if not m then return end
@@ -460,12 +835,21 @@ local function relay(map,b,d,sq,w,tick)
             end
         end
         w.signal=nil
-    elseif dead or tick-m.tick>=180 then
+    elseif dead or m.flakOnly or m.refines or tick-m.tick>=180 then
         local replaced=w.operation and sq.goal and sq.goal.operation==w.operation
             and sq.group.state~=defines.group_state.finished and not task.groundOrder(sq,sq.goal)
-        if not dead and not replaced and not w.mixed then learn(map,b,d,w,m,tick) end
+        local tail=m.tail
+        if replaced or w.mixed then tail=nil
+        else
+            if not dead then learn(map,b,d,w,m,tick) end
+            if tail and tick-tail.sent>=90 and (tail.refines or tick-tail.tick>=180) then
+                if tick-tail.tick<=900 and roles.member(sq,tail.eye,true) then learn(map,b,d,w,tail,tick) end
+                tail=nil
+            end
+        end
         if m==w.outcome then
-            w.outcome,w.learned=nil,true
+            w.outcome,w.learned=tail,not tail
+        elseif tail then w.debrief[1]=tail
         else
             table.remove(w.debrief,1)
             if not w.debrief[1] then w.debrief=nil end
@@ -480,7 +864,19 @@ local function look(map,b,sq,w,tick)
     w.lastLook=tick
     local r=observe(map,sq,w,tick)
     if not r then return end
+    if w.courier and not w.air then
+        -- Freeze the outward leg. Fighting on the return cannot make an
+        -- expensive approach cheap, or condemn an earlier safe passage.
+        local lost=max(0,(sq.losses or 0)-(sq.otherLosses or 0))
+        r.patrolCost=lost/max(1,w.size)
+        if not intel.affordable(lost,w.size,w.routeGain) then
+            local d=life.resolve(map,w.base,w.seat)
+            if not d then return end
+            r.dangerSide=direction(d,r)
+        end
+    end
     w.seen,w.packet,w.arrival=true,r,tick+(w.air and 90 or 150)
+    carrying(b,sq)
     w.site=w.site or r
     life.count(b,'observed')
 end
@@ -488,12 +884,20 @@ end
 -- Existing one-squad iterator. A sighting needs its original surviving witness.
 function intel.step(map,sq,tick)
     local w=sq.watch
-    if not w or not sq.onTheWay or tick<w.next then return end
+    if not w then return end
     if tick>=w.untilTick then intel.finish(map,sq); return end
-    local pending=w.packet or w.outcome or w.signal or w.barrier or w.debrief
-    local scan=not w.seen and w.scans<6 and not sq.retreated and (not w.air or sq.flightPhase=='strike')
+    if not sq.onTheWay or tick<w.next then return end
+    local pending=w.packet or w.outcome or w.signal or w.barrier or w.warning or w.debrief
+    local scan=not w.seen and w.scans<6 and w.lastLook~=tick and not sq.retreated and not w.mixed
+        and (not w.air or sq.flightPhase=='strike')
         and (not w.scanAfter or tick>=w.scanAfter)
     if not pending and not scan then return end
+    if w.air then
+        if sq.interrupted or not task.flightOrder(sq,sq.flightOrder,true) then return end
+    elseif task.handedOff(sq,sq.group,route.ownsMove) then
+        sq.interrupted=true
+        return
+    end
     w.next=tick+30
     local b,d=intel.owner(map,sq,tick)
     if not b or not gates.attackAllowed(map,tick) then intel.finish(map,sq); return end
@@ -518,6 +922,9 @@ function intel.finish(map,sq)
     local w=sq.watch
     local b=w and life.board(map)
     if b and b.id==w.board and w.packet then life.count(b,'intercepted') end
+    if w and map.campaign and map.campaign.id==w.board and map.campaign.carriers then
+        map.campaign.carriers[sq.groupNumber]=nil
+    end
     sq.watch=nil
 end
 
@@ -558,8 +965,8 @@ function intel.probes(map,squads,plan,tick,shore)
                     sq.goal=recon
                     lookout=true
                 elseif r then
-                    sq.goal={kind='approach',x=r.x,y=r.y,reach=24,untilTick=min(r.expires,plan.expires),
-                        receipt=r,board=w.board}
+                    sq.goal={kind='approach',x=r.x,y=r.y,reach=24,untilTick=min(r.expires,plan.expires)}
+                    intel.receipt(map,sq,r,w.board)
                     lookout=true
                     life.count(map.campaign,'shoreProbes')
                 end
@@ -574,7 +981,7 @@ function intel.home(map,sq,tick)
     if not w or not w.courier or sq.retreated then return false end
     local b,d=intel.owner(map,sq,tick)
     if not b or tick>=w.courier.expires then return false end
-    if w.delivered then
+    if w.delivered or w.returned then
         sq.goal=nil
         sq.disbandTick=tick
         return true
@@ -582,7 +989,7 @@ function intel.home(map,sq,tick)
     -- A scout can cross the entire visible part of an outpost between
     -- samples. Look before goalMove drops its approach and starts an attack.
     local g=sq.goal
-    if not w.seen and w.scans<6 and w.lastLook~=tick and sq.onTheWay and g and g.kind=='approach'
+    if not w.mixed and not w.seen and w.scans<6 and w.lastLook~=tick and sq.onTheWay and g and g.kind=='approach'
         and not g.courier and tick<g.untilTick and near(sq.group.position,g,g.reach)
         and gates.attackAllowed(map,tick) then
         w.scanAfter=tick+240
@@ -620,8 +1027,17 @@ function intel.authorised(map,sq,g,tick)
             and g.approachSite.passRevision==g.approachRevision
     end
     if g.courier then return g.courier==b.id and sq.watch.packet~=nil end
-    return g.board==b.id and g.receipt.seat==d.id and (not g.receipt.air or (sq.support and sq.tactic=='probe'))
-        and intel.current(map,g.receipt,tick) and routeCurrent(map,g.receipt)
+    local r=g.receipt
+    if g.board~=b.id or r.seat~=d.id or r.dangerSide or (r.air and not (sq.support and sq.tactic=='probe'))
+        or not intel.current(map,r,tick) or not routeCurrent(map,r) then return false end
+    -- A paid follow-up has one witnessed approach, not the operation's
+    -- three staging options. A new crossing ahead calls for withdrawal,
+    -- not an invented path, another payment or a charge on scent.
+    if not sq.support and g.crossfires~=b.stats.crossfires then
+        g.crossfires=b.stats.crossfires
+        if intel.risky(map,b,d,r,sq.group.position,g,tick) then return false,r end
+    end
+    return true
 end
 
 -- nil: waiting, false: permanently closed. A flight is never a route witness.
@@ -642,9 +1058,11 @@ function intel.follow(map,plan,tick)
         if a then r=a.receipt else r=plan.receipt end
         if r then
             if d.id==r.seat and not r.air and r.cover<3 and routeCurrent(map,r) and intel.current(map,r,tick)
-                and not intel.blocked(map,b,d,r,tick) and strategy.score(b,d,r,tick) then
+                and not intel.blocked(map,b,d,r,tick) and strategy.score(b,d,r,tick)
+                and (not b.riskUntil or tick>=b.riskUntil or not intel.risky(map,b,d,r,
+                    {x=plan.chunk.x+16,y=plan.chunk.y+16},{x=r.fromX,y=r.fromY},tick)) then
                 local bias=intel.bias(map,b,d,r,false,12,tick)
-                local v=roles.priority(r.kind)-3*r.cover+bias
+                local v=roles.priority(r.kind)-3*r.cover+bias-4*(r.patrolCost or 0)
                 if bias>=-5 and (not best or v>value or (v==value and r.seen>best.seen)) then best,value=r,v end
             end
         elseif a then
