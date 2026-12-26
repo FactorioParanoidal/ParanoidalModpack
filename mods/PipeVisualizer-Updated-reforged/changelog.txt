@@ -19,6 +19,7 @@ Date: 2026-10-31
     - Pumps and other entities whose fluidbox has no fluid segment of its own show arrows for the networks they connect, and Y on them shows those networks.
     - Toggling colour by fluid/system recolours the shown systems as well, not only the overlay.
   Optimizations:
+    - Release queued refresh keys even when the pipe is mined before its batch. Trim obsolete unit IDs in repeatedly rebuilt overlay chunks without advancing the removal cursor.
     - Share whole drawing steps across active viewers, rotate the remainder and limit the number of refresh seeds in a single batch. Collapse repeated scan requests and discard obsolete work after large jumps.
     - Share identical fluid colour records within an overlay while retaining the first sample of every segment when panning.
     - Avoid looking up players without an affected overlay and stop scanning viewers once all subscriptions are required.

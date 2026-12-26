@@ -97,7 +97,7 @@ end
 --- @field cy integer?
 --- @field background LuaRenderObject
 --- @field map_background LuaRenderObject?
---- @field chunks table<integer, uint[]> Scanned chunks -> units found there.
+--- @field chunks table<integer, table> Scanned chunks -> unit slots (sparse after trimming).
 --- @field fluid_samples table<integer, PvSystem>? Shared display records by fluid order.
 --- @field sq integer[] Chunks waiting for a scan.
 --- @field sfirst integer
@@ -1027,6 +1027,42 @@ local function scan_chunk(V, O, key)
   end
 end
 
+-- A visible chunk can be rebuilt indefinitely without leaving the viewport.
+-- Trim its history on growth, not on every mine. Keep the original offsets:
+-- retirement must still reach each drawing on the same budget step. Neither
+-- caller appends to a chunk while its removal cursor is active. A live unit
+-- can move away and return: absence from the viewer does not prove removal.
+-- Track additions only; the fixed scan/legacy prefix needs no extra handles.
+local function append_unit(V, O, key, unit, entity)
+  local list = O.chunks[key]
+  local last = list.last or #list
+  if not list.refs then
+    list.refs, list.trim_at = {}, last + math.max(64, last)
+  elseif last >= list.trim_at then
+    local kept, first, count = {refs = {}}, {}, 0
+    for i, id in pairs(list) do
+      if type(i) == "number" then
+        local rec, ref = V.entities[id], list.refs[id]
+        if not ref or (rec and rec.chunk == key) or ref.valid then
+          local previous = first[id]
+          if not previous then
+            count = count + 1
+            kept.refs[id] = ref
+          end
+          if not previous or i < previous then
+            if previous then kept[previous] = nil end
+            first[id], kept[i] = i, id
+          end
+        end
+      end
+    end
+    kept.trim_at = last + math.max(64, count)
+    O.chunks[key], list = kept, kept
+  end
+  list.refs[unit] = entity
+  list.last, list[last + 1] = last + 1, unit
+end
+
 local function schedule_chunk(O, key)
   if not O.smark then
     O.smark = {}
@@ -1194,13 +1230,14 @@ local function remove_chunks(V, O, budget)
     local visible = chunk_visible(O, key)
     if list and (O.rindex or not visible) then
       local start = O.rindex or 1
-      local last = math.min(#list, start + budget - 1)
+      local size = list.last or #list
+      local last = math.min(size, start + budget - 1)
       for i = start, last do
         local unit = list[i]
-        local rec = entities[unit]
+        local rec = unit and entities[unit]
         if rec and rec.chunk == key then remove_record(V, unit, rec) end
       end
-      if last < #list then
+      if last < size then
         O.rindex = last + 1
         return
       end
@@ -1244,10 +1281,7 @@ function core.work(V, budget)
         local rec = V.entities[unit]
         if rec and rec.chunk ~= key then remove_record(V, unit, rec); rec = nil end
         if key and O.chunks[key] and chunk_visible(O, key) and not (O.rindex and O.rq[O.rfirst] == key) then
-          if tag ~= key and not rec then
-            local list = O.chunks[key]
-            list[#list + 1] = unit
-          end
+          if tag ~= key and not rec then append_unit(V, O, key, unit, entity) end
           process(V, entity, unit, force or tag ~= key, key)
         end
       elseif entity.valid then
@@ -1332,7 +1366,7 @@ function core.refresh_overlay(V, entity, key)
   local rec = V.entities[unit]
   if rec and rec.chunk ~= key then remove_record(V, unit, rec); rec = nil end
   if not list or not chunk_visible(O, key) or (O.rindex and O.rq[O.rfirst] == key) then return end
-  if not rec and V.queued[unit] ~= key then list[#list + 1] = unit end
+  if not rec and V.queued[unit] ~= key then append_unit(V, O, key, unit, entity) end
   push_redraw(V, entity, unit, key)
 end
 

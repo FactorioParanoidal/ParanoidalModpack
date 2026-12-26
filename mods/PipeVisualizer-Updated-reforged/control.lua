@@ -194,7 +194,8 @@ local function queue_refresh(entity, expand)
   if not pending.units[unit] then
     pending.units[unit] = true
     pending.last = (pending.last or #pending.list) + 1
-    pending.list[pending.last] = entity
+    -- Keep the unit by queue position: a mined seed no longer exposes unit_number.
+    pending.list[pending.last], pending[pending.last] = entity, unit
   end
   if expand then
     pending.expand[unit] = true
@@ -437,14 +438,14 @@ local function take_refresh(pending, limit, tick)
   local batch = {list = {}, units = {}, expand = {}}
   local through = math.min(last, first + limit - 1)
   for i = first, through do
-    local entity = pending.list[i]
-    pending.list[i] = nil
+    local entity, unit = pending.list[i], pending[i]
+    pending.list[i], pending[i] = nil, nil
     if entity and entity.valid then
-      local unit = entity.unit_number
+      unit = unit or entity.unit_number -- pending before the unit index was added
       batch.list[#batch.list + 1] = entity
       batch.units[unit], batch.expand[unit] = true, pending.expand[unit]
-      pending.units[unit], pending.expand[unit] = nil, nil
     end
+    if unit then pending.units[unit], pending.expand[unit] = nil, nil end
   end
   if through >= last then storage.pending = nil
   else pending.first, pending.last, pending.due = through + 1, last, tick + 1 end
