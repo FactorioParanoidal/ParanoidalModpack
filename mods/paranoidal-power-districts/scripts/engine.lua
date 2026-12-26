@@ -667,29 +667,6 @@ local function set_status(m, status)
   return true
 end
 
--- who sees the alt-mode texts (setting ppd-alt-labels); nil = everybody, so players joining later see them too
--- (0.1.0 always stored the list: `(all and nil) or list` is never nil)
-function M.label_players()
-  local list, all = {}, true
-  for _, p in pairs(game.players) do
-    if settings.get_player_settings(p)["ppd-alt-labels"].value then list[#list + 1] = p.index else all = false end
-  end
-  storage.labels_none = (#list == 0)
-  if all then storage.label_players = nil else storage.label_players = list end
-  for _, m in pairs(storage.tr) do
-    local o = m.label
-    if o and o.valid then
-      if storage.labels_none then
-        o.destroy()
-        m.label = nil
-      else
-        -- 2.1.24 rejects nil here ("table expected, got nil"): an empty list is "everybody" too
-        o.players = storage.label_players or {}
-      end
-    end
-  end
-end
-
 ---------------------------------------------------------------- "plug here" marks
 
 -- A bushing without a wire gets the blinking vanilla "not connected" icon above it. 0.2.1: the art itself tells the

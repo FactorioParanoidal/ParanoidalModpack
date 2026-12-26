@@ -63,7 +63,8 @@ local function on_tick(e)
   if storage.cloned_parts then clones.finish() end
   if storage.ppd_replacements then build.expire_replacements() end
   -- The last removal can leave one chart frame after the normal scheduler goes idle.
-  if not next(storage.tr) then
+  local has_transformers = next(storage.tr) ~= nil
+  if not has_transformers then
     if next(storage.emap) then map.clear_all() end
     if not machines_active() then script.on_event(E.on_tick, nil); return end
   end
@@ -79,7 +80,7 @@ local function on_tick(e)
       BENCH.other.add(BENCH.p)
       BENCH.no = BENCH.no + 1
     end
-  elseif next(storage.tr) or next(storage.lb) then
+  elseif has_transformers or next(storage.lb) then
     engine.on_tick(t)
   end
   if t % 60 == 15 and next(storage.meters) then meter.tick() end
@@ -159,7 +160,6 @@ local function init_all()
   if not storage.parent_keys then storage.next_plan = game.tick end
   scan_converters()
   map.redraw_all() -- replace legacy unfiltered chart objects on init/config, never on_load
-  engine.label_players()
   register_tick()
   schedule_dispatchers()
 end
@@ -210,8 +210,10 @@ local function on_built(e)
     register_tick()
   elseif CONVERTER_SET[name] then
     storage.conv[entity.unit_number] = entity
-  elseif entity.type == "electric-pole" or entity.type == "power-switch" then
-    if entity.type == "electric-pole" then guard.on_pole_built(entity, e.player_index and game.get_player(e.player_index) or nil) end
+  else
+    local kind = entity.type
+    if kind ~= "electric-pole" and kind ~= "power-switch" then return end
+    if kind == "electric-pole" then guard.on_pole_built(entity, e.player_index and game.get_player(e.player_index) or nil) end
     if next(storage.pending) or storage.bp_ambiguous then bpwires.on_built(entity) end
   end
 end
@@ -486,8 +488,6 @@ script.on_event(E.on_runtime_mod_setting_changed, function(e)
     storage.period = settings.global["ppd-update-period"].value
     for _, m in pairs(storage.tr) do build.size_buffers(m) end
     storage.next_plan = game.tick + 1
-  elseif e.setting == "ppd-alt-labels" then
-    engine.label_players()
   end
 end)
 
@@ -508,16 +508,13 @@ script.on_event(E.on_player_removed, function(e)
   storage.players[e.player_index] = nil
   if storage.emap_players[e.player_index] then storage.emap_players[e.player_index] = nil; map.redraw_all() end
   schedule_dispatchers()
-  engine.label_players()
 end)
-script.on_event(E.on_player_created, function() engine.label_players() end)
 for _, ev in ipairs({ E.on_player_joined_game, E.on_player_left_game }) do
   script.on_event(ev, function(e)
     local pd = storage.players[e.player_index]
     if pd then pd.offline = e.name == E.on_player_left_game end
     if storage.emap_players[e.player_index] then map.redraw_all() end
     schedule_dispatchers()
-    if e.name == E.on_player_joined_game then engine.label_players() end
   end)
 end
 
@@ -540,9 +537,9 @@ script.on_event("ppd-dispatcher", function(e) open_dispatcher(game.get_player(e.
 script.on_event(E.on_gui_opened, function(e)
   local entity = e.entity
   if not (entity and entity.valid) then return end
-  local player = game.get_player(e.player_index)
   local name = entity.name
   if not (S.TIER_BY_NAME[name] or name == S.LOAD_BANK or name == S.METER) then return end
+  local player = game.get_player(e.player_index)
   if entity.force ~= player.force then player.opened = nil; return end
   if S.TIER_BY_NAME[name] then
     local m = storage.tr[entity.unit_number] or build.add_transformer(entity)
@@ -605,23 +602,15 @@ local function on_changed(e)
   local tags = tags_of(e.element)
   if not tags then return end
   local player = game.get_player(e.player_index)
-  if tags.ppd:sub(1, 3) == "tr-" then ui_tr.on_changed(player, e.element, tags)
+  if tags.ppd == "lb-slider" and e.name == E.on_gui_value_changed then ui_lb.on_value(player, e.element, tags)
+  elseif tags.ppd:sub(1, 3) == "tr-" then ui_tr.on_changed(player, e.element, tags)
   elseif tags.ppd:sub(1, 4) == "dsp-" then ui_dsp.on_changed(player, e.element, tags) end
 end
 script.on_event(E.on_gui_checked_state_changed, on_changed)
 script.on_event(E.on_gui_selection_state_changed, on_changed)
 script.on_event(E.on_gui_elem_changed, on_changed)
 script.on_event(E.on_gui_text_changed, on_changed)
-script.on_event(E.on_gui_value_changed, function(e)
-  local tags = tags_of(e.element)
-  if not tags then return end
-  local player = game.get_player(e.player_index)
-  if tags.ppd == "lb-slider" then
-    ui_lb.on_value(player, e.element, tags)
-  else
-    on_changed(e)
-  end
-end)
+script.on_event(E.on_gui_value_changed, on_changed)
 script.on_event(E.on_gui_selected_tab_changed, function(e)
   local tags = tags_of(e.element)
   if tags then ui_dsp.on_tab(game.get_player(e.player_index), e.element) end
