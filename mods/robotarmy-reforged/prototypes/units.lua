@@ -39,7 +39,7 @@ local FLYING_WORKING_SOUND = {
     {filename = "__base__/sound/flying-robot-4.ogg", volume = 0.6},
     {filename = "__base__/sound/flying-robot-5.ogg", volume = 0.6},
   },
-  max_sounds_per_type = 3,
+  max_sounds_per_prototype = 3,
   probability = 1 / (3 * 60), -- average pause between the sounds is 3 seconds
 }
 local FLYING_DYING_SOUND = {

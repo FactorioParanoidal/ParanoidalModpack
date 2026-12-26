@@ -1698,7 +1698,7 @@ function generate_fire_prototype(inputs, scale_value)
     damage_multiplier_increase_per_added_fuel = inputs.fire_damage_multiplier_increase_per_added_fuel or 1,
     damage_multiplier_decrease_per_tick = inputs.fire_damage_multiplier_decrease_per_tick or 0.005,
 
-    uses_alternative_behavior = inputs.fire_uses_alternative_behavior or true,
+    uses_alternative_behavior = inputs.fire_uses_alternative_behavior ~= false,
     limit_overlapping_particles = true,
     initial_render_layer = "object",
     render_layer = "lower-object-above-shadow",
@@ -1735,7 +1735,7 @@ function generate_fire_prototype(inputs, scale_value)
         force = inputs.fire_force_target or "enemy",
         ignore_collision_condition = true,
         trigger_target_mask = inputs.fire_trigger_target_mask or { "ground-unit" },
-        filter_enabled = inputs.fire_filter_enabled or true,
+        filter_enabled = inputs.fire_filter_enabled ~= false,
         action_delivery = inputs.fire_action_delivery
           or {
             type = "instant",
@@ -1753,7 +1753,7 @@ function generate_fire_prototype(inputs, scale_value)
         force = inputs.fire_force_target or "enemy",
         ignore_collision_condition = true,
         trigger_target_mask = inputs.fire_trigger_target_mask2 or { "ground-structure" },
-        filter_enabled = inputs.fire_filter_enabled or true,
+        filter_enabled = inputs.fire_filter_enabled ~= false,
         action_delivery = inputs.fire_action_delivery
           or {
             type = "instant",
@@ -1975,13 +1975,24 @@ function generate_fire_prototype(inputs, scale_value)
     },
   }
 
-  if (inputs.fire_sticker_name or inputs.sticker_name) and (not inputs.no_sticker_from_fire == true) then
-    table.insert(fire_prototype.on_damage_tick_effect[1].action_delivery.target_effects, 1, {
-      type = "create-sticker",
-      sticker = inputs.fire_sticker_name or inputs.sticker_name,
-      show_in_tooltip = inputs.show_sticker_in_fire or true,
-    })
-    generate_sticker_prototype(inputs, inputs.fire_sticker_name or inputs.sticker_name)
+  local sticker = inputs.fire_sticker_name or inputs.sticker_name
+  if sticker and not inputs.no_sticker_from_fire then
+    local effect = { type = "create-sticker", sticker = sticker, show_in_tooltip = inputs.show_sticker_in_fire ~= false }
+    local unit = fire_prototype.on_damage_tick_effect[1]
+    -- A custom delivery also feeds the structure trigger and may be reused by the caller.
+    if inputs.fire_action_delivery then unit.action_delivery = table.deepcopy(unit.action_delivery) end
+    local delivery = unit.action_delivery
+    if not delivery.type then
+      -- Add the sticker once, not once per delivery in a custom list.
+      table.insert(delivery, 1, { type = "instant", target_effects = effect })
+    elseif not delivery.target_effects then
+      delivery.target_effects = { effect }
+    elseif delivery.target_effects.type then
+      delivery.target_effects = { effect, delivery.target_effects }
+    else
+      table.insert(delivery.target_effects, 1, effect)
+    end
+    generate_sticker_prototype(inputs, sticker)
   end
 
   data:extend({ fire_prototype })

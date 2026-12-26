@@ -2,6 +2,7 @@
 Version: 9.0.0
 Date: 2026.10.25
   Changes:
+    - Avoid ordering a new droid to join twice when its squad has to rebuild a lost unit group. All owned members still rejoin before the group starts moving.
     - Stop the nearest-squad search at the first eligible group exactly at the target position.
     - Use one accounting source for fully event-covered deployment intervals. Keep the counter fallback for legacy intervals and missing event hooks.
     - Keep unconfirmed drops and tagged pods in custody after removal, avoid transfers to a replacement controller and move artifacts directly from their ground stacks. Refund only a paid duplicate loot chest after successful removal.
@@ -10,6 +11,7 @@ Date: 2026.10.25
     - Preserve pod quality on scripted placement, avoid duplicate loading during removal callbacks and back off blocked landings. Return unspent mines on command-tool pickup.
     - Page the army list by squad ID, reuse selection marks and counter icons, and keep automatic output out of named logistic groups.
   Bugfixes:
+    - Limit flying unit sounds per prototype with the 2.1 field and remove obsolete apparent volume from the shared building sound.
     - Leave completed distractions to Unit Control when it owns the droids. Give a rebuilt group a hold order even if its rally point has not moved.
     - Keep paid deployments and pod contents pending if Unit Control is active but cannot supply its spawn event. Resolve the event before creating a droid.
     - Keep paid runs of unavailable droid kinds with their deployer without blocking later kinds. Count them while parked, reconsider them after configuration changes and include them in normal removal accounting.

@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.0
   Bugfixes:
+    - Honor explicit false values for acid splash fire behavior, damage filtering and sticker tooltips. Omitted options still default to true.
+    - Add splash fire stickers only to the unit trigger. Preserve custom deliveries and single target effects without modifying the structure trigger or the caller's table.
     - Retire a replacement nest from the census immediately if a build listener removes it. A later destruction notification cannot decrement the count twice.
     - Apply the death blast chance defined for each explosive biter and spitter tier instead of always triggering the blast.
     - Restore the base worm death animation offsets for the raised idle and end-of-attack phases.

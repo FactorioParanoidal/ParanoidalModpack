@@ -315,9 +315,11 @@ function Squad.add(squad, droid)
     squad.role_count[role] = (squad.role_count[role] or 0) + 1
   end
   storage.unit_squad[unit_number] = squad.id
+  local previous_group = squad.group
   local group = Squad.ensure_group(squad, droid.position)
   if group and droid.surface_index == squad.surface_index then
-    group.add_member(droid)
+    -- A rebuilt group already received every owned member, including this droid.
+    if group == previous_group then group.add_member(droid) end
     group.start_moving()
   end
   if not was_hunting and Squad.should_hunt(squad, fd) then
