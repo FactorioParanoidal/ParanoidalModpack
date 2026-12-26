@@ -8,7 +8,7 @@ local function machine(name, icon, health, edge, category, power, pollution, mas
 		collision_box = {{-edge, -edge}, {edge, edge}}, selection_box = {{-1.5, -1.5}, {1.5, 1.5}},
 		crafting_categories = {category}, crafting_speed = master and 2 or 1,
 		energy_source = {
-			type = "electric", input_priority = "secondary", usage_priority = "secondary-input",
+			type = "electric", usage_priority = "secondary-input",
 			emissions_per_minute = { pollution = pollution },
 		},
 		energy_usage = power, module_slots = 2,
@@ -21,7 +21,7 @@ function M.drill(master)
 		master and "entity/mc_digger_icon.png" or "icons/deep-drill-v1-icon.png",
 		master and 600 or 200, 1.2, "yuoki-raw-material", "400kW", 2, master)
 	drill.working_sound = {
-		sound = { filename = "__base__/sound/electric-mining-drill.ogg", volume = 0.75 }, apparent_volume = 1.5,
+		sound = { filename = "__base__/sound/electric-mining-drill.ogg", volume = 0.75 },
 	}
 	drill.graphics_set = { animation = { layers = {{
 		filename = master and "__Yuoki__/graphics/entity/mc_digger_sheet.png" or "__Yuoki__/graphics/entity/std_digger_sheet.png",

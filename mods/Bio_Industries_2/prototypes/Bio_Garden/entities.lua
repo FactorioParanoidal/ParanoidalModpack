@@ -40,7 +40,6 @@ data:extend({
         pipe_picture = assembler3pipepictures(),
         pipe_covers = pipecoverspictures(),
         volume = 1000,
-        base_level = -1,
         pipe_connections = { { flow_direction = "input", direction = defines.direction.north, position = { 0, -1 } } }
       },
     },
@@ -68,8 +67,7 @@ data:extend({
     working_sound = {
       sound = { { filename = "__Bio_Industries_2__/sound/rainforest_ambience.ogg", volume = 0.8 } },
       idle_sound = { filename = "__base__/sound/idle1.ogg", volume = 0.6 },
-      apparent_volume = 1.5,
-      max_sounds_per_type = 3,
+      max_sounds_per_prototype = 3,
     },
     crafting_categories = { "clean-air" },
     source_inventory_size = 1,
@@ -150,8 +148,6 @@ data:extend({
       {
         production_type = "input",
         pipe_covers = pipecoverspictures(),
-        base_area = 1,
-        base_level = -1,
         volume = 1000,
         filter = garden_input_filter,
         pipe_connections = { { flow_direction = "input", direction = defines.direction.north, position = { 0, -4 } } },
@@ -162,7 +158,7 @@ data:extend({
 
       },
     },
-    off_when_no_fluid_recipe = false,
+    fluid_boxes_off_when_no_fluid_recipe = false,
     graphics_set = {
       animation = {
         layers = {
@@ -206,8 +202,7 @@ data:extend({
     working_sound = {
       sound = { { filename = "__Bio_Industries_2__/sound/rainforest_ambience.ogg", volume = 1 } },
       idle_sound = { filename = "__base__/sound/idle1.ogg", volume = 0.8 },
-      apparent_volume = 1.5,
-      max_sounds_per_type = 3,
+      max_sounds_per_prototype = 3,
     },
     crafting_categories = { "clean-air" },
     source_inventory_size = 1,
@@ -286,8 +281,6 @@ data:extend({
       {
         production_type = "input",
         pipe_covers = pipecoverspictures(),
-        base_area = 1,
-        base_level = -1,
         volume = 1000,
         filter = garden_input_filter,
         pipe_connections = { { flow_direction = "input", direction = defines.direction.north, position = { 0, -13 } } },
@@ -296,7 +289,7 @@ data:extend({
         --  pipe_connections = { { flow_direction = "input", direction = defines.direction.north, position = { 13, 0 } } },
       },
     },
-    off_when_no_fluid_recipe = false,
+    fluid_boxes_off_when_no_fluid_recipe = false,
     graphics_set = {
       animation = {
         layers = {
@@ -386,8 +379,7 @@ data:extend({
     working_sound = {
       sound = { { filename = "__Bio_Industries_2__/sound/rainforest_ambience.ogg", volume = 1.8 } },
       idle_sound = { filename = "__base__/sound/idle1.ogg", volume = 0.9 },
-      apparent_volume = 2,
-      max_sounds_per_type = 3,
+      max_sounds_per_prototype = 3,
     },
     crafting_categories = { "clean-air" },
     source_inventory_size = 1,

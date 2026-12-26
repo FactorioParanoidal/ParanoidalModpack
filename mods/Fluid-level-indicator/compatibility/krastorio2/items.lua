@@ -39,8 +39,6 @@ fluid_level_indicator_k2.water_reflection =
 fluid_level_indicator_k2.fluid_box = 
 {
   volume = 100,
-  base_area = 1.00,
-  base_level = 0,
   pipe_covers = pipecoverspictures(),
   pipe_connections =
   {
@@ -120,8 +118,6 @@ fluid_level_indicator_straight_k2.water_reflection =
 fluid_level_indicator_straight_k2.fluid_box = 
 {
   volume = 100,
-  base_area = 1.00,
-  base_level = 0,
   pipe_covers = pipecoverspictures(),
   pipe_connections =
   {

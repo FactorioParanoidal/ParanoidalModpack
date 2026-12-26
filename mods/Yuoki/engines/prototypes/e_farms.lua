@@ -1,3 +1,13 @@
+local function farm_box(flow, direction, x, y)
+	return {
+		volume = 200,
+		production_type = flow,
+		pipe_connections = {
+			{ flow_direction = flow, direction = direction, position = { x, y } },
+		},
+	}
+end
+
 data:extend({
 
 	-- farming
@@ -16,25 +26,8 @@ data:extend({
 		max_health = 250,
 		corpse = "medium-remnants",
 		fluid_boxes = {
-
-			{
-				volume = 200,
-				production_type = "input",
-				base_area = 5,
-				base_level = -1,
-				pipe_connections = {
-					{ flow_direction = "input", direction = defines.direction.north, position = { 2, -1.9 } },
-				},
-			},
-			{
-				volume = 200,
-				production_type = "input",
-				base_area = 5,
-				base_level = -1,
-				pipe_connections = {
-					{ flow_direction = "input", direction = defines.direction.south, position = { -2, 2 } },
-				},
-			},
+			farm_box("input", defines.direction.north, 2, -1.9),
+			farm_box("input", defines.direction.south, -2, 2),
 		},
 		fluid_boxes_off_when_no_fluid_recipe = true,
 		collision_box = { { -2.2, -2.2 }, { 2.2, 2.2 } },
@@ -123,43 +116,10 @@ data:extend({
 		max_health = 250,
 		corpse = "medium-remnants",
 		fluid_boxes = {
-
-			{
-				volume = 200,
-				production_type = "output",
-				base_area = 5,
-				base_level = 1,
-				pipe_connections = {
-					{ flow_direction = "output", direction = defines.direction.south, position = { 1, 2 } },
-				},
-			},
-			{
-				volume = 200,
-				production_type = "output",
-				base_area = 5,
-				base_level = 1,
-				pipe_connections = {
-					{ flow_direction = "output", direction = defines.direction.south, position = { -1, 2 } },
-				},
-			},
-			{
-				volume = 200,
-				production_type = "input",
-				base_area = 5,
-				base_level = -1,
-				pipe_connections = {
-					{ flow_direction = "input", direction = defines.direction.north, position = { 1, -2 } },
-				},
-			},
-			{
-				volume = 200,
-				production_type = "input",
-				base_area = 5,
-				base_level = -1,
-				pipe_connections = {
-					{ flow_direction = "input", direction = defines.direction.north, position = { -1, -2 } },
-				},
-			},
+			farm_box("output", defines.direction.south, 1, 2),
+			farm_box("output", defines.direction.south, -1, 2),
+			farm_box("input", defines.direction.north, 1, -2),
+			farm_box("input", defines.direction.north, -1, -2),
 		},
 		fluid_boxes_off_when_no_fluid_recipe = true,
 		collision_box = { { -2.2, -2.2 }, { 2.2, 2.2 } },
@@ -249,34 +209,9 @@ data:extend({
 		max_health = 250,
 		corpse = "medium-remnants",
 		fluid_boxes = {
-
-			{
-				volume = 200,
-				production_type = "input",
-				base_area = 5,
-				base_level = -1,
-				pipe_connections = {
-					{ flow_direction = "input", direction = defines.direction.north, position = { -1, -2 } },
-				},
-			},
-			{
-				volume = 200,
-				production_type = "output",
-				base_area = 5,
-				base_level = 1,
-				pipe_connections = {
-					{ flow_direction = "output", direction = defines.direction.north, position = { 1, -2 } },
-				},
-			},
-			{
-				volume = 200,
-				production_type = "input",
-				base_area = 5,
-				base_level = -1,
-				pipe_connections = {
-					{ flow_direction = "input", direction = defines.direction.south, position = { 0, 2 } },
-				},
-			},
+			farm_box("input", defines.direction.north, -1, -2),
+			farm_box("output", defines.direction.north, 1, -2),
+			farm_box("input", defines.direction.south, 0, 2),
 		},
 		fluid_boxes_off_when_no_fluid_recipe = true,
 		collision_box = { { -2.2, -2.2 }, { 2.2, 2.2 } },
@@ -370,34 +305,9 @@ data:extend({
 		max_health = 450,
 		corpse = "medium-remnants",
 		fluid_boxes = {
-
-			{
-				volume = 200,
-				production_type = "input",
-				base_area = 5,
-				base_level = -1,
-				pipe_connections = {
-					{ flow_direction = "input", direction = defines.direction.north, position = { -1, -1 } },
-				},
-			},
-			{
-				volume = 200,
-				production_type = "input",
-				base_area = 5,
-				base_level = -1,
-				pipe_connections = {
-					{ flow_direction = "input", direction = defines.direction.north, position = { 1, -1 } },
-				},
-			},
-			{
-				volume = 200,
-				production_type = "input",
-				base_area = 5,
-				base_level = -1,
-				pipe_connections = {
-					{ flow_direction = "input", direction = defines.direction.south, position = { -1, 1 } },
-				},
-			},
+			farm_box("input", defines.direction.north, -1, -1),
+			farm_box("input", defines.direction.north, 1, -1),
+			farm_box("input", defines.direction.south, -1, 1),
 		},
 		fluid_boxes_off_when_no_fluid_recipe = true,
 		collision_box = { { -1.3, -1.3 }, { 1.3, 1.3 } },
@@ -448,33 +358,9 @@ data:extend({
 		fast_replaceable_group = "assembling-machine",
 
 		fluid_boxes = {
-			{
-				volume = 200,
-				production_type = "input",
-				base_area = 5,
-				base_level = -1,
-				pipe_connections = {
-					{ flow_direction = "input", direction = defines.direction.north, position = { 0, -1 } },
-				},
-			},
-			{
-				volume = 200,
-				production_type = "input",
-				base_area = 5,
-				base_level = -1,
-				pipe_connections = {
-					{ flow_direction = "input", direction = defines.direction.east, position = { 1, 0 } },
-				},
-			},
-			{
-				volume = 200,
-				production_type = "output",
-				base_area = 5,
-				base_level = -1,
-				pipe_connections = {
-					{ flow_direction = "output", direction = defines.direction.south, position = { 0, 1 } },
-				},
-			},
+			farm_box("input", defines.direction.north, 0, -1),
+			farm_box("input", defines.direction.east, 1, 0),
+			farm_box("output", defines.direction.south, 0, 1),
 		},
 		fluid_boxes_off_when_no_fluid_recipe = true,
 		graphics_set = {

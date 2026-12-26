@@ -15,8 +15,6 @@ data:extend({
 			{
 				volume = 200,
 				production_type = "output",
-				base_area = 2,
-				base_level = 1,
 				pipe_connections = {
 					{ flow_direction = "output", direction = defines.direction.north, position = { 0, -2 } },
 					{ flow_direction = "output", direction = defines.direction.south, position = { 0, 2 } },

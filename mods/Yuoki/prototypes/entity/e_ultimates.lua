@@ -30,7 +30,6 @@ data:extend({
 		crafting_speed = 1,
 		energy_source = {
 			type = "electric",
-			input_priority = "secondary",
 			usage_priority = "secondary-input",
 			emissions_per_minute = { pollution = 5 },
 		},
@@ -70,7 +69,6 @@ data:extend({
 		crafting_speed = 1,
 		energy_source = {
 			type = "electric",
-			input_priority = "secondary",
 			usage_priority = "secondary-input",
 			emissions_per_minute = { pollution = 10 },
 		},
@@ -141,7 +139,7 @@ data:extend({
 			animation_speed = 0.5,
 		},
 		vehicle_impact_sound = { filename = "__base__/sound/car-metal-impact.ogg", volume = 0.65 },
-		working_sound = { sound = { { filename = "__base__/sound/radar.ogg" } }, apparent_volume = 1.5 },
+		working_sound = { sound = { { filename = "__base__/sound/radar.ogg" } } },
 	},
 
 	{

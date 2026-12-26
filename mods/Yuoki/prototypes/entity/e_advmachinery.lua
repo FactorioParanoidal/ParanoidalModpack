@@ -1,6 +1,25 @@
 -- Factorio 2.1: base assembler pipe pictures are tables in assembler-pictures.lua (assemblerpipes.lua was removed).
 local base_assembler_pictures = require("__base__.prototypes.entity.assembler-pictures")
-local function assembler2pipepictures() return table.deepcopy(base_assembler_pictures.assembler2pipepictures) end
+local function machine_box(flow, direction, y)
+	return {
+		volume = 200,
+		production_type = flow,
+		pipe_picture = table.deepcopy(base_assembler_pictures.assembler2pipepictures),
+		pipe_covers = pipecoverspictures(),
+		pipe_connections = {
+			{ flow_direction = flow, direction = direction, position = { 0, y } },
+		},
+		secondary_draw_orders = { north = -1 },
+	}
+end
+
+local function machine_boxes()
+	return {
+		machine_box("input", defines.direction.north, -1),
+		machine_box("output", defines.direction.south, 1),
+	}
+end
+
 data:extend({
 
 	--
@@ -66,38 +85,12 @@ data:extend({
 		crafting_speed = 3.5,
 		energy_source = {
 			type = "electric",
-			input_priority = "secondary",
 			usage_priority = "secondary-input",
 			emissions_per_minute = { pollution = 3.75 },
 		},
 		energy_usage = "250kW", --250wK
 		ingredient_count = 4,
-		fluid_boxes = {
-			{
-				volume = 200,
-				production_type = "input",
-				pipe_picture = assembler2pipepictures(),
-				pipe_covers = pipecoverspictures(),
-				base_area = 10,
-				base_level = -1,
-				pipe_connections = {
-					{ flow_direction = "input", direction = defines.direction.north, position = { 0, -1 } },
-				},
-				secondary_draw_orders = { north = -1 },
-			},
-			{
-				volume = 200,
-				production_type = "output",
-				pipe_picture = assembler2pipepictures(),
-				pipe_covers = pipecoverspictures(),
-				base_area = 10,
-				base_level = 1,
-				pipe_connections = {
-					{ flow_direction = "output", direction = defines.direction.south, position = { 0, 1 } },
-				},
-				secondary_draw_orders = { north = -1 },
-			},
-		},
+		fluid_boxes = machine_boxes(),
 		fluid_boxes_off_when_no_fluid_recipe = true,
 
 		module_slots = 2,
@@ -175,38 +168,12 @@ data:extend({
 		crafting_speed = 3,
 		energy_source = {
 			type = "electric",
-			input_priority = "secondary",
 			usage_priority = "secondary-input",
 			emissions_per_minute = { pollution = 4.8 },
 		},
 		energy_usage = "600kW",
 		ingredient_count = 4,
-		fluid_boxes = {
-			{
-				volume = 200,
-				production_type = "input",
-				pipe_picture = assembler2pipepictures(),
-				pipe_covers = pipecoverspictures(),
-				base_area = 10,
-				base_level = -1,
-				pipe_connections = {
-					{ flow_direction = "input", direction = defines.direction.north, position = { 0, -1 } },
-				},
-				secondary_draw_orders = { north = -1 },
-			},
-			{
-				volume = 200,
-				production_type = "output",
-				pipe_picture = assembler2pipepictures(),
-				pipe_covers = pipecoverspictures(),
-				base_area = 10,
-				base_level = 1,
-				pipe_connections = {
-					{ flow_direction = "output", direction = defines.direction.south, position = { 0, 1 } },
-				},
-				secondary_draw_orders = { north = -1 },
-			},
-		},
+		fluid_boxes = machine_boxes(),
 		fluid_boxes_off_when_no_fluid_recipe = true,
 
 		module_slots = 2,
@@ -279,38 +246,12 @@ data:extend({
 		crafting_speed = 3,
 		energy_source = {
 			type = "electric",
-			input_priority = "secondary",
 			usage_priority = "secondary-input",
 			emissions_per_minute = { pollution = 5 },
 		},
 		energy_usage = "500kW",
 		ingredient_count = 4,
-		fluid_boxes = {
-			{
-				volume = 200,
-				production_type = "input",
-				pipe_picture = assembler2pipepictures(),
-				pipe_covers = pipecoverspictures(),
-				base_area = 10,
-				base_level = -1,
-				pipe_connections = {
-					{ flow_direction = "input", direction = defines.direction.north, position = { 0, -1 } },
-				},
-				secondary_draw_orders = { north = -1 },
-			},
-			{
-				volume = 200,
-				production_type = "output",
-				pipe_picture = assembler2pipepictures(),
-				pipe_covers = pipecoverspictures(),
-				base_area = 10,
-				base_level = 1,
-				pipe_connections = {
-					{ flow_direction = "output", direction = defines.direction.south, position = { 0, 1 } },
-				},
-				secondary_draw_orders = { north = -1 },
-			},
-		},
+		fluid_boxes = machine_boxes(),
 		fluid_boxes_off_when_no_fluid_recipe = true,
 
 		module_slots = 2,

@@ -47,7 +47,6 @@ data:extend({
 		crafting_speed = 1.0,
 		energy_source = {
 			type = "electric",
-			input_priority = "secondary",
 			usage_priority = "secondary-input",
 			emissions_per_minute = { pollution = 52.5 },
 		},
@@ -58,8 +57,6 @@ data:extend({
 				volume = 200,
 				production_type = "input",
 				--pipe_covers = pipecoverspictures(),
-				base_area = 10,
-				base_level = -1,
 				pipe_connections = {
 					{ flow_direction = "input", direction = defines.direction.south, position = { 0, 1 } },
 				},
@@ -68,7 +65,6 @@ data:extend({
 				volume = 200,
 				production_type = "output",
 				--pipe_covers = pipecoverspictures(),
-				base_level = 1,
 				pipe_connections = { { flow_direction = "output", direction = defines.direction.north, position = { 0, -1 } } },
 			},
 		},
@@ -127,7 +123,6 @@ data:extend({
 		crafting_speed = 1.0,
 		energy_source = {
 			type = "electric",
-			input_priority = "secondary",
 			usage_priority = "secondary-input",
 			emissions_per_minute = { pollution = 7.5 },
 		},
@@ -139,8 +134,6 @@ data:extend({
 				production_type = "input",
 				pipe_picture = assembler2pipepictures(),
 				pipe_covers = pipecoverspictures(),
-				base_area = 10,
-				base_level = -1,
 				pipe_connections = {
 					{ flow_direction = "input", direction = defines.direction.south, position = { 0, 1 } },
 				},

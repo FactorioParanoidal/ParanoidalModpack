@@ -380,10 +380,6 @@ if data.raw.item["ash"] and mods["pycoalprocessing"] then
     end
 
     data.raw.item["bi-ash"] = nil
-    data.raw.recipe["bi-ash-1"].icon = "__pycoalprocessinggraphics__/graphics/icons/ash.png"
-    data.raw.recipe["bi-ash-1"].icon_size = 32
-    data.raw.recipe["bi-ash-2"].icon = "__pycoalprocessinggraphics__/graphics/icons/ash.png"
-    data.raw.recipe["bi-ash-2"].icon_size = 32
 
     -- Use ash icon from pycoalprocessing in icons of recipes using ash
     data.raw.recipe["bi-seed-2"].icon = ICONPATH_PY .. "py_bio_seed2.png"

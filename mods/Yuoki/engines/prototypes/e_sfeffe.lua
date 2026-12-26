@@ -1,3 +1,28 @@
+local function engine_input(x)
+	return {
+		volume = 200,
+		production_type = "input",
+		pipe_connections = {
+			{ flow_direction = "input", direction = defines.direction.north, position = { x, -1 } },
+		},
+	}
+end
+
+local function engine_output(x, y)
+	return {
+		volume = 200,
+		production_type = "output",
+		pipe_connections = {
+			{ flow_direction = "output", direction = defines.direction.south, position = { x, y } },
+		},
+	}
+end
+
+-- energy.lua rearranges these ports by position; each engine needs its own tables.
+local function fluid_engine_boxes()
+	return { engine_output(0, 1), engine_input(0), engine_input(-1), engine_input(1) }
+end
+
 data:extend({
 
 	-- Solid Fuel Engine
@@ -11,36 +36,7 @@ data:extend({
 		max_health = 250,
 		corpse = "big-remnants",
 		resistances = { { type = "physical", percent = 60 } },
-		fluid_boxes = {
-
-			{
-				volume = 200,
-				production_type = "output",
-				base_area = 2,
-				base_level = 1,
-				pipe_connections = {
-					{ flow_direction = "output", direction = defines.direction.south, position = { 0, 1 } },
-				},
-			},
-			{
-				volume = 200,
-				production_type = "input",
-				base_area = 20,
-				base_level = -1,
-				pipe_connections = {
-					{ flow_direction = "input", direction = defines.direction.north, position = { 1, -1 } },
-				},
-			},
-			{
-				volume = 200,
-				production_type = "input",
-				base_area = 20,
-				base_level = -1,
-				pipe_connections = {
-					{ flow_direction = "input", direction = defines.direction.north, position = { -1, -1 } },
-				},
-			},
-		},
+		fluid_boxes = { engine_output(0, 1), engine_input(1), engine_input(-1) },
 		collision_box = { { -1.4, -1.4 }, { 1.4, 1.4 } },
 		selection_box = { { -1.5, -1.5 }, { 1.5, 1.5 } },
 		fast_replaceable_group = "assembling-machine",
@@ -129,44 +125,7 @@ data:extend({
 		max_health = 250,
 		corpse = "big-remnants",
 		resistances = { { type = "physical", percent = 60 } },
-		fluid_boxes = {
-			{
-				volume = 200,
-				production_type = "output",
-				base_area = 3,
-				base_level = 1,
-				pipe_connections = {
-					{ flow_direction = "output", direction = defines.direction.south, position = { 0, 1 } },
-				},
-			},
-			{
-				volume = 200,
-				production_type = "input",
-				base_area = 30,
-				base_level = -1,
-				pipe_connections = {
-					{ flow_direction = "input", direction = defines.direction.north, position = { 0, -1 } },
-				},
-			},
-			{
-				volume = 200,
-				production_type = "input",
-				base_area = 30,
-				base_level = -1,
-				pipe_connections = {
-					{ flow_direction = "input", direction = defines.direction.north, position = { -1, -1 } },
-				},
-			},
-			{
-				volume = 200,
-				production_type = "input",
-				base_area = 30,
-				base_level = -1,
-				pipe_connections = {
-					{ flow_direction = "input", direction = defines.direction.north, position = { 1, -1 } },
-				},
-			},
-		},
+		fluid_boxes = fluid_engine_boxes(),
 		collision_box = { { -1.4, -1.4 }, { 1.4, 1.4 } },
 		selection_box = { { -1.5, -1.5 }, { 1.5, 1.5 } },
 		fast_replaceable_group = "assembling-machine",
@@ -262,44 +221,7 @@ data:extend({
 		max_health = 250,
 		corpse = "big-remnants",
 		resistances = { { type = "physical", percent = 60 } },
-		fluid_boxes = {
-			{
-				volume = 200,
-				production_type = "output",
-				base_area = 3,
-				base_level = 1,
-				pipe_connections = {
-					{ flow_direction = "output", direction = defines.direction.south, position = { 0, 1 } },
-				},
-			},
-			{
-				volume = 200,
-				production_type = "input",
-				base_area = 30,
-				base_level = -1,
-				pipe_connections = {
-					{ flow_direction = "input", direction = defines.direction.north, position = { 0, -1 } },
-				},
-			},
-			{
-				volume = 200,
-				production_type = "input",
-				base_area = 30,
-				base_level = -1,
-				pipe_connections = {
-					{ flow_direction = "input", direction = defines.direction.north, position = { -1, -1 } },
-				},
-			},
-			{
-				volume = 200,
-				production_type = "input",
-				base_area = 30,
-				base_level = -1,
-				pipe_connections = {
-					{ flow_direction = "input", direction = defines.direction.north, position = { 1, -1 } },
-				},
-			},
-		},
+		fluid_boxes = fluid_engine_boxes(),
 		collision_box = { { -1.4, -1.4 }, { 1.4, 1.4 } },
 		selection_box = { { -1.5, -1.5 }, { 1.5, 1.5 } },
 		fast_replaceable_group = "assembling-machine",
@@ -385,17 +307,7 @@ data:extend({
 		max_health = 150,
 		corpse = "small-remnants",
 		resistances = { { type = "physical", percent = 60 } },
-		fluid_boxes = {
-			{
-				volume = 200,
-				production_type = "output",
-				base_area = 5,
-				base_level = 1,
-				pipe_connections = {
-					{ flow_direction = "output", direction = defines.direction.south, position = { 0.5, 0.5 } },
-				},
-			},
-		},
+		fluid_boxes = { engine_output(0.5, 0.5) },
 		collision_box = { { -0.7, -0.8 }, { 0.7, 0.8 } },
 		selection_box = { { -1.0, -1.0 }, { 1.0, 1.0 } },
 		fast_replaceable_group = "assembling-machine",

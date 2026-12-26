@@ -77,8 +77,6 @@ data:extend({
 		  pipe_picture = assembler2pipepicturesBioreactor(),
 		  pipe_covers = pipecoverspictures(),
 		  volume = 1000,
-		  base_area = 10,
-		  base_level = -1,
 		  pipe_connections = { { flow_direction = "input", direction = defines.direction.north, position = { 0, -1 } } },
 		  -- pipe_connections = {{ type = "input", position = {0, -2} }},
 		  render_layer = "higher-object-under",
@@ -88,8 +86,6 @@ data:extend({
 		  pipe_picture = assembler2pipepicturesBioreactor(),
 		  pipe_covers = pipecoverspictures(),
 		  volume = 1000,
-		  base_area = 10,
-		  base_level = -1,
 		  pipe_connections = { { flow_direction = "input", direction = defines.direction.east, position = { 1, 0 } } },
 		 -- pipe_connections = {{ type = "input", position = {2, 0} }},
 		  render_layer = "higher-object-under",
@@ -99,8 +95,6 @@ data:extend({
 		  pipe_picture = assembler2pipepicturesBioreactor(),
 		  pipe_covers = pipecoverspictures(),
 		  volume = 1000,
-		  base_area = 10,
-		  base_level = -1,
 		  pipe_connections = { { flow_direction = "input", direction = defines.direction.south, position = { 0, 1 } } },
 		  --pipe_connections = {{ type = "input", position = {0, 2} }},
 		  render_layer = "higher-object-under",
@@ -110,8 +104,6 @@ data:extend({
 		  pipe_picture = assembler2pipepicturesBioreactor(),
 		  pipe_covers = pipecoverspictures(),
 		  volume = 1000,
-		  base_area = 10,
-		  base_level = 1,
 		  pipe_connections = { { flow_direction = "output", direction = defines.direction.west, position = { -1, -1 } } },
 		  --pipe_connections = {{ type = "output", position = {-2, -1} }},
 		  render_layer = "higher-object-under",
@@ -121,8 +113,6 @@ data:extend({
 		  pipe_picture = assembler2pipepicturesBioreactor(),
 		  pipe_covers = pipecoverspictures(),
 		  volume = 1000,
-		  base_area = 10,
-		  base_level = 1,
 		  pipe_connections = { { flow_direction = "output", direction = defines.direction.west, position = { -1, 1 } } },
 		  --pipe_connections = {{ type = "output", position = {-2, 1} }},
 		  render_layer = "higher-object-under",
@@ -273,7 +263,6 @@ if BI.Settings.BI_Bio_Fuel then
             target_temperature = 165,
             fluid_box = {
                 volume = 200,
-                base_level = -1,
                 pipe_covers = pipecoverspictures(),
                 pipe_connections = {
                     { flow_direction = "input-output", direction = defines.direction.west, position = { -1, 0.5 } },
@@ -284,7 +273,6 @@ if BI.Settings.BI_Bio_Fuel then
             },
             output_fluid_box = {
                 volume = 200,
-                base_level = 1,
                 pipe_covers = pipecoverspictures(),
                 pipe_connections = {
                     { flow_direction = "output", direction = defines.direction.north, position = { 0, -0.5 } }
@@ -317,7 +305,7 @@ if BI.Settings.BI_Bio_Fuel then
                     filename = "__base__/sound/boiler.ogg",
                     volume = 0.8
                 },
-                max_sounds_per_type = 3
+                max_sounds_per_prototype = 3
             },
             pictures = {
                 north = {

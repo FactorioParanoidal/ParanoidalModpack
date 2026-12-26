@@ -157,8 +157,6 @@ data:extend({
 				production_type = "input",
 				pipe_picture = assembler2pipepictures(),
 				pipe_covers = pipecoverspictures(),
-				base_area = 5,
-				base_level = -1,
 				pipe_connections = {
 					{ flow_direction = "input", direction = defines.direction.north, position = { -0, -1 } },
 				},
@@ -168,8 +166,6 @@ data:extend({
 				pipe_picture = assembler2pipepictures(),
 				pipe_covers = pipecoverspictures(),
 				production_type = "output",
-				base_area = 5,
-				base_level = 1,
 				pipe_connections = {
 					{ flow_direction = "output", direction = defines.direction.south, position = { -0, 1 } },
 				},
@@ -233,8 +229,6 @@ data:extend({
 				pipe_picture = assembler2pipepictures(),
 				pipe_covers = pipecoverspictures(),
 				production_type = "input",
-				base_area = 5,
-				base_level = -1,
 				pipe_connections = {
 					{ flow_direction = "input", direction = defines.direction.north, position = { -0, -1 } },
 				},

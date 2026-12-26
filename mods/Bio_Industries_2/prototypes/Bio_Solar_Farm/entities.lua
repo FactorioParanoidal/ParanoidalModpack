@@ -247,23 +247,22 @@ if BI.Settings.BI_Solar_Additions then
       main_sounds =
       {
         {
-          sound = {filename = "__base__/sound/accumulator-working.ogg", volume = 0.4, modifiers = volume_multiplier("main-menu", 1.44)},
+          sound = {filename = "__base__/sound/accumulator-working.ogg", volume = 0.4, modifiers = volume_multiplier("main-menu", 1.44), audible_distance_modifier = 0.5},
           match_volume_to_activity = true,
           activity_to_volume_modifiers = {offset = 2, inverted = true},
           fade_in_ticks = 4,
           fade_out_ticks = 20
         },
         {
-          sound = {filename = "__base__/sound/accumulator-discharging.ogg", volume = 0.4, modifiers = volume_multiplier("main-menu", 1.44)},
+          sound = {filename = "__base__/sound/accumulator-discharging.ogg", volume = 0.4, modifiers = volume_multiplier("main-menu", 1.44), audible_distance_modifier = 0.5},
           match_volume_to_activity = true,
           activity_to_volume_modifiers = {offset = 1},
           fade_in_ticks = 4,
           fade_out_ticks = 20
         }
       },
-      idle_sound = {filename = "__base__/sound/accumulator-idle.ogg", volume = 0.35},
-      max_sounds_per_type = 3,
-      audible_distance_modifier = 0.5
+      idle_sound = {filename = "__base__/sound/accumulator-idle.ogg", volume = 0.35, audible_distance_modifier = 0.5},
+      max_sounds_per_prototype = 3
     },
 
     circuit_connector = circuit_connector_definitions["accumulator"],
@@ -368,9 +367,7 @@ if BI.Settings.BI_Solar_Additions then
 			}
 		},		
             working_sound = {
-                sound = { filename = "__base__/sound/substation.ogg" },
-                apparent_volume = 1.8,
-                audible_distance_modifier = 0.5,
+                sound = { filename = "__base__/sound/substation.ogg", audible_distance_modifier = 0.5 },
                 probability = 1 / (3 * 60) -- average pause between the sound is 3 seconds
             },
             connection_points = {
@@ -556,7 +553,6 @@ if BI.Settings.BI_Solar_Additions then
 		target_temperature = 235,
 		fluid_box = {
 			volume = 200,
-			base_level = -1,
 			pipe_covers = pipecoverspictures(),
 			pipe_connections = {
 				{ flow_direction = "input-output", direction = defines.direction.east, position = { 4, 0 } },
@@ -567,7 +563,6 @@ if BI.Settings.BI_Solar_Additions then
 		},
 		output_fluid_box = {
 			volume = 200,
-			base_level = 1,
 			pipe_covers = pipecoverspictures(),
 			pipe_connections = {
 				{ flow_direction = "input-output", direction = defines.direction.south, position = { 0, 4 } },
@@ -584,7 +579,7 @@ if BI.Settings.BI_Solar_Additions then
 		},
 		working_sound = {
 			sound = { filename = "__base__/sound/boiler.ogg", volume = 0.9 },
-			max_sounds_per_type = 3
+			max_sounds_per_prototype = 3
 		},
 		pictures = {
 			north = {

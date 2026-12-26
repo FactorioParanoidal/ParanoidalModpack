@@ -44,6 +44,43 @@ assembler2pipepicturesBioreactor.north = {
 	shift = util.by_pixel(2.5, 14),
 }
 
+-- Each tier needs its own boxes and connections, even when it uses the same pipe graphics.
+local function bio_box(picture, flow, direction, x, y, layer)
+	return {
+		volume = 1000,
+		production_type = flow,
+		pipe_picture = picture,
+		pipe_covers = pipecoverspictures(),
+		pipe_connections = {
+			{ direction = direction, flow_direction = flow, position = { x, y } },
+		},
+		render_layer = layer,
+	}
+end
+
+local function greenhouse_boxes()
+	-- HR-трубы теплицы BI 2.0 (Bio_Industries_2: biogreenhousepipepictures)
+	return { bio_box(biogreenhousepipepictures(), "input", defines.direction.south, 0, -1) }
+end
+
+local function farm_boxes()
+	return {
+		bio_box(biofarmpipepictures, "input", defines.direction.south, -1, -5),
+		bio_box(biofarmpipepictures, "input", defines.direction.south, 1, -5),
+	}
+end
+
+local function reactor_boxes()
+	local picture, layer = assembler2pipepicturesBioreactor, "higher-object-under"
+	return {
+		bio_box(picture, "input", defines.direction.north, 0, -1, layer),
+		bio_box(picture, "input", defines.direction.east, 1, 0, layer),
+		bio_box(picture, "input", defines.direction.south, 0, 1, layer),
+		bio_box(picture, "output", defines.direction.west, -1, -1, layer),
+		bio_box(picture, "output", defines.direction.west, -1, 1, layer),
+	}
+end
+
 data:extend({ -- ###############################################################################################
 	-- Greenhouse MK2
 	{
@@ -77,24 +114,7 @@ data:extend({ -- ###############################################################
 			type = "fire",
 			percent = 70,
 		} },
-		fluid_boxes = {
-			{
-				volume = 1000,
-				production_type = "input",
-				-- HR-трубы теплицы BI 2.0 (Bio_Industries_2: biogreenhousepipepictures)
-				pipe_picture = biogreenhousepipepictures(),
-				pipe_covers = pipecoverspictures(),
-				base_area = 10,
-				base_level = -1,
-				pipe_connections = {
-					{
-						flow_direction = "input",
-						direction = 8,
-						position = { 0, -1 },
-					},
-				},
-			},
-		},
+		fluid_boxes = greenhouse_boxes(),
 		module_specification = {
 			module_slots = 2,
 		},
@@ -212,18 +232,7 @@ data:extend({ -- ###############################################################
 			type = "fire",
 			percent = 70,
 		} },
-		fluid_boxes = {
-			{
-				volume = 1000,
-				production_type = "input",
-				-- HR-трубы теплицы BI 2.0 (Bio_Industries_2: biogreenhousepipepictures)
-				pipe_picture = biogreenhousepipepictures(),
-				pipe_covers = pipecoverspictures(),
-				base_area = 10,
-				base_level = -1,
-				pipe_connections = { { direction = 8, flow_direction = "input", position = { 0, -1 } } },
-			},
-		},
+		fluid_boxes = greenhouse_boxes(),
 		module_specification = {
 			module_slots = 3,
 		},
@@ -330,38 +339,7 @@ data:extend({ -- ###############################################################
 			type = "fire",
 			percent = 70,
 		} },
-		fluid_boxes = {
-			{
-				volume = 1000,
-				production_type = "input",
-				pipe_picture = biofarmpipepictures,
-				pipe_covers = pipecoverspictures(),
-				base_area = 1,
-				base_level = -1,
-				pipe_connections = {
-					{
-						direction = 8,
-						flow_direction = "input",
-						position = { -1, -5 },
-					},
-				},
-			},
-			{
-				volume = 1000,
-				production_type = "input",
-				pipe_picture = biofarmpipepictures,
-				pipe_covers = pipecoverspictures(),
-				base_area = 1,
-				base_level = -1,
-				pipe_connections = {
-					{
-						direction = 8,
-						flow_direction = "input",
-						position = { 1, -5 },
-					},
-				},
-			},
-		},
+		fluid_boxes = farm_boxes(),
 		fluid_boxes_off_when_no_fluid_recipe = true,
 		collision_box = { { -4.2, -4.2 }, { 4.2, 4.2 } },
 		selection_box = { { -4.5, -4.5 }, { 4.5, 4.5 } },
@@ -473,38 +451,7 @@ data:extend({ -- ###############################################################
 			type = "fire",
 			percent = 70,
 		} },
-		fluid_boxes = {
-			{
-				volume = 1000,
-				production_type = "input",
-				pipe_picture = biofarmpipepictures,
-				pipe_covers = pipecoverspictures(),
-				base_area = 1,
-				base_level = -1,
-				pipe_connections = {
-					{
-						direction = 8,
-						flow_direction = "input",
-						position = { -1, -5 },
-					},
-				},
-			},
-			{
-				volume = 1000,
-				production_type = "input",
-				pipe_picture = biofarmpipepictures,
-				pipe_covers = pipecoverspictures(),
-				base_area = 1,
-				base_level = -1,
-				pipe_connections = {
-					{
-						direction = 8,
-						flow_direction = "input",
-						position = { 1, -5 },
-					},
-				},
-			},
-		},
+		fluid_boxes = farm_boxes(),
 		fluid_boxes_off_when_no_fluid_recipe = true,
 		collision_box = { { -4.2, -4.2 }, { 4.2, 4.2 } },
 		selection_box = { { -4.5, -4.5 }, { 4.5, 4.5 } },
@@ -612,88 +559,7 @@ data:extend({ -- ###############################################################
 		},
 		max_health = 150,
 		corpse = "big-remnants",
-		fluid_boxes = {
-			{
-				volume = 1000,
-				production_type = "input",
-				pipe_picture = assembler2pipepicturesBioreactor,
-				pipe_covers = pipecoverspictures(),
-				base_area = 10,
-				base_level = -1,
-				pipe_connections = {
-					{
-						direction = 0,
-						flow_direction = "input",
-						position = { 0, -1 },
-					},
-				},
-				render_layer = "higher-object-under",
-			},
-			{
-				volume = 1000,
-				production_type = "input",
-				pipe_picture = assembler2pipepicturesBioreactor,
-				pipe_covers = pipecoverspictures(),
-				base_area = 10,
-				base_level = -1,
-				pipe_connections = {
-					{
-						flow_direction = "input",
-						direction = 4,
-						position = { 1, 0 },
-					},
-				},
-				render_layer = "higher-object-under",
-			},
-			{
-				volume = 1000,
-				production_type = "input",
-				pipe_picture = assembler2pipepicturesBioreactor,
-				pipe_covers = pipecoverspictures(),
-				base_area = 10,
-				base_level = -1,
-				pipe_connections = {
-					{
-						direction = 8,
-						flow_direction = "input",
-						position = { 0, 1 },
-					},
-				},
-				render_layer = "higher-object-under",
-			},
-			{
-				volume = 1000,
-				production_type = "output",
-				pipe_picture = assembler2pipepicturesBioreactor,
-				pipe_covers = pipecoverspictures(),
-				base_area = 10,
-				base_level = 1,
-				pipe_connections = {
-					{
-						direction = 12,
-						flow_direction = "output",
-						position = { -1, -1 },
-					},
-				},
-				render_layer = "higher-object-under",
-			},
-			{
-				volume = 1000,
-				production_type = "output",
-				pipe_picture = assembler2pipepicturesBioreactor,
-				pipe_covers = pipecoverspictures(),
-				base_area = 10,
-				base_level = 1,
-				pipe_connections = {
-					{
-						direction = 12,
-						flow_direction = "output",
-						position = { -1, 1 },
-					},
-				},
-				render_layer = "higher-object-under",
-			},
-		},
+		fluid_boxes = reactor_boxes(),
 		fluid_boxes_off_when_no_fluid_recipe = true,
 		collision_box = { { -1.2, -1.2 }, { 1.2, 1.2 } },
 		selection_box = { { -1.5, -1.5 }, { 1.5, 1.5 } },
@@ -779,88 +645,7 @@ data:extend({ -- ###############################################################
 		},
 		max_health = 200,
 		corpse = "big-remnants",
-		fluid_boxes = {
-			{
-				volume = 1000,
-				production_type = "input",
-				pipe_picture = assembler2pipepicturesBioreactor,
-				pipe_covers = pipecoverspictures(),
-				base_area = 10,
-				base_level = -1,
-				pipe_connections = {
-					{
-						direction = 0,
-						flow_direction = "input",
-						position = { 0, -1 },
-					},
-				},
-				render_layer = "higher-object-under",
-			},
-			{
-				volume = 1000,
-				production_type = "input",
-				pipe_picture = assembler2pipepicturesBioreactor,
-				pipe_covers = pipecoverspictures(),
-				base_area = 10,
-				base_level = -1,
-				pipe_connections = {
-					{
-						flow_direction = "input",
-						direction = 4,
-						position = { 1, 0 },
-					},
-				},
-				render_layer = "higher-object-under",
-			},
-			{
-				volume = 1000,
-				production_type = "input",
-				pipe_picture = assembler2pipepicturesBioreactor,
-				pipe_covers = pipecoverspictures(),
-				base_area = 10,
-				base_level = -1,
-				pipe_connections = {
-					{
-						flow_direction = "input",
-						direction = 8,
-						position = { 0, 1 },
-					},
-				},
-				render_layer = "higher-object-under",
-			},
-			{
-				volume = 1000,
-				production_type = "output",
-				pipe_picture = assembler2pipepicturesBioreactor,
-				pipe_covers = pipecoverspictures(),
-				base_area = 10,
-				base_level = 1,
-				pipe_connections = {
-					{
-						direction = 12,
-						flow_direction = "output",
-						position = { -1, -1 },
-					},
-				},
-				render_layer = "higher-object-under",
-			},
-			{
-				volume = 1000,
-				production_type = "output",
-				pipe_picture = assembler2pipepicturesBioreactor,
-				pipe_covers = pipecoverspictures(),
-				base_area = 10,
-				base_level = 1,
-				pipe_connections = {
-					{
-						direction = 12,
-						flow_direction = "output",
-						position = { -1, 1 },
-					},
-				},
-				render_layer = "higher-object-under",
-			},
-		},
+		fluid_boxes = reactor_boxes(),
 		fluid_boxes_off_when_no_fluid_recipe = true,
 		collision_box = { { -1.2, -1.2 }, { 1.2, 1.2 } },
 		selection_box = { { -1.5, -1.5 }, { 1.5, 1.5 } },

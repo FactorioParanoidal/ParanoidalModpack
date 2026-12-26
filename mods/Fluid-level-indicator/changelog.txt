@@ -4,6 +4,7 @@ Date: 09 May 2025
   Graphics:
     - Paranoidal: Recompress 13 PNGs losslessly, including the shared display sprite sheet.
   Changes:
+    - Remove obsolete fluid box area and level fields from both indicator layouts, including the Krastorio 2 variants. Volume and pipe connections are unchanged.
     - Use extensionless module paths for the optional Krastorio 2 integration.
     - Removed eight old MK2–MK5 icons and four superseded pipe display sprites.
     - Removed unused pipe and player lookups and two unused references to newly created picker controls.

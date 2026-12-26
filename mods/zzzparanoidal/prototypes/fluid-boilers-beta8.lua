@@ -150,7 +150,7 @@ for tier, spec in ipairs(tiers) do
             working_sound = {
                 sound = {filename = assets .. "sounds/oil-boiler-loop-2.ogg", volume = 0.35},
                 idle_sound = {filename = assets .. "sounds/steam-offlet.ogg", volume = 0.35},
-                max_sounds_per_type = 2,
+                max_sounds_per_prototype = 2,
             },
             pictures = pictures(tier), burning_cooldown = 20,
         },

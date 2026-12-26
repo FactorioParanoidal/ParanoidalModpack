@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.34
   Graphics:
+    - Skip four overwritten ash icon assignments in the optional Py integration. Both recipes keep their distinct 64 px icons.
     - Removed three duplicate fertilizer icons. The fluids and both recipes already use the same two originals.
     - Removed retired rail ties and icons along with superseded artillery sheets and weapon icons.
     - Removed six obsolete garden pipe images. The garden uses base assembler pipe pictures and the greenhouse has separate pipes.
@@ -19,6 +20,8 @@ Version: 2.0.34
     - Russian hardcoded player-facing text: 5 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 24.02.2026
   Bugfixes:
+    - Apply the working sound limits per prototype to the gardens, boilers, accumulator and wooden pipe. Move the accumulator and substation distance modifiers to their sounds and drop obsolete apparent volume fields.
+    - Use the recipe title for the fallback wood-to-resin recipe. Set the 2.1 fluid box flag on the two larger Bio gardens, retaining their current connections.
     - Restore the large accumulator's opening and closing sounds. Keep solar mat footsteps separate and drop the obsolete solar boiler impact lookup.
     - Keep regional meadow grades independent when green grass or a local tree pool is unavailable. Use the same species and weight checks for fallback and growth.
     - Let combined terraformer modes plant on sufficiently fertile soil without stocked fertilizer. Still require the selected quality and water, and pay for every soil improvement.
@@ -42,6 +45,7 @@ Date: 24.02.2026
     - Paranoidal: retain ingredient constraints, remove all adjacent matching recipe rows, and correct recycling yield encoding, per-output time and malformed-row diagnostics.
     - Skip Angel's biomass recipe adjustments when Bio fuel is disabled.
   Changes:
+    - Remove obsolete fluid box and electric input priority fields from the farm, fuel, garden and solar prototypes. Keep the 2.1 volumes, connections and power priorities.
     - Restore dirt-level vehicle friction (1.4) on wood floors and solar mats without changing walking speed.
     - Removed shadowed order fields in both air purification recipes. Sorting is unchanged.
     - Removed unreferenced biological shell and biofuel remnants, unused local bindings and icon paths, and obsolete sound files. Active cannon projectiles and fuel recipes are unchanged.

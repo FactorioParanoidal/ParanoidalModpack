@@ -256,7 +256,6 @@ data:extend({
                 pipe_picture = biofarmpipepictures(),
                 pipe_covers = pipecoverspictures(),
                 volume = 1000,
-                base_level = -1,
                 pipe_connections = { { flow_direction = "input", direction = defines.direction.north, position = { -1, -4 } } }
             },
             {
@@ -264,7 +263,6 @@ data:extend({
                 pipe_picture = biofarmpipepictures(),
                 pipe_covers = pipecoverspictures(),
                 volume = 1000,
-                base_level = -1,
                 pipe_connections = { { flow_direction = "input", direction = defines.direction.north, position = { 1, -4 } } }
             },
         },
@@ -406,7 +404,6 @@ data:extend({
                 pipe_picture = biogreenhousepipepictures(),
                 pipe_covers = pipecoverspictures(),
                 volume = 1000,
-                base_level = -1,
                 pipe_connections = { { flow_direction = "input", direction = defines.direction.north, position = { 0, -1 } } }
             },
         },
@@ -539,7 +536,6 @@ data:extend({
         crafting_categories = { "biofarm-mod-smelting" },
         energy_source = {
             type = "electric",
-            input_priority = "secondary",
             usage_priority = "secondary-input",
             emissions_per_minute = { pollution = 2.5 },
         },
@@ -944,7 +940,6 @@ data:extend({
                 --pipe_picture = assembler3pipepictures(),
                 pipe_covers = pipecoverspictures(),
                 volume = 1000,
-                base_level = -1,
                 pipe_connections = { { flow_direction = "input", direction = defines.direction.north, position = { -1, -4 } } }
             },
             {
@@ -952,7 +947,6 @@ data:extend({
                 --pipe_picture = assembler3pipepictures(),
                 pipe_covers = pipecoverspictures(),
                 volume = 1000,
-                base_level = -1,
                 pipe_connections = { { flow_direction = "input", direction = defines.direction.north, position = { 1, -4 } } }
             },
         },

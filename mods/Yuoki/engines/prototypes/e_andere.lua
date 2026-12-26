@@ -14,8 +14,6 @@ data:extend({
 			{
 				volume = 200,
 				production_type = "input",
-				base_area = 150,
-				base_level = 0,
 				pipe_connections = {
 					{ flow_direction = "input", direction = defines.direction.south, position = { 0, 1 } },
 				},
@@ -23,8 +21,6 @@ data:extend({
 			{
 				volume = 200,
 				production_type = "input",
-				base_area = 2,
-				base_level = 0,
 				pipe_connections = {
 					{ flow_direction = "input", direction = defines.direction.east, position = { 1, 0 } },
 					{ flow_direction = "input", direction = defines.direction.west, position = { -1, 0 } },
@@ -208,8 +204,6 @@ data:extend({
 			{
 				volume = 200,
 				production_type = "input",
-				base_area = 5,
-				base_level = -1,
 				pipe_connections = {
 					{ flow_direction = "input", direction = defines.direction.south, position = { 1, 1 } },
 				},
@@ -217,8 +211,6 @@ data:extend({
 			{
 				volume = 200,
 				production_type = "input",
-				base_area = 5,
-				base_level = -1,
 				pipe_connections = {
 					{ flow_direction = "input", direction = defines.direction.south, position = { 0, 1 } },
 				},
@@ -226,8 +218,6 @@ data:extend({
 			{
 				volume = 200,
 				production_type = "output",
-				base_area = 5,
-				base_level = 1,
 				pipe_connections = {
 					{ flow_direction = "output", direction = defines.direction.east, position = { 1, 0 } },
 				},

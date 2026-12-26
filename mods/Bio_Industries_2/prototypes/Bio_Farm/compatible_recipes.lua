@@ -128,7 +128,7 @@ if not data.raw.item["resin"] then
          {type = "item", name = "wood", amount = 1}
       },
       results = {{type="item", name="resin", amount=1}},
-      main_procuct = "",
+      main_product = "",
       -- This is a custom property for use by "Krastorio 2" (it will change
       -- ingredients/results; used for wood/wood pulp)
       mod = "Bio_Industries_2",

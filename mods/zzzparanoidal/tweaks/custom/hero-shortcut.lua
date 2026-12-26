@@ -15,13 +15,6 @@ for _, name in ipairs(paranoidal_tools) do
 		end
 	end
 	if tool and not exists then
-		local icon, icon_size = tool.icon, tool.icon_size
-		if not icon and tool.icons then
-			icon, icon_size = tool.icons[1].icon, tool.icons[1].icon_size
-		end
-		icon = icon or "__core__/graphics/shoot.png"
-		icon_size = icon_size or 64
-
 		-- A shortcut can only spawn an item with the "spawnable" flag.
 		tool.flags = tool.flags or {}
 		local spawnable = false
@@ -38,10 +31,12 @@ for _, name in ipairs(paranoidal_tools) do
 			localised_name = {"item-name." .. name},
 			item_to_spawn = name,
 			style = "default",
-			icon = icon,
-			icon_size = icon_size,
-			small_icon = icon,
-			small_icon_size = icon_size
+			icon = tool.icon,
+			icon_size = tool.icon_size,
+			icons = tool.icons and table.deepcopy(tool.icons),
+			small_icon = tool.icon,
+			small_icon_size = tool.icon_size,
+			small_icons = tool.icons and table.deepcopy(tool.icons)
 		}})
 	end
 end
