@@ -217,6 +217,26 @@ function P.armor_slot(character)
 	return armor_stack(character)
 end
 
+-- The grid charges equipment from generation, but does not transfer charge between
+-- batteries. Only ordinary batteries may supply breathing; each module keeps its reserve.
+local function draw_batteries(items, seconds, demand, apply)
+	local supplied = 0
+	for _, battery in pairs(items) do
+		if battery.type == "battery-equipment" and not MODULES[battery.name] and battery.energy > 0 then
+			local source = battery.prototype.electric_energy_source_prototype
+			if source then
+				-- The quality-specific output limit is in joules per tick.
+				local limit = source.get_output_flow_limit(battery.quality) * 60 * seconds
+				local draw = math.min(demand - supplied, battery.energy, limit)
+				if apply and draw > 0 then battery.energy = battery.energy - draw end
+				supplied = supplied + draw
+				if supplied >= demand then break end
+			end
+		end
+	end
+	return supplied
+end
+
 -- Evaluates the layers for `pollution` and, when `apply`, spends module energy and resource.
 -- Returns a state table for the model, the HUD and the alerts.
 function P.evaluate(player, character, data, pollution, tolerance, level, seconds, apply)
@@ -240,16 +260,20 @@ function P.evaluate(player, character, data, pollution, tolerance, level, second
 	local module_share = 0
 	local grid = stack and stack.grid
 	if grid then
-		local best, spec, effectiveness
-		for _, equipment in pairs(grid.equipment) do
+		local items = grid.equipment
+		local best, spec, effectiveness, shared
+		for _, equipment in pairs(items) do
 			local candidate = MODULES[equipment.name]
 			if candidate then
 				local share = candidate.filtration
 				if reaching > tolerance then
-					share = share * math.min(1, equipment.energy / (candidate.power * seconds))
+					local need = candidate.power * seconds
+					if equipment.energy < need then
+						-- Compare candidates against the same unspent battery budget.
+						shared = shared or draw_batteries(items, seconds, math.huge, false)
+						share = share * math.min(1, (equipment.energy + shared) / need)
+					end
 				end
-				-- Compare what each module can supply this second, not the
-				-- rating of an empty battery. Only the winner draws power.
 				if not spec or share > effectiveness or
 					(share == effectiveness and candidate.filtration > spec.filtration) then
 					best, spec, effectiveness = equipment, candidate, share
@@ -260,11 +284,12 @@ function P.evaluate(player, character, data, pollution, tolerance, level, second
 			local module = { name = spec.name, share = spec.filtration, status = "standby" }
 			if reaching > tolerance then
 				local need = spec.power * seconds
-				local part = math.min(1, best.energy / need)
+				local part = effectiveness / spec.filtration
 				if apply then
-					best.energy = math.max(0, best.energy - need)
+					local supplied = draw_batteries(items, seconds, need, true)
+					if supplied < need then best.energy = math.max(0, best.energy - (need - supplied)) end
 				end
-				module.share = spec.filtration * part
+				module.share = effectiveness
 				module.status = part >= 1 and "working" or (part > 0 and "low" or "empty")
 			end
 			module_share = module.share

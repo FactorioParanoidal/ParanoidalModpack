@@ -3,6 +3,7 @@ Version: 9.0.0
 Date: 2026-10-29
   Bugfixes:
     - Remove alerts from their actual character when switching bodies. Keep the player's accumulated dose but reset inventory-dependent warnings.
+    - Both breathing modules can now use charged armor batteries at night. Only the selected module draws power in harmful air, using its own reserve last.
     - Select one breathing module by the filtration its charge can supply. Account for wear spanning several masks of the equipped stack.
     - Handle shrinking sensor sections, platform construction and surfaces without an airborne pollutant.
   Locale:
