@@ -33,7 +33,7 @@ metatables.helpers = {
 }
 
 function this.on(obj) -- wraps object in table with helper methods
-    if type(obj) == "table" and rawget(obj, "__on") then -- reapply metatable
+    if type(obj) == "table" and (rawget(obj, "__on") ~= nil or rawget(obj, "__mt") == "helpers") then -- also wraps nil
         return metatables.use(obj, "helpers")
     else                                                         -- new metatable
         return metatables.use({ __on = obj }, "helpers")
@@ -94,11 +94,16 @@ function this:is(...)
                     value = value[key]
                 end
 
-                local nestedIs = condition.is or condition.isnot -- nested Is check on custom field
-                if condition.is ~= nil then 
-                    value = type(nestedIs) == "table" and _(value):is(unpack(nestedIs)) or _(value):is(nestedIs)
-                elseif condition.isnot ~= nil then
-                    value = type(nestedIs) == "table" and _(value):isnot(unpack(nestedIs)) or _(value):isnot(nestedIs)
+                local nested = condition.is
+                local negate = nested == nil
+                if negate then nested = condition.isnot end
+                if nested ~= nil then
+                    if type(nested) == "table" then
+                        value = _(value):is(unpack(nested))
+                    else
+                        value = _(value):is(nested)
+                    end
+                    if negate then value = not value end
                 end
 
                 result = result and applyNot(notModeActive, value)
@@ -123,49 +128,7 @@ function this:is(...)
 end
 
 function this:isnot(...)
-    local isargs = {...}
-    local obj = rawget(self, "__on")
-    local notModeActive = false
-    local result = true
-
-    for __,condition in ipairs(isargs) do
-
-        if condition == "not" then
-            notModeActive = not notModeActive                -- toggle notModeActive
-
-        else
-            if type(condition) == "table" then               -- custom field check
-                local value = obj
-                for __,key in ipairs(condition) do
-                    value = value[key]
-                end
-
-                local nestedIs = condition.is or condition.isnot -- nested Is check on custom field
-                if condition.is ~= nil then 
-                    value = type(nestedIs) == "table" and _(value):is(unpack(nestedIs)) or _(value):is(nestedIs)
-                elseif condition.isnot ~= nil then
-                    value = type(nestedIs) == "table" and _(value):isnot(unpack(nestedIs)) or _(value):isnot(nestedIs)
-                end
-
-                result = result and applyNot(notModeActive, value)
-
-            elseif type(condition) == "function" then -- custom function
-                result = result and applyNot(notModeActive, condition(obj))
-
-            elseif conditions[condition] then       -- normal condition check
-                result = result and applyNot(notModeActive, conditions[condition](obj))
-
-            else                                    -- direct value check
-                result = result and applyNot(notModeActive, obj == condition)
-            end
-            notModeActive = false
-
-            -- early return if condition unmet
-           if not result then return not result end
-        end
-    end
-
-    return not result
+    return not self:is(...)
 end
 
 function this:has(condition, ...)
@@ -187,188 +150,45 @@ function this:each(func)
     return self
 end
 
-function this:where(...)
-    local args = {...}
-    local func = args[#args]
-    local obj = rawget(self, "__on")
-    local iter = metatables.uses(obj, "entityAsIndex") and util.epairs or pairs
-
-    -- user passed anonymouse iterator function to where() directly (as last argument)
-    if #args > 1 and type(func) == "function" then
-        args[#args] = nil
-
-        for k,v in iter(obj) do
-            if _(v or k):is(unpack(args)) then
-                func(k, v)
-            end 
-        end
-
-        return self
-
-    else  -- or only filter out results and return table
-        local result = {}
-            
-        for k,v in iter(obj) do
-            if _(v or k):is(...) then
-                result[k] = v
-            end
-        end
-
-        return _(result)
-    end
+-- epairs returns a single stored value (an entity or marker); pairs can return false.
+local function entry(k, v)
+    if v == nil then return k end
+    return v
 end
 
-function this:unless(...) -- wherenot
+local function filter(self, mode, negate, ...)
     local args = {...}
-    local func = args[#args]
+    local callback
+    if #args > 1 and type(args[#args]) == "function" then
+        callback = args[#args]
+        args[#args] = nil
+    end
     local obj = rawget(self, "__on")
     local iter = metatables.uses(obj, "entityAsIndex") and util.epairs or pairs
-
-    if #args > 1 and type(func) == "function" then -- if user passed anonymouse function to where() directly (as last argument)
-        args[#args] = nil
-
-        for k,v in iter(obj) do
-            if _(v or k):isnot(unpack(args)) then
-                func(k, v)
-            end 
+    local result
+    if not callback then result = {} end
+    for k, v in iter(obj) do
+        local candidate = k
+        if mode == "value" then candidate = entry(k, v)
+        elseif mode == "pair" then candidate = {k, v} end
+        local match = _(candidate):is(unpack(args))
+        if negate then match = not match end
+        if match then
+            if callback then callback(k, v)
+            elseif v == nil then result[#result + 1] = k
+            else result[k] = v end
         end
-
-        return self
-
-    else  -- else only filter out results
-        local result = {}
-            
-        for k,v in iter(obj) do
-            if _(v or k):isnot(...) then
-                result[k] = v
-            end
-        end
-
-        return _(result)
     end
+    if callback then return self end
+    return _(result)
 end
 
-function this:wherekey(...)
-    local args = {...}
-    local func = args[#args]
-    local obj = rawget(self, "__on")
-    local iter = metatables.uses(obj, "entityAsIndex") and util.epairs or pairs
-
-    -- user passed anonymouse iterator function to where() directly (as last argument)
-    if #args > 1 and type(func) == "function" then
-        args[#args] = nil
-
-        for k,v in iter(obj) do
-            if _(k):is(unpack(args)) then
-                func(k, v)
-            end 
-        end
-
-        return self
-
-    else  -- or only filter out results and return table
-        local result = {}
-            
-        for k,v in iter(obj) do
-            if _(k):is(...) then
-                result[k] = v
-            end
-        end
-
-        return _(result)
-    end
-end
-
-function this:unlesskey(...) -- wherenot
-    local args = {...}
-    local func = args[#args]
-    local obj = rawget(self, "__on")
-    local iter = metatables.uses(obj, "entityAsIndex") and util.epairs or pairs
-
-    if #args > 1 and type(func) == "function" then -- if user passed anonymouse function to where() directly (as last argument)
-        args[#args] = nil
-
-        for k,v in iter(obj) do
-            if _(k):isnot(unpack(args)) then
-                func(k, v)
-            end 
-        end
-
-        return self
-
-    else  -- else only filter out results
-        local result = {}
-            
-        for k,v in iter(obj) do
-            if _(k):isnot(...) then
-                result[k] = v
-            end
-        end
-
-        return _(result)
-    end
-end
-
-function this:wherepair(...)
-    local args = {...}
-    local func = args[#args]
-    local obj = rawget(self, "__on")
-    local iter = metatables.uses(obj, "entityAsIndex") and util.epairs or pairs
-
-    -- user passed anonymouse iterator function to where() directly (as last argument)
-    if #args > 1 and type(func) == "function" then
-        args[#args] = nil
-
-        for k,v in iter(obj) do
-            if _({k,v}):is(unpack(args)) then
-                func(k, v)
-            end 
-        end
-
-        return self
-
-    else  -- or only filter out results and return table
-        local result = {}
-            
-        for k,v in iter(obj) do
-            if _({k,v}):is(...) then
-                result[k] = v
-            end
-        end
-
-        return _(result)
-    end
-end
-
-function this:unlesspair(...) -- wherenot
-    local args = {...}
-    local func = args[#args]
-    local obj = rawget(self, "__on")
-    local iter = metatables.uses(obj, "entityAsIndex") and util.epairs or pairs
-
-    if #args > 1 and type(func) == "function" then -- if user passed anonymouse function to where() directly (as last argument)
-        args[#args] = nil
-
-        for k,v in iter(obj) do
-            if _({k,v}):isnot(unpack(args)) then
-                func(k, v)
-            end 
-        end
-
-        return self
-
-    else  -- else only filter out results
-        local result = {}
-            
-        for k,v in iter(obj) do
-            if _({k,v}):isnot(...) then
-                result[k] = v
-            end
-        end
-
-        return _(result)
-    end
-end
+function this:where(...)      return filter(self, "value", false, ...) end
+function this:unless(...)     return filter(self, "value", true, ...) end
+function this:wherekey(...)   return filter(self, "key", false, ...) end
+function this:unlesskey(...)  return filter(self, "key", true, ...) end
+function this:wherepair(...)  return filter(self, "pair", false, ...) end
+function this:unlesspair(...) return filter(self, "pair", true, ...) end
 
 function this:wherehas(condition, ...)
     local args = {...}
@@ -403,7 +223,7 @@ function this:contains(value) -- table contains value
     local iter = metatables.uses(obj, "entityAsIndex") and util.epairs or pairs
 
     for k,v in iter(obj) do
-        if v == value then
+        if entry(k, v) == value then
             return true
         end
     end
@@ -441,7 +261,7 @@ end
 
 function this:toArray()
     return self:map(function(k,v)
-        return nil, v
+        return nil, entry(k, v)
     end)
 end
 
@@ -471,7 +291,7 @@ function this:sum(key)
         
     else
         for k,v in iter(obj) do
-            result = result + v[key]
+            result = result + entry(k, v)[key]
         end
     end
 
@@ -483,30 +303,16 @@ function this:groupBy(key)
     local iter = metatables.uses(obj, "entityAsIndex") and util.epairs or pairs
     local result = {}
 
-    if type(key) == "function" then
-        for k,v in iter(obj) do
-            local value = key(k,v)
-            if value ~= nil then
-                result[value] = result[value] or {}
-                if type(k) == "number" then
-                    result[value][#result[value] + 1] = v
-                else
-                    result[value][k] = v
-                end
-            end
-        end
-        
-    else
-        for k,v in iter(obj) do
-            local value = v[key]
-            if value ~= nil then
-                result[value] = result[value] or {}
-                if type(k) == "number" then
-                    result[value][#result[value] + 1] = v
-                else
-                    result[value][k] = v
-                end
-            end
+    local byFunction = type(key) == "function"
+    for k, v in iter(obj) do
+        local item = entry(k, v)
+        local value
+        if byFunction then value = key(k, v) else value = item[key] end
+        if value ~= nil then
+            local group = result[value]
+            if not group then group = {}; result[value] = group end
+            if v == nil or type(k) == "number" then group[#group + 1] = item
+            else group[k] = item end
         end
     end
     

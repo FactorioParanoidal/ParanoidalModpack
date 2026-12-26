@@ -1,5 +1,5 @@
 local recipe = scripts.helpers
-local _ = scripts.helpers.on
+local util = scripts.util
 
 -- Helper functions for LuaRecipe --
 
@@ -16,8 +16,9 @@ end
 function recipe:productcount(item) -- get count of a specific item in recipe products
     if self:is("valid") then
 		for __,product in pairs(self.products) do
-            if product.type == "item" and product.name == item and product.independent_probability ~= 0 then
-                return product.amount or product.amount_max or product.amount_min or 1
+            if product.name == item then
+                local count = util.itemProductCount(product)
+                if count > 0 then return count end
             end
 		end
     end
@@ -45,12 +46,15 @@ function recipe:ingredientmap() -- ingredient table: item name --> amount
 	return ingredients
 end
 
-function recipe:productmap() -- product table: item name --> amount
+function recipe:productmap() -- same first possible row as productcount; do not sum mutually exclusive rolls
 	local products = {}
     
     if self:is("valid") then
         for __,product in pairs(self.products) do
-            if product.type == "item" then products[product.name] = product.amount end
+            if not products[product.name] then
+                local count = util.itemProductCount(product)
+                if count > 0 then products[product.name] = count end
+            end
         end
 	end
 	

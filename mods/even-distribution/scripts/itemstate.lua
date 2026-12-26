@@ -56,14 +56,23 @@ end
 -- of a player and the trunk of the vehicle the player drives.
 local function collect(controls)
 	local inventories, stacks, seen = {}, {}, {}
+	-- Skip the extra index for a single destination and for refund reconciliation.
+	local byUnit = #controls > 2 and {} or nil
 	local function addControl(control)
 		control = plain(control)
 		if not (control and control.valid) then return end
-		-- the same entity twice (e.g. the driven car as a target) would count its items twice
-		for __, other in ipairs(seen) do
-			if other == control then return end
+		-- A driven vehicle can also be a target. Visit it once, in first-seen order.
+		local isPlayer = control.object_name == "LuaPlayer"
+		local unit = byUnit and not isPlayer and control.unit_number
+		if unit then
+			if byUnit[unit] then return end
+			byUnit[unit] = true
+		else
+			for __, other in ipairs(seen) do
+				if other == control then return end
+			end
+			seen[#seen + 1] = control
 		end
-		seen[#seen + 1] = control
 		local ok, last = pcall(function() return control.get_max_inventory_index() end)
 		if not ok then last = 0 end
 		for index = 1, last do
@@ -72,7 +81,7 @@ local function collect(controls)
 				inventories[#inventories + 1] = inventory
 			end
 		end
-		if control.object_name == "LuaPlayer" then
+		if isPlayer then
 			local cursor = control.cursor_stack
 			if cursor then stacks[#stacks + 1] = cursor end
 			local vehicle = control.driving and control.vehicle

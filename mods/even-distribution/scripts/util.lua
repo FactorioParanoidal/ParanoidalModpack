@@ -31,6 +31,16 @@ function util.isCraftingMachine(entity)
 	return entity.type == "furnace" or entity.type == "assembling-machine" or entity.type == "rocket-silo"
 end
 
+-- Maximum possible count for one row, not expected yield. A recycler may return only the extra unit.
+function util.itemProductCount(product)
+	if product.type ~= "item" or product.independent_probability == 0 then return 0 end
+	local shared = product.shared_probability
+	if shared and shared.min >= shared.max then return 0 end
+	local count = product.amount or product.amount_max
+	if (product.extra_count_fraction or 0) > 0 then return count + 1 end
+	return count
+end
+
 function util.hasInventory(prototype)
 	for __,index in pairs(defines.inventory) do
 		if prototype.get_inventory_size(index) then return true end

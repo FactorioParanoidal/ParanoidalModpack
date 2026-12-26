@@ -31,8 +31,7 @@ local function recipeSets(rec)
                 if ingredient.type == "item" and ingredient.amount > 0 then inputs[ingredient.name] = true end
             end
             for _, product in pairs(recipe.products) do
-                if product.type == "item" and product.independent_probability ~= 0
-                    and (product.amount or product.amount_max or product.amount_min or 1) > 0 then
+                if util.itemProductCount(product) > 0 then
                     outputs[product.name] = true
                 end
             end
