@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.1
+  Optimizations:
+    - Resolve icon dimensions without cloning a temporary layer when converting an icon to a sprite. Ground sprites still own their shifts and tints.
   Bugfixes:
     - Treat optional sources without explicit art as missing during composition. Never write incomplete composite layers over an existing recipe icon.
     - Preserve ground appearances when pictures are omitted, apply supplied ammo sprites and scale existing layer offsets even without an extra translation.

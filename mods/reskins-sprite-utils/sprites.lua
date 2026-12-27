@@ -10,12 +10,12 @@ local icons = require("__reskins-sprite-utils__.icons")
 ---@param scale? number
 ---@return data.Sprite
 function sprites.create_sprite_from_icon(icon_datum, scale)
-	local icon = icons.add_missing_icon_defaults(icon_datum)
+	local size, icon_scale = icons.layer_dimensions(icon_datum)
 	scale = scale or 1
 	return {
-		flags = { "icon" }, filename = icon.icon, size = icon.icon_size,
-		scale = icon.scale * scale, shift = util.mul_shift(icon.shift, scale / 32),
-		tint = util.copy(icon.tint),
+		flags = { "icon" }, filename = icon_datum.icon, size = size,
+		scale = icon_scale * scale, shift = util.mul_shift(icon_datum.shift, scale / 32),
+		tint = util.copy(icon_datum.tint),
 	}
 end
 

@@ -55,7 +55,7 @@ function M.technology(input)
 end
 
 function M.assign(target, layers, pictures)
-	icons.assign_deferrable_icon({ name = target.name, type_name = target.type, icon_data = layers, pictures = pictures })
+	if layers then icons.assign_icons_to_prototype_and_related_prototypes(target.name, target.type, layers, pictures) end
 end
 
 local function insert_patch(target, input, is_tech)
@@ -81,10 +81,16 @@ local function insert_patch(target, input, is_tech)
 	else
 		patch = M.belt(input, true)
 	end
-	local layers = icons.compose_icons(is_tech and "technology" or "default", parts[1], patch, table.unpack(parts, next_layer))
+	-- The extracted parts are already detached. Assignment normalizes the
+	-- new insert and makes independent copies for every related prototype.
+	local layers = { parts[1] }
+	for _, layer in ipairs(patch) do layers[#layers + 1] = layer end
+	for i = next_layer, #parts do layers[#layers + 1] = parts[i] end
 	local owned = not is_tech and reskins and reskins.compatibility and reskins.compatibility.loader_pictures
 	local item = owned and data.raw.item[target.name]
 	if item and item.pictures and owned[target.name] == item.pictures then
+		-- This optional consumer needs normalized layers before assignment.
+		layers = icons.add_missing_icons_defaults(layers, "default")
 		local art = reskins.lib.tiers.remove_tier_labels_from_icons(layers)
 		M.assign(target, layers, reskins.lib.sprites.create_sprite_from_icons(art))
 		owned[target.name] = item.pictures

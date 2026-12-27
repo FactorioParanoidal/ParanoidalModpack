@@ -40,19 +40,27 @@ function icons.clear_icon_from_named_prototype(name, type_name)
 	icons.clear_icon_from_prototype(named(name, type_name))
 end
 
----Return a detached layer, keeping explicit false values and optional GUI flags.
+---Validate a layer and resolve its dimensions without copying its other fields.
 ---@param icon_datum data.IconData
 ---@param defaults_type? IconDefaultsType
----@return data.IconData
-function icons.add_missing_icon_defaults(icon_datum, defaults_type)
+---@return number size, number scale
+function icons.layer_dimensions(icon_datum, defaults_type)
 	assert(type(icon_datum) == "table" and not icon_datum[1], "'icon_datum' должен иметь тип IconData, а не быть массивом.")
 	local file = icon_datum.icon
 	assert(type(file) == "string" and file:match("^__[^/]+__/.+%.[%w]+$"), "Недопустимый путь к значку: " .. tostring(file))
 	local size = icon_datum.icon_size or defines.constant.default_icon_size
 	assert(type(size) == "number" and size > 0 and size % 1 == 0, "'icon_size' должен быть положительным целым числом.")
+	return size, icon_datum.scale or expected(defaults_type) / (2 * size)
+end
+
+---Return a detached layer, keeping explicit false values and optional GUI flags.
+---@param icon_datum data.IconData
+---@param defaults_type? IconDefaultsType
+---@return data.IconData
+function icons.add_missing_icon_defaults(icon_datum, defaults_type)
+	local size, scale = icons.layer_dimensions(icon_datum, defaults_type)
 	local layer = util.copy(icon_datum)
-	layer.icon_size = size
-	layer.scale = layer.scale or expected(defaults_type) / (2 * size)
+	layer.icon_size, layer.scale = size, scale
 	return layer
 end
 
