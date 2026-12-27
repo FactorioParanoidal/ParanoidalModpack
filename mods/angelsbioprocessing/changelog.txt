@@ -2,6 +2,8 @@
 Version: 2.0.3
 Date: 01.06.2026
   Optimizations:
+    - Share sheet geometry with the late pack converter, keeping standalone refugium layers at prototype creation.
+    - Use the existing tree icon directly for the arboretum recipe instead of waiting for a late path correction.
     - Removed unused helper aliases and a redundant artifact flag from the override files.
     - Build crop source lists from one ordered traversal after recipe overrides. Use shared tier definitions for yield modules, their bills and research.
     - Share fish descriptors across placement, capsules, stock returns, breeding and processing. Separate the four tile masks and distinguish polluted water in pipes.

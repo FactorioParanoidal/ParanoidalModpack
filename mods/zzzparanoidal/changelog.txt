@@ -1,6 +1,11 @@
 ---------------------------------------------------------------------------------------------------
 Version: 8.1.32
   Changes:
+    - Resolve MFerrari infantry corpse labels from the character corpse list instead of scanning all units.
+    - Resolve induction furnace body frames from the shared port layout and only copy retained shadows for standard views.
+    - Retire thirteen late blank and pipe path substitutions now supplied by the Angel builders. Keep the independent Reskins path mapping.
+    - Use shared Angel layer geometry after IC preview generation. Keep pack checks, the sheet index and Reskins surface variants.
+    - Drop obsolete tree and bobmonium path substitutions. Angel now supplies the canonical sprites before the Beta 8 overrides.
     - Offer RSO rail and frontier starts derived from Paranoidal without changing existing presets, startup or server settings.
     - Build independent fluid boxes for Bio Farm, Greenhouse and Bioreactor Mk 2 and Mk 3 from shared layouts. Drop obsolete area and level fields without moving ports or changing volume.
     - Set the default minimum evolution for Big Monsters saboteur operations to 30% without rewriting saved settings.
@@ -102,6 +107,7 @@ Version: 8.1.32
     - Keep the legacy Extended Angels washer outlet compatible with 2.1; the active four-tier adjustment remains separate.
     - Bake induction furnace ports into both hull orientations, including the second input on tier 4. Keep shadows separate.
     - Share C1 motion between the original and Reskins composite bodies for the butchery and three refugiums.
+    - Split 14 more machine sheets into C1 layers and update three existing pairs. Keep the super charger on its cleaned full sheet.
     - Apply the second set of 43 C1 animation layouts, including the dew point aggregator, while preserving intact preview frames.
     - Apply C1 motion offsets after quality previews and mode copies. Drop the obsolete Industries lab mapping.
     - Unroll five rubber instead of four per roll. Four silver, gold or platinum wire coils now yield 12 wires instead of 16.
@@ -168,6 +174,7 @@ Version: 8.1.32
     - Request Freeplay victory separately for each force, even after Continue. Convert the pack’s known obsolete vehicle sound overrides without changing the native materials of unrelated entities.
     - Destroyed plain and logistic memory units no longer spill their item buffers when item-drop is enabled.
   Optimizations:
+    - Use Bob's item lookup for science pack checks. Retire the sixteen late ore particle redirects now supplied directly by the shared graphics owner.
     - Resolve molten metal icons in the atlas pass and index source sheets for the late animation split. Still process new prototypes, silhouettes and machine copies after quality generation.
     - Compare recipe artwork before copying the selected layers. Give lighted poles independent icons without copying the first owner's list twice.
     - Batch retired pump unlocks and discover both pole upgrade owners in one technology pass per phase.

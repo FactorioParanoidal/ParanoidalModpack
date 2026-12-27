@@ -43,18 +43,16 @@ function paralib.EnsureType(value, expectedType)
 	end
 end
 
----Check that data.raw[section][name] exists
----@param section string
----@param name string
----Factorio 2.1: a science pack can be of any item type (vanilla packs are plain items, mod packs may stay tools)
+---Factorio 2.1: science packs can be items, tools or other item subtypes.
 ---@param name string
 function paralib.EnsureScienceExists(name)
-	for item_type in pairs(defines.prototypes.item) do
-		if data.raw[item_type] and data.raw[item_type][name] then return end
-	end
+	if bobmods.lib.item.exists("item", name) then return end
 	paralib.ProcessError("science pack " .. tostring(name) .. " does not exist!")
 end
 
+---Check that data.raw[section][name] exists
+---@param section string
+---@param name string
 function paralib.EnsureExists(section, name)
 	if not data.raw[section] then
 		paralib.ProcessError("data.raw[" .. section .. "] does not exists!")

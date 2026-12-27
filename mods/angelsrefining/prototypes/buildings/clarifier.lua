@@ -26,6 +26,8 @@ circuit_connector_definitions["angels-clarifier"] =
     },
   })
 
+local pipes = require("__angelsrefininggraphics__/pipe-pictures")
+
 data:extend({
   {
     type = "item",
@@ -354,16 +356,7 @@ data:extend({
         },
         {
           always_draw = true,
-          south_animation = {
-            draw_as_shadow = true,
-            filename = "__angelsrefininggraphics__/graphics/entity/clarifier/vertical-pipe-shadow-patch.png",
-            priority = "high",
-            width = 128,
-            height = 128,
-            repeat_count = 36,
-            scale = 0.5,
-            shift = { 0, -2 },
-          },
+          south_animation = pipes.shadow(pipes.refining_shadow, {0, -2}, 36),
         },
       },
     },

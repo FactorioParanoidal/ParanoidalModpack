@@ -1,5 +1,10 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.0
+  Changes:
+    - Supply independent directional pipe pictures and shadow layers using the existing canonical files.
+    - Provide shared frame rectangles and layer conversion for Angel machine sheets, including intact preview frames.
+    - Share the eight ground variations of raw and crushed ores with Refining. Keep separate tints per variation.
+    - Provide one resource builder for Refining and standalone Infinite Ores, plus the shared ore particle and sheet descriptors. Loading the graphics pack alone registers no prototypes.
   Graphics:
     - Retire four recipe overlays now drawn by the refining simulations.
     - Paranoidal: replace full motion sheets for clarifying, sorting, flotation cell idle and salination with C1 regions.

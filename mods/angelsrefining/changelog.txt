@@ -1,6 +1,12 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.4
   Changes:
+    - Allow individual tier categories, side ports and the default collision mask in the plant builder for Smelting.
+    - Register hydro plants and flotation cells from tier definitions, with separate machine and item graphics. Preserve mirrored ports and share each connector definition within its family.
+    - Resolve pipe covers and shadows at creation. Use the Petrochem south pipe when available and the original standalone address otherwise.
+    - Use the same motion rectangles as the post-IC converter for standalone refining machines and flotation cell previews.
+    - Build raw and processed ore families in registration order. Use the existing crushed sprites directly for raw bobmonium and retain the alternative stiratite icon.
+    - Use the shared Angel resource builder and frame definitions. Skip already registered and inactive deposits before allocating placement and resource data.
     - Only override Uranium Power ore icons when their items and the optional Infinite Ores graphics are present.
     - Skip starting item changes when a custom scenario offers only part of the freeplay item interface or returns malformed counts.
     - Remove the missing oil sound lookup on the hidden sea pump resource. No oil footsteps are added to water.

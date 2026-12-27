@@ -26,6 +26,8 @@ circuit_connector_definitions["angels-cooling-tower"] =
     },
   })
 
+local pipes = require("__angelsrefininggraphics__/pipe-pictures")
+
 data:extend({
   {
     type = "item",
@@ -241,26 +243,8 @@ data:extend({
         },
         {
           always_draw = true,
-          north_animation = {
-            filename = "__angelssmeltinggraphics__/graphics/entity/cooling-tower/vertical-pipe-shadow-patch.png",
-            priority = "high",
-            width = 128,
-            height = 128,
-            repeat_count = 36,
-            draw_as_shadow = true,
-            shift = { 1, -1 },
-            scale = 0.5,
-          },
-          south_animation = {
-            filename = "__angelssmeltinggraphics__/graphics/entity/cooling-tower/vertical-pipe-shadow-patch.png",
-            priority = "high",
-            width = 128,
-            height = 128,
-            repeat_count = 36,
-            draw_as_shadow = true,
-            shift = { 1, -1 },
-            scale = 0.5,
-          },
+          north_animation = pipes.shadow(pipes.gas_shadow, {1, -1}, 36),
+          south_animation = pipes.shadow(pipes.gas_shadow, {1, -1}, 36),
         },
       },
     },

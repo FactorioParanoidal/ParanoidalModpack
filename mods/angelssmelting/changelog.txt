@@ -2,6 +2,9 @@
 Version: 2.0.5
 Date: 04.06.2026
   Optimizations:
+    - Share induction and casting tiers, including their cumulative categories, without giving casting machines an elevated rail mask. Use the same port layout as Extended Angels.
+    - Use the existing Petrochem shadow directly for both cooling tower directions.
+    - Derive standalone induction furnace and pellet press layers from the shared Angel sheet definitions, including mirrored graphics.
     - Reuse the identical casting machine recording for all four strand casting tiers. Preserve working and idle volumes and separate sound tables.
     - Align compact pellet press and flipped idle furnace sheets in standalone mode.
     - Skip the empty data-updates override flush after recycling is updated.

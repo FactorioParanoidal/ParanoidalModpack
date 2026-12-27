@@ -1,17 +1,7 @@
 local function refugium_animation(sheet)
   -- The pack converts the original leaves later, after IC has copied the machines.
   if mods["zzzparanoidal"] then return sheet end
-  local path = sheet.filename:sub(1, -5)
-  local base = table.deepcopy(sheet)
-  base.filename = path .. "-gfx-static.png"
-  base.frame_count, base.line_length, base.repeat_count = 1, 1, sheet.frame_count
-  sheet.filename = path .. "-gfx-animation.png"
-  if path == "__angelsbioprocessinggraphics__/graphics/entity/bio-refugium/bio-refugium-fish" then
-    sheet.width, sheet.height, sheet.shift = 166, 191, util.by_pixel(-24, 1.5)
-  elseif path == "__angelsbioprocessinggraphics__/graphics/entity/bio-refugium/bio-refugium-puffer" then
-    sheet.width, sheet.height, sheet.shift = 122, 158, util.by_pixel(2, -37)
-  end
-  return { layers = { base, sheet } }
+  return require("__angelsrefininggraphics__/machine-sheets").refugium_animation(sheet)
 end
 
 circuit_connector_definitions["angels-bio-refugium-fish"] =

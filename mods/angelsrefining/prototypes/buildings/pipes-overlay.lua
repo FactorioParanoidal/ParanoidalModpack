@@ -1,245 +1,58 @@
+local pipes = require("__angelsrefininggraphics__/pipe-pictures")
+local root = "__angelsrefininggraphics__/graphics/entity/"
+local leaching = root .. "ore-leaching-plant/pipe-"
+local filtration = root .. "filtration-unit/pipe-"
+
+-- Electrowinning also uses the flotation cell's pipe set.
 function angelsmods.refining.floatationpipepictures()
-  -- used by electrowinning still... not by floatation cell itself
+  return pipes.flotation()
+end
+
+-- The pack ships this sprite in Petrochem. Keep Refining's own address
+-- for standalone distributions without that optional graphics package.
+local leaching_south = mods["angelspetrochemgraphics"]
+  and "__angelspetrochemgraphics__/graphics/entity/electrolyser/pipe-south.png"
+  or leaching .. "south.png"
+
+local function leaching_pictures(mirror)
   return {
-    north = {
-      filename = "__angelsrefininggraphics__/graphics/entity/ore-floatation-cell/pipe-north.png",
-      priority = "extra-high",
-      width = 48,
-      height = 48,
-      shift = { 0.01, 0.95 },
-    },
-    east = {
-      filename = "__angelsrefininggraphics__/graphics/entity/ore-floatation-cell/pipe-east.png",
-      priority = "extra-high",
-      width = 40,
-      height = 45,
-      shift = { -0.71875, 0.1 },
-    },
-    south = {
-      filename = "__angelsrefininggraphics__/graphics/entity/ore-floatation-cell/pipe-south.png",
-      priority = "extra-high",
-      width = 34,
-      height = 39,
-      shift = { 0, -0.75 },
-    },
-    west = {
-      filename = "__angelsrefininggraphics__/graphics/entity/ore-floatation-cell/pipe-west.png",
-      priority = "extra-high",
-      width = 40,
-      height = 45,
-      shift = { 0.78125, 0.01 },
-    },
+    north = mirror and pipes.sprite(leaching .. "north2.png", 64, 64, {0, 1}, 0.5) or pipes.blank(),
+    east = pipes.sprite(leaching .. (mirror and "east2.png" or "east1.png"), 64, 64, {-1, 0}, 0.5),
+    south = pipes.sprite(leaching_south, 41, 40, {0.05, -0.375}),
+    west = mirror and pipes.sprite(leaching .. "west2.png", 64, 64, {1, 0}, 0.5) or pipes.blank(),
   }
 end
 
 function angelsmods.refining.leachingpipepictures1()
-  return {
-    north = {
-      filename = "__angelsrefininggraphics__/graphics/entity/ore-leaching-plant/empty.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      shift = { 0, 0 },
-    },
-    east = {
-      filename = "__angelsrefininggraphics__/graphics/entity/ore-leaching-plant/pipe-east1.png",
-      priority = "extra-high",
-      width = 64,
-      height = 64,
-      scale = 0.5,
-      shift = { -1, 0 },
-    },
-    south = {
-      filename = "__angelsrefininggraphics__/graphics/entity/ore-leaching-plant/pipe-south.png",
-      priority = "extra-high",
-      width = 41,
-      height = 40,
-      shift = { 0.05, -0.375 },
-    },
-    west = {
-      filename = "__angelsrefininggraphics__/graphics/entity/ore-leaching-plant/empty.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      shift = { 0, 0 },
-    },
-  }
+  return leaching_pictures(false)
 end
 function angelsmods.refining.leachingpipepictures2()
+  return leaching_pictures(true)
+end
+
+local function filtration_pictures(north)
   return {
-    north = {
-      filename = "__angelsrefininggraphics__/graphics/entity/ore-leaching-plant/pipe-north2.png",
-      priority = "extra-high",
-      width = 64,
-      height = 64,
-      scale = 0.5,
-      shift = { 0, 1 },
-    },
-    east = {
-      filename = "__angelsrefininggraphics__/graphics/entity/ore-leaching-plant/pipe-east2.png",
-      priority = "extra-high",
-      width = 64,
-      height = 64,
-      scale = 0.5,
-      shift = { -1, 0 },
-    },
-    south = {
-      filename = "__angelsrefininggraphics__/graphics/entity/ore-leaching-plant/pipe-south.png",
-      priority = "extra-high",
-      width = 41,
-      height = 40,
-      shift = { 0.05, -0.375 },
-    },
-    west = {
-      filename = "__angelsrefininggraphics__/graphics/entity/ore-leaching-plant/pipe-west2.png",
-      priority = "extra-high",
-      width = 64,
-      height = 64,
-      scale = 0.5,
-      shift = { 1, 0 },
-    },
+    north = north,
+    east = pipes.sprite(filtration .. "east.png", 34, 47, {-0.7, -0.1}),
+    south = pipes.filtration_south(),
+    west = pipes.sprite(filtration .. "west.png", 34, 47, {0.7, -0.1}),
   }
 end
 
 function angelsmods.refining.filtrationpipepictures1()
-  return {
-    north = {
-      filename = "__angelsrefininggraphics__/graphics/entity/filtration-unit/pipe-north1.png",
-      priority = "extra-high",
-      width = 68,
-      height = 74,
-      scale = 0.5,
-      shift = { 0, 1 },
-    },
-    east = {
-      filename = "__angelsrefininggraphics__/graphics/entity/filtration-unit/pipe-east.png",
-      priority = "extra-high",
-      width = 34,
-      height = 47,
-      shift = { -0.7, -0.1 },
-    },
-    south = {
-      filename = "__angelsrefininggraphics__/graphics/entity/filtration-unit/pipe-south.png",
-      priority = "extra-high",
-      width = 34,
-      height = 39,
-      shift = { 0, -0.75 },
-    },
-    west = {
-      filename = "__angelsrefininggraphics__/graphics/entity/filtration-unit/pipe-west.png",
-      priority = "extra-high",
-      width = 34,
-      height = 47,
-      shift = { 0.7, -0.1 },
-    },
-  }
+  return filtration_pictures(pipes.sprite(filtration .. "north1.png", 68, 74, {0, 1}, 0.5))
 end
-
 function angelsmods.refining.filtrationpipepictures2()
-  return {
-    north = {
-      filename = "__angelsrefininggraphics__/graphics/entity/filtration-unit/pipe-north2.png",
-      priority = "extra-high",
-      width = 128,
-      height = 128,
-      scale = 0.5,
-      shift = { 0, 1.5 },
-    },
-    east = {
-      filename = "__angelsrefininggraphics__/graphics/entity/filtration-unit/pipe-east.png",
-      priority = "extra-high",
-      width = 34,
-      height = 47,
-      shift = { -0.7, -0.1 },
-    },
-    south = {
-      filename = "__angelsrefininggraphics__/graphics/entity/filtration-unit/pipe-south.png",
-      priority = "extra-high",
-      width = 34,
-      height = 39,
-      shift = { 0, -0.75 },
-    },
-    west = {
-      filename = "__angelsrefininggraphics__/graphics/entity/filtration-unit/pipe-west.png",
-      priority = "extra-high",
-      width = 34,
-      height = 47,
-      shift = { 0.7, -0.1 },
-    },
-  }
+  return filtration_pictures(pipes.sprite(filtration .. "north2.png", 128, 128, {0, 1.5}, 0.5))
 end
 
--- Paranoidal port to Factorio 2.1: blank.png is a transparent 1x1 image; 2.1 refuses a sprite rectangle larger than its image at the graphical start, so the blank pipe pictures are 1x1 (they were 128x128).
+local function salination_pictures(east)
+  return {north = pipes.blank(0.5), east = east, south = pipes.blank(0.5), west = pipes.blank(0.5)}
+end
+
 function angelsmods.refining.salinationplantpipepictures1()
-  return {
-    north = {
-      filename = "__angelsrefininggraphics__/graphics/entity/salination-plant/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      scale = 0.5,
-      shift = { 0, 0 },
-    },
-    east = {
-      filename = "__angelsrefininggraphics__/graphics/entity/salination-plant/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      scale = 0.5,
-      shift = { 0, 0 },
-    },
-    south = {
-      filename = "__angelsrefininggraphics__/graphics/entity/salination-plant/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      scale = 0.5,
-      shift = { 0, 0 },
-    },
-    west = {
-      filename = "__angelsrefininggraphics__/graphics/entity/salination-plant/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      scale = 0.5,
-      shift = { 0, 0 },
-    },
-  }
+  return salination_pictures(pipes.blank(0.5))
 end
-
 function angelsmods.refining.salinationplantpipepictures2()
-  return {
-    north = {
-      filename = "__angelsrefininggraphics__/graphics/entity/salination-plant/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      scale = 0.5,
-      shift = { 0, 0 },
-    },
-    east = {
-      filename = "__angelsrefininggraphics__/graphics/entity/salination-plant/pipe-east2.png",
-      priority = "extra-high",
-      width = 128,
-      height = 128,
-      scale = 0.5,
-      shift = { -1, 0 },
-    },
-    south = {
-      filename = "__angelsrefininggraphics__/graphics/entity/salination-plant/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      scale = 0.5,
-      shift = { 0, 0 },
-    },
-    west = {
-      filename = "__angelsrefininggraphics__/graphics/entity/salination-plant/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      scale = 0.5,
-      shift = { 0, 0 },
-    },
-  }
+  return salination_pictures(pipes.sprite(root .. "salination-plant/pipe-east2.png", 128, 128, {-1, 0}, 0.5))
 end

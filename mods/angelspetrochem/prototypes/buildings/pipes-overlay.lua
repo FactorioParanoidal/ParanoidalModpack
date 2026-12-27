@@ -1,196 +1,30 @@
+local pipes = require("__angelsrefininggraphics__/pipe-pictures")
+local root = "__angelspetrochemgraphics__/graphics/entity/"
+
 function angelsmods.petrochem.electrolyserpictures()
   return {
-    north = {
-      filename = "__angelspetrochemgraphics__/graphics/entity/electrolyser/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      shift = { -0.08, 0.45 },
-    },
-    east = {
-      filename = "__angelspetrochemgraphics__/graphics/entity/electrolyser/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      shift = { 0, 0 },
-    },
-    south = {
-      filename = "__angelspetrochemgraphics__/graphics/entity/electrolyser/pipe-south.png",
-      priority = "extra-high",
-      width = 41,
-      height = 40,
-      shift = { 5 / 32, -8 / 32 },
-    },
-    west = {
-      filename = "__angelspetrochemgraphics__/graphics/entity/electrolyser/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      shift = { 0.62, 0.05 },
-    },
+    north = pipes.blank(nil, {-0.08, 0.45}), east = pipes.blank(),
+    south = pipes.sprite(root .. "electrolyser/pipe-south.png", 41, 40, {5 / 32, -8 / 32}),
+    west = pipes.blank(nil, {0.62, 0.05}),
   }
 end
 
+local function north_only(north)
+  return {north = north or pipes.blank(), east = pipes.blank(), south = pipes.blank(), west = pipes.blank()}
+end
+
 function angelsmods.petrochem.separatorpipepictures1()
-  return {
-    north = {
-      filename = "__angelspetrochemgraphics__/graphics/entity/separator/pipe-north2.png",
-      priority = "extra-high",
-      width = 96,
-      height = 96,
-      scale = 0.5,
-      shift = util.by_pixel(4, 36),
-    },
-    east = {
-      filename = "__angelspetrochemgraphics__/graphics/entity/separator/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      shift = { 0, 0 },
-    },
-    south = {
-      filename = "__angelspetrochemgraphics__/graphics/entity/separator/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      shift = { 0, 0 },
-    },
-    west = {
-      filename = "__angelspetrochemgraphics__/graphics/entity/separator/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      shift = { 0, 0 },
-    },
-  }
+  return north_only(pipes.sprite(root .. "separator/pipe-north2.png", 96, 96, util.by_pixel(4, 36), 0.5))
 end
 function angelsmods.petrochem.separatorpipepictures2()
-  return {
-    north = {
-      filename = "__angelspetrochemgraphics__/graphics/entity/separator/pipe-north1.png",
-      priority = "extra-high",
-      width = 96,
-      height = 96,
-      scale = 0.5,
-      shift = util.by_pixel(3, 36),
-    },
-    east = {
-      filename = "__angelspetrochemgraphics__/graphics/entity/separator/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      shift = { 0, 0 },
-    },
-    south = {
-      filename = "__angelspetrochemgraphics__/graphics/entity/separator/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      shift = { 0, 0 },
-    },
-    west = {
-      filename = "__angelspetrochemgraphics__/graphics/entity/separator/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      shift = { 0, 0 },
-    },
-  }
+  return north_only(pipes.sprite(root .. "separator/pipe-north1.png", 96, 96, util.by_pixel(3, 36), 0.5))
 end
 function angelsmods.petrochem.separatorpipepictures2mirror()
-  return {
-    north = {
-      filename = "__angelspetrochemgraphics__/graphics/entity/separator/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      shift = { 0, 0 },
-    },
-    east = {
-      filename = "__angelspetrochemgraphics__/graphics/entity/separator/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      shift = { 0, 0 },
-    },
-    south = {
-      filename = "__angelspetrochemgraphics__/graphics/entity/separator/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      shift = { 0, 0 },
-    },
-    west = {
-      filename = "__angelspetrochemgraphics__/graphics/entity/separator/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      shift = { 0, 0 },
-    },
-  }
+  return north_only()
 end
 function angelsmods.petrochem.steamcrackerpipepictures1()
-  return {
-    north = {
-      filename = "__angelspetrochemgraphics__/graphics/entity/steam-cracker/pipe-north1.png",
-      priority = "extra-high",
-      width = 64,
-      height = 64,
-      scale = 0.5,
-      shift = { 0, 1 },
-    },
-    east = {
-      filename = "__angelspetrochemgraphics__/graphics/entity/separator/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      shift = { 0, 0 },
-    },
-    south = {
-      filename = "__angelspetrochemgraphics__/graphics/entity/separator/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      shift = { 0, 0 },
-    },
-    west = {
-      filename = "__angelspetrochemgraphics__/graphics/entity/separator/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      shift = { 0, 0 },
-    },
-  }
+  return north_only(pipes.sprite(root .. "steam-cracker/pipe-north1.png", 64, 64, {0, 1}, 0.5))
 end
 function angelsmods.petrochem.steamcrackerpipepictures1mirror()
-  return {
-    north = {
-      filename = "__angelspetrochemgraphics__/graphics/entity/steam-cracker/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      shift = { 0, 0 },
-    },
-    east = {
-      filename = "__angelspetrochemgraphics__/graphics/entity/steam-cracker/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      shift = { 0, 0 },
-    },
-    south = {
-      filename = "__angelspetrochemgraphics__/graphics/entity/steam-cracker/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      shift = { 0, 0 },
-    },
-    west = {
-      filename = "__angelspetrochemgraphics__/graphics/entity/steam-cracker/blank.png",
-      priority = "extra-high",
-      width = 1,
-      height = 1,
-      shift = { 0, 0 },
-    },
-  }
+  return north_only()
 end

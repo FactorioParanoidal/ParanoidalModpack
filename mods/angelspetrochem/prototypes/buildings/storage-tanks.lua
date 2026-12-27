@@ -82,6 +82,13 @@ circuit_connector_definitions["angels-storage-tank-3"] =
     },
   })
 
+-- Inline tank has neither a liquid window nor a visible flow animation.
+local function empty_picture()
+  return {filename = "__core__/graphics/empty.png", priority = "extra-high", width = 1, height = 1}
+end
+local gas_flow = empty_picture()
+gas_flow.frame_count, gas_flow.animation_speed = 1, 0.25
+
 data:extend({
   ---------------------------------------------------------------------------
   -- GAS TANK ---------------------------------------------------------------
@@ -348,32 +355,10 @@ data:extend({
           },
         },
       },
-      fluid_background = {
-        filename = "__angelspetrochemgraphics__/graphics/entity/electrolyser/blank.png",
-        priority = "extra-high",
-        width = 1,
-        height = 1,
-      },
-      window_background = {
-        filename = "__angelspetrochemgraphics__/graphics/entity/electrolyser/blank.png",
-        priority = "extra-high",
-        width = 1,
-        height = 1,
-      },
-      flow_sprite = {
-        filename = "__angelspetrochemgraphics__/graphics/entity/electrolyser/blank.png",
-        priority = "extra-high",
-        width = 1,
-        height = 1,
-      },
-      gas_flow = {
-        filename = "__angelspetrochemgraphics__/graphics/entity/electrolyser/blank.png",
-        priority = "extra-high",
-        width = 1,
-        height = 1,
-        frame_count = 1,
-        animation_speed = 0.25,
-      },
+      fluid_background = empty_picture(),
+      window_background = empty_picture(),
+      flow_sprite = empty_picture(),
+      gas_flow = gas_flow,
     },
     flow_length_in_ticks = 360,
     impact_category = "metal",

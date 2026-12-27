@@ -1,6 +1,7 @@
 if mods["zzzparanoidal"] then return end
 -- Frame width, height, count, columns; motion x, y, width, height.
 local sheets = {
+    ["__carbon-capture2__/graphics/entity/air-filter-machine-2.png"] = {99, 112, 8, 4, 23, 8, 55, 39},
     ["__carbon-capture2__/graphics/entity/air-filter-machine-1.png"] = {99, 112, 8, 4, 23, 8, 55, 39},
 }
 -- Outside Paranoidal only. Preserve copied variants and still previews.

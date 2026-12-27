@@ -1,6 +1,7 @@
 -------------------------------------------------------------------------------
 -- GET ICON/ICONS FROM FLUID/ITEM ---------------------------------------------
 -------------------------------------------------------------------------------
+local pipes = require("__angelsrefininggraphics__/pipe-pictures")
 local void_icon = "__angelsrefininggraphics__/graphics/icons/void.png"
 local function object_icons(object)
   if not object then return end
@@ -150,18 +151,7 @@ end
 ---@return data.Animation
 ---@nodiscard
 function angelsmods.functions.get_vertical_pipe_shadow(shift)
-  ---@type data.Animation
-  local shadow_animation = {
-    filename = "__angelsrefininggraphics__/graphics/entity/common/pipe-patches/vertical-pipe-shadow-patch.png",
-    priority = "high",
-    width = 128,
-    height = 128,
-    draw_as_shadow = true,
-    shift = shift,
-    scale = 0.5,
-  }
-
-  return shadow_animation
+  return pipes.shadow(pipes.refining_shadow, shift)
 end
 
 ---

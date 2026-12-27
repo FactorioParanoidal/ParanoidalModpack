@@ -175,7 +175,7 @@ data:extend({
     stage_counts = { 0 },
     stages = {
       sheet = {
-        filename = "__angelsrefininggraphics__/graphics/entity/sea-pump/empty.png",
+        filename = "__core__/graphics/empty.png",
         priority = "extra-high",
         width = 1,
         height = 1,

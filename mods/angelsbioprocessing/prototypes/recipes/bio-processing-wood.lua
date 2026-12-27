@@ -94,7 +94,7 @@ data:extend({
     },
     icons = {
       {
-        icon = "__angelsbioprocessinggraphics__/graphics/icons/solid-tree.png",
+        icon = "__angelsbioprocessinggraphics__/graphics/icons/tree.png",
         icon_size = 64,
         scale = 0.5,
       },

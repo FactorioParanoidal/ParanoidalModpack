@@ -14,6 +14,7 @@ Date: 2026-01-31
     - Separate AAI loader technology and entity tinting. Support incomplete optional die and reactor families.
     - Paranoidal: bake fixed surfaces into the composter, butchery, three refugiums, bioprocessor and basic crop farm. Keep tier colours separate.
     - Generate classic and semi-classic drill animations from directional geometry and the common Bob's speed profile. The optional images are still not included in this modpack.
+    - Update the nutrient extractor C1 motion region and static body without changing the additive tier mask.
     - Paranoidal: use compact C1 motion for the bio press, seed extractor and nutrient extractor.
     - Paranoidal: Recompress four integration PNGs losslessly.
     - Paranoidal: Reuse the compact two-frame Bob boiler remnant mask in Bio Industries and Spaceblock.

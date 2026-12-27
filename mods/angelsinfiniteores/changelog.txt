@@ -6,6 +6,7 @@ Date: 04.06.2026
   Graphics:
     - Paranoidal build: removed 70 unused entity images (25,612,742 bytes). Angel's Refining loads first and supplies the resource builder, so this mod's standalone fallback graphics are not used in the modpack. Icons, resource generation, yields and prototype IDs are unchanged; this trimmed copy targets the full Paranoidal modset, not standalone use.
   Changes:
+    - Load the shared resource builder only if Refining did not install one. Keep the standalone stages format, infinite yield limits and parent resource handling.
     - Paranoidal: register the six refining cores from their fixed tier data. Restrict Bob bonus products to the assigned core and parent; avoid changing shared planet settings when a deposit is removed.
     - Use declared refining graphics for standalone infinite ores and the actual Bob ore IDs for optional deposits.
     - Supply quantities for Bob ore bonus products and keep unsorted ore until all replacement products exist.

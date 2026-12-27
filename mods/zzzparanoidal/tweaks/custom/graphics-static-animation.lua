@@ -1,6 +1,7 @@
 -- One holed static frame plus a synchronized full-size or compact motion sheet.
 -- Run after reskins and IC's previews/mode twins. No entity, recipe or runtime behaviour changes.
 local sources = require("__zzzparanoidal__/tweaks/custom/graphics-static-animation-data")
+local sheets = require("__angelsrefininggraphics__/machine-sheets")
 local M = {sources = sources}
 
 -- The atlas sees the original sheets, but splitting them there would break
@@ -61,24 +62,13 @@ function M.apply(raw, logger)
                 end
                 local repeats = cycle * (node.repeat_count or 1)
                 check(repeats >= 1 and repeats <= 255 and repeats == math.floor(repeats), "static repeat_count exceeds uint8")
-                local base, animation = table.deepcopy(node), table.deepcopy(node)
-                animation.filename = source.animation
                 if source.crop then
                     local x, y, w, h = table.unpack(source.crop)
                     check(x >= 0 and y >= 0 and x+w <= width and y+h <= height, "crop outside frame")
-                    local shift, k = node.shift or {0, 0}, (node.scale or 1) / 32
-                    animation.shift = {(shift.x or shift[1]) + (x + (w-width)/2)*k,
-                        (shift.y or shift[2]) + (y + (h-height)/2)*k}
-                    animation.size, animation.width, animation.height = nil, w, h
                 end
-                base.filename = source.static
-                base.frame_count, base.repeat_count, base.line_length = 1, repeats, 1
-                base.frame_sequence = nil
-                -- Nested Animation.layers are native. Parent WorkingVisualisation flags (fadeout,
-                -- always_draw, recipe tint) stay outside this node and still apply to both layers.
-                -- Only the motion rectangle's local origin changes.
-                for key in pairs(node) do node[key] = nil end
-                node.layers = {base, animation}
+                -- The parent WorkingVisualisation still controls both layers.
+                sheets.replace(node, source, repeats)
+                if source.crop then node.layers[2].size = nil end
                 count.animations = count.animations + 1
             end
             return

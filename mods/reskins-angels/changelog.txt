@@ -10,6 +10,7 @@ Date: 2026-06-01
   Graphics:
     - Remove superseded machine sheets, inactive composter icons and disconnected skin modules. Reuse the sprite path prefix for ingot and powder variations.
     - Paranoidal: group the hydro plant fans and dynamos into two animations and bake both flotation cell pipe cover orientations into the hull.
+    - Paranoidal: split the non-flipped casting machine body into C1 layers without changing tier colours or shadows.
     - Paranoidal: split algae farms, washing plants, powderizers, powder mixers, electrowinning cells, ore processors and advanced chemical plants into C1 layers.
     - Paranoidal: use C1 motion regions for sorting, salination, crushing, air filtering, pellet pressing and flipped idle induction while retaining baked highlights.
     - Paranoidal: assign the split salination, ore-sorting and induction-furnace sheets directly. Use intact frames for body previews and remove the four unused induction preview PNGs.

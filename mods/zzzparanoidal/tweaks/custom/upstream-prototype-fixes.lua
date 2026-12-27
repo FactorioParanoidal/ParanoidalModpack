@@ -12,11 +12,14 @@ if projectile then
 	projectile.picture.scale = 0.5
 end
 
--- Preserve the existing translated corpse labels without modifying locale files.
+-- FactorySearch can already have copied the data-stage label. Rebind the
+-- corpse to its unit's final label without scanning unrelated enemy families.
 if mods["mferrari_lib"] then
-	for _, unit in pairs(data.raw.unit) do
-		local corpse = type(unit.corpse) == "string" and data.raw["character-corpse"][unit.corpse]
-		if corpse and unit.corpse == unit.name .. "-corpse" and unit.icon == "__mferrari_lib__/graphics/icon/fake_human.png" then
+	local units = data.raw.unit
+	for name, corpse in pairs(data.raw["character-corpse"]) do
+		local owner = name:match("^(.*)%-corpse$")
+		local unit = owner and units[owner]
+		if unit and unit.corpse == name and unit.icon == "__mferrari_lib__/graphics/icon/fake_human.png" then
 			corpse.localised_name = {"entity-name.mf-fake-human-corpse", unit.localised_name or {"entity-name." .. unit.name}}
 		end
 	end

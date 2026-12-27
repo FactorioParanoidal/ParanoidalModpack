@@ -5,6 +5,7 @@ Date: 2026-10-24
     - Register only retained Yuoki and Engines prototypes. Remove duplicate registrations, obsolete recipes, unused scripts and unreferenced graphics.
     - Index only the resources and machines needed by Yuoki research. Reuse machine unlock sets and avoid copying unchanged recipe results.
     - Generate each UC-A2 exchange once, including one-way hand-ins. Register late recipes directly instead of snapshotting the entire recipe database twice.
+    - Split another 11 machine and generator sheets into C1 layers, revise two generator pairs and clean the DNA splicer and special factory sheets.
     - Paranoidal: split machine, farm, generator and science animations into fixed frames and compact C1 motion regions.
     - Reuse producer technology sets across prerequisite passes while recalculating ancestors after each added edge.
   Bugfixes:
