@@ -265,16 +265,12 @@ end
 --- Does not copy metatables.
 --- @generic T
 --- @param tbl T
---- @param use_rawset boolean? Use rawset to set the values (ignores metamethods).
+--- @param use_rawset boolean? Kept for compatibility. The fresh output has no metamethods.
 --- @return T The copied table.
 function flib_table.shallow_copy(tbl, use_rawset)
   local output = {}
   for k, v in pairs(tbl) do
-    if use_rawset then
-      rawset(output, k, v)
-    else
-      output[k] = v
-    end
+    output[k] = v
   end
   return output
 end

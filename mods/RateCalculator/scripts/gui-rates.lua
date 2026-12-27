@@ -401,7 +401,6 @@ function gui_rates.update_display_data(self, set)
   local manual_multiplier = self.manual_multiplier
   local multiplier = timescale_data.multiplier or 1
   local divisor, type_filter, divide_stacks, inserter_stack_size = gui_util.get_divisor(self)
-  local dictionary = flib_dictionary.get(self.player.index, "search") or {}
   local show_power_input = self.player.mod_settings["rcalc-show-power-consumption"].value --[[@as boolean]]
   local show_pollution = self.player.mod_settings["rcalc-show-pollution"].value --[[@as boolean]]
   local search_query = self.search_query
@@ -428,6 +427,13 @@ function gui_rates.update_display_data(self, set)
     self.display_data_lookup = display_data_lookup
     return category_display_data
   end
+  -- A single update can contain several qualities or temperatures of the
+  -- same material. Cache matches only for this player, query and refresh.
+  local dictionary, matches
+  if search_query ~= "" then
+    dictionary = flib_dictionary.get(self.player.index, "search") or {}
+    matches = {}
+  end
   local base_factor = multiplier * manual_multiplier / (divisor or 1)
   -- Contributions are immutable between selection edits. Match fluid temperatures only
   -- once per aggregate, not on every keystroke, unit change or history navigation.
@@ -442,9 +448,14 @@ function gui_rates.update_display_data(self, set)
     if type_filter and (type_filter ~= rates.type or is_watts or is_pollution) then goto continue end
     if is_pollution and not show_pollution then goto continue end
     if is_power and not show_power_input and rates.output.rate <= 0 then goto continue end
-    if search_query ~= "" then
+    if matches then
       local text = dictionary[rates.type .. "/" .. rates.name] or rates.name
-      if not string.find(helpers.multilingual_to_lower(text), search_query, 1, true) then goto continue end
+      local match = matches[text]
+      if match == nil then
+        match = string.find(helpers.multilingual_to_lower(text), search_query, 1, true) ~= nil
+        matches[text] = match
+      end
+      if not match then goto continue end
     end
 
     local factor = is_watts and manual_multiplier or base_factor

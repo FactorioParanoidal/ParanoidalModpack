@@ -2,6 +2,7 @@
 Version: 3.4.2
 Date: 2026-10-15
   Optimizations:
+    - Submit the item and fluid search dictionary to flib in one call. Skip it on empty queries and match each distinct label once per refresh across qualities and temperatures.
     - Match fluid temperatures once per changed selection and filter rows before scaling machine counts.
     - Reuse entity properties during selection and the input/output list when folding saved contributions. Removing a machine still uses its original sample.
     - Reuse machine and quality names and the recipe prototype across all input and output rates for one crafter.

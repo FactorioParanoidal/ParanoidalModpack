@@ -38,7 +38,8 @@ flib_dictionary.on_player_dictionaries_ready = script.generate_event_name()
 
 --- @return flib.DictionaryStorage
 local function get_data(init_only)
-  local data = storage.__flib and storage.__flib.dictionary
+  local flib = storage.__flib
+  local data = flib and flib.dictionary
   if not data then
     error("Модуль словарей неправильно инициализирован: убедитесь, что обрабатываются все события жизненного цикла.")
   end
@@ -239,9 +240,14 @@ function flib_dictionary.on_init()
   local data = { init_ran = false, raw = {}, raw_count = 0, to_translate = {}, translated = {} }
   storage.__flib.dictionary = data
   if previous then update_gui(data) end
+  local queued = {}
   for _, player in pairs(game.players) do
-    if player.connected and not flib_array.contains(data.to_translate, player.locale) then
-      data.to_translate[#data.to_translate + 1] = player.locale
+    if player.connected then
+      local language = player.locale
+      if not queued[language] then
+        queued[language] = true
+        data.to_translate[#data.to_translate + 1] = language
+      end
     end
   end
 end
@@ -328,12 +334,15 @@ flib_dictionary.events = {
 --- Create a dictionary before the first tick. Its name must be unique.
 --- @param name string
 --- @param initial_strings flib.Dictionary?
-function flib_dictionary.new(name, initial_strings)
+--- @param take_ownership boolean? Pass true only for a fresh plain table the caller will no longer use.
+function flib_dictionary.new(name, initial_strings, take_ownership)
   local data = get_data(true)
   if data.raw[name] then error("Попытка создать словарь '" .. name .. "' повторно.") end
-  local entries = {}
+  local entries = take_ownership == true and initial_strings or {}
   if initial_strings then
-    for key, value in pairs(initial_strings) do entries[key] = value end
+    if entries ~= initial_strings then
+      for key, value in pairs(initial_strings) do entries[key] = value end
+    end
     data.raw_count = data.raw_count + table_size(entries)
   end
   data.raw[name] = entries
@@ -346,8 +355,11 @@ function flib_dictionary.add(dict_name, key, localised)
   local data = get_data(true)
   local raw = data.raw[dict_name]
   if not raw then error("Словарь '" .. dict_name .. "' не существует.") end
-  if raw[key] == nil and localised ~= nil then data.raw_count = data.raw_count + 1 end
-  if raw[key] ~= nil and localised == nil then data.raw_count = data.raw_count - 1 end
+  if raw[key] == nil then
+    if localised ~= nil then data.raw_count = data.raw_count + 1 end
+  elseif localised == nil then
+    data.raw_count = data.raw_count - 1
+  end
   raw[key] = localised
 end
 

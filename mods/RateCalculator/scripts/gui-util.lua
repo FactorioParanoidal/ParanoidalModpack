@@ -58,13 +58,15 @@ function gui_util.build_divisor_filters()
 end
 
 function gui_util.build_dictionaries()
-  flib_dictionary.new("search")
+  local entries = {}
   for name, prototype in pairs(prototypes.fluid) do
-    flib_dictionary.add("search", "fluid/" .. name, prototype.localised_name)
+    entries["fluid/" .. name] = prototype.localised_name
   end
   for name, prototype in pairs(prototypes.item) do
-    flib_dictionary.add("search", "item/" .. name, prototype.localised_name)
+    entries["item/" .. name] = prototype.localised_name
   end
+  -- Hand off the complete table; older flib versions copy it instead.
+  flib_dictionary.new("search", entries, true)
 end
 
 --- @param inserter LuaEntityPrototype

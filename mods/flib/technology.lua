@@ -50,17 +50,16 @@ function flib_technology.sort_predicate(tech_a, tech_b)
   if (len_a == 0) ~= (len_b == 0) then
     return len_a == 0
   end
-  if #ingredients_a > 0 then
+  if len_a > 0 then
     -- Compare ingredient order strings
     -- Check the most expensive packs first, and sort based on the first difference
     for i = 0, math.min(len_a, len_b) - 1 do
-      local ingredient_a = ingredients_a[len_a - i]
-      local ingredient_b = ingredients_b[len_b - i]
-      local order_a = prototypes.item[ingredient_a.name].order
-      local order_b = prototypes.item[ingredient_b.name].order
-      -- Cheaper pack goes in front
-      if order_a ~= order_b then
-        return order_a < order_b
+      local name_a = ingredients_a[len_a - i].name
+      local name_b = ingredients_b[len_b - i].name
+      if name_a ~= name_b then
+        local order_a = prototypes.item[name_a].order
+        local order_b = prototypes.item[name_b].order
+        if order_a ~= order_b then return order_a < order_b end
       end
     end
     -- Sort the technology with fewer ingredients in front
