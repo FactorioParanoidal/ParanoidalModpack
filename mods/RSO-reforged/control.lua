@@ -44,6 +44,16 @@ local GUARD_RADIUS = C.enemy_radius_max + 8 -- around the centre of a guarded fi
 local MODEL = prototypes.mod_data["rso-reforged"].data
 local PLANETS = MODEL.planets
 local survey = require("survey")
+local ledger = require("runtime.ledger")
+local report = require("runtime.report")
+local journal = require("runtime.journal")
+local orders = require("runtime.orders")
+local access = require("runtime.access")
+local expedition = require("runtime.expedition")
+local sections = require("runtime.sections")
+local measure = require("runtime.measure")
+local watch_panel = require("runtime.watch_panel")
+local plans = require("runtime.plans")
 
 local function debug(str)
 	log(str)
@@ -137,6 +147,11 @@ local function planet_info(surface)
 	return planet and not isIgnoredSurface(surface) and PLANETS[planet.name] or nil
 end
 
+local function player_info(surface)
+	if not (surface and surface.valid and planet_info(surface) and access.allowed(surface)) then return end
+	return planet_info(surface)
+end
+
 -- size of a cell of the field grid on the surface (the "RSO fields" frequency of its map settings)
 local function cell_size(surface, info)
 	local surfaceData = storage.surfaces[surface.index]
@@ -154,7 +169,7 @@ end
 -- storage.blocks[surface index][block key] = true once a block is read. The values are those of
 -- the expressions, the same on every peer.
 local SITE_PROPERTIES = {"kind", "valid", "liq", "rad", "estimate", "grade", "veinon", "coretiles", "multi", "partner",
-	"e_guard", "form"}
+	"e_guard", "form", "ci", "cj"}
 
 local function query_cells(surface, info, G, wanted)
 	local p = info.prefix
@@ -181,7 +196,11 @@ local function query_cells(surface, info, G, wanted)
 		local name = info.resources[floor(v("kind", i) + 0.5)]
 		if v("valid", i) > 0 and name then
 			local ore = v("liq", i) == 0
+			local ci = d[p .. "ci"] and d[p .. "ci"][i]
+			local cj = d[p .. "cj"] and d[p .. "cj"][i]
 			cells[tile_key(c[1], c[2])] = {
+				-- A missing owner property must not turn into a claim on 0:0.
+				owner = ci and cj and (floor(ci + 0.5) .. ":" .. floor(cj + 0.5)) or nil,
 				x = centres[i][1], y = centres[i][2], name = name, liquid = not ore, radius = v("rad", i),
 				estimate = v("estimate", i), grade = v("grade", i), vein = ore and v("veinon", i) > 0,
 				core = ore and v("coretiles", i) >= C.infinite_core_tiles, guard = v("e_guard", i) > 0,
@@ -231,13 +250,13 @@ end
 
 -- Sites of rich veins and guard bases, for the per-force counters read by achievements (remote
 -- "force_stats"): storage.sites[surface index][chunk key] = list of {kind, x, y, found = {force index}}
-local function add_site(surface, kind, x, y, resource, partner)
+local function add_site(surface, kind, x, y, resource, partner, owner)
 	storage.sites = storage.sites or {}
 	local sites = storage.sites[surface.index] or {}
 	storage.sites[surface.index] = sites
 	local key = chunk_key(x, y)
 	sites[key] = sites[key] or {}
-	table.insert(sites[key], {kind = kind, x = x, y = y, resource = resource, partner = partner, found = {}})
+	table.insert(sites[key], {kind = kind, x = x, y = y, resource = resource, partner = partner, owner = owner, found = {}})
 end
 
 local function credit(force, stat)
@@ -257,7 +276,7 @@ local function field_extras(surface, surfaceData, site)
 	end
 	if site.guard then
 		count("guards")
-		add_site(surface, "guard", site.x, site.y)
+		add_site(surface, "guard", site.x, site.y, nil, nil, site.owner)
 	end
 	if not (site.vein or site.core) then return end
 
@@ -279,7 +298,7 @@ local function field_extras(surface, surfaceData, site)
 		end
 	end
 	if DEBUG then debug("Mine ruin " .. size .. " by the field at " .. site.x .. "," .. site.y) end
-	if remote.call(RUINS, "spawn_mine", surface.index, {x = x, y = y}, size) then count("mines") end
+	if expedition.spawn(surface, site, x, y, size, half, iface) then count("mines") end
 end
 
 local function generate_chunk(surface, c_x, c_y)
@@ -291,12 +310,14 @@ local function generate_chunk(surface, c_x, c_y)
 	local eraser = remote.interfaces[ERASER]
 	local regenerated = eraser and eraser.is_regenerated and remote.call(ERASER, "is_regenerated",
 		surface.index, {x = floor(c_x / CHUNK_SIZE), y = floor(c_y / CHUNK_SIZE)})
+	if not surface.valid or storage.surfaces[surface.index] ~= surfaceData then return end
 	if not regenerated then
 		local G = cell_size(surface, info)
 		for _, site in ipairs(sites_in(surface, info, G, floor(c_x / G), floor(c_y / G),
 			floor((c_x + CHUNK_SIZE - 1) / G), floor((c_y + CHUNK_SIZE - 1) / G))) do
 			if site.x >= c_x and site.y >= c_y and site.x < c_x + CHUNK_SIZE and site.y < c_y + CHUNK_SIZE then
 				field_extras(surface, surfaceData, site)
+				if not surface.valid or storage.surfaces[surface.index] ~= surfaceData then return end
 			end
 		end
 	end
@@ -306,6 +327,7 @@ local function generate_chunk(surface, c_x, c_y)
 		if surface.count_entities_filtered{area = area, type = "resource", limit = 1} > 0 then
 			for _, force in pairs(game.forces) do
 				force.chart(surface, area)
+				if not surface.valid or storage.surfaces[surface.index] ~= surfaceData then return end
 			end
 		end
 	end
@@ -336,6 +358,9 @@ local function regenerateSurface(surface, clearOnly, noEnemies)
 	for _, name in ipairs(resources) do names[#names + 1] = name end
 	for _, name in ipairs(enemies) do names[#names + 1] = name end
 	if #names == 0 then return end
+	sections.invalidate(surface.index)
+	measure.invalidate(surface.index, "command")
+	ledger.invalidate(surface.index, "command")
 	local claims = survey.command_claims(surface, info, clearOnly)
 	local G = claims and cell_size(surface, info)
 	local function watched_chunk(x, y)
@@ -455,11 +480,18 @@ local function updateSurfaceConfig(surface)
 		end
 	end
 	local planet = surface.planet
+	local config = planet and loadResourceConfig(CONFIG_ENV)[planet.name] or {}
+	local stamp = access.model(planet_info(surface), map_gen, config)
+	if old.model and old.model ~= stamp then
+		sections.invalidate(surface.index)
+		measure.invalidate(surface.index, "model")
+		ledger.invalidate(surface.index, "model")
+	end
 	storage.surfaces[surface.index] = {
 		seed = map_gen.seed,
 		startingAreas = startingAreas,
 		starting_area_size = C.starting_area_size * (map_gen.starting_area or 1),
-		config = planet and loadResourceConfig(CONFIG_ENV)[planet.name] or {},
+		config = config, model = stamp,
 	}
 end
 
@@ -484,6 +516,8 @@ local function localGenerateChunk(event)
 end
 
 local function registerChunkHandler()
+	measure.on_load()
+	expedition.subscribe()
 	if not storage.disableEventHandler then
 		script.on_event(defines.events.on_chunk_generated, localGenerateChunk)
 	end
@@ -524,6 +558,9 @@ local function forecast_marks(surface_index)
 end
 
 local function clear_forecasts(surface_index)
+	expedition.clear(surface_index)
+	measure.clear(surface_index)
+	journal.clear_surface(surface_index)
 	survey.clear(surface_index)
 	local marks = storage.forecasts and storage.forecasts[surface_index]
 	if not marks then return end
@@ -560,6 +597,8 @@ local function retire_forces(retired)
 		end
 		if next(marks) == nil then storage.forecasts[surface_index] = nil end
 	end
+	journal.retire(retired)
+	measure.clear(nil, retired)
 	survey.forget_forces(retired)
 end
 
@@ -568,7 +607,9 @@ local function forget_force(index)
 end
 
 script.on_configuration_changed(function()
+	expedition.subscribe()
 	updateConfig()
+	measure.reconcile(true)
 	-- One existence lookup per force key across the synchronous cleanup of old records.
 	local forces, missing = game.forces, {}
 	retire_forces(function(index)
@@ -581,42 +622,12 @@ script.on_configuration_changed(function()
 	end)
 end)
 
-local function amount_text(amount)
-	if amount >= 1e6 then
-		return string.format("~%.1fM", amount / 1e6)
-	end
-	return string.format("~%dk", floor(amount / 1000 + 0.5))
-end
-
--- grade of a field: name of the locale key and the label colour
-local function grade_of(site)
-	if site.grade < C.grade_poor then return "poor", {0.75, 0.75, 0.75} end
-	if site.grade < C.grade_rich then return "normal", {1, 0.85, 0.4} end
-	return "rich", {1, 0.55, 0.2}
-end
-
--- "~350k, rich, crescent, a rich vein, guarded" as a localised string
-local function description(site)
-	local grade = grade_of(site)
-	local text = {"", amount_text(site.estimate), ", ", {"rso-message.grade-" .. grade}}
-	if site.form then
-		text[#text + 1] = ", "
-		text[#text + 1] = {"rso-message.form-" .. site.form}
-	end
-	for _, flag in ipairs({"vein", "core", "guard"}) do
-		if site[flag] then
-			text[#text + 1] = ", "
-			text[#text + 1] = {"rso-message.flag-" .. flag}
-		end
-	end
-	return text
-end
-
--- marks for the force on its map the nearest field around position that the force has not charted
-local function forecast(surface_index, force_index, position, surveyed)
+-- sites_in is ordered by ci, then cj. A strict comparison retains both the
+-- legacy tie break and the first matching owner within each requested group.
+local function forecast(surface_index, force_index, position, surveyed, order)
 	local surface = game.get_surface(surface_index)
 	local force = game.forces[force_index]
-	local info = surface and planet_info(surface)
+	local info = player_info(surface)
 	if not (info and storage.surfaces[surface.index] and force and force.valid and type(position) == "table"
 		and type(position.x) == "number" and type(position.y) == "number"
 		and abs(position.x) <= 1000000 and abs(position.y) <= 1000000) then
@@ -631,7 +642,7 @@ local function forecast(surface_index, force_index, position, surveyed)
 	local limit_x = map.width and map.width > 0 and map.width / 2 or 1000000
 	local limit_y = map.height and map.height > 0 and map.height / 2 or 1000000
 	local ci, cj = floor(position.x / G), floor(position.y / G)
-	local best, bestD, bestKey = nil, nil, nil
+	local best, bestD, bestKey, bestRank
 	for _, site in ipairs(sites_in(surface, info, G, ci - FORECAST_CELLS, cj - FORECAST_CELLS, ci + FORECAST_CELLS, cj + FORECAST_CELLS)) do
 		local chunk = {floor(site.x / CHUNK_SIZE), floor(site.y / CHUNK_SIZE)}
 		local key = tile_key(chunk[1] * CHUNK_SIZE, chunk[2] * CHUNK_SIZE)
@@ -643,17 +654,19 @@ local function forecast(surface_index, force_index, position, surveyed)
 			if next(forces) == nil then marks[key] = nil end
 			label = nil
 		end
+		local rank = order and orders.rank(order, position, site) or 0
 		if site.x >= -limit_x and site.x < limit_x and site.y >= -limit_y and site.y < limit_y
-			and (not bestD or d < bestD) and not label and not force.is_chunk_charted(surface, chunk) then
-			best, bestD, bestKey = site, d, key
+			and (not bestD or rank < bestRank or (rank == bestRank and d < bestD))
+			and not label and not force.is_chunk_charted(surface, chunk) then
+			best, bestD, bestKey, bestRank = site, d, key, rank
 		end
 	end
 	if not best then return nil end
 
 	local x, y = floor(best.x), floor(best.y)
 	local icon = "[img=entity/" .. best.name .. "]" .. (best.partner and "[img=entity/" .. best.partner .. "]" or "")
-	local _, colour = grade_of(best)
-	local text = description(best)
+	local _, colour = report.grade(best)
+	local text = report.description(best)
 	local label = rendering.draw_text{
 		text = {"", icon, " ", text},
 		surface = surface, target = {x, y}, color = colour, forces = {force},
@@ -662,11 +675,24 @@ local function forecast(surface_index, force_index, position, surveyed)
 	}
 	marks[bestKey] = marks[bestKey] or {}
 	marks[bestKey][force_index] = label
-	if surveyed then survey.remember(surface, force_index, best, bestKey, info) end
+	local id = surveyed and survey.remember(surface, force_index, best, bestKey, info, position)
+	if not id then ledger.issue(surface_index, force_index, nil, best, position, "legacy") end
 	count("forecasts")
-	force.print({"rso-message.forecast", icon, string.format("[gps=%d,%d,%s]", x, y, surface.name), text})
-	return {x = x, y = y}
+	local outcome = orders.outcome(order, bestRank)
+	local message = {"", {"rso-message.forecast", icon, report.gps(surface, best), text}, " · ", report.needs(best)}
+	if order then message[#message + 1] = {"", " · ", {"rso-log.result-" .. outcome}} end
+	force.print(message)
+	return {x = x, y = y}, outcome
 end
+
+orders.setup(player_info, forecast)
+journal.panel("section", sections)
+journal.panel("readings", watch_panel)
+journal.panel("branch", plans)
+journal.forget_player = measure.forget_player
+measure.setup(player_info)
+expedition.setup(player_info, journal)
+journal.setup(player_info)
 
 -- a forecast disappears when its chunk is charted by the force: the field is on the map then;
 -- a rich vein in the chunk counts as found by the force
@@ -721,6 +747,7 @@ script.on_event(defines.events.on_entity_died, function(event)
 						local force = event.force
 						if force and force.valid and #force.players > 0 then
 							credit(force, "guards")
+							expedition.cleared(entity.surface.index, force.index, site)
 						end
 					end
 				end
@@ -782,6 +809,10 @@ script.on_event(defines.events.on_resource_depleted, function(event)
 	local cfg = surfaceData.config and surfaceData.config[name]
 	if not (cfg and cfg.type == "resource-ore") then return end
 
+	if setting("rso-depletion-mode") == "trace" then
+		measure.trace(surface, info, name, entity.position)
+		return
+	end
 	storage.depletionRng = storage.depletionRng or game.create_random_generator(surfaceData.seed % 4294967296)
 	local rng = storage.depletionRng
 	if rng() >= chance then return end
@@ -797,6 +828,7 @@ script.on_event(defines.events.on_resource_depleted, function(event)
 	local box = spawn_vein(surface, name, pos, size, richness, cfg.min_amount or C.min_amount, rng)
 	if not box then return end
 
+	measure.new_vein(surface.index, box)
 	count("depletion_veins")
 	local chunk = {floor(pos.x / CHUNK_SIZE), floor(pos.y / CHUNK_SIZE)}
 	local gps = string.format("[gps=%d,%d,%s]", floor(pos.x), floor(pos.y), surface.name)
@@ -809,7 +841,20 @@ script.on_event(defines.events.on_resource_depleted, function(event)
 	end
 end)
 
+script.on_event(defines.events.on_chunk_deleted, function(event)
+	local keys = {}
+	for _, pos in ipairs(event.positions) do
+		keys[pos.x .. ":" .. pos.y] = true
+		expedition.deleted(event.surface_index, pos)
+	end
+	sections.invalidate(event.surface_index, keys)
+	measure.deleted(event.surface_index, keys)
+end)
+
 script.on_event(defines.events.on_surface_deleted, function(event)
+	expedition.clear(event.surface_index)
+	measure.clear(event.surface_index)
+	journal.clear_surface(event.surface_index)
 	survey.clear(event.surface_index)
 	storage.surfaces[event.surface_index] = nil
 	if storage.forecasts then storage.forecasts[event.surface_index] = nil end
@@ -947,9 +992,13 @@ remote.add_interface("RSO", {
 	-- Geological survey (Ore Radar): marks for the force on its map the nearest field the force has
 	-- not charted yet, with its grade. Returns the marked position or nil.
 	-- remote.call("RSO", "forecast", surface_index, force_index, {x = 0, y = 0})
-	forecast = function(surface, force, position) return forecast(surface, force, position, false) end,
-	survey_forecast = function(surface, force, position) return forecast(surface, force, position, true) end,
+	forecast = function(surface, force, position) return (forecast(surface, force, position, false)) end,
+	survey_forecast = function(surface, force, position) return (forecast(surface, force, position, true)) end,
 	get_survey_discovered_event = survey.get_event,
+	survey_order_v1 = orders.execute,
+	radar_panel_v1 = orders.panel,
+	open_journal_v1 = journal.open,
+	field_summary_v1 = measure.summary,
 
 	-- counters of the Reforged mechanics: veins, guards, mines, depletion_veins, forecasts
 	stats = function()

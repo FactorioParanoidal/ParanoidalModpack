@@ -1,4 +1,5 @@
 -- Match the actual noise owner; require a new forecast anchor and nonempty charted field resources.
+local book = require("runtime.ledger")
 local M = {}
 local event = script.generate_event_name()
 function M.get_event() return event end
@@ -14,23 +15,36 @@ local function index(anchors, key, site, observation)
   site.anchors[observation_key] = observation
   anchors[observation_key] = anchors[observation_key] or {};anchors[observation_key][key] = true
 end
-function M.remember(surface, force, site, mark_key, info)
-  local ci, cj = info.prefix .. "ci", info.prefix .. "cj"
-  local owner = surface.calculate_tile_properties({ci, cj}, {{site.x, site.y}})
-  if not (owner[ci] and owner[cj]) then return end
-  local i, j = math.floor(owner[ci][1] + 0.5), math.floor(owner[cj][1] + 0.5)
+function M.remember(surface, force, site, mark_key, info, origin)
+  local i,j
+  if site.owner then
+    local x,y=site.owner:match("^(-?%d+):(-?%d+)$")
+    i,j=tonumber(x),tonumber(y)
+  end
+  if not (i and j) then -- old cached centres did not include the owner
+    local ci, cj = info.prefix .. "ci", info.prefix .. "cj"
+    local owner = surface.calculate_tile_properties({ci, cj}, {{site.x, site.y}})
+    if not (owner[ci] and owner[cj]) then return end
+    i, j = math.floor(owner[ci][1] + 0.5), math.floor(owner[cj][1] + 0.5)
+  end
   local key = i .. ":" .. j
   local pending = force_table("survey_pending", surface.index, force)
   local value = pending[key] or {ci = i, cj = j, x = site.x, y = site.y, radius = site.radius,
     resource = site.name, partner = site.partner}
   pending[key] = value
+  if value.resource == site.name and value.partner == site.partner and not value.retired_card then
+    value.card_id = book.issue(surface.index, force, key, site, origin, "survey")
+  end
   index(force_table("survey_anchors", surface.index, force), key, value, {x = site.x, y = site.y, mark_key = mark_key})
+  return value.card_id
 end
 function M.clear(surface)
+  book.clear(surface)
   if storage.survey_pending then storage.survey_pending[surface] = nil end
   if storage.survey_anchors then storage.survey_anchors[surface] = nil end
 end
 function M.forget_forces(retired)
+  book.retire(retired)
   for _, name in ipairs({"survey_pending", "survey_anchors"}) do
     local surfaces = storage[name] or {}
     for surface, forces in pairs(surfaces) do
@@ -138,6 +152,7 @@ local function finish(pending, anchors, key, site, surface, force)
       forces[force] = nil;if next(forces) == nil then marks[observation.mark_key] = nil end
     end
   end
+  book.observe(surface, force, site, site.verified_resource, true)
   script.raise_event(event, {force_index = force, surface_index = surface,
     resource = site.verified_resource, field_x = site.confirmed_anchor.x, field_y = site.confirmed_anchor.y})
 end
@@ -147,6 +162,9 @@ function M.chart(e, surface, info)
   local pending = by_force and by_force[force]
   if not (info and pending and next(pending)) then return end
   local anchors = force_table("survey_anchors", si, force)
+  local function attached()
+    return surface.valid and e.force.valid and storage.survey_pending[si]==by_force and by_force[force]==pending
+  end
   local current_key = e.position.x .. ":" .. e.position.y
   for key in pairs(anchors[current_key] or {}) do
     local site = pending[key]
@@ -154,9 +172,11 @@ function M.chart(e, surface, info)
       if site.verified_resource and (not info.managed[site.verified_resource] or not belongs(info, site, site.verified_resource)) then
         site.verified_resource = nil
       end
-      site.confirmed_anchor = site.anchors[current_key];finish(pending, anchors, key, site, si, force)
+      site.confirmed_anchor = site.anchors[current_key]
+      if not site.verified_resource then book.observe(si, force, site) end
+      finish(pending, anchors, key, site, si, force)
     end
-    if not surface.valid or not e.force.valid or by_force[force] ~= pending then return end
+    if not attached() then return end
   end
   if next(pending) == nil then return end
   local positions, resources = {}, {}
@@ -172,12 +192,13 @@ function M.chart(e, surface, info)
   local owners = surface.calculate_tile_properties({ci, cj}, positions)
   if not (owners[ci] and owners[cj]) then return end
   for i, entity in ipairs(resources) do
-    if not surface.valid or not e.force.valid or by_force[force] ~= pending then return end
+    if not attached() then return end
     local key = owner_key(owners[ci][i], owners[cj][i])
     local site = pending[key]
     -- Only a pending owner needs a live resource check after earlier callbacks.
     local name = site and entity.valid and entity.amount > 0 and entity.name
     if name and info.managed[name] and belongs(info, site, name) then
+      if not site.confirmed_anchor and site.verified_resource ~= name then book.observe(si, force, site, name) end
       site.verified_resource = name
       if site.confirmed_anchor then
         finish(pending, anchors, key, site, si, force)

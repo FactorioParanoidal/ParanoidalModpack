@@ -2,6 +2,7 @@
 Version: 2.0.1
 Date: 2026-10-14
   Features:
+    - Open the RSO field journal and set one optional direction or resource priority for the next paid sector. Orders are not copied with the radar; older queues and the resource fallback are retained.
     - Geological survey uses the causal RSO survey API when present, with the legacy forecast fallback preserved. Resource/signal modes, scan cost and timing are unchanged.
   Features:
     - Third radar mode "Geological survey" (with RSO Reforged): each scan marks on the map the nearest

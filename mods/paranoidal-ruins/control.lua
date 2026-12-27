@@ -103,6 +103,7 @@ local function build_set()
 end
 
 -- Discovery journal --------------------------------------------------------------------
+local mine_discovered_event = script.generate_event_name()
 
 local function chunk_key(surface_index, x, y)
   return surface_index .. ":" .. math.floor(x / 32) .. ":" .. math.floor(y / 32)
@@ -120,13 +121,13 @@ local function ruin_caption(size, name)
 end
 
 ---A ruin of the set was spawned (spawner.on_spawned).
-local function on_ruin_spawned(data, work)
+local function on_ruin_spawned(data, work, mine_token)
   local pending = journal()
   local key = chunk_key(data.surface.index, data.center.x, data.center.y)
   pending[key] = pending[key] or {}
   table.insert(pending[key], {
     name = data.ruin_name, size = data.size, x = data.center.x, y = data.center.y,
-    half = data.half_size or 8, surface = data.surface.index, work = work,
+    half = data.half_size or 8, surface = data.surface.index, work = work, mine_token = mine_token,
   })
 end
 spawner.on_spawned = on_ruin_spawned
@@ -324,6 +325,7 @@ local function check_players()
   local waiting = pending and next(pending)
   if not waiting and not storage.ruin_album then return end
   local show = setting("pd-ruins-discovery-messages")
+  local mines
   for _, player in pairs(game.connected_players) do
     if player.valid and player.character and player.character.valid then
       local pos, surface = player.physical_position, player.physical_surface_index
@@ -343,6 +345,10 @@ local function check_players()
               if math.abs(ruin.x - pos.x) <= reach and math.abs(ruin.y - pos.y) <= reach then
                 table.remove(bucket, i)
                 clear_signals(ruin, key, bucket)
+                if ruin.mine_token then
+                  mines = mines or {}
+                  mines[#mines+1] = {force = player.force, surface = player.physical_surface, ruin = ruin}
+                end
                 discover(player, ruin)
               end
             end
@@ -352,6 +358,17 @@ local function check_players()
       end
     end
     ::next_player::
+  end
+  -- A subscriber may retire a force or surface. Dispatch only after the physical
+  -- discovery loop has finished and the pending entries have been consumed.
+  if mines then
+    for _, m in ipairs(mines) do
+      if m.force.valid and m.surface.valid then
+        local ruin = m.ruin
+        script.raise_event(mine_discovered_event, {force_index=m.force.index, surface_index=m.surface.index,
+          token=ruin.mine_token, mine=ruin.name, x=ruin.x, y=ruin.y})
+      end
+    end
   end
 end
 
@@ -625,14 +642,23 @@ for size, names in pairs(MINES) do
   mine_templates[size] = templates
 end
 
-local function spawn_mine(surface_index, center, size)
+local function spawn_old_mine(surface_index, center, size, token)
   local names = MINES[size]
   local surface = game.get_surface(surface_index)
   if not (names and surface and type(center) == "table") then return false end
   local pos = { x = center.x or center[1], y = center.y or center[2] }
   if type(pos.x) ~= "number" or type(pos.y) ~= "number" or legendary.reserved(surface.index, pos, 40) then return false end
   local ruin = mine_templates[size][math.random(#names)]
-  return ruin and spawner.spawn_now(ruin, size, pos, surface) or false
+  return ruin and spawner.spawn_now(ruin, size, pos, surface, token) or false
+end
+
+local function spawn_mine(surface_index, center, size)
+  return spawn_old_mine(surface_index, center, size)
+end
+
+local function spawn_linked_mine(surface_index, center, size, token)
+  if type(token) ~= "string" or #token == 0 or #token > 128 then return false end
+  return spawn_old_mine(surface_index, center, size, token)
 end
 
 -- Interface of the former core "Abandoned Ruins" that other mods call: surfaces without ruins
@@ -693,6 +719,8 @@ remote.add_interface("AbandonedRuins-paranoidal", {
   -- Used by RSO Reforged: places an old mine ruin of the given size ("small", "medium", "large")
   -- centered at the position. Returns true if it was spawned (the journal records it as usual).
   spawn_mine = spawn_mine,
+  spawn_linked_mine = spawn_linked_mine,
+  get_mine_discovered_event = function() return mine_discovered_event end,
   -- Legendary ruins: custom event with facts about them (found, solved, feats, relics...), see
   -- legendary/feats.lua. paranoidal-achievements builds its achievements on it.
   get_on_legendary_event = function() return legendary.feats_event end,

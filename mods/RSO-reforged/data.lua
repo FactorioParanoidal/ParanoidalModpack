@@ -13,4 +13,12 @@ data:extend({{
 	richness = true,
 	can_be_disabled = true,
 	order = "a-a[rso-fields]",
+}, {
+	-- Selection supplies coordinates only. Filtering an engine-populated list
+	-- after selection would already have inspected the unobserved half.
+	type = "selection-tool", name = "rso-survey-tool", hidden = true,
+	icon = "__base__/graphics/icons/radar.png", icon_size = 64,
+	flags = {"only-in-cursor", "not-stackable", "spawnable"}, subgroup = "tool", stack_size = 1,
+	select = {border_color = {0.35,0.84,1}, cursor_box_type = "pair", mode = "nothing"},
+	alt_select = {border_color = {1,0.76,0.32}, cursor_box_type = "pair", mode = "nothing"},
 }})

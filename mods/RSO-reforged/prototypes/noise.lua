@@ -84,22 +84,10 @@ local FIELDS = "rso-fields"                     -- map generator row of all RSO 
 -- stripes, rare stars and specks, smaller far infinite cores, guard bases beside the field
 local EXPERIMENTAL = setting("rso-experimental")
 
-local defs, defined = {}, {}
-local function define(prototype)
-	assert(not defined[prototype.name], "RSO: имя шума задано дважды: " .. prototype.name)
-	defined[prototype.name] = true
-	defs[#defs + 1] = prototype
-end
-local function expression(name, text) define{type = "noise-expression", name = name, expression = text} end
-local function noise_function(name, parameters, text)
-	define{type = "noise-function", name = name, parameters = parameters, expression = text}
-end
-
-local function num(v)
-	if type(v) ~= "number" then return v end
-	if v == math.floor(v) and math.abs(v) < 2^31 then return fmt("%d", v) end
-	return fmt("%.10g", v)
-end
+local emit = require("prototypes.noise.emit")
+local grid = require("prototypes.noise.grid")
+local defs, defined, define, expression, noise_function = emit.new()
+local num = emit.num
 
 -- value of a per-resource list for the resource index `index` (an expression): a sum over the
 -- non-zero entries when they are few, an if-chain otherwise
@@ -333,34 +321,14 @@ local function build_planet(planet_name, config, ignored)
 	local function P(name) return p .. name end
 
 	-- resources of the planet, sorted: their index is the "kind"
-	local list = {}
-	for name, cfg in pairs(config) do
-		if type(cfg) == "table" and (cfg.type == "resource-ore" or cfg.type == "resource-liquid") and env.has(name)
-			and not ignored[name] and (cfg.allotment or 0) > 0 then
-			list[#list + 1] = name
-		end
-	end
+	local list, index = grid.catalog(config, ignored, env.has)
 	if #list == 0 then return nil end
-	table.sort(list)
-	local index = {}
-	for k, name in ipairs(list) do index[name] = k end
 	local n = #list
 	local enemy = enemy_config(config)
-
-	-- density: the RSO rolls of a region (resourceChanceMultiplier per planet); the enemy entry
-	-- counts as in RSO
-	local count = n + (enemy and 1 or 0)
-	local rolls = math.min(math.ceil(count / 10) - 1, 3)
 	local chance = setting("rso-resource-chance") * (config.resourceChanceMultiplier or 1)
-	local none, expected = 1, 0
-	for roll = 0, rolls do
-		local c = math.max(0, math.min(1, chance - roll * 0.1))
-		none, expected = none * (1 - c), expected + c
-	end
-	local site_chance = 1 - none
+	local site_chance, G0 = grid.density(REGION, n, enemy, chance)
 	local J = C.site_jitter
 	-- cell size: one site per cell; the frequency of "RSO fields" makes cells smaller
-	local G0 = expected > 0 and REGION * math.sqrt(site_chance / expected) or REGION
 	expression(P("G"), fmt("%s / sqrt(%s)", num(G0), slider(FIELDS, "frequency")))
 	local G = P("G")
 	expression(P("rcap"), fmt("min(64, %s * %s)", num((1 - J / 2) / C.field_extent), G))

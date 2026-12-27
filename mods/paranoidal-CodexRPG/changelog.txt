@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.3.0
+  Features:
+    - Open the RSO field journal from World resources and show monitored areas and replacement requests from the force snapshot when available.
   Bugfixes:
     - Clear cached character controls and pending passport translations when closing the journal by button, shortcut or GUI reset as well as Escape.
     - Reject foreign controls and invalid field updates in Premium diagnostics instead of reporting a successful action.

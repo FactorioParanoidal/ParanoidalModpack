@@ -1,5 +1,12 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.2.0
+  Features:
+    - Compare field forecasts, observations and mining supplies in /rso-journal or from your Ore Radar. Inspect current startup, surface and depletion rules separately. Optional direction or resource requests use the next completed sector, not a second scan.
+    - Link discoveries at old mines to field notes, coordinate expedition tasks, inspect visible cross-sections and test mining areas using the selected drill quality or a placed drill.
+    - Measure visible reserves manually or opt into limited automatic observations, personal alerts and replacement planning. An optional depletion trace replaces secondary ore with a prompt to inspect a watched area. Classic behaviour remains the default.
+    - Compare three proposed stations for up to six known sites. Plan supplies, optional train and power links and a replacement site without changing schedules. CodexRPG can read the monitoring summary.
+  Changes:
+    - Separate noise definitions, resource ordering and grid density calculation from the existing noise builder without changing generation rules.
   Locale:
     - Clarify the map controls required for starting crude oil wells on Nauvis and distinguish the starting ore, oil and natural gas settings. Resource generation is unchanged.
     - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.

@@ -12,6 +12,7 @@ local RSO = "RSO"
 local SURVEY = "survey"
 local NAME = "ore-radar"
 local FRAME = "ore-radar-mode"
+local requests = require("requests")
 -- storage.modes[unit number] = true for radars in the signal mode, "survey" in the survey mode;
 -- absent means resources.
 local on_tick
@@ -160,6 +161,7 @@ local function reveal_ruin(surface, force)
   if not (type(position) == "table" and type(position.x) == "number" and type(position.y) == "number"
       and surface.valid and force.valid) then return false end
   chart_chunk(force, surface, {x = math.floor(position.x / 32), y = math.floor(position.y / 32)})
+  if not (surface.valid and force.valid) then return true end
   force.print({"ore-radar.unusual-signal",
     string.format("[gps=%d,%d,%s]", math.floor(position.x), math.floor(position.y), surface.name)})
   return true
@@ -182,20 +184,27 @@ local function mode_of(entity)
   return storage.modes ~= nil and storage.modes[entity.unit_number] or false
 end
 
+requests.setup(mode_of)
+
 local function scan_step()
   -- A table entry is a scan kept while its ore index was being built; older saves store the radar.
   local entry = pop(storage.scans)
   if type(entry) ~= "table" then entry = {radar = entry} end
   local radar = entry.radar
-  if not (radar and radar.valid and radar.name == NAME) then return true end
+  if not (radar and radar.valid and radar.name == NAME and requests.matches(entry,radar)) then return true end
   local surface, force = radar.surface, radar.force
   local mode, tried_mode = mode_of(radar), false
+  if entry.order and (mode~=SURVEY or requests.withdrawn(entry,radar)) then
+    entry.order=nil; entry.tried_survey=true
+    requests.cancel(radar,true)
+    if not (radar.valid and surface.valid and force.valid and radar.force==force and radar.surface==surface) then return true end
+  end
   -- Old saves only recorded whether either remote mode was attempted. Keep
   -- that decision. New paid scans may try each distinct mode at most once.
   if mode and not entry.tried then
     if mode == SURVEY and not entry.tried_survey then
       entry.tried_survey, tried_mode = true, true
-      if forecast(surface, force, radar.position) then return true end
+      if requests.scan(entry,surface,force,forecast) then return true end
     elseif mode == true and not entry.tried_signal then
       entry.tried_signal, tried_mode = true, true
       if reveal_ruin(surface, force) then return true end
@@ -258,7 +267,7 @@ end)
 
 script.on_event(defines.events.on_sector_scanned, function(event)
   if not event.radar.valid then return end
-  push(storage.scans, {radar = event.radar})
+  push(storage.scans, requests.paid(event.radar,mode_of(event.radar)))
   set_ticking(true)
 end, {{filter = "name", name = NAME}})
 
@@ -302,6 +311,7 @@ local function update_window(player, entity)
   frame.inner.resources.state = mode == false
   frame.inner.signals.state = mode == true
   frame.inner.survey.state = mode == SURVEY
+  requests.draw(player,entity,frame.inner)
 end
 
 local function open_window(player, entity)
@@ -340,6 +350,7 @@ end)
 
 local function set_mode(entity, mode)
   if not is_radar(entity) then return end
+  if mode ~= SURVEY then requests.cancel(entity) end
   if mode then
     modes()[entity.unit_number] = mode
     script.register_on_object_destroyed(entity)
@@ -373,8 +384,8 @@ script.on_event(defines.events.on_gui_closed, function(event)
 end)
 
 script.on_event({defines.events.on_player_left_game, defines.events.on_player_removed,
-  defines.events.on_player_changed_force, defines.events.on_player_died,
-  defines.events.on_player_controller_changed}, function(event)
+  defines.events.on_player_changed_force, defines.events.on_player_changed_surface,
+  defines.events.on_player_died, defines.events.on_player_controller_changed}, function(event)
   if storage.open and storage.open[event.player_index] then close_window(event.player_index) end
 end)
 
@@ -409,6 +420,7 @@ end)
 script.on_event(defines.events.on_object_destroyed, function(event)
   if storage.modes and event.type == defines.target_type.entity and event.useful_id then
     storage.modes[event.useful_id] = nil
+    requests.forget(event.useful_id)
   end
 end)
 
@@ -482,6 +494,7 @@ script.on_event(defines.events.on_chunk_deleted, function(event)
 end)
 
 script.on_event({defines.events.on_surface_deleted, defines.events.on_surface_cleared}, function(event)
+  requests.clear(event.surface_index)
   local index = storage.surfaces[event.surface_index]
   if index then
     storage.surfaces[event.surface_index] = nil

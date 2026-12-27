@@ -906,6 +906,15 @@ function R.world(player, lc, rc, sn)
 	if sn.wood then row(t, L("wood"), fmt.short(sn.wood), L("wood-tooltip")) end
 	if sn.fish then row(t, L("fish"), fmt.short(sn.fish)) end
 	row(t, since(L("depleted")), fmt.int(sn.depleted), since_tooltip())
+	local rso = remote.interfaces.RSO
+	if sn.rso and rso and rso.field_summary_v1 then
+		local tip = L("rso-summary", fmt.int(sn.rso.stale))
+		row(t, L("rso-active"), fmt.int(sn.rso.active), tip)
+		row(t, L("rso-replace"), fmt.int(sn.rso.replace), tip)
+	end
+	if rso and rso.open_journal_v1 then
+		c.add{type="button", name="rpgst_rso_journal", caption=L("rso-journal")}.style.top_margin = 4
+	end
 end
 
 -- War ---------------------------------------------------------------------------------------
@@ -1390,6 +1399,10 @@ function G.on_click(event, player)
 	elseif name == "rpgst_refresh" then
 		data.request(player.force, true)
 		G.render(player)
+	elseif name == "rpgst_rso_journal" then
+		local iface = remote.interfaces.RSO
+		if iface and iface.open_journal_v1 then remote.call("RSO", "open_journal_v1", player.index) end
+		return true
 	elseif name == "rpgst_pass_text" then
 		show_text(player)
 	elseif name == "rpgst_pass_close" then

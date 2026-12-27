@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
   Features:
+    - RSO can link an old mine to a field. Only a physical discovery reports the link to the discovering force, not mine placement or a radar signal.
     - Six for one: inspect both original chests at a working Defect yard, follow the loose album insert to the Bazaar and use the Scales of Themis. A return lead follows actual collection; the seal records a real exchange. No new loot or chapter requirements.
     - New oil trap sites have a scorched trail at the pipe end. Discovery marks them with a crude oil icon. The journal explains the risk without revealing the site to OreRadar in advance.
     - The relic service log distinguishes a shortage of matching rejects from normal outputs that did not fit at the last exchange.

@@ -63,4 +63,18 @@ if default then
             pollution = { enabled = false },
         },
     }
+    -- Derive options only after both originals are complete. Never mutate the
+    -- shared rich row or select startup / runtime settings for a player.
+    if mods["RSO-reforged"] and data.raw["autoplace-control"]["rso-fields"] then
+        local function scenario(key, order, frequency)
+            local preset = table.deepcopy(default.paranoidal)
+            preset.order = "a-paranoidal-rso-" .. order
+            preset.basic_settings.autoplace_controls["rso-fields"] = {
+                frequency = frequency, size = "normal", richness = "normal",
+            }
+            default[key] = preset
+        end
+        scenario("rso-rail", "a", "low")
+        scenario("rso-frontier", "b", "normal")
+    end
 end

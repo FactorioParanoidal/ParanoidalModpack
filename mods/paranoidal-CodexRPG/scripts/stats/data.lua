@@ -1177,6 +1177,19 @@ local function sum_types(by_type, list)
 	return n
 end
 
+-- A ready-made, force-scoped summary only. Never start a measurement for the journal.
+local function rso_summary(force)
+	local iface = remote.interfaces.RSO
+	if not (iface and iface.field_summary_v1) then return end
+	local ok, s = pcall(remote.call, "RSO", "field_summary_v1", force.index)
+	if not (ok and type(s) == "table" and s.version == 1) then return end
+	for _, key in ipairs({"active", "replace", "stale", "tick"}) do
+		local n = s[key]
+		if not (type(n) == "number" and n >= 0 and n < math.huge and n % 1 == 0) then return end
+	end
+	return {active=s.active, replace=s.replace, stale=s.stale, tick=s.tick}
+end
+
 local function ruins_summary(force)
 	local iface = remote.interfaces["AbandonedRuins-paranoidal"]
 	if not (iface and iface.get_force_summary) then return nil end
@@ -1375,6 +1388,9 @@ function STEP.finish(job, force)
 	sn.far_m = math.sqrt(a.far2) * 32
 	sn.footprint = a.footprint
 	sn.ruins = ruins_summary(force)
+	if not force.valid then return end
+	sn.rso = rso_summary(force)
+	if not force.valid then return end
 	sn.depleted = storage.rpg_stats.depleted
 	local ore, fluid_res = {}, 0
 	for name, kind in pairs(resources) do

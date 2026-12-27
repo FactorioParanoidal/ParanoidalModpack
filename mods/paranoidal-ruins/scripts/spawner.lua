@@ -138,6 +138,12 @@ local function area_of(half, center)
   return { { center.x - half, center.y - half }, { center.x + half, center.y + half } }
 end
 
+-- Only synchronous linked placements can have a private token in flight.
+local linked_builds = {}
+local function interrupted(surface, link)
+  return link and (link.cancelled or not surface.valid)
+end
+
 local function insert_fluids(entity, fluids, vars)
   for name, amount_expression in pairs(fluids) do
     local amount = expressions.number(amount_expression, vars)
@@ -175,7 +181,7 @@ local function insert_items(entity, items, vars)
   if plain and next(plain) then util.insert_safe(entity, plain) end
 end
 
-local function spawn_entity(expression, offset, center, surface, opts, vars, with_fauna, names_by_type)
+local function spawn_entity(expression, offset, center, surface, opts, vars, with_fauna, names_by_type, link)
   local name = expressions.entity(expression, vars, names_by_type)
   -- Explicit template fallback only; keep the original when its prototype is available.
   if not prototypes.entity[name] and type(opts.fallback) == "string" and prototypes.entity[opts.fallback] then
@@ -192,18 +198,19 @@ local function spawn_entity(expression, offset, center, surface, opts, vars, wit
   local quality = opts.quality
   if type(quality) ~= "string" or not prototypes.quality[quality] then quality = nil end
 
+  local force = (opts.force or "neutral") == "neutral" and "neutral" or M.enemy_force()
+  if interrupted(surface, link) then return end
   local entity = surface.create_entity({
     name = name,
     position = { center.x + offset.x, center.y + offset.y },
     direction = defines.direction[opts.dir] or defines.direction.north,
-    -- hostile ruin buildings belong to the ruins force; the cease-fire setting controls it
-    force = (opts.force or "neutral") == "neutral" and "neutral" or M.enemy_force(),
+    force = force,
     raise_built = true,
     create_build_effect_smoke = false,
     recipe = recipe,
     quality = quality,
   })
-  if not (entity and entity.valid) then return end
+  if interrupted(surface, link) or not (entity and entity.valid) then return end
 
   if entity.name == infected_ship.NAME then infected_ship.sync_evolution(surface) end
 
@@ -211,8 +218,9 @@ local function spawn_entity(expression, offset, center, surface, opts, vars, wit
     local amount = expressions.number(opts.dmg.dmg, vars)
     if amount > 0 and entity.health then entity.damage(amount, opts.dmg.force or "neutral", opts.dmg.type or "physical") end
   end
+  if interrupted(surface, link) then return end
   if type(opts.dead) == "number" and opts.dead > 0 and entity.valid and math.random() <= opts.dead then entity.die() end
-  if not entity.valid then return end
+  if interrupted(surface, link) or not entity.valid then return end
   if opts.fluids then insert_fluids(entity, opts.fluids, vars) end
   if opts.items and entity.valid then insert_items(entity, opts.items, vars) end
   return entity
@@ -231,7 +239,7 @@ local function spawn_tiles(ruin_tiles, center, surface)
 end
 
 ---@return boolean whether the area is free of water and impassable tiles (and was cleared)
-local function clear_area(half, center, surface)
+local function clear_area(half, center, surface, link)
   local area = area_of(half, center)
   if surface.count_tiles_filtered({ area = area, limit = 1, collision_mask = { item = true, object = true, water_tile = true } }) == 1 then
     return false
@@ -251,6 +259,7 @@ local function clear_area(half, center, surface)
     -- an earlier destroy (cliff correction) may have removed it already
     if entity.valid and (entity.type ~= "tree" or math.random() < tree_chance) then
       entity.destroy({ do_cliff_correction = true, raise_destroy = true })
+      if interrupted(surface, link) then return false end
     end
   end
   return true
@@ -261,20 +270,22 @@ end
 -- Prototypes are immutable for this control stage. Reuse the ordered candidates
 -- across builds; never cache the random selection, expression values or surfaces.
 local names_by_type, NO_OPTIONS = {}, {}
-local function build(ruin, half, center, surface)
-  if not clear_area(half, center, surface) then return false end
+local function build(ruin, half, center, surface, link)
+  if not clear_area(half, center, surface, link) then return false end
   local vars = (ruin.variables and next(ruin.variables)) and expressions.variables(ruin.variables, names_by_type) or {}
   local with_fauna = enemy_mode.enabled(surface)
   local parts
   for _, info in pairs(ruin.entities or {}) do
     local opts = info[3] or NO_OPTIONS
-    local entity = spawn_entity(info[1], info[2], center, surface, opts, vars, with_fauna, names_by_type)
+    local entity = spawn_entity(info[1], info[2], center, surface, opts, vars, with_fauna, names_by_type, link)
+    if interrupted(surface, link) then return false end
     if opts.station and entity and entity.valid then
       parts = parts or {}
       parts[opts.station] = entity
     end
   end
   if ruin.tiles and next(ruin.tiles) then spawn_tiles(ruin.tiles, center, surface) end
+  if interrupted(surface, link) then return false end
   for _, corpse in pairs(surface.find_entities_filtered({ area = area_of(half, center), type = { "corpse", "rail-remnants" } })) do
     if corpse.valid then corpse.corpse_expires = false end
   end
@@ -285,7 +296,7 @@ local function ruin_name(ruin)
   return (type(ruin.name) == "string" and ruin.name ~= "") and ruin.name or "unknown"
 end
 
-local function spawned(ruin, size, center, surface, work)
+local function spawned(ruin, size, center, surface, work, token)
   local data = {
     surface = surface,
     center = { x = center.x, y = center.y },
@@ -295,7 +306,7 @@ local function spawned(ruin, size, center, surface, work)
     ruin_name = ruin_name(ruin),
   }
   -- Entity references are private to the discovery journal, not remote data.
-  if M.on_spawned then M.on_spawned(data, work) end
+  if M.on_spawned then M.on_spawned(data, work, token) end
   script.raise_event(M.ruin_spawned_event, data)
 end
 
@@ -412,6 +423,18 @@ end
 
 -- A regenerated chunk at the same coordinates is not the chunk for which this job was queued.
 function M.discard_queued(index, positions)
+  for link in pairs(linked_builds) do
+    if link.index == index then
+      if not positions then link.cancelled = true
+      else
+        for _, p in ipairs(positions) do
+          if p.x >= link.x1 and p.x <= link.x2 and p.y >= link.y1 and p.y <= link.y2 then
+            link.cancelled = true; break
+          end
+        end
+      end
+    end
+  end
   local q = storage.queue
   if not (q and q[1]) then return end
   local only = positions and #positions == 1 and positions[1]
@@ -488,16 +511,24 @@ end
 ---Builds the given ruin of the set at once (old mines for RSO Reforged). Respects the ruin set
 ---setting, excluded surfaces and the ruin's own surface list; raises the "ruin spawned" event.
 ---@return boolean
-function M.spawn_now(ruin, size, center, surface)
+function M.spawn_now(ruin, size, center, surface, token)
   if not (cfg.enabled and M.HALF[size] and M.surface_allowed(surface)) then return false end
   if ruin.requires_enemy_bases and not enemy_mode.enabled(surface) then return false end
   if not safe_here(ruin, surface, center) then return false end
   if ruin.spawn_on_surfaces ~= nil and not ruin.spawn_on_surfaces[surface.name] then return false end
   if ruin.no_spawning and ruin.no_spawning[surface.name] then return false end
-  local built, work = build(ruin, M.HALF[size], center, surface)
-  if not built then return false end
-  spawned(ruin, size, center, surface, work)
-  return true
+  local half, link = M.HALF[size]
+  if token then
+    link = {index=surface.index, x1=math.floor((center.x-half)/32), x2=math.ceil((center.x+half)/32)-1,
+      y1=math.floor((center.y-half)/32), y2=math.ceil((center.y+half)/32)-1}
+    linked_builds[link] = true
+  end
+  local built, work = build(ruin, half, center, surface, link)
+  -- The public spawn callback can itself delete a footprint chunk. Keep the
+  -- private cancellation guard until all synchronous listeners have returned.
+  if built and not interrupted(surface, link) then spawned(ruin, size, center, surface, work, token) end
+  if link then linked_builds[link] = nil end
+  return not not built and not interrupted(surface, link)
 end
 
 -- Claim tool --------------------------------------------------------------------------------

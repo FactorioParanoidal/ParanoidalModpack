@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 8.1.32
   Changes:
+    - Offer RSO rail and frontier starts derived from Paranoidal without changing existing presets, startup or server settings.
     - Build independent fluid boxes for Bio Farm, Greenhouse and Bioreactor Mk 2 and Mk 3 from shared layouts. Drop obsolete area and level fields without moving ports or changing volume.
     - Set the default minimum evolution for Big Monsters saboteur operations to 30% without rewriting saved settings.
   Bugfixes:
