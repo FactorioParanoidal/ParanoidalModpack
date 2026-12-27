@@ -12,6 +12,7 @@ Date: 2026-10-14
     - Expose the start tick of uninterrupted full wind alongside the unmodified share, including dips between achievement polls.
     - Adopt cloned turbines and their helpers together at the next wind step. Restore a missing foundation independently of the pole, without scanning the map during wind updates.
   Graphics:
+    - Use one 4-column sheet each for the steel and huge wind turbines. Keep every other frame (22 instead of 44) and preserve each animation's cycle duration.
     - Paranoidal: Trim the unused final rows of the windmill animation sheets and declare the exact final stripe heights.
     - Paranoidal: replaced 9 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
   Features:

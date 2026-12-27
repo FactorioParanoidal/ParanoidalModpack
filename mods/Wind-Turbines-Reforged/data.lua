@@ -79,9 +79,9 @@ local definitions = {
         selection_box = { { -2, -1 }, { 2, 1 } },
         base_box = { { -1, -1.4 }, { 1.8, 0.9 } },
         animation = {
-            stripes = stripes("winds", 4, 3, 4, 3),
-            width = 650, height = 500, scale = 0.5, frame_count = 44,
-            shift = { 2.5, -1.6 }, animation_speed = 0.0007,
+            filename = sprite("winds.png"), line_length = 4,
+            width = 650, height = 500, scale = 0.5, frame_count = 22,
+            shift = { 2.5, -1.6 }, animation_speed = 0.00035,
         },
         recipe = {
             energy = 30,
@@ -111,9 +111,9 @@ local definitions = {
         selection_box = { { -3, -1.5 }, { 3, 1.5 } },
         base_box = { { -1.9, -1.2 }, { 1.9, 1.4 } },
         animation = {
-            stripes = stripes("windh", 8, 2, 3, 1),
-            width = 800, height = 550, scale = 1.1, frame_count = 44,
-            shift = { 4.8, -4.1 }, animation_speed = 0.000015, priority = "low",
+            filename = sprite("windh.png"), line_length = 4,
+            width = 800, height = 550, scale = 1.1, frame_count = 22,
+            shift = { 4.8, -4.1 }, animation_speed = 0.0000075, priority = "low",
         },
         recipe = {
             energy = 150,
