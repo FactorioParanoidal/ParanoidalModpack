@@ -110,16 +110,16 @@ local function walk_belt(belt, forward, belt_line, max_steps, data, include)
         if belt_line[unit_number] then return end
         local belt_type = get_belt_type(belt)
         if belt_type ~= "transport-belt" and belt_type ~= "underground-belt" and belt_type ~= "linked-belt" then return end
-        if include then
-            belt_line[unit_number] = true
-        end
         local belt_neighbours = belt.belt_neighbours
         local limit = 1
         if (belt_type == "underground-belt" and belt.belt_to_ground_type == "output")
         or (belt_type == "linked-belt" and belt.linked_belt_type == "output") then
             limit = 0
         end
-        if #belt_neighbours.inputs > limit then return end
+        if #belt_neighbours.inputs > limit then
+            if include then belt_line[unit_number] = true end
+            return
+        end
         belt_line[unit_number] = true
         belt = step_belt(belt, belt_type, belt_neighbours, forward)
     end
@@ -139,22 +139,22 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Highlight lifecycle
 
+local function release_traversal(data)
+    data.refresh_units = nil
+    data.head, data.tail, data.next_entities = nil, nil, nil
+    data.drawn_offsets, data.drawn_arcs, data.drawn_shapes = nil, nil, nil
+    data.passthrough = nil
+end
+
 local function clear(index)
     storage.in_progress[index] = nil
     storage.refresh[index] = nil
     local data = storage.data[index]
     if not data then return end
+    release_traversal(data)
     data.checked = nil
-    data.refresh_units = nil
     data.belt_line = nil
     data.refresh_deadline = nil
-    data.head = nil
-    data.tail = nil
-    data.next_entities = nil
-    data.drawn_offsets = nil
-    data.drawn_arcs = nil
-    data.drawn_shapes = nil
-    data.passthrough = nil
     data.has_loaders, data.containers, data.surfaces = nil, nil, nil
     local render = data.render
     if render and next(render) then
@@ -170,17 +170,8 @@ local function finish(data)
     storage.in_progress[data.index] = nil
     -- Once drawing is complete, refresh only needs membership. Older jobs
     -- have no parallel set and must keep their original, complete index.
-    if data.refresh_units then
-        data.checked = data.refresh_units
-        data.refresh_units = nil
-    end
-    data.next_entities = nil
-    data.head = nil
-    data.tail = nil
-    data.drawn_offsets = nil
-    data.drawn_arcs = nil
-    data.drawn_shapes = nil
-    data.passthrough = nil
+    if data.refresh_units then data.checked = data.refresh_units end
+    release_traversal(data)
 end
 
 ---@param data table
@@ -410,18 +401,17 @@ local function highlightable(data, entity)
     for _, output in pairs(belt_neighbours.outputs) do
         if checked[output.unit_number] then return true end
     end
-    local belt_type = get_belt_type(entity)
-    if belt_type == "underground-belt" then
+    if kind == "underground-belt" then
         local neighbour = entity.underground_belt_neighbour -- Factorio 2.1: LuaEntity::neighbours was removed
         if neighbour and checked[neighbour.unit_number] then return true end
-    elseif belt_type == "linked-belt" then
+    elseif kind == "linked-belt" then
         local neighbour = entity.linked_belt_neighbour
         if neighbour and checked[neighbour.unit_number] then return true end
     end
     return false
 end
 
-local containers = {["container"] = true, ["logistic-container"] = true, ["infinity-container"] = true}
+local containers = const.containers
 local function entity_modified(entity, tick)
     if not (entity and entity.valid) then return end
     local container = containers[entity.type]
@@ -435,13 +425,7 @@ local function entity_modified(entity, tick)
             else
                 -- A newly built chest has no previous membership. Search the
                 -- occupied area only once, and only if a loader route is active.
-                if not loaders then
-                    local box = entity.bounding_box
-                    loaders = entity.surface.find_entities_filtered{
-                        area = {{box.left_top.x - 2, box.left_top.y - 2}, {box.right_bottom.x + 2, box.right_bottom.y + 2}},
-                        type = {"loader", "loader-1x1"}, force = entity.force,
-                    }
-                end
+                if not loaders then loaders = utils.find_loaders(entity) end
                 for _, loader in pairs(loaders) do
                     if data.checked[loader.unit_number] then schedule_refresh(data, tick); break end
                 end
@@ -504,8 +488,8 @@ end)
 -- so the highlighted belts around it have to be looked up by area
 local function on_entity_reoriented(event)
     local entity = resolve_selected(event.entity)
-    if not (entity and entity.valid and connectables[get_belt_type(entity)]) then return end
-    local belt_type = get_belt_type(entity)
+    local belt_type = entity and entity.valid and get_belt_type(entity)
+    if not connectables[belt_type] then return end
     local neighbour
     if belt_type == "underground-belt" then
         neighbour = entity.underground_belt_neighbour -- Factorio 2.1: LuaEntity::neighbours was removed

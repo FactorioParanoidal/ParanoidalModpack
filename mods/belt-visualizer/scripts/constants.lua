@@ -5,7 +5,6 @@ local offset = 0.234375 -- 15/64
 local width = 3
 local radius = width * 1.25 / 32
 local color = {1, 1, 0}
--- color = {0.5, 0.5, 0, 0.5}
 
 local connectables = {
     ["transport-belt"] = true,
@@ -187,28 +186,8 @@ local linked_belt = offsets{
     sideload = sideload,
 }
 
--- local speeds = {
---     default = {1, 1, 1},
---     [15/480] = {1, 1, 0},
---     [30/480] = {1, 0, 0},
---     [45/480] = {0, 0.75, 1},
--- }
-
--- local function generate_colors()
---     local colors = {}
---     local filters = {}
---     local i = 1
---     for ptype in pairs(connectables) do
---         filters[i] = ptype
---         i = i + 1
---     end
---     for name, prototype in pairs(game.get_filtered_entity_prototypes{{filter = "type", type = filters}}) do
---         colors[name] = speeds[prototype.belt_speed] or speeds.default
---     end
---     return colors
--- end
-
 return {
+    containers = {container = true, ["logistic-container"] = true, ["infinity-container"] = true},
     width = width,
     color = color,
     radius = radius,
@@ -227,5 +206,4 @@ return {
     loader = loader,
     loader_1x1 = loader_1x1,
     linked_belt = linked_belt,
-    -- generate_colors = generate_colors,
 }

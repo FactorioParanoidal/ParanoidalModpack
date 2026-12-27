@@ -64,12 +64,24 @@ end
 ---@param entity LuaEntity
 ---@return string
 function utils.get_belt_type(entity)
-    return entity.type == "entity-ghost" and entity.ghost_type or entity.type
+    local kind = entity.type
+    return kind == "entity-ghost" and entity.ghost_type or kind
 end
 
 function utils.can_visit(data, entity)
     return entity and entity.valid and entity.unit_number and (data.ghost or entity.type ~= "entity-ghost")
         and (not data.force_index or data.force_index == entity.force_index)
+end
+
+-- Traversal and event invalidation must search the same footprint.
+-- bounding_box is in world coordinates, including warehouse rotation.
+function utils.find_loaders(container)
+    local box = container.bounding_box
+    local lt, rb = box.left_top, box.right_bottom
+    return container.surface.find_entities_filtered{
+        area = {{lt.x - 2, lt.y - 2}, {rb.x + 2, rb.y + 2}},
+        type = {"loader", "loader-1x1"}, force = container.force,
+    }
 end
 
 function utils.empty_check(type)

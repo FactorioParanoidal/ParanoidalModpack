@@ -2,6 +2,8 @@
 Version: 9.0.3
 Date: 2026-10-14
   Optimizations:
+    - Reuse the sorted draw order while the participant keys match, without sharing it through storage. Keep the same per-tick allowance and rotation.
+    - Select sideload lanes and splitter sides without temporary sets, allocate queue lanes only on discovery, and share the loader search bounds with refresh events.
     - Paranoidal: divide whole queue steps between players, rotating the remainder. Count stale entries toward the limit and budget old rendering removal separately.
     - Keep only the set of checked units for refreshes after a highlight finishes, without walking the network again on the final tick.
     - Version number starts with 9 (Paranoidal fork): the Mod Portal never offers an "update" over local changes.

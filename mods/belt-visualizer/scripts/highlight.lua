@@ -15,10 +15,6 @@ local loader = const.loader
 local loader_1x1 = const.loader_1x1
 local linked_belt = const.linked_belt
 
-local function is_clockwise(entity, output)
-    return (output.direction - entity.direction) % 16 == 4
-end
-
 local function get_splitter_sides(entity, belt)
     local direction = entity.direction
     local position = entity.position
@@ -46,10 +42,9 @@ local function get_input_paths(check, lanes)
     end
 end
 
-local function get_input_lanes(data, entity, input)
-    local check = data.checked[input.unit_number]
+local function get_input_lanes(check, is_splitter)
     local lanes = {}
-    if get_belt_type(input) == "splitter" then
+    if is_splitter then
         for _, side_check in pairs(check) do
             get_input_paths(side_check, lanes)
         end
@@ -59,107 +54,76 @@ local function get_input_lanes(data, entity, input)
     return lanes
 end
 
+-- These are read-only lookups. Only the newly discovered lanes are copied
+-- into the persistent queue; no job retains these offset tables.
 local default_output = {"output", "output"}
-local function get_output_lanes(data, entity, lanes, output)
-    if not utils.can_visit(data, output) or entity.direction == output.direction then return lanes, default_output end
-    local clockwise = is_clockwise(entity, output)
-    local next_lanes = {}
-    local offsets = {}
+local sideload = {"sideload", "sideload"}
+local underground_offsets = {{"sideload", "output"}, {"output", "sideload"}}
+local function get_output_lanes(data, direction, lanes, output)
+    if not utils.can_visit(data, output) then return lanes, default_output end
+    local target = output.direction
+    if direction == target then return lanes, default_output end
+    local clockwise = (target - direction) % 16 == 4
+    local incoming = lane_cycle[clockwise and 3 or 2]
     if get_belt_type(output) == "underground-belt" then
-        for lane in pairs(lanes) do
-            local type = output.belt_to_ground_type == "input"
-            if (clockwise == type) == (lane == 1) then
-                next_lanes[clockwise and 2 or 1] = true
-                offsets[lane] = "sideload"
-            else
-                offsets[lane] = "output"
-            end
-        end
-    else
-        if #output.belt_neighbours.inputs ~= 1 then
-            for lane in pairs(lanes) do
-                next_lanes[clockwise and 2 or 1] = true
-                offsets[lane] = "sideload"
-            end
-        else
-            return lanes, default_output
-        end
+        local accepted = clockwise == (output.belt_to_ground_type == "input") and 1 or 2
+        return lanes[accepted] and incoming or nil, underground_offsets[accepted]
     end
-    return next_lanes, offsets
+    if #output.belt_neighbours.inputs == 1 then return lanes, default_output end
+    return incoming, sideload
 end
 
 local function get_prev_lanes(entity, lanes, input)
-    if entity.direction == input.direction then return lanes end
-    local clockwise = is_clockwise(input, entity)
-    for lane in pairs(lanes) do
-        if clockwise == (lane == 2) then
-            if get_belt_type(entity) == "underground-belt" then
-                local btg_type = entity.belt_to_ground_type == "input"
-                return lane_cycle[clockwise == btg_type and 2 or 3]
-            else
-                return lane_cycle[1]
-            end
-        end
+    local direction, source = entity.direction, input.direction
+    if direction == source then return lanes end
+    local clockwise = (direction - source) % 16 == 4
+    if not lanes[clockwise and 2 or 1] then return end
+    if get_belt_type(entity) == "underground-belt" then
+        local is_input = entity.belt_to_ground_type == "input"
+        return lane_cycle[clockwise == is_input and 2 or 3]
     end
+    return lane_cycle[1]
 end
 
 local function add_to_queue(data, entity, lanes, path, old_entity)
     if not (lanes and next(lanes) and utils.can_visit(data, entity)) then return end
-    local belt_type = entity.type
-    if belt_type == "entity-ghost" then
-        if data.ghost then
-            belt_type = entity.ghost_type
-        else return end
-    end
+    local belt_type = get_belt_type(entity)
     if not const.connectables[belt_type] then return end
-    local is_splitter = belt_type == "splitter"
     local sides
-    if is_splitter then
-        local const_sides = get_splitter_sides(entity, old_entity)
-        sides = {}
-        for side in pairs(const_sides) do
-            sides[side] = true
-        end
-        if path == 2 then
-            local filter_side = get_filter_side(data, entity)
-            if filter_side then
-                for side in pairs(const_sides) do
-                    if filter_side ~= side then
-                        sides[side] = nil
-                    end
-                end
-                if not next(sides) then return end
-            end
+    if belt_type == "splitter" then
+        sides = get_splitter_sides(entity, old_entity)
+        local filter_side = path == 2 and get_filter_side(data, entity)
+        if filter_side then
+            if not sides[filter_side] then return end
+            sides = side_cycle[filter_side]
         end
     end
     local unit_number = entity.unit_number
-    local checked = data.checked
-    local new_lanes = {}
+    local checked = data.checked[unit_number]
+    if not checked then
+        checked = empty_check(belt_type)
+        data.checked[unit_number] = checked
+        if data.refresh_units then data.refresh_units[unit_number] = true end
+    end
+    local new_lanes
     for lane in pairs(lanes) do
-        local check
-        if checked[unit_number] then
-            if is_splitter then
-                -- the lane is done only when every requested side is already checked
-                check = true
-                for side in pairs(sides) do
-                    if not checked[unit_number][side][lane][path] then
-                        check = false
-                        break
-                    end
-                end
-            else
-                check = checked[unit_number][lane][path]
+        local done
+        if sides then
+            -- A lane is complete only on all requested sides.
+            done = true
+            for side in pairs(sides) do
+                if not checked[side][lane][path] then done = false; break end
             end
         else
-            checked[unit_number] = empty_check(belt_type)
-            if data.refresh_units then data.refresh_units[unit_number] = true end
+            done = checked[lane][path]
         end
-        if not check then
+        if not done then
+            new_lanes = new_lanes or {}
             new_lanes[lane] = true
             check_entity(data, unit_number, lane, path, sides)
         end
     end
-    if next(new_lanes) then
+    if new_lanes then
         local next_entities = data.next_entities
         local next_len = data.next_len + 1
         data.next_len = next_len
@@ -189,15 +153,16 @@ highlight_entity["transport-belt"] = function(data, entity, lanes, path)
     local direction = entity.direction
     local belt_neighbours = entity.belt_neighbours
     local output = belt_neighbours.outputs[1]
-    local is_curved = entity.belt_shape ~= "straight"
-    local next_lanes, lane_offsets = get_output_lanes(data, entity, lanes, output)
+    local shape = entity.belt_shape
+    local is_curved = shape ~= "straight"
+    local next_lanes, lane_offsets = get_output_lanes(data, direction, lanes, output)
     for lane in pairs(lanes) do
         local offsets = straight[lane][direction]
         local lane_offset = lane_offsets[lane]
         if not is_curved then
             draw.line(data, entity, offsets.input, offsets[lane_offset])
         else
-            draw.arc(data, entity, lane, entity.belt_shape == "right")
+            draw.arc(data, entity, lane, shape == "right")
             if lane_offset == "sideload" then
                 draw.line(data, entity, offsets.output, offsets[lane_offset])
             end
@@ -212,7 +177,7 @@ highlight_entity["underground-belt"] = function(data, entity, lanes, path)
     local output = belt_neighbours.outputs[1]
     local type = entity.belt_to_ground_type
     local is_input = type == "input"
-    local next_lanes, lane_offsets = get_output_lanes(data, entity, lanes, output)
+    local next_lanes, lane_offsets = get_output_lanes(data, direction, lanes, output)
     for lane in pairs(lanes) do
         local lane_offset = is_input and "input" or lane_offsets[lane]
         draw.line(data, entity, underground[lane][direction][type], straight[lane][direction][lane_offset])
@@ -253,7 +218,8 @@ highlight_entity["splitter"] = function(data, entity, lanes, path)
     local queued
     local filter_side = get_filter_side(data, entity)
     for side in pairs(forward and side_cycle[filter_side] or side_cycle.both) do
-        local next_lanes, lane_offsets = get_output_lanes(data, entity, lanes, belts[side])
+        local next_lanes, lane_offsets
+        if forward then next_lanes, lane_offsets = get_output_lanes(data, direction, lanes, belts[side]) end
         for lane in pairs(lanes) do
             local offsets = splitter[lane][direction]
             local side_offsets = offsets[side]
@@ -274,13 +240,18 @@ highlight_entity["splitter"] = function(data, entity, lanes, path)
     for _, belt in pairs(belt_neighbours[forward and "inputs" or "outputs"]) do
         local belt_check = data.checked[belt.unit_number]
         if belt_check then
-            local checked_lanes = forward and get_input_lanes(data, entity, belt) or lanes
-            local _, lane_offsets = get_output_lanes(data, entity, lanes, belt)
+            local is_splitter = get_belt_type(belt) == "splitter"
+            local checked_lanes = forward and get_input_lanes(belt_check, is_splitter) or lanes
+            local lane_offsets
+            if not forward then
+                local _, offsets = get_output_lanes(data, direction, lanes, belt)
+                lane_offsets = offsets
+            end
             local sides = not forward and side_cycle[filter_side] or get_splitter_sides(entity, belt)
             for side in pairs(sides) do
                 for lane in pairs(checked_lanes) do
                     local belt_path
-                    if get_belt_type(belt) == "splitter" then
+                    if is_splitter then
                         belt_path = belt_check.left[lane][path] or belt_check.right[lane][path]
                     else
                         belt_path = belt_check[lane][path]
@@ -300,7 +271,7 @@ highlight_entity["lane-splitter"] = function(data, entity, lanes, path)
     local direction = entity.direction
     local belt_neighbours = entity.belt_neighbours
     local output = belt_neighbours.outputs[1]
-    local next_lanes, lane_offsets = get_output_lanes(data, entity, lanes, output)
+    local next_lanes, lane_offsets = get_output_lanes(data, direction, lanes, output)
     for lane in pairs(lanes) do
         local offsets = lane_splitter[lane][direction]
         local lane_offset = lane_offsets[lane]
@@ -316,7 +287,7 @@ highlight_entity["linked-belt"] = function(data, entity, lanes, path)
     local linked_belt_neighbour = entity.linked_belt_neighbour
     local is_input = entity.linked_belt_type == "input"
     local forward = path == 1
-    local next_lanes, lane_offsets = get_output_lanes(data, entity, lanes, output)
+    local next_lanes, lane_offsets = get_output_lanes(data, direction, lanes, output)
     for lane in pairs(lanes) do
         local offsets = linked_belt[lane][direction]
         local middle = offsets.middle
@@ -337,7 +308,7 @@ local function highlight_loader(loader_const)
         local belt_neighbours = entity.belt_neighbours
         local output = belt_neighbours.outputs[1]
         local loader_type = entity.loader_type
-        local next_lanes, lane_offsets = get_output_lanes(data, entity, lanes, output)
+        local next_lanes, lane_offsets = get_output_lanes(data, direction, lanes, output)
         for lane in pairs(lanes) do
             local offsets = loader_const[lane][direction]
             local lane_offset = lane_offsets[lane]
@@ -351,7 +322,7 @@ local function highlight_loader(loader_const)
         if data.container_passthrough and forward == (loader_type == "input") then
             local container = entity.loader_container
             local container_type = utils.can_visit(data, container) and container.type
-            if container_type == "container" or container_type == "logistic-container" or container_type == "infinity-container" then
+            if const.containers[container_type] then
                 -- the search result depends only on the container and path, do it once per traversal
                 local passthrough = data.passthrough
                 if not passthrough then
@@ -363,14 +334,7 @@ local function highlight_loader(loader_const)
                 passthrough[path][container_number] = true
                 data.containers = data.containers or {}
                 data.containers[container_number] = true
-                -- bounding_box is in world coordinates and already reflects
-                -- the orientation of a non-square warehouse.
-                local box = container.bounding_box
-                local lt, rb = box.left_top, box.right_bottom
-                local loaders = container.surface.find_entities_filtered{
-                    area = {{lt.x - 2, lt.y - 2}, {rb.x + 2, rb.y + 2}},
-                    type = {"loader", "loader-1x1"}, force = container.force,
-                }
+                local loaders = utils.find_loaders(container)
                 for _, loader in pairs(loaders) do
                     local loader_container = loader.loader_container
                     if loader ~= entity and loader_container and loader_container == container and loader_type ~= loader.loader_type then

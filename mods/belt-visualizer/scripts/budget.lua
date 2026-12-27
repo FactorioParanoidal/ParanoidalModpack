@@ -3,6 +3,23 @@
 local budget = {}
 local floor = math.floor
 
+-- A slice can finish a job and remove it from active. Keep an immutable
+-- snapshot for this tick, and reuse it only if the next tick has the same
+-- keys. Local numeric indices only: a reload simply rebuilds the order.
+local sorted
+local function participants_for(active, count)
+    if sorted and #sorted == count then
+        local i = 1
+        while i <= count and active[sorted[i]] ~= nil do i = i + 1 end
+        if i > count then return sorted end
+    end
+    local indices = {}
+    for index in pairs(active) do indices[#indices + 1] = index end
+    table.sort(indices)
+    sorted = indices
+    return indices
+end
+
 function budget.draw(active, maximum, run)
     local count = table_size(active)
     if count == 0 then return end
@@ -12,9 +29,7 @@ function budget.draw(active, maximum, run)
         run(index, maximum)
         return
     end
-    local participants = {}
-    for index in pairs(active) do participants[#participants + 1] = index end
-    table.sort(participants)
+    local participants = participants_for(active, count)
     local last = storage.bv_last_slice or 0
     local first = 1
     for n, index in ipairs(participants) do
