@@ -5,11 +5,23 @@ local strategy = {}
 local life = require('ColonyLife')
 local roles = require('FrontRoles')
 local C = require('Constants')
-local count, min = life.count, math.min
+local count, min, max, floor, sqrt = life.count, math.min, math.max, math.floor, math.sqrt
 local HORIZON, IDLE, SECTOR = 43200, 10800, 144
 
 local function inside(p,r)
     return p.force==r.force and (p.x-r.x)^2+(p.y-r.y)^2<=SECTOR^2
+end
+
+-- A witnessed gun position under three or more guns is worth a campaign of
+-- its own, but only until a scout brings home anything more valuable.
+local function bastion(r) return r.turret and not r.air and r.cover>=3 end
+local function worth(r) return bastion(r) or roles.priority(r.kind)>=3 end
+
+-- Any gun of the same wall serves the siege; scouts rarely name one twice.
+-- The operation itself still needs a second arm or a living leader there.
+function strategy.siege(b,r)
+    local p=b.plan
+    return p and p.rank<3 and p.seat==r.seat and inside(p,r) and bastion(r) or false
 end
 
 local function close(b,p,tick,reason)
@@ -25,7 +37,7 @@ end
 local function resting(b,r,tick)
     local last=b.lastPlan
     return last and last.seat==r.seat and tick<last.rest and inside(last,r) and not (last.reason=='disengaged'
-        and not r.air and r.seen>last.at and r.cover<last.cover)
+        and not r.air and r.seen>last.at and roles.guard(r.cover)<roles.guard(last.cover))
 end
 
 -- Also used by the read-only report. A command must not advance the clock
@@ -43,8 +55,8 @@ local function state(map,p,tick)
 end
 
 local function answers(p,r)
-    return p.seat==r.seat and r.seen>p.question and inside(p,r) and roles.priority(r.kind)>=3
-        and (not p.resisted or r.cover<p.resisted or (r.number~=p.stoppedAt and r.cover<=1))
+    return p.seat==r.seat and r.seen>p.question and inside(p,r) and worth(r)
+        and (not p.resisted or roles.guard(r.cover)<roles.guard(p.resisted) or (r.number~=p.stoppedAt and r.cover<=1))
 end
 
 local function reopen(b,p,tick)
@@ -76,7 +88,7 @@ end
 -- operations sweep. Silence asks a question; it never scores a defeat.
 function strategy.update(map,b,tick,intel,admission)
     local p=b.plan
-    if not p then return end
+    if not p then return intel and admission and strategy.elect(map,b,tick,intel) or nil end
     local phase=state(map,p,tick)
     if phase=='lapsed' or phase=='completed' or phase=='disengaged' then
         close(b,p,tick,phase)
@@ -107,6 +119,57 @@ local function start(b,d,r,tick)
     return p
 end
 
+-- The main front is a comparison, not the first building a scout met. Only
+-- what the hive has: delivered reports, its own battles nearby, the player
+-- scent it already follows, a heart behind the seat or a leader at the site.
+local function merit(map,b,d,r,tick)
+    local fought=0
+    for _,n in ipairs(b.lessons) do
+        if not n.air and n.force==r.force and tick<n.untilTick and (n.x-r.x)^2+(n.y-r.y)^2<=96^2 then
+            fought=fought+n.value
+        end
+    end
+    local distance=sqrt((r.x-d.site.x-16)^2+(r.y-d.site.y-16)^2)
+    return 2*roles.priority(r.kind)-roles.guard(r.cover)-floor(distance/192)+max(-3,min(3,fought))
+        + (d.core and 2 or 0) + (roles.leader(map,b,r) and 2 or 0) + (r.rebuilt and 1 or 0)
+        - ((r.tile[C.PLAYER_PHEROMONE] or 0)>0 and 2 or 0)
+end
+
+local function suitable(map,d,r)
+    if not worth(r) then return false end
+    -- A wall beyond the waves of today would only hold the single plan slot.
+    if roles.priority(r.kind)<3 and r.cover*4>(map.attackWaveUpperBound or math.huge) then return false end
+    local distance=(r.x-d.site.x-16)^2+(r.y-d.site.y-16)^2
+    return distance>=80^2 and distance<=640^2
+end
+
+-- A finished or broken campaign moves its effort at once to the best front
+-- among reports already delivered. No new knowledge: the same age, rest,
+-- terrain and repulse vetoes apply. At most 16 reports every 600 ticks.
+function strategy.elect(map,b,tick,intel)
+    if b.plan or tick<(b.electAfter or 0) then return end
+    b.electAfter=tick+600
+    local last=b.lastPlan
+    local best,seat,top
+    for _,r in ipairs(b.reports) do
+        if not r.air and not r.dangerSide and r.fromTile and r.tile and r.expires-tick>=3600 and not resting(b,r,tick)
+            and not (last and last.reason=='lapsed' and last.seat==r.seat and inside(last,r) and r.seen<=last.at)
+            and intel.current(map,r,tick) then
+            local d=life.resolve(map,r.base,r.seat)
+            if d and d.recovery<=tick and suitable(map,d,r) and not intel.blocked(map,b,d,r,tick) then
+                -- Any real target goes before any wall.
+                local v=merit(map,b,d,r,tick)+(roles.priority(r.kind)>=3 and 100 or 0)
+                if not top or v>top or (v==top and r.number<best.number) then best,seat,top=r,d,v end
+            end
+        end
+    end
+    if not best then return end
+    local p=start(b,seat,best,tick)
+    p.merit=merit(map,b,seat,best,tick)
+    count(b,'elected')
+    return p
+end
+
 -- Only ground reports delivered to their own living seat can nominate a
 -- strategic objective. A fresh, more important report can replace an idea,
 -- not pre-empt a committed force. Repeated looks do not prolong the plan.
@@ -128,10 +191,16 @@ function strategy.observe(map,b,d,r,tick,blocked)
             else reopen(b,p,tick) end
         end
     end
-    if blocked or rank<3 then return end
-    local distance=(r.x-d.site.x-16)^2+(r.y-d.site.y-16)^2
-    if distance<80^2 or distance>640^2 then return end
-    if not p or (not p.active and not p.round and rank>p.rank and r.seen>=p.seen) then start(b,d,r,tick) end
+    if blocked or not suitable(map,d,r) then return end
+    if p and (p.active or p.round or r.seen<p.seen) then return end
+    local value=merit(map,b,d,r,tick)
+    if p then
+        -- Do not swing between fronts of nearly the same worth.
+        local real,known=rank>=3,p.rank>=3
+        if known and not real then return end
+        if known==real and value<(p.merit or 2*p.rank-roles.guard(p.cover))+2 then return end
+    end
+    start(b,d,r,tick).merit=value
 end
 
 -- Change the axis of effort only when the primary attack has stalled AND
@@ -151,9 +220,11 @@ function strategy.score(b,d,r,tick)
     if resting(b,r,tick) then return end
     local p=b.plan
     if pivot(p,d,r,tick) then return 12 end
-    if not p or p.seat~=d.id or not inside(p,r) then return 0 end
+    -- The plan belongs to the seat that saw the target; any seat with access
+    -- to its report (checked by the caller) can carry it out.
+    if not p or p.seat~=r.seat or not inside(p,r) then return 0 end
     if p.active or p.phase=='recon' or p.phase=='await' or tick<(p.settle or 0) then return end
-    if r.air or r.seat~=d.id then return 0 end
+    if r.air then return 0 end
     if p.phase=='exploit' then
         if roles.priority(r.kind)>=3 and r.cover<=1 and r.number~=p.lastHit then return 10 end
     elseif p.cover>=2 and r.turret and r.cover<=2 and (p.x-r.x)^2+(p.y-r.y)^2<=96^2 then
@@ -162,7 +233,7 @@ function strategy.score(b,d,r,tick)
         local x,y=d.site.x+16,d.site.y+16
         if (x-r.x)^2+(y-r.y)^2+32^2 < (x-p.x)^2+(y-p.y)^2 then return 12 end
     end
-    if r.number==p.number then return 6 end
+    if r.number==p.number or strategy.siege(b,r) then return 6 end
     return roles.priority(r.kind)>=3 and 3 or 0
 end
 
@@ -179,11 +250,12 @@ function strategy.begin(b,d,op,tick)
         if last and last.reason=='lapsed' and last.seat==d.id and inside(last,r) and r.seen<=last.at then return end
         p=start(b,d,r,tick)
     end
-    if not p or p.seat~=d.id or r.seat~=d.id or r.air or not inside(p,r)
+    if not p or p.seat~=r.seat or r.air or not inside(p,r)
         or (not r.turret and roles.priority(r.kind)<3) then return end
     p.active,p.round,p.phase,p.saveUntil=op.id,op.id,'attack',nil
     p.result,p.fought,p.settle,p.resisted=nil,nil,nil,nil
     p.opening,p.contested,p.review=nil,nil,nil
+    if strategy.siege(b,r) then count(b,'sieges') end
 end
 
 function strategy.issued(b,op,a,tick,w)
@@ -275,9 +347,21 @@ function strategy.inquiry(map,b,d,tick)
     local p=b and b.plan
     if not p or not d or p.seat~=d.id or p.phase~='recon' or p.active or d.recovery>tick
         or tick>=p.expires or tick-p.progress>=IDLE or tick<(p.scoutedUntil or 0) or tick<p.settle
-        or p.setbacks>=2 or p.rounds>=4 or map.universe.colonySurface==map.surface.index then return end
+        or p.setbacks>=2 or p.rounds>=4 or life.engaged(map) then return end
     local c=life.at(map,p.fromX,p.fromY)
     if c and c.terrainPass and c.terrainPass~=C.CHUNK_IMPASSABLE then return p,c end
+end
+
+-- Ordinary squads near the front lean towards what the campaign needs now:
+-- arms while it gathers, eyes while it is blind, distractions while it
+-- fights. A preference among usual tactics, never an order or a discount.
+local posture={
+    prepare={assault=0.15,flank=0.1}, exploit={assault=0.15,flank=0.1},
+    recon={probe=0.15}, attack={raider=0.1,sabotage=0.1,feint=0.1}
+}
+function strategy.posture(b,x,y)
+    local p=b and b.plan
+    if p and (x-p.x)^2+(y-p.y)^2<=640^2 then return posture[p.phase] end
 end
 
 function strategy.patrol(map,b,d,tick,plan)

@@ -11,6 +11,7 @@ local task = require('SquadTask')
 local route = require('ColonyRoute')
 local min, max, abs = math.min, math.max, math.abs
 local LIFE, EXPERIENCE = 14400, 21600
+local NETWORK, GUNS = 256, 16
 local TURRETS = {'turret','ammo-turret','electric-turret','fluid-turret'}
 local LOOK = {'radar','roboport','assembling-machine','mining-drill','generator','solar-panel','accumulator'}
 local guns = {}
@@ -37,7 +38,17 @@ end
 
 function intel.access(map,d,r)
     if r.seat == d.id then return true end
-    if r.to == d.id then return life.link(map,d,life.resolve(map,r.base,r.seat)) end
+    local n = life.resolve(map,r.base,r.seat)
+    if not n then return false end
+    if r.to == d.id and life.link(map,d,n) then return true end
+    -- The hive network: a delivered report or a lesson reaches other living
+    -- seats of the district, slower with distance. It has no copies: killing
+    -- the seat that holds it silences every colony relying on it.
+    local told = r.delivered or r.tick
+    if told then
+        local distance = math.sqrt((n.site.x-d.site.x)^2+(n.site.y-d.site.y)^2)
+        if distance <= NETWORK and game.tick >= told+90+2*distance then return true end
+    end
     return false
 end
 
@@ -96,7 +107,7 @@ end
 local function band(size) return size < 12 and 1 or size < 32 and 2 or 3 end
 local function comparable(n,r,air,size,tick,profile,side)
     return n.untilTick>tick and n.force==r.force and n.air==air and n.profile==profile
-        and n.band==band(size) and n.cover==r.cover and n.side==side and near(n,r,64)
+        and n.band==band(size) and roles.guard(n.cover)==roles.guard(r.cover) and n.side==side and near(n,r,64)
 end
 
 -- One neighbouring seat, no copying a neighbour's record or refreshing its
@@ -110,7 +121,7 @@ end
 -- Update the list on EVERY newer delivery; test the at most four original
 -- assignments for contradiction even after multiple unchanged deliveries.
 local function differs(old,r)
-    return r.cover~=old.cover or r.x~=old.x or r.y~=old.y or r.force~=old.force or r.tile~=old.tile
+    return roles.guard(r.cover)~=roles.guard(old.cover) or r.x~=old.x or r.y~=old.y or r.force~=old.force or r.tile~=old.tile
 end
 
 local function contradict(old,r)
@@ -398,7 +409,7 @@ end
 
 local function battery(n,p,retry)
     return {x=p.aaX or p.x,y=p.aaY or p.y,force=p.force,seat=n.seat,base=n.base,to=n.to,
-        group=p.group,strike=p.strike,retry=retry,gain=p.hit}
+        group=p.group,strike=p.strike,retry=retry,gain=p.hit,tick=p.tick}
 end
 
 -- A shot learned separately from the sector result has its own messenger.
@@ -658,7 +669,7 @@ end
 -- The cover query is local, capped and never run for a remote decision.
 function intel.cover(map,r)
     return map.surface.count_entities_filtered{position={x=r.x,y=r.y},radius=22,
-        type=TURRETS,force=map.universe.activePlayerForces,limit=5}
+        type=TURRETS,force=map.universe.activePlayerForces,limit=GUNS}
 end
 
 local function better(a,b)
@@ -677,7 +688,7 @@ local function chooseSight(map,visible,profile)
             local gun=visible[j]
             if gun.turret and near(gun,q,22) then
                 q.cover=q.cover+1
-                if q.cover==5 then break end
+                if q.cover==GUNS then break end
             end
         end
         q.score=roles.value(profile,q,0)

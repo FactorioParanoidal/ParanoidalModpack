@@ -40,6 +40,13 @@ function life.count(b, key, amount)
     b.stats[key] = (b.stats[key] or 0) + (amount or 1)
 end
 
+-- Watching two fronts costs nothing and must not freeze every campaign on
+-- the surface. Only a ticket waiting for or commanding a group does.
+function life.engaged(map)
+    local s = map.colonyShadow
+    return map.universe.colonySurface == map.surface.index and s ~= nil and s.ticket ~= nil
+end
+
 local function account(b,key,n)
     b.economy[key]=(b.economy[key] or 0)+(n or 1)
 end
@@ -211,6 +218,17 @@ function life.visit(map, base, chunk, tick)
     gain = min(gain, d.capacity-d.stock)
     d.stock = d.stock+gain
     account(b,'income',gain)
+    -- The rear feeds the main front: a rested seat of the district hands one
+    -- unit per pulse to the seat leading the campaign. Moved, never minted.
+    local p = b.plan
+    if p and p.seat ~= d.id and (p.phase == 'prepare' or p.phase == 'exploit') and d.recovery <= tick and d.stock >= 4 then
+        local front = life.resolve(map,p.base,p.seat)
+        if front and front.recovery <= tick and front.stock < 3
+            and (front.site.x-site.x)^2+(front.site.y-site.y)^2 <= 256^2 then
+            d.stock, front.stock = d.stock-1, front.stock+1
+            account(b,'aid')
+        end
+    end
     if tick < d.recovery and d.stock < 3 then
         local other = life.neighbour(map,d,tick)
         if other then

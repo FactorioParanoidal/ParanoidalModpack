@@ -539,6 +539,7 @@ data:extend({
         {
             type = "bool-setting",
             name = "rampantFixed--colonyMind",
+            hidden = true, -- always on, see refreshColonySettings; removing it would change the settings of old saves
             setting_type = 'runtime-global',
             default_value = true,
             order = "m[total]-0ba[ai]",
@@ -547,6 +548,7 @@ data:extend({
         {
             type = "bool-setting",
             name = "rampantFixed--colonyOrders",
+            hidden = true, -- always on, see refreshColonySettings; removing it would change the settings of old saves
             setting_type = 'runtime-global',
             default_value = true,
             order = "m[total]-0bb[ai]"

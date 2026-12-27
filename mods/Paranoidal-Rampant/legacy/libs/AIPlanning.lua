@@ -11,6 +11,7 @@ local mathUtils = require("legacy/libs/MathUtils")
 local config = require("legacy/config")
 local aiBrain = require("legacy/libs/AIBrain")
 local peacefulMap = require("legacy/libs/PeacefulMap")
+local fadeRetribution = require("__Paranoidal-Rampant__/Retribution").fade
 
 local aiPredicates = require("legacy/libs/AIPredicates")
 
@@ -205,6 +206,7 @@ local function getMaxActiveRaidNests(universe)
 end
 
 local function planningUniverseMap(map, tick, maxRaidNests)
+    fadeRetribution(map, tick)
     local universe = map.universe
     local evo = game.forces.enemy.get_evolution_factor(map.surface)
     local evolution_factor = getEvoAI(universe, evo, tick)

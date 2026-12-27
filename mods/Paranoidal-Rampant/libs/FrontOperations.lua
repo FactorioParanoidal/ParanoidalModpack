@@ -88,6 +88,22 @@ function ops.clean(map,tick,admission)
     strategy.update(map,b,tick,intel,admission)
 end
 
+-- One paid arm at a guarded site is wasted without the second. While that
+-- place is open, a random wave must not spend the points it needs. Ends
+-- with the one invitation, the arrival of a leader or 600 ticks before muster.
+function ops.holding(map,tick)
+    local b=map.campaign and life.board(map)
+    if not b then return false end
+    for _,op in ipairs(b.operations) do
+        if op.main.report.cover>=3 and not (op.asked or op.closed or op.second or op.release or op.link)
+            and tick+600<min(op.ends,op.muster) and not roles.leader(map,b,op.main.report) and valid(map,op,tick) then
+            count(b,'held')
+            return true
+        end
+    end
+    return false
+end
+
 function ops.prioritySource(map,chunk,pool,tick,held,patrolSlot)
     return team.origin(map,chunk,pool,tick,held,valid,patrolSlot)
 end
@@ -130,7 +146,10 @@ local function selectReport(map,b,d,sq,profile,tick,diversion)
             -- Air can report an object but never certify a land corridor.
             if r.air then value = value-3 end
             local preference=strategy.score(b,d,r,tick)
-            local viable=value>0 and bias> -12 and preference and (not reserve or preference>0)
+            -- A campaign may take on a wall no single arm would choose. A
+            -- token force cannot open a siege; repulses still veto it.
+            local siege=not apart and (sq.startSize or 0)>=max(12,4*r.cover) and strategy.siege(b,r)
+            local viable=(value>0 or siege) and bias> -12 and preference and (not reserve or preference>0)
             if viable and not apart then value=value+preference end
             if viable and (not highest or value > highest
                 or (value == highest and r.number < best.number)) then
@@ -218,7 +237,7 @@ local function offerWing(map,b,d,sq,profile,tick)
     for _,op in ipairs(b.operations) do
         local r=op.main.report
         if joining(map,b,op,sq.watch,tick)
-            and intel.access(map,d,r) and d.stock >= 1 and near(sq.group.position,r,640)
+            and intel.access(map,d,r) and d.stock >= 1 and (sq.startSize or 0)>=2*r.cover and near(sq.group.position,r,640)
             and not intel.blocked(map,b,d,r,tick)
             and intel.bias(map,b,d,r,false,sq.startSize,tick,profile)>-12 then
             -- A bastion needs two attacking arms. A reserve that waits for
@@ -288,7 +307,7 @@ function ops.offer(map,sq,tick)
             if relief(b,hurt,sq,tick,hurt.base) then count(b,'allied'); return end
         end
     end
-    if map.universe.colonySurface==map.surface.index or #b.reports==0 then return end
+    if life.engaged(map) or #b.reports==0 then return end
     if d.recovery > tick or d.stock < 1 then count(b,'saving'); return end
     ops.clean(map,tick,true)
     if not bodies then bodies,profile=roles.muster(sq,sq.group.members) end
@@ -628,7 +647,7 @@ function ops.drive(map,sq,goal,tick)
     -- fire at a replacement, a stale address or an unseen new fortification.
     local eye=groundAt(sq,r)
     local cover=eye and intel.cover(map,r)
-    if not eye or (cover>r.cover and not ((a.profile=='guard' or a.profile=='breach') and cover<=3)) then
+    if not eye or (roles.guard(cover)>roles.guard(r.cover) and not ((a.profile=='guard' or a.profile=='breach') and cover<=3)) then
         if eye then intel.obstacle(map,sq,tick,cover,eye) end
         goal.refusal,goal.checkedCover=eye and 'cover' or 'sight',cover
         count(b,'turned')
@@ -865,7 +884,7 @@ local function site(kind)
     if roles.priority(kind)>=3 then return label('site-'..kind) end
     return label('site-turret')
 end
-local function guns(n) return n==5 and '5+' or n end
+local function guns(n) return type(n)=='number' and n>=16 and '16+' or n end
 
 function ops.report(map,lines,tick)
     local s=ops.snapshot(map,tick)

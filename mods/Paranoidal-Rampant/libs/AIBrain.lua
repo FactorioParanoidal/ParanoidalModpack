@@ -60,7 +60,7 @@ local mFloor = math.floor
 local mAbs = math.abs
 local mSqrt = math.sqrt
 
-aiBrain.BEHAVIOR_VERSION = 5
+aiBrain.BEHAVIOR_VERSION = 6
 
 -- optional modules register themselves here (HeavyTactics, FlyerAI)
 aiBrain.heavy = nil
@@ -79,7 +79,9 @@ local function globalSetting(name, default)
 end
 
 function aiBrain.refreshColonySettings(universe)
-    field.colony.configure(universe, globalSetting(field.colony.SETTING, true), globalSetting(field.colony.COMMAND, true))
+    -- Both switches are hidden and always on. A map saved with them off must
+    -- not stay without the colony layer: do not read the stored values.
+    field.colony.configure(universe, true, true)
 end
 
 function aiBrain.refreshSettings(universe)
@@ -1409,6 +1411,7 @@ function aiBrain.chooseTactic(map, chunk, tick, expectedWave)
     end
     -- scores: learned value + leanings + optimism for the untried
     local stateBonus = STATE_TACTIC_BONUS[map.state]
+    local posture = map.campaign and strategy.posture(aiBrain.life.board(map), ox, oy)
     for i = 1, count do
         local name = tacticNames[i]
         local value, samples = valueOf(ai.tactics, name, tick)
@@ -1420,6 +1423,7 @@ function aiBrain.chooseTactic(map, chunk, tick, expectedWave)
         if samples < 2 then
             score = score + 0.15
         end
+        if posture and posture[name] then score = score + posture[name] end
         if stateBonus and stateBonus[name] then
             score = score + stateBonus[name]
         end

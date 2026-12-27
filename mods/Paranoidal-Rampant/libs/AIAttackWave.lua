@@ -599,6 +599,8 @@ function aiAttackWave.formSquads(map, chunk, tick, remoteInterfaceParameters, pl
             -- probe prices, roster limits, gathering and return journey.
             if seat and attackWaveValidCandidate(seat,map) then chunk,priority=seat,not scout end
         end
+        if ordinary and not priority and map.campaign and map.points<2*finalSquadCost
+            and aiBrain.operations.holding(map,tick) then return false end
         local squadPath, squadDirection = scoreNeighborsForFormation(getNeighborChunks(map, chunk.x, chunk.y),
                                                                      validUnitGroupLocation,
                                                                      scoreUnitGroupLocation,

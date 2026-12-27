@@ -2255,6 +2255,19 @@ script.on_event(defines.events.on_gui_click, on_gui_click)
 script.on_event(defines.events.on_unit_group_created, on_unit_group_created)	-- debug!!
 
 
+-- Commands that change the AI or reveal its hidden state. The server console,
+-- admins and the debug list keep them; /rampantAIReport stays open to everyone.
+function safeRules.adminOnly(handler)
+	return function(event)
+		local player = event.player_index and game.get_player(event.player_index)
+		if player and not (player.admin or in_debug_list(player)) then
+			player.print("/" .. event.name .. ": команда доступна только администратору.")
+			return
+		end
+		return handler(event)
+	end
+end
+
 local function player_command(handler)
     return function(event)
         if event.player_index then return handler(event) end
@@ -2264,7 +2277,7 @@ local function player_command(handler)
     end
 end
 
-commands.add_command('rampantSetSurfaces', "", player_command(GUI_Elements.setSurfaces))
+commands.add_command('rampantSetSurfaces', "", safeRules.adminOnly(player_command(GUI_Elements.setSurfaces)))
 
 local function rampantSetAIState(event)
     local player = event.player_index and game.get_player(event.player_index)
@@ -2307,7 +2320,7 @@ local function rampantSetAIState(event)
     end
 end
 
-commands.add_command('rampantSetAIState', "", rampantSetAIState)
+commands.add_command('rampantSetAIState', "", safeRules.adminOnly(rampantSetAIState))
 
 -- what the AI has learned on the player's surface (tactic values, streaks, targets)
 local function rampantAIReport(event)
@@ -2360,7 +2373,7 @@ local function rampantForceMutations(event)
 
 end
 
-commands.add_command('rampantForceMutations', "", rampantForceMutations)
+commands.add_command('rampantForceMutations', "", safeRules.adminOnly(rampantForceMutations))
 
 local function resetResourceSeetlerTick(event)
     local player = event.player_index and game.get_player(event.player_index)
@@ -2374,9 +2387,9 @@ local function resetResourceSeetlerTick(event)
         emit("Rampant: поверхность не управляется модом.")
     end
 end
-commands.add_command('resetResourceSeetlerTick', "", resetResourceSeetlerTick)
+commands.add_command('resetResourceSeetlerTick', "", safeRules.adminOnly(resetResourceSeetlerTick))
 
-commands.add_command('rampantDebugMenu', "", player_command(GUI_Elements.rampantCreateDebugMenu))
+commands.add_command('rampantDebugMenu', "", safeRules.adminOnly(player_command(GUI_Elements.rampantCreateDebugMenu)))
 
 if hasSpaceAgeMod then
     local function startDemolisherAttack(event)
@@ -2417,5 +2430,5 @@ if hasSpaceAgeMod then
         end
     end
 
-    commands.add_command('startDemolisherAttack', "", player_command(startDemolisherAttack))
+    commands.add_command('startDemolisherAttack', "", safeRules.adminOnly(player_command(startDemolisherAttack)))
 end

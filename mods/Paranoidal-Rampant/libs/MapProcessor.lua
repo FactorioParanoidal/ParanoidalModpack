@@ -387,12 +387,19 @@ function mapProcessor.scanPlayerMap(map, tick)
     if dirtyChunks then
         local scanned = 0
         local visited = 0
-        local chunk = next(dirtyChunks)
+        -- A chunk under construction is dirty after every building. Its scents are
+        -- already updated by the event: recount it at once, then every 300 ticks.
+        local cursor = map.playerDirtyCursor
+        local chunk = (cursor and dirtyChunks[cursor] and cursor) or next(dirtyChunks)
         while chunk and (scanned <= PLAYER_QUEUE_SIZE) and (visited < 64) do
             visited = visited + 1
-            dirtyChunks[chunk] = nil
+            local following = next(dirtyChunks, chunk)
             local xChunks = map[chunk.x]
-            if xChunks and (xChunks[chunk.y] == chunk) then
+            local live = xChunks and (xChunks[chunk.y] == chunk)
+            local due = (not live) or tick >= (chunk.playerScanAfter or 0)
+            if due then dirtyChunks[chunk] = nil end
+            if live and due then
+                chunk.playerScanAfter = tick + 300
                 chunkBox[1] = chunk.x
                 chunkBox[2] = chunk.y
                 offset[1] = chunk.x + CHUNK_SIZE
@@ -400,8 +407,9 @@ function mapProcessor.scanPlayerMap(map, tick)
                 mapScanPlayerChunk(chunk, map)
                 scanned = scanned + 1
             end
-            chunk = next(dirtyChunks)
+            chunk = following
         end
+        map.playerDirtyCursor = chunk
     end
 
     local endIndex = mMin(index + PLAYER_BACKGROUND_QUEUE_SIZE, processQueueLength)

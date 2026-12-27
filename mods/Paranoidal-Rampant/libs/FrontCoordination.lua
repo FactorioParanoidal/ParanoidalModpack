@@ -19,7 +19,7 @@ local function independent(map,op,d,r)
     local a=op.main
     local other=a.report
     if not a.seat or op.release or op.link or op.air or (op.second and op.second.role=='diversion')
-        or r.force~=other.force or r.seat~=d.id or other.seat~=a.seat or r.air or other.air
+        or r.force~=other.force or r.air or other.air
         or not r.fromTile or not other.fromTile or not r.tile or not other.tile
         or roles.priority(r.kind)<3 or roles.priority(other.kind)<3
         or near(r,other,384) or r.cover>2 or other.cover>2 then return end
@@ -55,7 +55,7 @@ function team.counter(map,b,op,tick)
     local alarm=b.distress
     local a,r=op.main,op.main.report
     if not alarm or tick>=alarm.expires or alarm.answered or alarm.force~=r.force
-        or not a.seat or r.seat~=a.seat or a.seat==alarm.seat or r.cover>1 or r.air or roles.priority(r.kind)<3
+        or not a.seat or a.seat==alarm.seat or r.cover>1 or r.air or roles.priority(r.kind)<3
         or (op.link and (op.link.arrival or op.link.started)) then return end
     local d=life.resolve(map,a.base,a.seat)
     local hurt=life.resolve(map,alarm.base,alarm.seat)
@@ -154,8 +154,8 @@ end
 -- a surface, and always leave the next admission to the ordinary rotation.
 function team.origin(map,chunk,pool,tick,held,valid,patrolSlot)
     local b=life.board(map)
-    if not b or (not b.plan and not b.operations[1]) or tick<(b.bidAfter or 0)
-        or map.universe.colonySurface==map.surface.index or map.fieldBreach then return end
+    if not b or not (b.plan or b.operations[1] or b.reports[1]) or tick<(b.bidAfter or 0)
+        or life.engaged(map) or map.fieldBreach then return end
     if b.yieldNext then b.yieldNext=nil; return end
     b.bidAfter=tick+120
     local localSeat=life.source(map,chunk)
@@ -178,15 +178,19 @@ function team.origin(map,chunk,pool,tick,held,valid,patrolSlot)
     local best,score
     for _,r in ipairs(b.reports) do
         if not r.air and not r.pinned and r.force==p.force and r.expires-tick>=3600
-            and r.cover<=2 and roles.priority(r.kind)>=3 and r.fromTile and r.fromTile.passRevision==r.fromRevision
+            and ((r.cover<=2 and roles.priority(r.kind)>=3) or (not op and strategy.siege(b,r)))
+            and r.fromTile and r.fromTile.passRevision==r.fromRevision
             and (op or r.seat==p.seat or (p.opening and r.seat==p.opening.seat)) then
-            local d=life.resolve(map,r.base,r.seat)
-            local c=d and (localSeat==d and chunk or d.site)
-            if c and pool[c] and tick>=(c.nextSquadTick or 0) and tick>=(d.ready or 0)
-                and d.recovery<=tick and d.stock>=3 and not near(c,r,112) and near(c,r,592)
-                and not held(map,c,tick) and (not op or independent(map,op,d,r))
-                and intel.current(map,r,tick) and not intel.blocked(map,b,d,r,tick) then
-                local priority=strategy.score(b,d,r,tick)
+            -- The nest being visited comes first: with the network it can
+            -- often act on the report while the informed seat still rests.
+            local d=intel.current(map,r,tick) and life.resolve(map,r.base,r.seat)
+            local c=d and nearby(map,chunk,pool,d,tick,held,function(seat,from)
+                return from.stock>=3 and tick>=(from.ready or 0) and not near(seat,r,112) and near(seat,r,592)
+                    and intel.access(map,from,r) and (not op or independent(map,op,from,r))
+                    and not intel.blocked(map,b,from,r,tick)
+            end)
+            if c then
+                local priority=strategy.score(b,life.source(map,c),r,tick)
                 if priority and (op or priority>0) then
                     local v=priority+roles.priority(r.kind)-2*r.cover
                     if not score or v>score then best,score=c,v end

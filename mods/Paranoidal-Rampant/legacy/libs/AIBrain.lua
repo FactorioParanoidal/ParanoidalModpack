@@ -56,7 +56,7 @@ local mFloor = math.floor
 local mAbs = math.abs
 local mSqrt = math.sqrt
 
-aiBrain.BEHAVIOR_VERSION = 5
+aiBrain.BEHAVIOR_VERSION = 6
 
 -- optional modules register themselves here (HeavyTactics, FlyerAI)
 aiBrain.heavy = nil
@@ -75,7 +75,9 @@ local function globalSetting(name, default)
 end
 
 function aiBrain.refreshColonySettings(universe)
-    field.colony.configure(universe, globalSetting(field.colony.SETTING, true), globalSetting(field.colony.COMMAND, true))
+    -- Both switches are hidden and always on. A map saved with them off must
+    -- not stay without the colony layer: do not read the stored values.
+    field.colony.configure(universe, true, true)
 end
 
 function aiBrain.refreshSettings(universe)

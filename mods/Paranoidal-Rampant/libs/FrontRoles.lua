@@ -60,6 +60,13 @@ function roles.priority(kind)
     return priorities[kind] or 1
 end
 
+-- Weight class of a defence. One gun more on a big wall is not a new wall:
+-- it must neither cancel an assault nor reopen a beaten one.
+function roles.guard(n)
+    if n < 5 then return n end
+    return n < 8 and 5 or n < 12 and 6 or 7
+end
+
 -- An observation is not permission to override an invalid target. Scores
 -- compare *eligible* options only. None can buy a stronger composition.
 function roles.value(profile, r, distance, leader)

@@ -372,6 +372,7 @@ function chunkUtils.chunkPassScan(chunk, map)
 
         setPassable(map, chunk, pass)
         chunk.passRevision = (chunk.passRevision or 0) + 1
+        chunk.tileShare, chunk.tileUntil = waterTiles, game.tick + 36000
         setPathRating(map, chunk, waterTiles + neutralObjects)
 
         return chunk
@@ -389,7 +390,13 @@ function chunkUtils.mapScanResourceChunk(chunk, map)
     local universe = map.universe
     local resources = surface.count_entities_filtered(universe.countResourcesQuery) * RESOURCE_NORMALIZER
     setResourceGenerator(map, chunk, resources)
-    local waterTiles = (1 - (surface.count_tiles_filtered(universe.filteredTilesQuery) * 0.0009765625)) * 0.80
+    -- Tile events already queue a pass scan, which refreshes this share. Count
+    -- 1024 tiles again only in case another mod changed them silently.
+    local waterTiles, tick = chunk.tileShare, game.tick
+    if not waterTiles or tick >= chunk.tileUntil then
+        waterTiles = (1 - (surface.count_tiles_filtered(universe.filteredTilesQuery) * 0.0009765625)) * 0.80
+        chunk.tileShare, chunk.tileUntil = waterTiles, tick + 36000
+    end
     setPathRating(map, chunk, waterTiles + neutral_path_rating(surface, universe))
 end
 
