@@ -60,15 +60,16 @@ local function put_input(list, row, operation)
       if not current.name or not current.type or not current.amount then
         current = item.ingredient_simple(current)
         if not current then return false end
-        list[i] = current
+      elseif operation == "new" then
+        return true
       end
       if operation == "set" then
-        list[i] = with_amount(current, row)
+        current = with_amount(current, row)
       elseif operation == "add" then
-        local combined = combine_inputs(current, row)
-        if not combined then return false end
-        list[i] = combined
+        current = combine_inputs(current, row)
+        if not current then return false end
       end
+      list[i] = current
       return true
     end
   end
@@ -81,8 +82,9 @@ local function convert_amount(amount, target)
   return amount * 10
 end
 
-local function replace_input(recipe, old, new, kind, source_kind)
-  local list = recipe.ingredients
+-- A batch already owns its list. Single and global edits detach only on
+-- success; ingredient_simple also isolates each row before we modify it.
+local function replace_input(list, old, new, kind, source_kind, owned)
   if not list then return false end
   local source, first, duplicates
   for i, row in ipairs(list) do
@@ -100,7 +102,7 @@ local function replace_input(recipe, old, new, kind, source_kind)
     end
   end
   if not source or source.amount <= 0 then return false end
-  if old == new then return true end
+  if old == new then return list end
   -- A same-named fluid must not divert an item into another namespace.
   if kind ~= source.type and item.exists(source.type, new) then kind = source.type end
   if source.type ~= kind then
@@ -114,20 +116,17 @@ local function replace_input(recipe, old, new, kind, source_kind)
   for i, row in ipairs(list) do
     if type(row) == "table" and (row.type or "item") == kind and (row.name or row[1]) == new then
       local destination = item.ingredient_simple(row)
-      local combined = destination and combine_inputs(destination, source)
-      if not combined then return false end
-      local changed = private_list(list)
-      changed[i] = combined
-      item.remove(changed, old, source_kind)
-      recipe.ingredients = changed
-      return true
+      source = destination and combine_inputs(destination, source)
+      if not source then return false end
+      -- Keep the destination's position and remove all original inputs.
+      first, duplicates = i, true
+      break
     end
   end
-  local changed = private_list(list)
+  local changed = owned and list or private_list(list)
   changed[first] = source
   if duplicates then item.remove(changed, old, source_kind) end
-  recipe.ingredients = changed
-  return true
+  return changed
 end
 
 function api.replace_ingredient(name, old, new, source_kind)
@@ -139,7 +138,10 @@ function api.replace_ingredient(name, old, new, source_kind)
   end
   local kind = source_kind or item.get_basic_type(new)
   if not kind or (source_kind and not item.exists(kind, new)) then return false end
-  return replace_input(recipe, old, new, kind, source_kind)
+  local list = replace_input(recipe.ingredients, old, new, kind, source_kind)
+  if not list then return false end
+  if list ~= recipe.ingredients then recipe.ingredients = list end
+  return true
 end
 
 -- Global substitutions may be followed by retirement of the old material.
@@ -158,9 +160,9 @@ function api.replace_ingredient_in_all(old, new, source_kind, excluded)
     if recipe.ingredients and not (excluded and excluded[name]) then
       for _, row in ipairs(recipe.ingredients) do
         if (row.name or row[1]) == old and (not source_kind or (row.type or "item") == source_kind) then
-          local pending = {ingredients = recipe.ingredients}
-          if not replace_input(pending, old, new, kind, source_kind) then return false, name end
-          changed[recipe] = pending.ingredients
+          local list = replace_input(recipe.ingredients, old, new, kind, source_kind)
+          if not list then return false, name end
+          changed[recipe] = list
           break
         end
       end
@@ -216,20 +218,20 @@ end
 -- prepare several dependent recipes before assigning any ingredients.
 function api.prepare_changes(recipe, changes)
   if not recipe or type(changes) ~= "table" then return end
-  local pending = {ingredients = private_list(recipe.ingredients)}
+  local list = private_list(recipe.ingredients)
   for _, op in ipairs(changes) do
     local action, value = op[1], op[2]
     if action == "replace" then
       local kind = op[4] or "item"
-      if not item.exists(kind, op[3]) or not replace_input(pending, value, op[3], kind, kind) then return end
+      if not item.exists(kind, op[3]) or not replace_input(list, value, op[3], kind, kind, true) then return end
     elseif action == "remove" then
-      item.remove(pending.ingredients, value, op[3] or "item")
+      item.remove(list, value, op[3] or "item")
     elseif action == "set" or action == "add" or action == "new" then
       local row = item.ingredient(value)
-      if not row or not put_input(pending.ingredients, row, action) then return end
+      if not row or not put_input(list, row, action) then return end
     else return end
   end
-  return pending.ingredients
+  return list
 end
 
 -- A whole material family can be retired only after all of its bills are
@@ -415,7 +417,11 @@ end
 function api.add_additional_category(name, category)
   local recipe = data.raw.recipe[name]
   if recipe and data.raw["recipe-category"][category] then
-    local list = recipe.categories or { "crafting" }
+    local list = recipe.categories
+    if not list then
+      if category ~= "crafting" then recipe.categories = { "crafting", category } end
+      return
+    end
     for _, existing in ipairs(list) do if existing == category then return end end
     local categories = private_list(list)
     categories[#categories + 1] = category

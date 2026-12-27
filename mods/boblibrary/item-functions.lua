@@ -83,14 +83,16 @@ function item.ingredient(row)
 end
 
 function item.result_simple(row)
-  -- Keep the established fluid-first lookup for named, untyped Bob results.
+  -- Positional results already get a private copy in named(). Named,
+  -- untyped Bob results keep their fluid-first lookup below.
+  local original = row
   if type(row) == "table" and row[1] then row = named(row) end
   if type(row) ~= "table" or type(row.name) ~= "string" then
     log(debug.traceback())
     log("Unable to determine a result name")
     return nil
   end
-  local copy = table.deepcopy(row)
+  local copy = row == original and table.deepcopy(row) or row
   copy.type = copy.type or item.get_basic_type_simple(copy.name)
   if copy.independent_probability == nil then copy.independent_probability = copy.probability end
   copy.probability = nil

@@ -44,17 +44,18 @@ local function combine_fixed(left, right)
   end
   local total = left.amount + right.amount
   if total >= math.huge or (left.type == "item" and (total > 65535 or total % 1 ~= 0)) then return end
-  local result = table.deepcopy(left)
-  result.amount = total
+  -- Both callers supply a fresh api.item() for the left side. Keep its
+  -- original amount until all capped quantities have been checked.
   for key in pairs(additive) do
     if key ~= "amount" and (left[key] ~= nil or right[key] ~= nil) then
       local a, b = left[key] or 0, right[key] or 0
       if type(a) ~= "number" or type(b) ~= "number" or not (a >= 0 and a <= left.amount)
           or not (b >= 0 and b <= right.amount) then return end
-      result[key] = a + b
+      left[key] = a + b
     end
   end
-  return result
+  left.amount = total
+  return left
 end
 
 return function(mod_args, common)
@@ -147,8 +148,17 @@ return function(mod_args, common)
       return type(selector) == "table" and selector.type == "research-progress"
     end
     if type(selector) == "table" and selector.type == "research-progress" then return false end
-    local kind = kind_of(selector) or api.get_basic_type(name)
-    if kind and kind ~= (kind_of(entry) or api.get_basic_type(name) or "item") then return false end
+    local kind = kind_of(selector)
+    if kind then
+      if kind ~= (kind_of(entry) or api.get_basic_type(name) or "item") then return false end
+    else
+      -- Two untyped rows of the same name have the same default family.
+      local actual = kind_of(entry)
+      if actual then
+        local default = api.get_basic_type(name)
+        if default and default ~= actual then return false end
+      end
+    end
     if type(selector) == "table" then
       for _, key in ipairs({"quality", "quality_min", "quality_max", "quality_change", "fluidbox_index"}) do
         if selector[key] ~= nil and not equal(selector[key], entry[key]) then return false end

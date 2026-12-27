@@ -277,27 +277,32 @@ function resource.create(inputs)
   data:extend({ ore })
 end
 
-local particle_sizes = { { 5, 5 }, { 7, 5 }, { 6, 7 }, { 9, 8 }, { 5, 5 }, { 6, 4 }, { 7, 8 }, { 6, 5 } }
-local function particle_sprite(prefix, index, size, tint)
-  return {
-    filename = graphics .. "entity/ores/ore-particle-" .. prefix .. index .. ".png",
-    priority = "extra-high",
-    tint = tint,
-    width = size[1],
-    height = size[2],
-    frame_count = 1,
-  }
+-- Paranoidal ships these frames with Angel's Refining Graphics, not Bob.
+-- Select their final descriptors before any consumer can copy a particle.
+local particle
+if mods["angelsrefininggraphics"] then
+  particle = require("__angelsrefininggraphics__/ore-graphics").particle
+else
+  -- Original Bob layout for installations with their own particle files.
+  local sizes = { {5, 5}, {7, 5}, {6, 7}, {9, 8}, {5, 5}, {6, 4}, {7, 8}, {6, 5} }
+  local function sprite(suffix, size, tint)
+    return {
+      filename = graphics .. "entity/ores/ore-particle-" .. suffix .. ".png",
+      priority = "extra-high", tint = tint, width = size[1], height = size[2], frame_count = 1,
+    }
+  end
+  particle = function(name, tint)
+    local pictures, shadows = {}, {}
+    for i, size in ipairs(sizes) do
+      pictures[i] = sprite(i, size, tint)
+      shadows[i] = sprite("shadow-" .. i, size)
+    end
+    return {type = "optimized-particle", name = name, life_time = 180, pictures = pictures, shadows = shadows}
+  end
 end
 
 function resource.create_particle(inputs)
-  local pictures, shadows = {}, {}
-  for i, size in ipairs(particle_sizes) do
-    pictures[i] = particle_sprite("", i, size, inputs.tint)
-    shadows[i] = particle_sprite("shadow-", i, size)
-  end
-  data:extend({ {
-    type = "optimized-particle", name = inputs.name, life_time = 180, pictures = pictures, shadows = shadows,
-  } })
+  data:extend({particle(inputs.name, inputs.tint)})
 end
 
 local function move_sound()

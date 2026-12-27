@@ -20,14 +20,13 @@ local function categories(field, group, label)
   end
 
   local function append(prototype, name)
-    if not prototype or has(prototype, name) then return end
     local list = private_list(prototype[field])
     list[#list + 1] = name
     prototype[field] = list
   end
 
   local function add(prototype, name)
-    if valid(name) then append(prototype, name) end
+    if valid(name) and prototype and not has(prototype, name) then append(prototype, name) end
   end
 
   local function pair_exists(source, target)
@@ -35,15 +34,27 @@ local function categories(field, group, label)
     return known_source and known_target
   end
 
+  -- A target anywhere in the list rules out insertion, even before source.
+  local function inherit(prototype, source, target)
+    local list = prototype and prototype[field]
+    if not list then return end
+    local found = false
+    for _, name in pairs(list) do
+      if name == target then return end
+      if name == source then found = true end
+    end
+    if found then append(prototype, target) end
+  end
+
   local function if_add(prototype, source, target)
-    if pair_exists(source, target) and has(prototype, source) then append(prototype, target) end
+    if pair_exists(source, target) then inherit(prototype, source, target) end
   end
 
   local function type_if_add(kind, source, target)
     local prototypes = data.raw[kind]
     if not pair_exists(source, target) or not prototypes or source == target then return end
     for _, prototype in pairs(prototypes) do
-      if has(prototype, source) then append(prototype, target) end
+      inherit(prototype, source, target)
     end
   end
 
@@ -60,7 +71,10 @@ machine.has_resource_category, machine.add_resource_category, machine.if_add_res
 function machine.allow_quality(prototype)
   local effects = prototype and prototype.allowed_effects
   if not effects then return end
-  if type(effects) == "string" then effects = {effects} end
+  if type(effects) == "string" then
+    if effects ~= "quality" then prototype.allowed_effects = {effects, "quality"} end
+    return
+  end
   if not effects[1] then return end
   for _, effect in ipairs(effects) do if effect == "quality" then return end end
   local list = private_list(effects)

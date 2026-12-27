@@ -25,6 +25,9 @@ Date: 01. 06. 2026
     - Supply shared equipment cost operations and a single power armour update path. Equipment, Warfare and Vehicle Equipment still select their own stages and optional tiers.
     - Route portable roboport component unlocks and material changes through the same four-tier schedule for personal and vehicle equipment, including modular-only grids.
   Optimizations:
+    - Check source and target machine categories in one pass. Keep category lists private on insertion and preserve explicit quality permissions.
+    - Reuse private ingredient and prerequisite lists across staged replacements. Avoid a second copy of positional results and build unlock lists only when the owner changes. Skip loading the empty module helper.
+    - Use the shared Angel ore particle descriptors directly when present, preserving tint, shadows, frame order and the original Bob fallback.
     - Normalize ingredient lists only when cleanup has to rebuild a recipe. Reuse typed name indexes and skip copying unrelated rows during replacement.
     - Skip empty ingredient arrays during recipe cleanup and allocate duplicate indexes only for the item and fluid types encountered.
     - Stop searching at the first matching machine or resource category, existing recipe unlock or prerequisite.

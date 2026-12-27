@@ -72,7 +72,8 @@ return function(args, common)
   }
 
   local function channels(color)
-    if type(color) == "string" then
+    local kind = type(color)
+    if kind == "string" then
       local named = api.colors[color]
       if named then
         color = named
@@ -83,7 +84,7 @@ return function(args, common)
       end
     elseif color == nil then
       return
-    elseif type(color) ~= "table" then
+    elseif kind ~= "table" then
       api.arg_err(color, "цвет, строка или nil")
     end
     for k, v in pairs(color) do
@@ -109,44 +110,42 @@ return function(args, common)
   end
 
   if script then
-    local function object(value, class)
-      if type(value) == "userdata" and value.object_name == class and value.valid then
-        return value
+    local function object(value, kind, class, alternate)
+      if kind ~= "userdata" then return end
+      local name = value.object_name
+      if (name == class or (alternate and name == alternate)) and value.valid then return value end
+    end
+
+    -- Keep game lookups inside the callback: game is not available on import.
+    local function by_index_or_name(class, lookup)
+      return function(value)
+        local kind = type(value)
+        if kind == "string" or (kind == "number" and value >= 0 and value <= 4294967295 and value % 1 == 0) then
+          return lookup(value)
+        end
+        return object(value, kind, class)
       end
     end
 
-    local function index_or_name(value)
-      return type(value) == "string" or (type(value) == "number" and value >= 0
-        and value <= 4294967295 and value % 1 == 0)
-    end
-
-    function api.ascertain_player(value)
-      if index_or_name(value) then return game.get_player(value) end
-      return object(value, "LuaPlayer")
-    end
-
-    function api.ascertain_force(value)
-      if index_or_name(value) then return game.forces[value] end
-      return object(value, "LuaForce")
-    end
-
-    function api.ascertain_surface(value)
-      if index_or_name(value) then return game.get_surface(value) end
-      return object(value, "LuaSurface")
-    end
+    api.ascertain_player = by_index_or_name("LuaPlayer", function(key) return game.get_player(key) end)
+    api.ascertain_force = by_index_or_name("LuaForce", function(key) return game.forces[key] end)
+    api.ascertain_surface = by_index_or_name("LuaSurface", function(key) return game.get_surface(key) end)
 
     function api.ascertain_technology(value)
-      if type(value) == "string" then return prototypes.technology[value] end
-      return object(value, "LuaTechnology") or object(value, "LuaTechnologyPrototype")
+      local kind = type(value)
+      if kind == "string" then return prototypes.technology[value] end
+      -- The historical `a or b` returns one value, even on a miss.
+      return (object(value, kind, "LuaTechnology", "LuaTechnologyPrototype"))
     end
 
     function api.ascertain_itemstack(stack)
-      if type(stack) == "userdata" then
+      local kind = type(stack)
+      if kind == "userdata" then
         api.assert(stack, "LuaItemStack", "стек предметов")
-        return object(stack, "LuaItemStack")
+        return object(stack, kind, "LuaItemStack")
       end
       api.assert(stack, {"table", "string"}, "стек предметов или имя")
-      local by_name = type(stack) == "string"
+      local by_name = kind == "string"
       local name = by_name and stack or stack.name
       local proto = name and prototypes.item[name]
       if not proto then return end
@@ -159,13 +158,15 @@ return function(args, common)
     api.ascertain_item_stack = api.ascertain_itemstack
 
     function api.ascertain_rendering(value)
-      if type(value) == "number" then return rendering.get_object_by_id(value) end
-      return object(value, "LuaRenderObject")
+      local kind = type(value)
+      if kind == "number" then return rendering.get_object_by_id(value) end
+      return object(value, kind, "LuaRenderObject")
     end
 
     function api.ascertain_quality(value)
-      if type(value) == "string" then return prototypes.quality[value] end
-      return object(value, "LuaQualityPrototype")
+      local kind = type(value)
+      if kind == "string" then return prototypes.quality[value] end
+      return object(value, kind, "LuaQualityPrototype")
     end
 
     function api.is_same_quality(a, b, ...)
@@ -263,8 +264,9 @@ return function(args, common)
   end
 
   function api.table_contains(t, value)
+    local nested = type(value) == "table"
     for k, v in pairs(t or common.EMPTY_TAB) do
-      if v == value or (type(value) == "table" and type(v) == "table" and util.table.compare(v, value)) then
+      if v == value or (nested and type(v) == "table" and util.table.compare(v, value)) then
         return k
       end
     end

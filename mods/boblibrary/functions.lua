@@ -62,20 +62,14 @@ end
 --if it has no icons= tag, it builds one from icon and icon_size.
 --Example use bobmods.lib.icons_from_item(data.raw.item.wood)
 function bobmods.lib.icons_from_item(item)
-  if item and type(item) == "table" then
-    local icons
-    if item.icons then
-      icons = table.deepcopy(item.icons)
-    elseif item.icon then
-      icons = { { icon = item.icon, icon_size = item.icon_size or 64 } }
-    else
-      icons = nil
-      log(debug.traceback())
-      log(tostring(item.name) .. " has no valid icons.")
-    end
-    return icons
+  if type(item) ~= "table" then
+    log(debug.traceback())
+    log("object does not exist.")
+    return nil
   end
+  if item.icons then return table.deepcopy(item.icons) end
+  if item.icon then return { { icon = item.icon, icon_size = item.icon_size or 64 } } end
   log(debug.traceback())
-  log("object does not exist.")
+  log(tostring(item.name) .. " has no valid icons.")
   return nil
 end

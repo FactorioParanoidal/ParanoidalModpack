@@ -166,24 +166,31 @@ end
 function tech.add_recipe_unlocks(name, recipes, strict)
   local target = data.raw.technology[name]
   if not target or type(recipes) ~= "table" then return false end
-  local known, additions = {}, {}
-  for _, effect in ipairs(target.effects or {}) do
-    if effect.type == "unlock-recipe" and effect.recipe then known[effect.recipe] = true end
+  local known, effects = {}
+  if target.effects then
+    for _, effect in ipairs(target.effects) do
+      if effect.type == "unlock-recipe" and effect.recipe then known[effect.recipe] = true end
+    end
   end
   for _, recipe in ipairs(recipes) do
     if type(recipe) ~= "string" or not data.raw.recipe[recipe] then
       if strict then return false end
     elseif not known[recipe] then
       known[recipe] = true
-      additions[#additions + 1] = {type = "unlock-recipe", recipe = recipe}
+      effects = effects or private_list(target.effects)
+      effects[#effects + 1] = {type = "unlock-recipe", recipe = recipe}
     end
   end
-  if additions[1] then
-    local effects = private_list(target.effects)
-    for _, effect in ipairs(additions) do effects[#effects + 1] = effect end
-    target.effects = effects
-  end
+  if effects then target.effects = effects end
   return true
+end
+
+-- A missing unlock is common when processing several possible owners.
+-- Only start a new list once we know the source actually loses an effect.
+local function prefix(effects, first_removed)
+  local kept = {}
+  for i = 1, first_removed - 1 do kept[i] = effects[i] end
+  return kept
 end
 
 function tech.remove_recipe_unlock(name, recipe)
@@ -193,10 +200,7 @@ function tech.remove_recipe_unlock(name, recipe)
   local kept
   for i, effect in ipairs(effects) do
     if effect.type == "unlock-recipe" and effect.recipe == recipe then
-      if not kept then
-        kept = {}
-        for j = 1, i - 1 do kept[j] = effects[j] end
-      end
+      kept = kept or prefix(effects, i)
     elseif kept then
       kept[#kept + 1] = effect
     end
@@ -210,14 +214,18 @@ function tech.transfer_recipe_unlocks(from, to, names)
   if from == to or not names[1] then return end
   local source, target = technology(from), technology(to)
   if not (source and target and source.effects) then return end
-  local wanted, moves, kept = {}, {}, {}
+  local wanted, moves, kept = {}, {}
   for _, name in ipairs(names) do if data.raw.recipe[name] then wanted[name] = true end end
-  for _, effect in ipairs(source.effects) do
+  for i, effect in ipairs(source.effects) do
     local name = effect.type == "unlock-recipe" and effect.recipe
-    if name and wanted[name] then moves[name] = moves[name] or effect
-    else kept[#kept + 1] = effect end
+    if name and wanted[name] then
+      kept = kept or prefix(source.effects, i)
+      moves[name] = moves[name] or effect
+    elseif kept then
+      kept[#kept + 1] = effect
+    end
   end
-  if not next(moves) then return end
+  if not kept then return end
   local effects = private_list(target.effects)
   for _, effect in ipairs(effects) do
     if effect.type == "unlock-recipe" and effect.recipe then moves[effect.recipe] = nil end
@@ -258,18 +266,22 @@ local function remove_prerequisite(prototype, required)
   return removed
 end
 
-local function add_prerequisite(prototype, required)
+local function add_prerequisite(prototype, required, owned)
   if prototype.name == required then return end
-  local list = prototype.prerequisites or {}
+  local list = prototype.prerequisites
+  if not list then
+    prototype.prerequisites = {required}
+    return
+  end
   for _, name in ipairs(list) do if name == required then return end end
-  list = private_list(list)
+  if not owned then list = private_list(list) end
   list[#list + 1] = required
   prototype.prerequisites = list
 end
 
 local function replace_prerequisite(prototype, old, new)
   if old == new or prototype.name == new then return end
-  if remove_prerequisite(prototype, old) then add_prerequisite(prototype, new) end
+  if remove_prerequisite(prototype, old) then add_prerequisite(prototype, new, true) end
 end
 
 function tech.replace_prerequisite(name, old, new)
