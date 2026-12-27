@@ -3,7 +3,7 @@ local util, visuals, metatables = scripts.util, scripts.visuals, scripts.metatab
 local protocache = require("scripts.protocache")
 local itemstate = require("scripts.itemstate")
 local config = require("config")
-local _ = scripts.helpers.on
+local wrap = scripts.helpers.on
 local events = defines.events
 -- A pre-mine attempt can leave the selected target in place.
 local REMOVAL_EVENTS = {events.on_player_mined_entity, events.on_robot_mined_entity,
@@ -38,7 +38,7 @@ end
 function this.isEntityEligible(entity, item, quality)
     local prototype = prototypes.item[item]
     if not prototype then return false end
-    entity = _(entity)
+    entity = wrap(entity)
     local id = {name=item, quality=quality or "normal"}
     if entity.can_insert(id) then return true end
     if entity.burner and burnerAccepts(entity.burner, prototype) then return true end
@@ -99,13 +99,13 @@ end
 local function apply(index, cache)
     local raw = game.get_player(index)
     if not util.isValidPlayer(raw) or not matchesOwner(raw, cache) or not itemstate.canRedistribute(cache.item, cache.quality) then return end
-    local player = _(raw)
+    local player = wrap(raw)
     if not player:setting("enableDragDistribute") then return end
     local targets, controls = metatables.new("entityAsIndex"), {player}
     for entity in util.epairs(cache.entities) do
-        if sameContext(player, entity) and not _(entity):isIgnored(player)
+        if sameContext(player, entity) and not wrap(entity):isIgnored(player)
             and this.isEntityEligible(entity, cache.item, cache.quality) then
-            local wrapped = _(entity)
+            local wrapped = wrap(entity)
             targets[wrapped] = wrapped
             controls[#controls+1] = wrapped
         end
@@ -214,7 +214,7 @@ function this.on_selected_entity_changed(event)
     local selected, cursor = raw.selected, raw.cursor_stack
     if not (selected and selected.valid and cursor and cursor.valid_for_read and cursor.health == 1) then return end
     if not protocache.isAllowedEntity(selected.name) or not util.isValidPlayer(raw) or not sameContext(raw, selected) then return end
-    local player, target = _(raw), _(selected)
+    local player, target = wrap(raw), wrap(selected)
     if not storage.cache[index] or not player:setting("enableDragDistribute") or target:isIgnored(player) then return end
     local item, quality = cursor.name, cursor.quality.name
     if not itemstate.canRedistribute(item, quality) then return end
@@ -293,7 +293,7 @@ function this.on_player_fast_transferred(event)
     local raw, cache = game.get_player(index), storage.cache[index]
     if not (cache and util.isValidPlayer(raw) and raw.character == before.body and raw.selected == event.entity
         and sameContext(raw, event.entity)) then return end
-    local player, entity = _(raw), _(event.entity)
+    local player, entity = wrap(raw), wrap(event.entity)
     local item, quality = before.item, before.quality
     if not player:setting("enableDragDistribute") or entity:isIgnored(player)
         or not this.isEntityEligible(entity, item, quality) or not itemstate.canPool(item, quality, {player, entity}) then return end
@@ -337,7 +337,7 @@ function this.handleEntityRemoved(event)
             local cache = unwrap(value)
             if cache.entities and cache.entities[entity] then
                 local marker = cache.markers[entity]
-                if marker then _(marker):unmark() end
+                if marker then wrap(marker):unmark() end
                 cache.markers[entity], cache.entities[entity] = nil, nil
             end
         end

@@ -6,8 +6,7 @@ local defaultTrash = require("default-trash")
 local config = require("config")
 local protocache = require("scripts.protocache")
 
-local helpers = scripts.helpers
-local _ = helpers.on
+local wrap = scripts.helpers.on
 
 function setup.on_init()
 	storage.cache = storage.cache or {}
@@ -53,7 +52,7 @@ function setup.on_player_created(event)
 end
 
 function setup.setupPlayer(player_index, player)
-	player = _(player or game.players[player_index])
+	player = wrap(player or game.players[player_index])
 	setup.createPlayerCache(player_index)
 	setup.migrateSettings(player)			
 end
@@ -102,7 +101,7 @@ end
 
 function setup.on_player_joined_game(event)
 	local player = game.get_player(event.player_index)
-	if player then migrateTrash(_(player), storage.settings[event.player_index]) end
+	if player then migrateTrash(wrap(player), storage.settings[event.player_index]) end
 end
 
 setup.on_player_respawned = setup.on_player_joined_game
@@ -153,7 +152,7 @@ function setup.migrateSettings(player)
 
 		if player:is("valid") then
 			migrateTrash(player, settings)
-			if not settings.customTrash and player:setting("enableInventoryCleanupHotkey") and _(player:logisticSlots()):is("empty") then
+			if not settings.customTrash and player:setting("enableInventoryCleanupHotkey") and wrap(player:logisticSlots()):is("empty") then
 				setup.addDefaultLogisticSlots(player)
 			end
 		end
@@ -233,7 +232,7 @@ function setup.on_runtime_mod_setting_changed(event)
 
 		if not settings.global["disable-inventory-cleanup"].value then
 			for index, player in pairs(game.players) do
-				migrateTrash(_(player), storage.settings[index])
+				migrateTrash(wrap(player), storage.settings[index])
 			end
 		end
 	end
@@ -247,7 +246,7 @@ function setup.on_research_finished(event)
 			local force = tech.force
 			setup.enableLogisticsTab(force)
 			for _, player in pairs(force.players) do
-				migrateTrash(_(player), storage.settings[player.index])
+				migrateTrash(wrap(player), storage.settings[player.index])
 			end
 			return
 		end

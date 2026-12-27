@@ -24,6 +24,8 @@ Date: 2026-10-21
     - Shift+C now recognises machine outputs with a fractional chance of one extra item, including recycling results with a base amount of zero. Output counts and maps use the first possible row of each item, skipping impossible rolls.
     - Share positive and negative checks, preserving false conditions, false entries and wrapped nil values. Do not retry failed nested checks as field lookups.
     - Keep single values from entity-indexed scans in filters, membership checks, arrays, sums and groups. Preserve callback arguments and ordinary table keys.
+    - Исправлен сбой при изучении и откате технологий, открывающих персональные логистические запросы, в том числе «Логистической робототехники».
+    - Устранён тот же сбой при изменении общих настроек распределения и очистки инвентаря, а также при удалении отмеченного объекта до завершения распределения.
     - Исправлен сбой Shift+C при обработке подходящих целей поблизости: индекс цикла больше не перекрывает функцию обёртки.
     - Preserve an explicit legacy opt-out from sending trash to chests when upgrading 1.0.0 or 1.0.2 player settings. A current preference still takes precedence.
     - Drag refunds keep the part that did not fit in the main inventory: return it using the normal overflow path and include any spilled stacks when restoring durability or rounds.
