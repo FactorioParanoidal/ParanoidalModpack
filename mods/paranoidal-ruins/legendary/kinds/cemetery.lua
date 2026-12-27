@@ -89,7 +89,8 @@ end
 -- recovered. The separate crypt is still available for an explicit boss fight.
 local function can_stop(site, player, K)
   local d = site.data
-  return site.parent and site.state == "dormant" and d.wrath > 0 and not (d.swarm or d.stopped or d.founder)
+  return site.parent and site.state == "dormant" and d.wrath > 0 and d.wrath < WRATH_MAX
+    and not (d.swarm or d.stopped) and player.physical_surface_index == site.surface
     and K.dist(player.physical_position, K.abs(site, 0, 12)) <= 4
 end
 
@@ -116,12 +117,16 @@ function KIND.action(site, player, action, K)
   if action ~= "stop-dig" or not can_stop(site, player, K) then return end
   site.data.stopped = true
   seal(site, K)
-  K.say(site, { "pd-hall.grave-stopped" })
+  K.say(site, { site.data.founder and "pd-hall.grave-battle" or "pd-hall.grave-stopped" })
 end
 
 function KIND.hud(site, player, flow, K)
   local d = site.data
-  if d.founder then K.station(flow, { "pd-hall.grave-fight" }); return end
+  if d.founder then
+    local stop = can_stop(site, player, K)
+    K.station(flow, { "pd-hall.grave-fight" }, stop and "stop-dig", { "pd-hall.grave-stop" })
+    return
+  end
   if d.swarm then K.station(flow, { "pd-hall.grave-retry" }); return end
   local i = tablet(site,player,K)
   local tip = { "pd-hall.grave-consequence" }

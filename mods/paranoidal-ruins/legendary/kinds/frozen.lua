@@ -63,15 +63,23 @@ end
 
 local function close_gate(site, K, g)
   local gate = site.data.gates[g]
-  if #K.list(site, "gate-" .. g) > 0 then return end
+  local list, present = "gate-" .. g, {}
+  for _, e in ipairs(K.list(site, list)) do present[math.floor(e.position.x - site.x)] = true end
+  local surface = K.surface(site)
   for x = gate.x, gate.x + 2 do
-    K.place(site, C.WALL, x + 0.5, gate.y + 0.5, { force = "legend", invincible = true, locked = true, list = "gate-" .. g })
+    if not present[x] then
+      local pos = K.abs(site, x + 0.5, gate.y + 0.5)
+      if not surface.can_place_entity({name=C.WALL, position=pos, force=C.FORCE})
+          or not K.place(site, C.WALL, x + 0.5, gate.y + 0.5, {force="legend", invincible=true, locked=true, list=list}) then
+        site.data.retry_gate = true
+      end
+    end
   end
 end
 
 local function reset(site, K)
   local d = site.data
-  d.loop = nil
+  d.loop, d.retry_gate = nil, nil
   for _, sentinel in ipairs(d.sentinels) do sentinel.aim = nil end
   for g in ipairs(d.gates) do close_gate(site, K, g) end
   for g, l in ipairs(d.levers) do
@@ -82,22 +90,41 @@ local function reset(site, K)
   d.pulled = {}
 end
 
-local function rewind(site, ctx, K)
-  reset(site, K)
-  K.fact(site, "rewind", nil)
-  for _, p in ipairs(ctx.players) do
-    local mover = p.vehicle or p.char
-    if p.inside and mover.valid and mover.surface_index == site.surface
-        and mover.teleport(K.abs(site, START[1] + 0.5, START[2] + 4.5)) then
+local function return_to_start(site, p, K)
+  local mover = p.vehicle or p.char
+  if not (p.inside and mover.valid and mover.surface_index == site.surface) then return end
+  local surface = K.surface(site)
+  for _, dx in ipairs({0, -6, 6, -12, 12}) do
+    local pos = surface.find_non_colliding_position(mover.name, K.abs(site, dx + 0.5, 44), 1.5, 0.5)
+    if pos and mover.teleport(pos) then
       p.player.print({ "pd-legendary-frozen.rewind" }, { color = { 0.7, 0.7, 1 } })
+      return
     end
   end
+end
+
+-- A disconnected character can miss a rewind. Closed bands are authoritative
+-- even when an occupied doorway has prevented a physical wall from returning.
+local function behind_gate(d, x, y)
+  if x < -45 or x >= 45 or y < -47 or y >= 46 then return false end
+  for i, line in ipairs(BANDS) do
+    if y < line + 1 and not (d.loop and d.pulled and d.pulled[i]) then return true end
+  end
+  return false
+end
+
+local function rewind(site, ctx, K)
+  for _, p in ipairs(ctx.players) do return_to_start(site, p, K) end
+  reset(site, K)
+  K.fact(site, "rewind", nil)
   K.effect(site, "spark-explosion", K.abs(site, START[1], START[2]))
 end
 
 function KIND.step(site, p, K)
   local d = site.data
   local rx, ry = p.rx, p.ry
+  if d.loop and game.tick >= d.loop.ends then return end
+  if behind_gate(d, rx, ry) then return_to_start(site, p, K); return end
   if not d.loop and rx >= START[1] - 1 and rx < START[1] + 3 and ry >= START[2] - 1 and ry < START[2] + 3 then
     d.loop = { start = game.tick, ends = game.tick + K.ticks(90) }
     d.pulled = {}
@@ -119,7 +146,8 @@ function KIND.lever(site, key, player, entity, K)
   local d = site.data
   local g = tonumber(key:match("^lever%-(%d)$"))
   if not g then return end
-  if not d.loop then
+  if not d.loop or game.tick >= d.loop.ends or
+      (player and behind_gate(d, K.rel(site, player.physical_position))) then
     -- outside the loop the lever is stuck in time
     K.relever(site, key, d.levers[g].x + 0.5, d.levers[g].y + 0.5)
     if player then player.print({ "pd-legendary-frozen.stuck" }) end
@@ -146,6 +174,10 @@ function KIND.tick(site, ctx, K)
       rewind(site, ctx, K)
       return -- the pre-rewind positions are no longer valid targets
     end
+  end
+  if d.retry_gate and ctx.tick % 60 < C.TICK_INTERVAL then
+    d.retry_gate = nil
+    for g in ipairs(d.gates) do if not d.pulled[g] then close_gate(site, K, g) end end
   end
   for _, s in ipairs(d.sentinels) do
     if ctx.tick >= s.next then

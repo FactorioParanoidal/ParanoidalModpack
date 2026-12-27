@@ -1,4 +1,4 @@
--- Decommission the municipal demolition robot. Its enormous hands and eye
+-- Decommission the demolition robot. Its enormous hands and eye
 -- are projections around three real, sealed armour cores. All attacks are
 -- announced. In Truce the same open locks can be released at arm's length.
 local A=require("legendary.afterglow")
@@ -151,14 +151,66 @@ function M.hud(s,p,flow,K)
   local key=d.target and "titan-warn" or C.ferocity().truce and "titan-open" or "titan-shoot"
   K.station(flow,A.msg(key,part,K.clock(d.until_tick-s.clock)),latch(s,p,K) and "unbolt",A.msg("titan-unbolt"))
 end
+local function shelter(s)
+  -- Bent I-beams, a stem between two rivets and a hand held palm down.
+  for _,k in ipairs({-1,1}) do
+    A.path(s,{k*22,13,k*13,18,k*4,17,k*2,19},A.fog,25)
+    A.path(s,{k*22,14,k*13,19,k*4,18,k*2,20},A.ice,4)
+    A.disc(s,k*4,17,0.48,A.gold)
+  end
+  A.path(s,{0,18,0,14,-1,11,0,9},A.mint,10)
+  A.path(s,{-0.4,14,-4,13,-6,10,-2,11,-0.4,14,2,10,5,9,4,12,-0.4,14},A.mint,9)
+  A.path(s,{-22,-4,-16,3,-10,1,-6,-2,4,-2,7,0,8,4,4,6,-6,6,-11,9,-18,8,-23,1},A.ice,14)
+  for i=0,3 do
+    local x,y=5+i*0.6,-2+i*2.15
+    A.path(s,{x,y,x+5,y,x+9,y+2,x+10,y+4},A.gold,18)
+    A.disc(s,x+5,y,0.44,A.ink)
+  end
+  A.path(s,{-7,5,-4,8,-7,11,-10,10},A.gold,17)
+  s.sheltered=true
+end
+
 function M.solved(s)
   skull(s,A.mint)
   A.path(s,{-3,-14,0,-12,4,-14},A.gold,10)
-  for i=-2,2 do
-    local h=8+math.abs(i)*2
-    A.path(s,{i*6-3,h,i*6,h-3,i*6+3,h,i*6+3,h+6,i*6-3,h+6,i*6-3,h},A.ice,6)
-    A.box(s,i*6,h+2,1.8,2,A.gold)
-  end
+  shelter(s)
   A.signature(s)
+end
+
+-- Match the entire old sequence in this room's own list, including every
+-- corner. Never infer ownership from a type, colour or bounding box alone.
+local function matches(target,x,y)
+  -- ScriptRenderTarget also admits a bare MapPosition. An entity target
+  -- must never match by its current coordinates.
+  if target.type and target.type~="position" then return false end
+  local p=target.position or target
+  return p.x and p.y and math.abs(p.x-x)<0.01 and math.abs(p.y-y)<0.01
+end
+local function old_strip(s,list,first)
+  for i=-2,2 do
+    local x,h=i*6,8+math.abs(i)*2
+    local j=first+6*(i+2)
+    local path={x-3,h,x,h-3,x+3,h,x+3,h+6,x-3,h+6,x-3,h}
+    for n=0,4 do
+      local l,k=list[j+n],2*n+1
+      if not (l.valid and l.surface.index==s.surface and l.type=="line" and l.width==6
+          and matches(l.from,path[k],path[k+1]) and matches(l.to,path[k+2],path[k+3])) then return false end
+    end
+    local w=list[j+5]
+    if not (w.valid and w.surface.index==s.surface and w.type=="rectangle" and w.filled
+        and matches(w.left_top,x-0.9,h+1) and matches(w.right_bottom,x+0.9,h+3)) then return false end
+  end
+  return true
+end
+function M.revisit(s)
+  if s.sheltered or not s.parent or s.state~="solved" then return end
+  local list=s.renders or {}
+  for i=1,#list-29 do
+    if old_strip(s,list,i) then
+      for n=i+29,i,-1 do table.remove(list,n).destroy() end
+      shelter(s)
+      return
+    end
+  end
 end
 return M

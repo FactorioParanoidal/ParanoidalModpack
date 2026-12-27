@@ -18,6 +18,107 @@ for i,b in ipairs(BREAKERS) do
 end
 local function signal(key, ...) return { "pd-trail.beam-" .. key, ... } end
 
+-- A reservation is not a solid tile. Flood the actual yard in layers of
+-- increasing number of removable cover tiles, keeping fixed structures out
+-- of the graph. The three switches only need an adjacent standing tile.
+local function passages(walls)
+  local function cell(x, y) return (y + 48) * 96 + x + 48 end
+  local fixed, cover, targets = {}, {}, { [cell(0, 8)] = 1 }
+  for _, l in ipairs(LIGHTS) do fixed[cell(l[1], l[2])] = true end
+  local delta = { -96, -1, 1, 96 }
+  for i, b in ipairs(BREAKERS) do
+    local at = cell(b[1], b[2])
+    fixed[at] = true
+    for _, step in ipairs(delta) do targets[at + step] = i + 1 end
+  end
+  for key in pairs(walls) do
+    local x, y = key:match("^(-?%d+),(-?%d+)$")
+    x, y = tonumber(x), tonumber(y)
+    local at = cell(x, y)
+    if math.abs(x) <= 8 and math.abs(y) <= 8 or math.abs(y) <= 2 and
+        (math.abs(x + 40) <= 2 or math.abs(x - 39) <= 2) then
+      fixed[at] = true
+    else
+      cover[at] = key
+    end
+  end
+  local start = cell(0, 45)
+  local from, found, cut = { [start] = 0 }, {}, {}
+  local wave, remaining = {start}, 1 + #BREAKERS
+  while #wave > 0 do
+    local later = {}
+    while #wave > 0 do
+      -- Exhaust the free component behind a cut before trying another
+      -- equal-cost wall. Several goals can then share the same opening.
+      local at = wave[#wave]
+      wave[#wave] = nil
+      local goal = targets[at]
+      if goal and not found[goal] then
+        local p = at
+        while p ~= start do
+          if cover[p] then cut[cover[p]] = true end
+          p = from[p]
+        end
+        found[goal], remaining = true, remaining - 1
+        if remaining == 0 then return cut end
+      end
+      for _, step in ipairs(delta) do
+        local n = at + step
+        if not from[n] and not fixed[n] then
+          local x, y = n % 96 - 48, math.floor(n / 96) - 48
+          if (x >= -45 and x <= 44 and y >= -45 and y <= 44) or (y == 45 and math.abs(x) <= 1) then
+            from[n] = at
+            local queue = cover[n] and later or wave
+            queue[#queue+1] = n
+          end
+        end
+      end
+    end
+    wave = later
+  end
+end
+
+local function clear_passages(plan, deferred)
+  -- The mouth was reserved before scattering cover. Put the harmless
+  -- candidates back: a previously connected yard must lose nothing.
+  for _, p in ipairs(deferred) do plan.walls[p.key] = true end
+  local cut = passages(plan.walls)
+  for _, p in ipairs(deferred) do
+    plan.occ[p.key], plan.walls[p.key] = nil, nil
+    if cut and not cut[p.key] then plan:wall(p.x, p.y) end
+  end
+  if not cut then plan.missing_control = "yard"; return end
+  if not next(cut) then return end
+  local keep = {}
+  for _, e in ipairs(plan.entities) do
+    local key = math.floor(e.x) .. "," .. math.floor(e.y)
+    if e.name == C.WALL and cut[key] then
+      plan.walls[key], plan.occ[key] = nil, nil
+    else
+      keep[#keep+1] = e
+    end
+  end
+  plan.entities = keep
+end
+
+-- Old halls have no cover list. Only a recorded interior wall that is still
+-- our locked, invulnerable wall can be cut. Never rebuild a live room.
+local function repair_passages(site, K)
+  local d = site.data
+  d.checked_yard = true
+  local cut = passages(d.walls)
+  if not (cut and next(cut)) then return end
+  local surface = K.surface(site)
+  for key in pairs(cut) do
+    local x, y = key:match("^(-?%d+),(-?%d+)$")
+    local pos = K.abs(site, tonumber(x) + 0.5, tonumber(y) + 0.5)
+    local wall = surface.find_entity(C.WALL, pos)
+    if wall and wall.force.name == C.FORCE and not wall.destructible and not wall.minable_flag
+        and wall.destroy() then d.walls[key] = nil end
+  end
+  for _, l in ipairs(d.lights) do l.horizon = nil end
+end
+
 function KIND.layout(plan, site)
   local rng, d = plan.rng, site.data
   plan:fill(function(x, y) return ((x * 7 + y * 3) % 11 == 0) and "dirt-6" or "concrete" end, -48, -48, 47, 47)
@@ -28,12 +129,14 @@ function KIND.layout(plan, site)
     plan:put("small-lamp", l[1], l[2], { force = "legend", invincible = true, locked = true, key = "light-" .. i })
   end
   -- Keep the controls and the approach clear of random cover in new halls.
+  local deferred, seen = {}, {}
   if site.parent then
     for i, b in ipairs(BREAKERS) do
       plan:lever("breaker-" .. i, b[1], b[2])
       plan:reserve(b[1]-1, b[2]-1, b[1]+1, b[2]+1)
     end
     plan:reserve(-1, 8, 0, 10)
+    plan:reserve(-1, 41, 1, 44)
   end
   -- crate stacks and wall stubs: cover from the searchlights
   for _ = 1, 46 do
@@ -43,7 +146,13 @@ function KIND.layout(plan, site)
       local len = rng.next(2, 5)
       for t = 0, len - 1 do
         local wx, wy = horizontal and x + t or x, horizontal and y or y + t
-        if plan:free(wx, wy, 1, 1) and (math.abs(wx) > 8 or math.abs(wy) > 8) then plan:wall(wx, wy) end
+        if site.parent and math.abs(wx) <= 1 and wy >= 41 and wy <= 44 then
+          local key = wx .. "," .. wy
+          if not seen[key] then
+            deferred[#deferred+1] = { key=key, x=wx, y=wy }
+            seen[key] = true
+          end
+        elseif plan:free(wx, wy, 1, 1) and (math.abs(wx) > 8 or math.abs(wy) > 8) then plan:wall(wx, wy) end
       end
     end
   end
@@ -65,12 +174,18 @@ function KIND.layout(plan, site)
   for _, g in ipairs(GUARDHOUSES) do
     plan:wall_ring(g[1] - 2, g[2] - 2, g[1] + 2, g[2] + 2, { { g[1] + (g[1] < 0 and 2 or -2), g[2] } })
   end
+  if site.parent then
+    clear_passages(plan, deferred)
+    d.checked_yard = true
+  end
   d.walls = plan.walls
   d.alarms = 0
 end
 
 local function set_door(site, K, closed)
   local d = site.data
+  -- A rehearsal uses only the electronic interlock, never real gates.
+  if site.training then d.door_closed = false; return end
   if closed then
     -- The next three alarms can occur before a previous lockdown ends.
     for x = -1, 0 do
@@ -146,7 +261,7 @@ local function alarm(site, ctx, K, p)
   K.say(site, name ~= "" and { "pd-legendary-searchlight.alarm", name, d.alarms }
     or { "pd-legendary-searchlight.alarm-anonymous", d.alarms })
   K.sound(site, "utility/alert_destroyed", p.pos)
-  for _, g in ipairs(GUARDHOUSES) do
+  for _, g in ipairs(site.training and {} or GUARDHOUSES) do
     for _ = 1, 2 + math.min(3, d.alarms) do
       local guard = K.spawn(site, "bm_fake_human_pistol_gunner_2", K.abs(site, g[1], g[2]), C.boss_tier(3))
         or K.spawn(site, "medium-biter", K.abs(site, g[1], g[2]), C.boss_tier(3))
@@ -161,7 +276,7 @@ local function alarm(site, ctx, K, p)
   if d.alarms % 3 == 0 then
     set_door(site, K, true)
     d.lockdown_until = ctx.tick + K.ticks(90)
-    K.say(site, { d.door_closed and "pd-legendary-searchlight.lockdown" or "pd-hall.beam-lock", math.floor(K.ticks(90) / 60) })
+    K.say(site, { site.training and "pd-practice.lock" or d.door_closed and "pd-legendary-searchlight.lockdown" or "pd-hall.beam-lock", math.floor(K.ticks(90) / 60) })
   end
 end
 
@@ -198,7 +313,7 @@ function KIND.hud(site, _, flow, K)
   local d, now = site.data, K.now(site)
   local status = { "pd-hall.beam-total", d.alarms }
   if d.lockdown_until then status = { "pd-hall.beam-locked", K.clock(d.lockdown_until - now) }
-  elseif d.alarm_until then status = { "pd-hall.beam-alarm", K.clock(d.alarm_until - now) } end
+  elseif d.alarm_until then status = { site.training and "pd-practice.alarm" or "pd-hall.beam-alarm", K.clock(d.alarm_until - now) } end
   local tip = { "", { "pd-hall.beam-tip" }, "\n", signal("circuits") }
   local m = d.mark
   if m and m.last_shadow then tip[#tip+1] = signal("interval",string.format("%.1f",m.last_shadow/60)) end
@@ -207,6 +322,7 @@ end
 
 function KIND.tick(site, ctx, K)
   local d = site.data
+  if site.parent and not d.checked_yard then repair_passages(site, K) end
   if site.parent and not d.signs then mark_circuits(site,K) end
   if d.lockdown_until and ctx.tick >= d.lockdown_until then
     d.lockdown_until = nil

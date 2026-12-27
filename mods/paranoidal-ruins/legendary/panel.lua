@@ -11,6 +11,7 @@ local kinds = require("legendary.kinds")
 local notes = require("scripts.field-notes")
 local album = require("scripts.album")
 local afterglow = require("legendary.afterglow")
+local practice = require("legendary.practice")
 local G = {}
 local WINDOW, BAR = "pd_expedition_briefing", "pd_expedition_bar"
 local function msg(key, ...) return { "pd-expedition." .. key, ... } end
@@ -128,11 +129,24 @@ local function kit_label(body, offer, width)
   return el
 end
 
+local function active_controls(room)
+  return room.state == "dormant" or room.state == "solved" and (practice.supported(room) or room.kind == "gates")
+end
+
+-- A legacy lake has no portal or manifest. Give a stranded player just the
+-- rescue action; re-check the island and character on the actual click.
+local function island(p)
+  local site = S.site_at(p.physical_surface_index, p.physical_position, 0)
+  if site and site.kind == "gates" and not site.parent and not site.portal and site.state == "solved"
+      and kinds.by_name.gates.isolated(site, p.physical_position, K) then return site end
+end
+
 local function station(p, room, flow, width)
   if not (flow and flow.valid) then return end
   local kind = kinds.for_site(room)
-  if kind.hud and (room.state == "dormant" or room.echo_chamber and room.state == "solved") then
-    kind.hud(room, p, flow, K)
+  if kind.hud and active_controls(room) then
+    if practice.supported(room) then practice.hud(room,p,flow,width)
+    else kind.hud(room,p,flow,K) end
     if width and flow.hint then
       flow.hint.style.single_line = false
       flow.hint.style.maximal_width = width
@@ -166,7 +180,9 @@ local function view(p, home, room, inside, offer)
     station(p, room, controls, width)
   end
   if home.forced then label(body, msg("showcase"), width, "caption_label") end
-  if home.state == "dormant" or room and room.replaying then
+  if room and room.committed then
+    label(body, msg("closing"), width, "caption_label")
+  elseif home.state == "dormant" or room and room.echo_chamber and room.replaying then
     label(body, kind.brief and kind.brief(room) or { "pd-expedition-goal." .. home.kind }, width, "caption_label")
     local lesson = not home.forced and notes.lesson(p.force, home.kind)
     if lesson then label(body, lesson, width) end
@@ -181,6 +197,11 @@ local function view(p, home, room, inside, offer)
   if home.finder and home.finder ~= "" then label(body, msg("finder", home.finder), width) end
   local receipt = home.cargo and home or room
   if receipt and receipt.cargo and receipt.cargo.paid then
+    local relic = cargo.relic_item(receipt.cargo)
+    if inside and relic and room.data and room.data.relic ~= false and not room.replaying
+        and victory.won_at(home, p.force.index, storage.legend.sites) then
+      label(body, { "", relic.localised_name, " · ", service.guide(relic, p.force) }, width)
+    end
     local kit = receipt.cargo.recall
     if kit then label(body, msg(kit.earned and "recall-earned" or "recall-assault"), width, "caption_label") end
     if receipt.cargo.oil then oil_labels(body, receipt.cargo, width) end
@@ -218,6 +239,11 @@ local function view(p, home, room, inside, offer)
       if home.state == "ruined" then label(body, msg("ruined"), width, "caption_label") end
       if home.crew and home.crew ~= "" then label(body, msg("crew", home.crew), width) end
       if room.record then label(body, msg("record", K.clock(room.record.ticks), room.record.name), width) end
+      if room.state == "solved" then
+        local score = practice.summary(room)
+        if score then label(body, score, width, "caption_label") end
+        label(body, practice.note(room,p), width)
+      end
       if room.cargo and room.cargo.picked then
         local picked = {}
         for i, enabled in ipairs(room.cargo.picked) do if enabled then picked[#picked + 1] = msg(cargo.categories[i]) end end
@@ -239,8 +265,8 @@ local function view(p, home, room, inside, offer)
     local relic = cargo.relic_item(offer)
     if relic then
       local count = offer.relic_count or (home.kind == "gates" and 4 or 1)
-      local caption = label(body, msg("relic", relic.localised_name, count), width, "caption_label")
-      caption.tooltip = relic.localised_description or ""
+      label(body, msg("relic", relic.localised_name, count), width, "caption_label")
+      label(body, service.guide(relic, p.force), width)
     else
       label(body, { "pd-hall.relic-missing" }, width, "caption_label")
     end
@@ -265,7 +291,7 @@ local function view(p, home, room, inside, offer)
   L.menus[p.index] = { home = home.id, offer = offer, waiting = waiting, state = home.state,
     room = room and room.id, inside = inside, force = p.force.index, ok = ok, kit = kit,
     revision = receipt and receipt.cargo and receipt.cargo.revision,
-    controls = controls, width = width, replaying = room and room.replaying }
+    controls = controls, width = width, replaying = room and room.replaying, committed = room and room.committed }
   f.auto_center = true
   p.opened = f
 end
@@ -294,14 +320,23 @@ local function refresh(p)
     if not home or menu.home ~= home.id or menu.inside ~= inside or menu.force ~= p.force.index or not p.gui.screen[WINDOW] then close(p)
     elseif menu.state ~= home.state or menu.room ~= (room and room.id)
         or receipt and receipt.cargo and menu.revision ~= receipt.cargo.revision
-        or room and menu.replaying ~= room.replaying
+        or room and (menu.replaying ~= room.replaying or menu.committed ~= room.committed)
         or menu.waiting and room and room.state ~= "waiting" and room.state ~= "building" then
       view(p, home, room, inside)
     elseif inside and menu.controls then
       station(p, room, menu.controls, menu.width)
     end
   end
-  if not inside and not home then remove_bar(p); return end
+  if not inside and not home then
+    local lake = p.character and p.character.valid and island(p)
+    local bar = p.gui.top[BAR]
+    if not lake or bar and bar.tags.id ~= lake.id then remove_bar(p); bar = nil end
+    if lake and not bar then
+      bar = p.gui.top.add({ type = "flow", direction = "horizontal", name = BAR, tags = { id = lake.id } })
+      button(bar, msg("shore"), "rescue")
+    end
+    return
+  end
   local bar = p.gui.top[BAR]
   local id = inside and room.id or home.id
   if bar and bar.tags.id ~= id then remove_bar(p); bar = nil end
@@ -331,6 +366,17 @@ function G.changed(event)
   service.clear(event.player_index)
   local p = game.get_player(event.player_index)
   if p and storage.legend then
+    if event.surface_index and event.surface_index ~= p.physical_surface_index then
+      local old = E.room(event.surface_index)
+      local kind = old and kinds.for_site(old)
+      if old and old.run then practice.depart(old,p.index)
+      elseif kind and kind.depart and old.data then kind.depart(old, p.index) end
+    end
+    local here = E.room(p.physical_surface_index)
+    local disconnected = event.name == defines.events.on_player_left_game or not p.connected
+    if here and here.run and (disconnected or not p.character or event.name == defines.events.on_player_died) then
+      practice.depart(here,p.index,disconnected)
+    end
     close(p)
     remove_bar(p)
     if p.connected and p.character and p.character.valid then refresh(p) end
@@ -369,6 +415,15 @@ function G.click(event)
   local home, room, inside = S.context(p)
   local bar = p.gui.top[BAR]
   local menu = storage.legend.menus and storage.legend.menus[p.index]
+  if action == "rescue" then
+    local lake = not home and island(p)
+    if lake and bar and bar.tags.id == lake.id and el.parent == bar and not p.physical_vehicle
+        and p.controller_type == defines.controllers.character then
+      kinds.by_name.gates.action(lake, p, "shore", K)
+      refresh(p)
+    end
+    return
+  end
   if action == "open" or action == "exit" or action == "claim" or action:sub(1, 4) == "act:" then
     local from_window = inside and menu and menu.controls and menu.controls.valid and el.parent == menu.controls
       and menu.room == room.id and menu.force == p.force.index
@@ -379,9 +434,11 @@ function G.click(event)
       refresh(p)
     elseif inside and action == "exit" then E.leave(p, room)
     elseif inside and not p.physical_vehicle and p.controller_type == defines.controllers.character
-      and (room.state == "dormant" or room.echo_chamber and room.state == "solved") then
+      and active_controls(room) then
       local kind = kinds.for_site(room)
-      if kind.action then kind.action(room, p, action:sub(5), K); refresh(p) end
+      if practice.supported(room) then practice.action(room,p,action:sub(5))
+      elseif kind.action and not room.committed then kind.action(room,p,action:sub(5),K) end
+      refresh(p)
     end
     return
   end
@@ -456,7 +513,7 @@ function G.journal(player, page)
         count = count + 1
         if claim then due = due + 1 end
         if page then rows[count] = { home = home, receipt = receipt, surface = surface and surface.name,
-          claim = claim, found = found, recovery = at } end
+          claim = claim, found = type(found) == "number" and found or -1, recovery = at } end
       end
     end
   end
@@ -496,12 +553,20 @@ function G.journal(player, page)
       line[#line + 1] = msg("journal-due", total, #pending)
     end
     if home.result then line[#line + 1] = { "", "\n", home.result } end
+    if home.state == "lost" and home.crew and home.crew ~= "" then
+      line[#line + 1] = { "", "\n", msg("crew", home.crew) }
+    end
     local margin = home.state == "dormant" and not home.unavailable and notes.lesson(player.force, home.kind)
       or album.reply(player.force,home)
     if margin then line[#line + 1] = { "", "\n", margin } end
     local room = sites[home.room]
     if room and room.record then
       line[#line + 1] = { "", "\n", msg("record", K.clock(room.record.ticks), room.record.name) }
+    end
+    if room and room.state == "solved" and home.state == "solved" then
+      local score = practice.summary(room)
+      if score then line[#line+1] = {"","\n",score} end
+      line[#line+1] = {"","\n",practice.note(room,player,true)}
     end
     player.print(line)
   end
@@ -524,6 +589,12 @@ function G.command(command)
   end
   local room = E.room(p.physical_surface_index)
   if room and command.parameter == "exit" then E.leave(p, room)
+  elseif command.parameter == "shore" then
+    -- An old world lake has no hall window if the top bar is hidden.
+    local lake = room or island(p)
+    if not lake or lake.kind ~= "gates" or lake.state ~= "solved" then p.print(msg("nearby"))
+    elseif p.physical_vehicle or p.controller_type ~= defines.controllers.character then p.print(msg("on-foot"))
+    else kinds.by_name.gates.action(lake, p, "shore", K) end
   elseif not G.open(p) then p.print(msg("nearby")) end
 end
 

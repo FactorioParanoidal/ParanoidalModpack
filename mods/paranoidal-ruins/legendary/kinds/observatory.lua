@@ -15,8 +15,17 @@ local function watch(key, ...) return { "pd-trail.scope-" .. key, ... } end
 local function health(scope) return math.ceil(100 * scope.health / scope.max_health) end
 local WAVE_UNITS = { "medium-biter", "medium-spitter", "big-biter", "big-spitter", "behemoth-biter" }
 
-KIND.allow_build = function(name, type)
-  return type ~= "car" and type ~= "spider-vehicle" and type ~= "locomotive"
+function KIND.allow_build(name, type, site, entity)
+  if type == "car" or type == "spider-vehicle" or type == "locomotive" then return false end
+  -- Defend the plateau, but leave the radar and its tuning post clear
+  -- even while both machines are missing. Check the actual footprint.
+  local box = entity.bounding_box
+  local function overlaps(x1, y1, x2, y2)
+    return box.left_top.x < site.x + x2 and box.right_bottom.x > site.x + x1
+      and box.left_top.y < site.y + y2 and box.right_bottom.y > site.y + y1
+  end
+  local at = site.lever_pos and site.lever_pos.attune or {3.5,3.5}
+  return not overlaps(-2,-2,1,1) and not overlaps(at[1]-1.5,at[2]-1.5,at[1]+1.5,at[2]+1.5)
 end
 
 function KIND.layout(plan, site)
@@ -82,12 +91,16 @@ end
 function KIND.tick(site, ctx, K)
   local d = site.data
   if d.rebuild_at and ctx.tick >= d.rebuild_at then
-    local rebuilt = K.place(site, "radar", -0.5, -0.5, { force = "neutral", key = "telescope", invincible = true, locked = true, sealed = true, quality = C.boss_tier(8) })
+    local pos = K.abs(site, -0.5, -0.5)
+    local free = ctx.surface.can_place_entity({name="radar", position=pos, force="neutral"})
+    local rebuilt = free and K.place(site, "radar", -0.5, -0.5, { force = "neutral", key = "telescope", invincible = true, locked = true, sealed = true, quality = C.boss_tier(8) })
     if not rebuilt then
-      d.rebuild_at = ctx.tick + 60
+      if not d.blocked then K.say(site, msg("blocked")) end
+      d.rebuild_at, d.blocked = ctx.tick + 60, true
+      K.circle(site, pos, 2.2, {1,0.5,0.1}, 60, false)
       return
     end
-    d.rebuild_at = nil
+    d.rebuild_at, d.blocked = nil, nil
     K.relever(site, "attune", 3.5, 3.5)
     K.say(site, { "pd-legendary-observatory.rebuilt" })
   end
@@ -163,7 +176,11 @@ end
 function KIND.hud(site, _, flow, K)
   local d, now = site.data, K.now(site)
   local r = d.ritual
-  if d.rebuild_at then K.station(flow, msg("rebuild", K.clock(d.rebuild_at - now))); return end
+  if d.rebuild_at then
+    K.station(flow, d.blocked and msg("blocked") or msg("rebuild", K.clock(d.rebuild_at - now)))
+    return
+  end
+  if not r and not K.get(site, "attune") then K.station(flow, msg("post")); return end
   if not r then K.station(flow, msg("first", side(flank(site, 1)))); return end
   local status = r.next_wave >= r.ends and msg("hold", K.clock(r.ends - now))
     or msg("wave", side(flank(site, r.wave + 1)), K.clock(r.next_wave - now), K.clock(r.ends - now))

@@ -169,13 +169,46 @@ local function rescue_at(site, player, K)
   end
 end
 
+local function bridge(site, x, y)
+  if x < 40 or x >= 55 or y < -24 or y >= -5 then return false end
+  if not site.parent then return true end
+  local d = site.data
+  for _, color in ipairs(ORDER) do
+    if not d.keys[color] or d.opening and d.opening[color] then return false end
+  end
+  for _, color in ipairs(ORDER) do
+    local pod = d.pods and d.pods[color]
+    if pod and pod.live and not pod.saved then return true, "finish-" .. (d.saved or 0) end
+  end
+  return true
+end
+
+local function finish(site, player, K)
+  local d = site.data
+  if site.parent and d.pods then site.result = msg("result", d.saved or 0) end
+  K.solve(site, player)
+end
+
 function KIND.action(site, player, action, K)
+  if site.state ~= "dormant" or player.physical_surface_index ~= site.surface then return end
+  local on_bridge, confirm = bridge(site, K.rel(site, player.physical_position))
+  if on_bridge then
+    -- An SOS answered between display and click changes the confirmation.
+    if confirm and action == confirm then finish(site, player, K) end
+    return
+  end
   local color, pod = rescue_at(site, player, K)
-  if not pod or action ~= "evacuate-" .. color or site.state ~= "dormant" then return end
+  if not pod or action ~= "evacuate-" .. color then return end
   pod.saved = true
   site.data.saved = (site.data.saved or 0) + 1
   if pod.label and pod.label.valid then pod.label.text = msg("safe") end
   K.say(site, msg("rescued", site.data.saved))
+  -- The last rescue can close the manifest for a waiting bridge crew;
+  -- no need to step off the bridge and back on.
+  for _, p in ipairs(K.players(site, 0)) do
+    local waiting, pending = bridge(site, p.rx, p.ry)
+    if waiting and not pending then finish(site, p.player, K); break end
+  end
 end
 
 -- Evacuation trips the emergency cut-out in the column beyond this door.
@@ -203,7 +236,12 @@ function KIND.hud(site, player, flow, K)
       local pod = d.pods[key]
       if pod and pod.live and not pod.saved then hint[#hint + 1] = { "", "\n", msg("back-" .. key) } end
     end
-    K.station(flow, msg("panel", status, d.saved or 0), nil, nil, hint)
+    local _, confirm = bridge(site, K.rel(site, player.physical_position))
+    if confirm then
+      K.station(flow, msg("bridge-wait", d.saved or 0), confirm, msg("confirm-finish"), hint)
+    else
+      K.station(flow, msg("panel", status, d.saved or 0), nil, nil, hint)
+    end
   else K.station(flow, status) end
 end
 
@@ -258,13 +296,8 @@ function KIND.lever(site, key, player, entity, K)
 end
 
 function KIND.step(site, p, K)
-  if p.rx < 40 or p.rx >= 55 or p.ry < -24 or p.ry >= -5 then return end
-  local d = site.data
-  if site.parent then
-    for _, color in ipairs(ORDER) do if not d.keys[color] or d.opening and d.opening[color] then return end end
-    if d.pods then site.result = msg("result", d.saved or 0) end
-  end
-  K.solve(site, p.player)
+  local on_bridge, confirm = bridge(site, p.rx, p.ry)
+  if on_bridge and not confirm then finish(site, p.player, K) end
 end
 
 return KIND

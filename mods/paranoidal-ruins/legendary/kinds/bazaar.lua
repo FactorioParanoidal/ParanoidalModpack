@@ -152,10 +152,34 @@ function KIND.hud(site, player, flow, K)
   K.station(flow, msg("choice"), nil, nil, msg("rules"))
 end
 
+-- Outdoor stalls sealed by a robbery before this change. Only reopen the
+-- original stalls, never search the area for replacement containers.
+function KIND.reopen(site, K)
+  local d = site.data
+  if not d.robbed or d.accessible then return end
+  for i = 1, #d.stalls do
+    local chest = K.get(site, "stall-" .. i)
+    if chest and chest.name == "iron-chest" and chest.force.name == "neutral" then chest.operable = true end
+  end
+  d.accessible = true
+end
+
 function KIND.tick(site, ctx, K)
   local d = site.data
   if ctx.tick % 300 >= C.TICK_INTERVAL or site.state ~= "dormant" then return end
   if not d.robbed then
+    -- Payment closes the market before any trades on this same poll.
+    local tribute = K.get(site, "tribute")
+    local inv = tribute and tribute.get_inventory(defines.inventory.chest)
+    if inv and K.debit(inv, TRIBUTE) then
+      K.destroy_list(site, "door")
+      K.say(site, { "pd-legendary-bazaar.paid" })
+      if site.parent then result(site, "paid") end
+      K.feat(site, "bazaar-taxpayer", nil)
+      local p = ctx.players[1]
+      K.solve(site, p and p.player)
+      return
+    end
     for i, stall in ipairs(d.stalls) do
       local chest = K.get(site, "stall-" .. i)
       local offer = OFFERS[stall.offer]
@@ -169,18 +193,6 @@ function KIND.tick(site, ctx, K)
           if stall.label and stall.label.valid then stall.label.text = offer_text(stall, offer) end
           K.float(site, chest.position, { "pd-legendary-bazaar.deal", stall.uses }, { 1, 0.9, 0.4 })
         end
-      end
-    end
-    local tribute = K.get(site, "tribute")
-    if tribute then
-      local inv = tribute.get_inventory(defines.inventory.chest)
-      if inv and K.debit(inv, TRIBUTE) then
-        K.destroy_list(site, "door")
-        K.say(site, { "pd-legendary-bazaar.paid" })
-        if site.parent then result(site, "paid") end
-        K.feat(site, "bazaar-taxpayer", nil)
-        local p = ctx.players[1]
-        K.solve(site, p and p.player)
       end
     end
   end
@@ -214,11 +226,9 @@ function KIND.lever(site, key, player, entity, K)
       if player and player.character then K.attack(guard, player.character) end
     end
   end
-  for i, stall in ipairs(d.stalls) do
-    local chest = K.get(site, "stall-" .. i)
-    -- d.robbed already stops all exchanges. Leave player deposits and paid
-    -- goods retrievable; they are never copied to the expedition manifest.
-    if chest and not site.parent then chest.operable = false end
+  -- Stop exchanges, not access to deposits and paid goods.
+  d.accessible = true
+  for _, stall in ipairs(d.stalls) do
     if stall.label and stall.label.valid then stall.label.text = msg("closed") end
   end
 end

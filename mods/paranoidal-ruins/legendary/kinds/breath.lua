@@ -1,4 +1,4 @@
--- The city's last breath. The bellows beat on hall time. Each pulse can
+-- The workshop's last breath. The bellows beat on hall time. Each pulse can
 -- light one alveolus; a missed beat loses the spark, not the lit tissue.
 local A=require("legendary.afterglow")
 local M={name="breath",tier="citadel",size=64,relic="pd-relic-northwind"}
@@ -6,7 +6,7 @@ local source,lip={x=0,y=-22},{x=0,y=23}
 function M.layout(plan,s)
   A.floor(plan)
   local d=s.data
-  d.cells,d.count={},0
+  d.cells,d.count,d.misses={},0,0
   local sign=plan.rng.chance(0.5) and 1 or -1
   for i=1,3 do
     local x,y=sign*plan.rng.next(7,12),(i-2)*12
@@ -76,6 +76,7 @@ function M.tick(s,ctx,K)
     end
   end
   drop(d)
+  if d.misses then d.misses=d.misses+1 end
   K.say(s,A.msg("breath-lost")); K.effect(s,"explosion",owner.pos)
   K.damage(owner.char,65,"physical")
 end

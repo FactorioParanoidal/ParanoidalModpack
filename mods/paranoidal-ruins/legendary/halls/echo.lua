@@ -290,25 +290,64 @@ function H.tick(site, ctx)
   push(site, ctx)
 end
 
--- Only reset an empty course. Never replace a door on top of a character,
--- corpse or obstruction. Roll back only doors made by this particular call.
-local function rebuild(site)
+function H.at_ring(player) return near(player.physical_position, START, 2.5) end
+
+-- The two crosswalls are the only permanent entities in this part of the
+-- course. Check the whole route (including A), not just the door colliders:
+-- dropped items, disconnected bodies and corpses need not block placement.
+local function wall(e, site, y)
+  return e.valid and e.surface_index == site.surface and e.name == C.WALL
+    and e.force.name == C.FORCE and not e.minable_flag and not e.destructible
+    and e.position.y == y + 0.5
+end
+
+function H.empty(site)
   local surface = K.surface(site)
-  if #surface.find_entities_filtered({ area = { { -26, -37 }, { 27, 24 } }, type = "character", limit = 1 }) > 0 then return false end
-  local placed = {}
-  for i,y in ipairs(GATES) do
-    for x = -2, 2 do
-      local at = pos(x+0.5, y+0.5)
-      local e = surface.can_place_entity({ name = C.WALL, position = at, force = C.FORCE })
-        and K.place(site, C.WALL, at.x, at.y, { force = "legend", invincible = true, locked = true, list = "lock-" .. i })
-      if not e then
-        for _, wall in ipairs(placed) do if wall.valid then wall.destroy() end end
-        return false
-      end
-      placed[#placed+1] = e
-    end
+  if not surface then return false end
+  for _, e in pairs(surface.find_entities({{-24.95,-35.95},{25.95,31.95}})) do
+    if not (wall(e,site,GATES[1]) or wall(e,site,GATES[2])) then return false end
   end
   return true
+end
+
+-- Stage a complete set in the *new* attempt. Do not compact, open or
+-- otherwise change the old lists on refusal, even if the last placement fails.
+function H.rebuild(site, previous)
+  if not H.empty(site) then return false end
+  local surface, needed, placed = K.surface(site), {}, {}
+  site.lists = {}
+  for i,y in ipairs(GATES) do
+    local key, existing = "lock-" .. i, {}
+    for _, e in ipairs(previous and previous.lists and previous.lists[key] or {}) do
+      if wall(e,site,y) then existing[e.position.x] = e end
+    end
+    local list = {}
+    site.lists[key] = list
+    for x = -2, 2 do
+      local at = pos(x+0.5, y+0.5)
+      if existing[at.x] then list[#list+1] = existing[at.x]
+      elseif surface.can_place_entity({ name = C.WALL, position = at, force = C.FORCE }) then
+        needed[#needed+1] = { at = at, list = list }
+      else return false end
+    end
+  end
+  for _, row in ipairs(needed) do
+    local e = K.place(site, C.WALL, row.at.x, row.at.y, { force = "legend", invincible = true, locked = true })
+    if not e then
+      for _, made in ipairs(placed) do if made.valid then made.destroy() end end
+      return false
+    end
+    row.list[#row.list+1], placed[#placed+1] = e, e
+  end
+  return true
+end
+
+function H.cancel(site)
+  for i,y in ipairs(GATES) do
+    for _, e in ipairs(site.lists and site.lists["lock-"..i] or {}) do
+      if wall(e,site,y) and math.abs(e.position.x-0.5)<=2 then e.destroy() end
+    end
+  end
 end
 
 local function back(site, player)
@@ -318,51 +357,42 @@ local function back(site, player)
   return true
 end
 
-function H.solved(site)
-  site.replaying = nil
-  -- Do not retain or publish private paths between attempts.
-  site.data = {}
+function H.mural(site)
   dial(site, true)
   K.text(site, pos(0.5, -16), msg("home"), MINT, 1.4, nil, true)
   K.text(site, pos(0.5, 35.5), msg("again"), ICE, 1.3, nil, true)
 end
 
+function H.solved(site)
+  -- Do not retain or publish private paths between attempts.
+  site.data = {}
+  H.mural(site)
+end
+
 local function finish(site, player)
   local ticks = K.now(site) - site.data.start
+  if site.training then site.finished, site.elapsed = player, ticks; return end
   local faster = site.record and ticks < site.record.ticks
   if not site.record or faster then
     site.record = { name = player.name ~= "" and player.name or msg("engineer"), ticks = ticks }
   end
   local result = msg(faster and "faster" or "time", K.clock(ticks))
-  K.say(site, site.data.retakes == 0 and { "", result, " ", msg("clean") } or result)
-  if site.replaying then
-    K.clear_renders(site)
-    H.solved(site)
-    storage.legend.awake[site.id] = nil
-  else
-    K.solve(site, player)
-  end
+  site.result = site.data.retakes == 0 and { "", result, " ", msg("clean") } or result
+  K.say(site, site.result)
+  K.solve(site, player)
 end
 
-function H.action(site, player, action)
+function H.action(site, player, action, kit)
+  if site.state == "solved" then return end
   local at, id, d, now = player.physical_position, player.index, site.data, K.now(site)
-  if site.state == "solved" and not site.replaying then
-    if action ~= "again" or not near(at, START, 5) then return end
-    if not rebuild(site) then player.print(msg("occupied")); return end
-    site.replaying = true
-    K.clear_renders(site)
-    H.built(site)
-    storage.legend.awake[site.id] = game.tick + C.AWAKE_TICKS
-    K.say(site, msg("practice"))
-    return
-  end
+  local players = (kit or K).players
   if action == "back" then
-    if back(site, player) then contacts(d, K.players(site)) end
+    if back(site, player) then contacts(d, players(site)) end
     return
   end
   if action == "release" then
     if d.start and d.weight.docked and near(at, END, 2.5) then
-      contacts(d, K.players(site))
+      contacts(d, players(site))
       if d.points then finish(site, player) else player.print(msg(reason(d))) end
     end
     return
@@ -382,7 +412,7 @@ function H.action(site, player, action)
   local image = old and old.image.valid and old.image or ghost(site, START, COLOURS[i])
   image.target = START
   d.tapes[i] = { points = take, image = image, start = now, i = 1 }
-  contacts(d, K.players(site))
+  contacts(d, players(site))
   K.effect(site, "spark-explosion", START)
   K.say(site, msg("saved", i == 1 and "A" or "B"))
   if not site.replaying then K.fact(site, "rewind", player) end
@@ -399,13 +429,8 @@ local function contact(tape, held, now)
   return "–"
 end
 
-function H.hud(site, player, flow)
+function H.hud(site, player, flow, kit)
   local d, at = site.data, player.physical_position
-  if site.state == "solved" and not site.replaying then
-    local ready = near(at, START, 5)
-    K.station(flow, ready and msg("no-loot") or msg("return"), ready and "again", msg("replay"))
-    return
-  end
   local take = d.takes[player.index]
   local now = K.now(site)
   local hint = msg("status", contact(d.tapes[1], d.brake, now), contact(d.tapes[2], d.switched, now), K.clock(now - (d.start or now)))
@@ -416,7 +441,7 @@ function H.hud(site, player, flow)
   elseif near(at, START, 2.5) then action = nil end
   if take then hint = { "", hint, " · ", msg("record-left", K.clock(TAKE_LIMIT - (now - take.start))) } end
   local why = reason(d) or d.weight.indication or "weight"
-  K.station(flow, hint, action, caption, { "", msg(why), "\n", msg("brief") })
+  (kit or K).station(flow, hint, action, caption, { "", msg(why), "\n", msg("brief") })
 end
 
 function H.sleep(site)

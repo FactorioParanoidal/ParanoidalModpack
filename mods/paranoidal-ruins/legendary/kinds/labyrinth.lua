@@ -214,7 +214,9 @@ local function minotaur_tick(site, ctx, K)
     return
   end
   if d.hunt then
-    local far = not target_p or site.parent and not target_p.inside
+    -- The lever overrides hearing distance for two seconds, never absence.
+    if target_p and target_p.inside and ctx.tick < (d.hunt.lure_until or 0) then return end
+    local far = not target_p or (site.parent or d.hunt.lure_until) and not target_p.inside
       or ((target_p.pos.x - mpos.x) ^ 2 + (target_p.pos.y - mpos.y) ^ 2) > 45 * 45
     if target_p and (not site.parent or target_p.sampled) then
       d.hunt.still = target_p.moved and 0 or d.hunt.still + C.TICK_INTERVAL
@@ -381,7 +383,9 @@ function KIND.hud(site, player, flow, K)
   local d = site.data
   local now, unit = K.now(site), K.get(site, "minotaur")
   local risk
-  if d.door_open then risk = { "pd-hall.maze-door" }
+  if d.hunt and now < (d.hunt.lure_until or 0) then
+    risk = { "pd-hall.maze-noise", K.clock(d.hunt.lure_until - now) }
+  elseif d.door_open then risk = { "pd-hall.maze-door" }
   elseif d.hunt and d.hunt.player == player.index then
     risk = { "pd-hall.maze-still", K.clock(120 - d.hunt.still) }
   elseif d.hunt then risk = { "pd-hall.maze-lured" }
@@ -419,17 +423,21 @@ function KIND.lever(site, key, player, entity, K)
   -- the noise wakes the Minotaur
   local unit = site.ents and site.ents.minotaur
   if unit and unit.valid and player and player.character then
-    d.hunt = { player = player.index, still = -120 }
+    d.hunt = { player = player.index, still = 0, lure_until = K.now(site) + 120 }
     if site.parent then player.print({ "pd-hall.maze-lever" }) end
     d.mode = "hunt"
-    K.attack(unit, player.character)
+    K.attack(unit, player.character, defines.distraction.none)
   end
-  if pulled >= d.lever_total then open_door(site, K, { "pd-legendary-labyrinth.door" }) end
+  if pulled >= d.lever_total and not d.door_open then
+    if site.parent then site.result = { "pd-hall.maze-switches", pulled } end
+    open_door(site, K, { "pd-legendary-labyrinth.door" })
+  end
 end
 
 function KIND.destroyed(site, tag, _, K)
   if tag == "minotaur" then
-    site.data.minotaur_alive = false
+    site.data.minotaur_alive, site.data.hunt = false, nil
+    if site.parent and not site.data.door_open then site.result = { "pd-hall.maze-slayer" } end
     K.feat(site, "labyrinth-theseus", nil)
     open_door(site, K, { "pd-legendary-labyrinth.minotaur-dead" })
   end

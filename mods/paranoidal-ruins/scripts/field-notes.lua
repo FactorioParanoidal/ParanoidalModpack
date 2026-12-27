@@ -125,10 +125,12 @@ local function bearings(requests, force)
   return answers
 end
 
-local function report(note, answer)
+local function report(note, answer, just_tuned)
   local name = { "pd-legendary-name." .. note.kind }
   if not note.tuned then return msg("found", msg(note.kind), gps(note)) end
-  if not (answer and answer.home) then return msg("quiet", name, gps(note)) end
+  if not (answer and answer.home) then
+    return msg(just_tuned and "tuned-quiet" or "quiet", name, gps(note))
+  end
   local home, range = answer.home, answer.range
   local dx, dy = home.x-note.a.x, home.y-note.a.y
   local dir = (math.abs(dy) < math.abs(dx)*0.4 and "" or dy < 0 and "n" or "s")
@@ -165,7 +167,7 @@ local function accept(note, force)
   clear(note)
   rendering.draw_circle({ surface = note.surface, forces = {force}, target = note.a,
     radius = 2, color = GREEN, width = 5, time_to_live = 180, filled = false })
-  if C.setting("pd-ruins-discovery-messages") then force.print(report(note, answer)) end
+  if C.setting("pd-ruins-discovery-messages") then force.print(report(note, answer, true)) end
   activity(storage.legend)
 end
 

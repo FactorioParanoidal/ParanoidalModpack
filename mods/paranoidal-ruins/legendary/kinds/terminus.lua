@@ -5,7 +5,7 @@ local M={name="terminus",tier="citadel",size=64,relic="pd-relic-nightshift"}
 local function platform(i) return 20-13*i end
 function M.layout(plan,s)
   A.floor(plan,"stone-path")
-  local d=s.data; d.tracks,d.tickets,d.count={},{},0
+  local d=s.data; d.tracks,d.tickets,d.count,d.misses={},{},0,0
   local side=plan.rng.chance(0.5) and 1 or -1
   for i=1,3 do
     local y=platform(i)+6
@@ -71,6 +71,7 @@ function M.tick(s,ctx,K)
           hit=true
           local at=ctx.surface.find_non_colliding_position(p.char.name,{0,24},3,0.5)
           if at and p.char.teleport(at) then
+            if d.misses then d.misses=d.misses+1 end
             K.float(s,at,A.msg("terminus-miss"),A.rose)
             K.damage(p.char,45,"physical")
           end

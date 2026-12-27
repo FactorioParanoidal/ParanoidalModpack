@@ -6,6 +6,7 @@ local C = require("legendary.config")
 local cargo = require("legendary.cargo")
 local enemies = require("scripts.enemy-mode")
 local afterglow = require("legendary.afterglow")
+local kinds = require("legendary.kinds")
 local E = {}
 
 local PALE = { 0.6, 0.91, 1, 0.95 }
@@ -203,6 +204,21 @@ local function send(player, surface, pos, radius)
   return at and player.teleport(at, surface)
 end
 
+-- A pre-update save can be between the irreversible input and the last
+-- animation frame. Close entry credit even if entry precedes the first tick.
+function E.resume_finish(room)
+  if room.committed or not room.parent or room.state ~= "dormant" then return end
+  local d, id = room.data
+  if room.kind == "forge" and d.striking then id = d.smith
+  elseif room.kind == "director" and d.phase == "dispatch" then id = d.operator
+  elseif room.kind ~= "oilfield" or d.phase ~= "vent" then return end
+  -- A removed player's number alone is not proof of identity. Old oil
+  -- vents did not store the operator; never assign them to a late visitor.
+  local actor = id and game.get_player(id)
+  if actor and (not room.crew or room.crew[id] ~= actor.name) then actor = nil end
+  K.commit_finish(room, actor)
+end
+
 function E.enter(player, home, room)
   if not foot(player) then return end
   if not (home and home.portal and home.state ~= "lost" and not home.unavailable
@@ -214,8 +230,10 @@ function E.enter(player, home, room)
     player.print({ "pd-expedition.blocked" })
     return
   end
-  if room.state == "dormant" then
+  E.resume_finish(room)
+  if room.state == "dormant" and not room.committed then
     room.entered = true
+    room.crew = room.crew or {}
     room.crew[player.index] = player.name
     local force = player.force.index
     room.cargo.teams[force] = true
@@ -223,11 +241,15 @@ function E.enter(player, home, room)
     -- fallback must then credit entrants, not everyone who saw the monument.
     room.found[force] = room.found[force] or game.tick
   end
-  if room.state == "dormant" or room.replaying then
+  if room.state == "dormant" then
     storage.legend.awake[room.id] = game.tick + C.AWAKE_TICKS
   end
   if room.state == "ruined" then player.print({ "pd-expedition.ruined" }) end
-  if room.state == "solved" then player.print({ "pd-expedition.solved" }) end
+  if room.state == "solved" then
+    local kind = kinds.for_site(room)
+    if kind.revisit then kind.revisit(room) end
+    player.print({ "pd-expedition.solved" })
+  end
   return true
 end
 
@@ -247,18 +269,33 @@ function E.leave(player, room)
   player.print({ "pd-expedition.blocked" })
 end
 
--- A room can finish after its entrance was lost. Keep the original receipt
--- and date without reviving the entrance, paying again or repeating events.
+local function crew_names(crew)
+  local names = {}
+  for _, name in pairs(crew) do if name ~= "" then names[#names + 1] = name end end
+  table.sort(names)
+  return table.concat(names, ", ")
+end
+
+-- A room can finish after its entrance was lost. Older lost entrances
+-- may hold just the date, with the only crew list still in the room.
 function E.keep_victory(home, room)
-  if home and home.room == room.id and room.solved then
-    home.solved = home.solved or room.solved
-    home.cargo = home.cargo or room.cargo
-  end
+  if not (home and home.portal and home.room == room.id and room.parent == home.id
+      and room.solved) or (room.forced and not home.forced) then return end
+  home.solved = home.solved or room.solved
+  home.cargo = home.cargo or room.cargo
+  home.result = home.result or room.result
+  home.sections = home.sections or room.sections
+  if not home.crew and room.crew then home.crew = crew_names(room.crew) end
 end
 
 function E.outcome(room, kind, player)
   local home = E.home(room)
   if not home then return end
+  -- If the entrance vanished during a delayed finish, archive the same
+  -- roster and result, but never paint, chart or re-open the old marker.
+  local crew = room.crew or {}
+  if not room.committed and player and player.valid then crew[player.index] = player.name end
+  home.crew = crew_names(crew)
   if home.state == "lost" then return E.keep_victory(home, room) end
   home.state, home.solved = room.state, room.solved
   home.result, home.sections = room.result, room.sections
@@ -266,11 +303,6 @@ function E.outcome(room, kind, player)
     K.light(room, room.delivery, 2.5, GREEN, true)
     K.text(room, room.delivery, { "pd-expedition.sent" }, GREEN, 1.2, nil, true)
   end
-  if player and player.valid then room.crew[player.index] = player.name end
-  local names = {}
-  for _, name in pairs(room.crew) do if name ~= "" then names[#names + 1] = name end end
-  table.sort(names)
-  home.crew = table.concat(names, ", ")
   E.paint(home, kind)
   if home.crew ~= "" then
     K.text(home, K.abs(home, 0, -7.5), { "pd-expedition.crew", home.crew }, PALE, 1.1, nil, true)

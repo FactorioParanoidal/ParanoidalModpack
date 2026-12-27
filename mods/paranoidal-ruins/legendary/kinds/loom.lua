@@ -8,7 +8,7 @@ local function wanted(x,y) return pattern[y]:sub(x,x)=="1" end
 function M.layout(plan,s)
   A.floor(plan,"lab-dark-2")
   local d=s.data
-  d.rows,d.cols={},{}
+  d.rows,d.cols,d.moves={},{},0
   for _,threads in ipairs({d.rows,d.cols}) do
     local count=plan.rng.next(2,3)
     for i=1,5 do threads[i]=i<=count end
@@ -47,6 +47,7 @@ function M.lever(s,key,p,e)
   local d=s.data
   local t=key:sub(1,1)=="r" and d.rows or d.cols
   local i=tonumber(key:sub(2)); t[i]=not t[i]
+  if d.moves then d.moves=d.moves+1 end -- no invented total in an ongoing old weave
   refresh(s)
   if d.matches==25 then A.finish(s,p) else A.retry(s,key,e) end
 end

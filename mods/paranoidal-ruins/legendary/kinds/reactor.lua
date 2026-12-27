@@ -81,11 +81,11 @@ function KIND.tick(site, ctx, K)
   -- mutants
   d.next_mutants = d.next_mutants or ctx.tick + K.ticks(40)
   if site.parent and d.next_mutants < d.deadline and d.next_mutants-ctx.tick <= 300
-    and d.next_mutants > ctx.tick and d.vent ~= d.next_mutants then
+    and d.next_mutants > ctx.tick and (d.vent ~= d.next_mutants or not (d.vent_circle and d.vent_circle.valid)) then
     d.vent = d.next_mutants
     local ttl = d.next_mutants-ctx.tick
-    K.circle(site,K.abs(site,0,7),6.5,{1,0.43,0.2},ttl,false)
-    K.text(site,K.abs(site,0,11),service("vent"),{1,0.58,0.3},1.15,ttl)
+    d.vent_circle = K.circle(site,K.abs(site,0,7),6.5,{1,0.43,0.2},ttl,false)
+    d.vent_text = K.text(site,K.abs(site,0,11),service("vent"),{1,0.58,0.3},1.15,ttl)
   end
   if ctx.tick >= d.next_mutants then
     d.next_mutants = ctx.tick + K.ticks(40)
@@ -208,6 +208,14 @@ function KIND.hud(site, player, flow, K)
   local rate = K.inside(site,at) and dose(K.dist(at,site)) * C.ferocity().damage * 60/C.TICK_INTERVAL or 0
   K.station(flow, msg("gauges", d.gauges[1], d.gauges[2], d.gauges[3], K.clock(d.deadline - now)),
     d.focus and "focus", service("target",d.focus or 3), service("tip",string.format("%.1f",rate)))
+end
+
+function KIND.sleep(site, K)
+  if not site.parent then return end
+  local d = site.data
+  if d.vent_circle and d.vent_circle.valid then d.vent_circle.destroy() end
+  if d.vent_text and d.vent_text.valid then d.vent_text.destroy() end
+  d.vent, d.vent_circle, d.vent_text = nil, nil, nil
 end
 
 return KIND

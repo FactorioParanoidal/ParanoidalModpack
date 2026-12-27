@@ -170,17 +170,17 @@ function K.station(flow, status, action, caption, tooltip)
 end
 
 function K.line(site, from, to, color, ttl, width, dash)
-  return rendering.draw_line({
+  return keep(site, rendering.draw_line({
     surface = site.surface, from = from, to = to, color = color or { 1, 0.1, 0.1, 0.7 },
     width = width or 2, time_to_live = ttl, dash_length = dash, gap_length = dash,
-  })
+  }), site.training and ttl)
 end
 
 function K.circle(site, pos, radius, color, ttl, filled, persistent)
   return keep(site, rendering.draw_circle({
     surface = site.surface, target = pos, radius = radius, color = color or { 1, 0.2, 0.1, 0.35 },
     filled = filled ~= false, width = 3, time_to_live = ttl, draw_on_ground = true,
-  }), persistent)
+  }), persistent or site.training and ttl)
 end
 
 function K.text(site, pos, text, color, scale, ttl, persistent)
@@ -188,7 +188,7 @@ function K.text(site, pos, text, color, scale, ttl, persistent)
     surface = site.surface, target = pos, text = text, color = color or { 1, 0.85, 0.3 },
     scale = scale or 1.5, time_to_live = ttl, alignment = "center", vertical_alignment = "middle",
     use_rich_text = true,
-  }), persistent)
+  }), persistent or site.training and ttl)
 end
 
 function K.ground_text(site, pos, text, color, scale, persistent)
@@ -311,6 +311,15 @@ function K.place(site, name, rx, ry, opts)
   return K.create(site, surface, entry)
 end
 
+-- A finish already earned, with a short physical coda still to play. Keep
+-- the original crew/teams closed even if the actor disconnects or is removed.
+function K.commit_finish(site, player)
+  if site.state ~= "dormant" or site.committed then return end
+  site.committed, site.finisher = true, player
+  site.finish_force = player and player.force.index
+  storage.legend.awake[site.id] = game.tick + C.AWAKE_TICKS
+end
+
 ---Re-creates a lever after it was mined (next tick: the mined one is still there during the event).
 function K.relever(site, key, rx, ry, delay)
   local L = storage.legend
@@ -331,9 +340,18 @@ function K.process_relevers(L, tick)
       local retry = false
       if site and site.state == "dormant" and not K.get(site, r.key) then
         local at = site.lever_pos and site.lever_pos[r.key]
-        -- A failed recreation must not permanently lock a repeatable puzzle.
-        retry = not K.place(site, "pd-legend-lever", at and at[1] or r.x, at and at[2] or r.y,
-          { force = "neutral", key = r.key, invincible = true })
+        local x, y = at and at[1] or r.x, at and at[2] or r.y
+        -- The plateau permits player buildings. Neither displace an old one
+        -- nor restore a second control during a ritual or radar rebuild.
+        if site.kind == "observatory" and r.key == "attune" then
+          if not site.data.ritual and not site.data.rebuild_at and K.get(site, "telescope") then
+            retry = not K.surface(site).can_place_entity({name="pd-legend-lever", position=K.abs(site,x,y), force="neutral"})
+              or not K.place(site, "pd-legend-lever", x, y, {force="neutral", key=r.key, invincible=true})
+            if retry then K.circle(site, K.abs(site,x,y), 1.4, {1,0.5,0.1}, 60, false) end
+          end
+        else
+          retry = not K.place(site, "pd-legend-lever", x, y, {force="neutral", key=r.key, invincible=true})
+        end
       end
       if retry then r.at = tick + 60 else table.remove(list, i) end
     end

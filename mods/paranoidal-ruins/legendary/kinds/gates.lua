@@ -206,7 +206,20 @@ local function route_tooltip(d)
   return d.route_tooltip
 end
 
+-- Solved outdoor lakes have no briefing. Offer the same rescue on the
+-- isolated side platforms, including lakes completed in an earlier save.
+function KIND.isolated(site, pos, K)
+  local x, y = K.rel(site, pos)
+  if math.abs(x + 30) > 5 and math.abs(x - 30) > 5 then return false end
+  for _, row in ipairs(ROWS) do if math.abs(y - row) <= 5 then return true end end
+  return false
+end
+
 function KIND.hud(site, p, flow, K)
+  if site.state == "solved" then
+    K.station(flow, nil, "shore", { "pd-expedition.shore" }, { "pd-legendary-gates.bridge" })
+    return
+  end
   local drift = site.data.next_drift
   local remaining = drift and K.clock(drift-K.now(site)) or K.clock(K.ticks(180))
   K.station(flow, { "pd-expedition.drift", remaining }, "shore", { "pd-expedition.shore" },
@@ -216,8 +229,9 @@ end
 -- A swap need only leave the shore solvable. Even the last visitor on a
 -- stranded island always has a way back without leaving the expedition.
 function KIND.action(site, player, action, K)
-  if action ~= "shore" then return end
-  if land(site, player, 0, K) and site.parent and site.data.returns ~= nil then
+  if action ~= "shore" or player.physical_surface_index ~= site.surface then return end
+  if not site.parent and (site.state ~= "solved" or not KIND.isolated(site, player.physical_position, K)) then return end
+  if land(site, player, 0, K) and site.state == "dormant" and site.parent and site.data.returns ~= nil then
     site.data.returns = site.data.returns + 1
   end
 end

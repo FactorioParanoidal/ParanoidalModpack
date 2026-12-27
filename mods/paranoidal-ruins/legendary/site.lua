@@ -7,6 +7,7 @@ local loot = require("legendary.loot")
 local E = require("legendary.expedition")
 local cargo = require("legendary.cargo")
 local kinds = require("legendary.kinds")
+local practice = require("legendary.practice")
 local F = require("legendary.feats")
 local enemy_mode = require("scripts.enemy-mode")
 local notes = require("scripts.field-notes")
@@ -67,7 +68,7 @@ function S.protected(site)
 end
 
 local function playing(site)
-  return site and not site.portal and (not site.parent or site.entered) and (TICKING[site.state] or site.replaying)
+  return site and not site.portal and (site.run or TICKING[site.state] and (not site.parent or site.entered or site.committed))
 end
 
 -- Use the physical world's coordinates even if the player is viewing the map.
@@ -382,6 +383,7 @@ local function build_step(site)
       vault.minable_flag = false
       vault.destructible = false
     end
+    practice.capture(site)
     if kind.built then kind.built(site, K) end
     if site.parent then E.ready(site) end
     log(string.format("[legendary] built %s #%d", site.kind, site.id))
@@ -447,13 +449,30 @@ function S.merge_discovery(a, force)
   notes.merge(a, force)
   local b = force.index
   for _, site in pairs(storage.legend and storage.legend.sites or {}) do
+    if site.run then
+      for _, m in pairs(site.run.members) do
+        if m.force == a then m.force = b end
+      end
+    end
+    if site.finish_force == a then site.finish_force = b end
+    if site.skyline_until and site.skyline_until[a] then
+      site.skyline_until[b] = math.max(site.skyline_until[a],site.skyline_until[b] or 0)
+      site.skyline_until[a] = nil
+    end
     if site.cargo then
       if site.cargo.force == a then site.cargo.force = b end
       local teams = site.cargo.teams
       if teams[a] then teams[b], teams[a] = true, nil end
     end
     local found, tags, wait = site.found or {}, site.tags or {}, site.tag_wait or {}
-    if found[a] then found[b], found[a] = math.min(found[a], found[b] or found[a]), nil end
+    if found[a] then
+      -- Legacy discovery flags have no timestamp. Keep the earliest
+      -- recorded date if there is one, otherwise retain the flag as is.
+      if type(found[b]) ~= "number" or type(found[a]) == "number" and found[a] < found[b] then
+        found[b] = found[a]
+      end
+      found[a] = nil
+    end
     if tags[a] or wait[a] then
       local old, dest = tags[a], tags[b]
       tags[a], wait[a] = nil, nil
@@ -537,10 +556,13 @@ local function scan(L)
             seen[id] = true
             local site = L.sites[id]
             if site and (site.state == "dormant" or site.state == "solved" or site.portal and site.state == "ruined") then
-              if playing(site) and K.inside(site, pos, C.AWAKE_MARGIN) then
+              if playing(site) and (not site.run or practice.active(site,player)) and K.inside(site, pos, C.AWAKE_MARGIN) then
                 L.awake[id] = game.tick + C.AWAKE_TICKS
               end
-              if not site.parent and K.inside(site, pos, C.DISCOVERY_MARGIN) then discover(site, player) end
+              if not site.parent and K.inside(site, pos, C.DISCOVERY_MARGIN) then
+                if not site.portal and site.kind == "bazaar" then kinds.by_name.bazaar.reopen(site, K) end
+                discover(site, player)
+              end
             end
           end
         end
@@ -576,7 +598,7 @@ local function push_out(site, p)
   end
   if not vehicle.teleport(target) then return end
   p.player.print({ "pd-legendary.updraft" }, { color = { 1, 0.5, 0.3 } })
-  F.player(p.player, "updraft")
+  if not site.replaying and not site.forced then F.player(p.player, "updraft") end
   return true
 end
 
@@ -584,8 +606,9 @@ local function tick_site(L, site)
   local kind = kinds.for_site(site)
   local ctx = { tick = game.tick, players = K.players(site), surface = K.surface(site) }
   if not ctx.surface then return end
+  if site.run then practice.tick(site,ctx); return end
   if site.parent then
-    if #ctx.players == 0 and not (kind.pending and kind.pending(site)) then
+    if #ctx.players == 0 and not site.committed and not (kind.pending and kind.pending(site)) then
       L.awake[site.id] = nil
       if kind.sleep then kind.sleep(site, K) end
       return
@@ -637,6 +660,7 @@ function S.solve(site, player)
   storage.legend.awake[site.id] = nil
   K.clear_renders(site)
   if site.parent then
+    practice.first(site)
     cargo.pay(site)
     E.outcome(site, kind, player)
     K.say(site, { "pd-expedition.dispatch" })
@@ -648,7 +672,9 @@ function S.solve(site, player)
   end
   -- A listener must already see a settled monument, not an unpaid win.
   F.solved(site, player)
+  if site.exercise or site.echo_chamber then site.mural_from = #(site.renders or {}) + 1 end
   if kind.solved then kind.solved(site, K) end
+  site.finisher, site.finish_force, site.committed = nil, nil, nil
   for _, unit in ipairs(K.list(site, "guardian")) do if unit.valid then unit.die() end end
   local who = player and player.valid and player.name
   local caption = S.caption(site)
@@ -706,8 +732,14 @@ function S.lose(site)
     and (site.reserve_epoch or 0) == (L.reserve_epoch and L.reserve_epoch[site.kind] or 0) then
     L.spawned[site.kind] = L.spawned[site.kind] - 1
   end
+  if site.run then practice.lost(site) end
+  if site.exercise then site.exercise.initial, site.exercise.positions = nil, nil end
+  if site.portal and site.room then
+    local hall = L.sites[site.room]
+    if hall and hall.parent == site.id and hall.run then practice.lost(hall) end
+  end
   site.state, site.replaying = "lost", nil
-  site.build, site.watches = nil, nil
+  site.build, site.watches, site.finisher, site.finish_force, site.committed = nil, nil, nil, nil, nil
   -- Watched entities may outlive their site when only one chunk goes away.
   for reg, watch in pairs(L.watch) do
     if watch.site == site.id then L.watch[reg] = nil end
@@ -729,6 +761,23 @@ function S.on_tick(event)
   local L = storage.legend
   if not L then return end
   local tick = event.tick
+  -- A sleeping legacy room may already have accepted its final input.
+  -- Resume just the coda without requiring another visit.
+  if not L.finals_checked then
+    L.finals_checked = true
+    for _, room in pairs(L.sites) do
+      if room.parent and room.solved then
+        local home = L.sites[room.parent]
+        if home and home.state == "lost" then E.keep_victory(home, room) end
+      end
+      if room.parent and room.state == "solved" and room.echo_chamber and room.replaying then
+        if K.surface(room) then practice.adopt(room) end
+      elseif room.parent and room.state == "dormant" then
+        E.resume_finish(room)
+        if room.kind == "hammer" and kinds.by_name.hammer.pending(room) then L.awake[room.id] = tick end
+      end
+    end
+  end
   -- A missing flag in an older save still allows the first sweep to resume construction.
   if L.build_pending ~= false then
     L.build_pending = false
@@ -751,10 +800,11 @@ function S.on_tick(event)
       local site = L.sites[id]
       if not playing(site) then
         L.awake[id] = nil
-      elseif tick > until_tick then
+      elseif tick > until_tick and not site.committed and not (site.kind == "hammer" and kinds.by_name.hammer.pending(site)) then
         L.awake[id] = nil
         local kind = kinds.for_site(site)
-        if kind.sleep then kind.sleep(site, K) end
+        if site.run then practice.sleep(site)
+        elseif kind.sleep then kind.sleep(site, K) end
       else
         tick_site(L, site)
       end
@@ -770,7 +820,7 @@ local function allowed(site, entity)
   if type == "entity-ghost" then
     name, type = entity.ghost_name, entity.ghost_type
   end
-  return kind.allow_build(name, type) == true
+  return kind.allow_build(name, type, site, entity) == true
 end
 
 function S.on_built(event)
@@ -916,7 +966,7 @@ function S.on_mined(event)
   local entity = event.entity
   if not (entity and entity.valid and entity.name == "pd-legend-lever") then return end
   local site = S.site_at(entity.surface_index, entity.position, 0)
-  if not playing(site) then return end
+  if not playing(site) or site.run or site.committed then return end
   local kind = kinds.for_site(site)
   local key
   for k, e in pairs(site.ents or {}) do
@@ -966,13 +1016,14 @@ function S.on_player_changed_position(event, player)
   if not (char and char.valid and L.index[char.surface_index]) then return end
   local pos = char.position
   local site = S.site_at(char.surface_index, pos, 2)
-  if not playing(site) then return end
+  if not playing(site) or site.committed then return end
   local kind = kinds.for_site(site)
   if kind.step then
-    kind.step(site, {
+    local row = {
       player = player, char = char, pos = pos, rx = pos.x - site.x, ry = pos.y - site.y,
       inside = K.inside(site, pos, 0), vehicle = player.physical_vehicle,
-    }, K)
+    }
+    if site.run then practice.step(site,row) else kind.step(site,row,K) end
   end
 end
 

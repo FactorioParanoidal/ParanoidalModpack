@@ -139,20 +139,36 @@ local MINES = { "land-mine", "bob-poison-mine", "bob-slowdown-mine", "bob-distra
 function R.mine_count(e)
   return e.surface.count_entities_filtered({ position = e.position, radius = 14, type = "land-mine", force = e.force, limit = 24 })
 end
+local function supported_mine(name)
+  local item = prototypes.item[name]
+  local entity = item and item.place_result
+  return entity and entity.name == name and entity.type == "land-mine"
+end
+
+function R.mine_types()
+  local ordered = {}
+  for _, name in ipairs(MINES) do
+    if supported_mine(name) then ordered[#ordered+1] = "[item=" .. name .. "]" end
+  end
+  return table.concat(ordered, " → ")
+end
+
+function R.mine_stock(inv)
+  local names = {}
+  for _, content in ipairs(inv.get_contents()) do
+    if not names[content.name] then names[content.name] = content end
+  end
+  for _, mine in ipairs(MINES) do
+    if names[mine] and supported_mine(mine) then return names[mine] end
+  end
+end
+
 local function minelayer(r)
   local e = r.entity
   local surface = e.surface
   if R.mine_count(e) >= 24 then return end
   local inv = e.get_inventory(defines.inventory.chest)
-  local names = {}
-  for _, content in ipairs(inv.get_contents()) do
-    if not names[content.name] then names[content.name] = content end
-  end
-  local stock
-  for _, mine in ipairs(MINES) do
-    stock = names[mine]
-    if stock then break end
-  end
+  local stock = R.mine_stock(inv)
   r.cycles = (r.cycles or 0) + 1
   if not stock and r.cycles % 6 ~= 0 then return end
   local name, quality = stock and stock.name or "land-mine", stock and stock.quality
@@ -177,8 +193,21 @@ local function minelayer(r)
   end
 end
 
+-- 2.1: LuaItemStack.item is the engine's reference to additional item
+-- data (tags, grid, contents, used tools, etc.). A new name/count stack
+-- cannot carry it. Never offer damaged or perishable goods either.
+function R.exchangeable(stack)
+  if not stack.valid_for_read or stack.item or stack.health ~= 1 or stack.spoil_tick ~= 0 then return false end
+  -- A partly used first item must not be rounded up when its stack is
+  -- replaced. Compare tools against their own grade, not normal quality.
+  if stack.is_ammo then return stack.ammo == stack.prototype.magazine_size end
+  if stack.is_tool then return stack.durability == stack.prototype.get_durability(stack.quality) end
+  return true
+end
+
 local function matches(stack, content)
   return stack.valid_for_read and stack.name == content.name and stack.quality.name == content.quality
+    and R.exchangeable(stack)
 end
 
 local function spend(inv, content, count, last)
@@ -205,9 +234,7 @@ end
 
 local function offer_normal(inv, last, name, wanted)
   if wanted <= 0 then return 0 end
-  if last == #inv and not (inv.supports_filters() and inv.is_filtered()) then
-    return inv.insert({name = name, quality = "normal", count = wanted})
-  end
+  -- Even an unfiltered chest can contain a special pile of this name.
   local trial = game.create_inventory(1)
   local cap, made = prototypes.item[name].stack_size, 0
   -- First compatible existing piles, then empty accessible slots only.
@@ -216,7 +243,7 @@ local function offer_normal(inv, last, name, wanted)
       if made == wanted then break end
       local dst = inv[i]
       if (pass == 2 and not dst.valid_for_read) or (pass == 1 and dst.valid_for_read and
-          dst.name == name and dst.quality.name == "normal" and dst.count < cap) then
+          dst.name == name and dst.quality.name == "normal" and dst.count < cap and R.exchangeable(dst)) then
         local n = math.min(cap, wanted - made)
         if trial[1].set_stack({name = name, quality = "normal", count = n}) and accepts(inv, i, trial) then
           dst.transfer_stack(trial[1], n)
@@ -370,7 +397,9 @@ function R.telescope(entity, announce)
       count = count + 1
       if announce and site.portal and site.found[force.index] then
         if site.state == "dormant" then known_open = known_open + 1 end
-        local cargo = site.cargo
+        -- A legacy manifest can still live only in its original hall.
+        local room = not site.cargo and L.sites[site.room]
+        local cargo = site.cargo or room and room.parent == site.id and not room.forced and room.cargo
         if cargo and cargo.teams[force.index] and cargo.pending and #cargo.pending > 0 then outstanding = outstanding + 1 end
       end
       local tag = site.tags[force.index]

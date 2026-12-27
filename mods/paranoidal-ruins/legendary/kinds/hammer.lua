@@ -135,6 +135,10 @@ function KIND.tick(site, ctx, K)
       end
     end
   end
+  if site.committed then
+    if not KIND.pending(site) then K.solve(site, site.finisher and site.finisher.valid and site.finisher or nil) end
+    return
+  end
   if d.gate_open then
     -- the garrison
     if not d.garrison then
@@ -220,6 +224,7 @@ function KIND.hud(site, player, flow, K)
     if (not danger or shell.at < danger) and K.dist(at, shell.pos) <= BLAST_RADIUS then danger = shell.at end
   end
   if danger then K.station(flow, msg("dodge", K.clock(danger - K.now(site)))); return end
+  if site.committed then K.station(flow, msg("incoming", #d.shells)); return end
   if d.gate_open then K.station(flow, msg("assault")); return end
   local x, y = K.rel(site, at)
   local target = in_bunker(d, x, y) and msg("cover") or ""
@@ -236,7 +241,11 @@ end
 
 function KIND.step(site, p, K)
   local d = site.data
-  if d.gate_open and p.rx >= -6 and p.rx < 6 and p.ry >= -74 and p.ry < -65 then K.solve(site, p.player) end
+  if site.committed or not d.gate_open then return end
+  if p.rx >= -6 and p.rx < 6 and p.ry >= -74 and p.ry < -65 then
+    if KIND.pending(site) then K.commit_finish(site, p.player)
+    else K.solve(site, p.player) end
+  end
 end
 
 return KIND

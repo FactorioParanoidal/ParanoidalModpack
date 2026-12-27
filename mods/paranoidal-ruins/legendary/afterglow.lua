@@ -1,4 +1,4 @@
--- The city at 25:00. Scenery is kept by the site, not a second render loop.
+-- Shift Recorder 25:00. Scenery belongs to the site, not a second render loop.
 -- Coordinates below are local; each new kind uses the normal south porch.
 local K = require("legendary.kit")
 local victory = require("legendary.victory")
@@ -45,7 +45,7 @@ function A.burst(s,x,y,r,c)
     K.line(s,K.abs(s,x+dx*0.65,y+dy*0.65),K.abs(s,x+dx,y+dy),c,36,5)
   end
 end
--- A street sign visible before the player commits to a hall. Keep the
+-- An instrument sign visible before the player commits to a hall. Keep the
 -- centre clear for the actual relic; the outline hints at the controls.
 local signs={
   orrery={{-6,1,-3,-1,2,-2.5,6,-2,3,0,-2,1.5,-6,1}},
@@ -71,31 +71,31 @@ function A.sign(home,tint)
 end
 
 function A.finish(s,p,detail)
+  if s.training then s.finished=p or true; return end
   local ending=A.msg(s.kind.."-end")
   s.result=detail and {"",ending,"\n",detail} or ending
   K.say(s,s.result)
   K.solve(s,p)
 end
 
--- The windows are a message. Reconstruct it from existing receipts: only
+-- Reconstruct the punched tape from existing receipts. Only
 -- entered teams can read their own line; shows, repeat rounds and late
 -- visitors do not give extra letters. Force merges already fold the teams.
-local windows={"orrery","loom","fold","abyss","flock","stormwire","breath","terminus","sunwell","titan"}
+local tracks={"orrery","loom","fold","abyss","flock","stormwire","breath","terminus","sunwell","titan"}
 function A.transmission(sites,force)
   local known={}
   for _,site in pairs(sites) do
     if victory.won_at(site,force,sites) then known[site.kind]=true end
   end
   local letters,count={""},0
-  for i,name in ipairs(windows) do
+  for i,name in ipairs(tracks) do
     letters[i+1]=known[name] and A.msg("window-"..i) or "·"
     if known[name] then count=count+1 end
   end
-  if count>0 then return A.msg(count==#windows and "dawn" or "signal",letters,count),known,count end
+  if count>0 then return A.msg(count==#tracks and "dawn" or "signal",letters,count),known,count end
 end
 
--- A second life for the drawing after settlement. When a team returns to
--- the real street it sees one more window lit in the sleeping skyline.
+-- Settlement only. A rehearsal never goes through this signature.
 function A.signature(s)
   A.label(s,0,26,s.result,A.white,1.15)
   A.burst(s,0,0,25,A.gold)
@@ -129,26 +129,41 @@ function A.street(home,force)
   local function rect(x,y,u,v,c)
     glow(rendering.draw_rectangle,{left_top=at(x,y),right_bottom=at(u,v),filled=true,color=c})
   end
-  if count==#windows then
-    -- With the last letter the clock advances and the sun rises behind
-    -- the roofs. No permanent light source, objects or per-tick effects.
-    for i,c in ipairs({A.rose,A.gold,A.white}) do
-      glow(rendering.draw_circle,{target=at(0,11.4),radius=4.8-i*0.65,filled=true,color=c})
-    end
-    for i=0,3 do rect(-9,11+i*0.7,9,11.25+i*0.7,A.ink) end
-    glow(rendering.draw_text,{target=at(0,8.5),text="25:01",color=A.ink,scale=1.25,alignment="center"})
+  local function disc(x,y,r,c)
+    glow(rendering.draw_circle,{target=at(x,y),radius=r,filled=true,color=c})
   end
-  for i,name in ipairs(windows) do
-    local x,y=(i-5.5)*1.6,12-(i*7%5)*0.45
-    rect(x-0.77,y,x+0.77,14,A.ink)
+  local full=count==#tracks
+  -- A return loop through a read head. The strip stays below the name,
+  -- access point and crest. Sprocket holes are distinct from data punches.
+  rect(-9.4,9,9.4,12.5,A.ink)
+  rect(-9.4,9.1,9.4,9.24,A.gold)
+  rect(-9.4,12.2,9.4,12.34,A.gold)
+  for _,side in ipairs({-1,1}) do
+    local x=side*9.4
+    disc(x,10.7,1.9,A.fog); disc(x,10.7,1.6,A.ink)
+    disc(x,10.7,0.82,A.gold); disc(x,10.7,0.34,A.ink)
+    rect(x-0.09,9.35,x+0.09,10.1,A.gold)
+    rect(x-0.09,12.34,x+0.09,14.1,full and A.mint or A.fog)
+    local a,b=side*9.4,side*(full and 1.65 or 2.45)
+    rect(math.min(a,b),13.92,math.max(a,b),14.1,full and A.mint or A.fog)
+  end
+  rect(-1.7,13.2,1.7,14.8,full and A.mint or A.fog)
+  rect(-1.53,13.34,1.53,14.66,A.ink)
+  glow(rendering.draw_text,{target=at(0,14),text=full and "25:01" or "25:00",
+    color=full and A.mint or A.gold,scale=1.45,alignment="center",vertical_alignment="middle"})
+  rect(-8.1,11.56,8.1,11.73,A.gold)
+  for i,name in ipairs(tracks) do
+    local x=(i-5.5)*1.6
+    disc(x,9.58,0.115,A.fog)
     if known[name] then
-      for j=-1,1 do rect(x+0.4*j-0.12,13.4,x+0.4*j+0.12,13.72,A.gold) end
+      disc(x,11.65,0.39,A.mint); disc(x,11.65,0.25,A.ink)
     end
-    glow(rendering.draw_text,{target=at(x,y+0.75),alignment="center",vertical_alignment="middle",
-      text=known[name] and A.msg("window-"..i) or "·",color=known[name] and A.gold or A.fog,scale=1.5})
+    glow(rendering.draw_text,{target=at(x,10.52),alignment="center",vertical_alignment="middle",
+      text=known[name] and A.msg("window-"..i) or "·",color=known[name] and A.gold or A.white,scale=1.7})
   end
 end
 function A.retry(s,key,e)
+  if s.training then return end -- projected controls never enter the physical lever queue
   local x,y=K.rel(s,e.position)
   K.relever(s,key,x,y)
 end

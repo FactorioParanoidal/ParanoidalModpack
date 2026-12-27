@@ -85,9 +85,24 @@ local function set_gate(site, K, closed)
   end
 end
 
-local function spawn_wave(site, ctx, K)
+local function attack_inside(unit, inside, targets, K)
+  local char = inside[math.random(#inside)].char
+  K.attack(unit, char)
+  targets[unit.unit_number] = char
+end
+
+local function eligible_target(char, inside)
+  if not char or not char.valid then return false end
+  for _, p in ipairs(inside) do
+    if p.char == char then return true end
+  end
+  return false
+end
+
+local function spawn_wave(site, inside, K)
   local d = site.data
   local wave = WAVES[d.wave]
+  d.wave_targets = {}
   site.lists = site.lists or {}
   site.lists.wave = {}
   local quality = C.boss_tier(1 + math.floor(d.wave / 2))
@@ -103,8 +118,7 @@ local function spawn_wave(site, ctx, K)
           rendering.draw_text({ text = { "pd-legendary-colosseum.champion" }, surface = site.surface,
             target = { entity = unit, offset = { 0, -2.4 } }, color = { 1, 0.8, 0.2 }, scale = 1.4, alignment = "center" })
         end
-        local target = ctx.players[math.random(#ctx.players)]
-        if target then K.attack(unit, target.char) end
+        attack_inside(unit, inside, d.wave_targets, K)
       end
     end
   end
@@ -155,6 +169,7 @@ local function reset(site, K, reason)
   if site.lists then site.lists.wave = nil end
   clear_offer(site, K)
   d.wave, d.fight, d.pause_until, d.next_wave, d.empty = 0, false, nil, nil, 0
+  d.wave_targets = nil
   set_gate(site, K, false)
   K.say(site, reason)
 end
@@ -183,7 +198,7 @@ function KIND.tick(site, ctx, K)
     d.next_wave = nil
     clear_offer(site, K)
     d.wave = d.wave + 1
-    spawn_wave(site, ctx, K)
+    spawn_wave(site, inside, K)
     return
   end
   local wave = not d.next_wave and K.list(site, "wave")
@@ -207,11 +222,13 @@ function KIND.tick(site, ctx, K)
     d.cashout_label = K.text(site, K.abs(site, 0.5, -1.2), label, { 1, 0.85, 0.4 }, 1.2, K.ticks(20))
     K.say(site, msg(fallback and "blocked" or "cleared", d.wave, math.floor(K.ticks(20) / 60)))
   end
-  -- gladiators keep hunting
+  -- Retry idle units and replace stale targets on the existing hunting cadence.
   if ctx.tick % 120 < 6 then
+    d.wave_targets = d.wave_targets or {}
     for _, u in ipairs(wave or K.list(site, "wave")) do
-      if u.commandable and not u.commandable.has_command then
-        K.attack(u, inside[math.random(#inside)].char)
+      if u.commandable and (not u.commandable.has_command
+          or not eligible_target(d.wave_targets[u.unit_number], inside)) then
+        attack_inside(u, inside, d.wave_targets, K)
       end
     end
   end
@@ -259,6 +276,7 @@ end
 
 function KIND.solved(site, K)
   for _, u in ipairs(K.list(site, "wave")) do u.destroy() end
+  site.data.wave_targets = nil
   set_gate(site, K, false)
 end
 

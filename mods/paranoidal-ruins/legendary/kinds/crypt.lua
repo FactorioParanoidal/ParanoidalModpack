@@ -27,7 +27,7 @@ function KIND.layout(plan, site)
   -- halls: 12 x 12 rooms with a door towards the centre
   local objects = { OBJECTS[1], OBJECTS[2], OBJECTS[3], prototypes.entity.torch and "torch" or "iron-chest" }
   local types = rng.shuffle({ 1, 2, 3, 4 })
-  d.code, d.secret, d.clues = { 0, 0, 0, 0 }, {}, {}
+  d.code, d.secret, d.clues, d.errors = { 0, 0, 0, 0 }, {}, {}, 0
   for h, name in ipairs(HALL_ORDER) do
     local o = HALLS[name]
     local x1, y1 = o[1], o[2]
@@ -76,8 +76,17 @@ function KIND.built(site, K)
     -- saved before tracking was introduced retain their original code.
     if clue.tracked then
       local key = "clue-" .. hall
-      local objects = K.list(site, key)
+      local objects = site.training and d.witnesses[hall] or K.list(site, key)
       d.secret[hall] = #objects
+      if site.exercise and not site.training then
+        -- Remember the actual marked positions, not an intended scatter count
+        -- or a live reference to a prop/chest.
+        local original = site.exercise.initial
+        original.witnesses = original.witnesses or {}
+        local witnesses = {}
+        for i, o in ipairs(objects) do witnesses[i] = {position=o.position} end
+        original.witnesses[hall], original.secret[hall] = witnesses, #objects
+      end
       if site.parent then
         -- Mark actual witnesses, not attempted placements. The same shape in
         -- the yard, and lookalikes of a different type, do not bear a seal.
@@ -92,9 +101,11 @@ function KIND.built(site, K)
       if site.lists then site.lists[key] = nil end
     end
     local tablet = K.get(site, "tablet-" .. rune)
-    if tablet then
+    local place = site.training and site.lever_pos["tablet-" .. rune]
+    local at = tablet and tablet.position or place and K.abs(site, place[1], place[2])
+    if at then
       local symbol = prototypes.entity[clue.obj] and ("[entity=" .. clue.obj .. "] ") or ""
-      K.text(site, { x = tablet.position.x, y = tablet.position.y - 2 },
+      K.text(site, { x = at.x, y = at.y - 2 },
         { "pd-legendary-crypt.tablet", ROMAN[rune], { "", symbol, { "pd-legendary-crypt.obj-" .. clue.obj } },
           { "pd-legendary-crypt.hall-" .. clue.hall } },
         { 0.85, 0.85, 1 }, 1.1, nil, true)
@@ -136,7 +147,7 @@ function KIND.lever(site, key, player, entity, K)
     dial_label(site, K, i)
     return
   end
-  if key ~= "seal" then return end
+  if key ~= "seal" or d.reseal then return end
   local right = true
   for rune = 1, 4 do
     if d.code[rune] ~= d.secret[d.order[rune]] then right = false end
@@ -147,10 +158,18 @@ function KIND.lever(site, key, player, entity, K)
     K.sound(site, "utility/game_won", K.abs(site, 0, 7))
     d.open = true
   else
+    if d.errors then d.errors = d.errors + 1 end
+    if site.training then
+      d.reseal = K.now(site) + K.ticks(10)
+      K.say(site, { "pd-practice.seal", K.clock(K.ticks(10)) })
+      return
+    end
     K.say(site, { "pd-legendary-crypt.wrong" })
     K.fact(site, "crypt-wrong", player)
     for _ = 1, 8 do K.cloud(site, K.abs(site, math.random(-8, 8), math.random(8, 16))) end
-    for _ = 1, 3 do
+    -- Failed guesses replenish one guard detail. Do not despawn any
+    -- survivors already present in an older save.
+    for _ = #K.list(site, "guardian") + 1, 3 do
       local keeper = K.spawn(site, "bm_fake_human_melee_2", K.abs(site, math.random(-20, 20), -14), C.boss_tier(3))
         or K.spawn(site, "medium-biter", K.abs(site, math.random(-20, 20), -14), C.boss_tier(3))
       if keeper and player and player.character then K.attack(keeper, player.character) end

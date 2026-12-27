@@ -77,7 +77,13 @@ local function site_forces(site, player, fact)
 end
 
 local function site_fact(site, fact, player, data)
-  if site.forced then return end
+  if site.forced or site.training or site.replaying then return end
+  -- A mid-coda force change must not transfer the operator's action, even
+  -- if both forces entered. A merge, unlike a switch, remaps finish_force.
+  if site.finish_force and player and player.valid and player.force.index ~= site.finish_force then
+    if fact == "feat" then return end
+    player = nil
+  end
   for _, force in ipairs(site_forces(site, player, fact)) do
     local copy = { kind = site.kind, tier = TIER[site.kind] }
     for k, v in pairs(data or {}) do copy[k] = v end

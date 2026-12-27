@@ -127,6 +127,12 @@ end
 
 function KIND.hud(site, player, flow, K)
   local d, now = site.data, K.now(site)
+  if d.burn == FIRE_LIMIT - 1 then
+    -- The next poll, not merely touching the heart, awards a fire mark.
+    local due = (120 - now % 120) % 120
+    K.station(flow, { "pd-hall.root-last", string.format("%.1f", due / 60) })
+    return
+  end
   local a = d.alerts and d.alerts[player.index]
   local h = a and d.hedge[a.i]
   if h and d.missing[a.i] and now < a.expires and K.dist(player.physical_position, K.abs(site, h[2], h[3])) <= 10 then
@@ -192,7 +198,10 @@ function KIND.tick(site, ctx, K)
 end
 
 function KIND.step(site, p, K)
-  if p.rx * p.rx + p.ry * p.ry < 9 then K.solve(site, p.player) end
+  if p.rx * p.rx + p.ry * p.ry < 9 then
+    if site.parent then site.result = { "pd-hall.root-result", site.data.burn, FIRE_LIMIT } end
+    K.solve(site, p.player)
+  end
 end
 
 return KIND

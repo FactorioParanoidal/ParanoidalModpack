@@ -125,13 +125,29 @@ end
 local function open(site, K, list)
   local tiles, out = {}, {}
   for _, k in ipairs(list) do reveal(site, k, tiles, out) end
-  if #tiles > 0 then K.surface(site).set_tiles(tiles, true, false, true, false) end
+  if site.training then
+    -- One projected plate per revealed cell. Never repaint a player's
+    -- post-victory paving (or reveal the first route in the new attempt).
+    for i = 1, #tiles, CELL*CELL do
+      local a = tiles[i].position
+      K.keep(site, rendering.draw_rectangle{surface=site.surface, left_top=a,
+        right_bottom={a[1]+CELL,a[2]+CELL}, filled=true, draw_on_ground=true, color={0.28,0.34,0.43}}, true)
+    end
+  elseif #tiles > 0 then K.surface(site).set_tiles(tiles, true, false, true, false) end
   for _, c in ipairs(out) do
     K.ground_text(site, cell_center(site, c[1], c[2]), tostring(c[3]), COLORS[c[3]], 3, true)
   end
 end
 
 function KIND.built(site, K)
+  if site.training then
+    K.keep(site, rendering.draw_rectangle{surface=site.surface, left_top={F0,F0}, right_bottom={-F0,-F0},
+      filled=true, draw_on_ground=true, color={0.06,0.09,0.14}}, true)
+    for i = F0, -F0, CELL do
+      K.keep(site,K.line(site,{i,F0},{i,-F0},{0.6,0.7,0.8},nil,1),true)
+      K.keep(site,K.line(site,{F0,i},{-F0,i},{0.6,0.7,0.8},nil,1),true)
+    end
+  end
   local row = {}
   for i = 0, N - 1 do row[#row + 1] = idx(i, N - 1) end
   open(site, K, row)
@@ -195,6 +211,11 @@ function KIND.step(site, p, K)
     if d.crossing and d.crossing[id] ~= -1 then return end
     if d.gate_open and p.ry >= -47 and p.rx >= F0 and p.rx < F0 + N * CELL then
       if not next(d.boom) then K.feat(site, "minesweeper-flawless", p.player) end
+      if site.parent and d.trail then
+        local hits = 0
+        for _ in pairs(d.boom) do hits = hits + 1 end
+        site.result = msg("result", hits)
+      end
       K.solve(site, p.player)
     end
     return
@@ -214,10 +235,12 @@ function KIND.step(site, p, K)
     d.boom[k] = true
     d.revealed[k] = true
     local pos = cell_center(site, i, j)
-    K.explode(site, p.pos, 3.5, 160, "big-explosion")
-    K.effect(site, "medium-scorchmark", pos)
+    if not site.training then
+      K.explode(site, p.pos, 3.5, 160, "big-explosion")
+      K.effect(site, "medium-scorchmark", pos)
+    end
     K.ground_text(site, pos, "X", { 1, 0.1, 0.1 }, 3, true)
-    p.player.print({ "pd-legendary-minesweeper.boom" }, { color = { 1, 0.3, 0.2 } })
+    if not site.training then p.player.print({ "pd-legendary-minesweeper.boom" }, { color = { 1, 0.3, 0.2 } }) end
   elseif not d.revealed[k] then
     open(site, K, { k })
     if d.trail then mark_path(site, K); d.checked = true end
@@ -233,8 +256,10 @@ function KIND.step(site, p, K)
   if j == 0 and not d.gate_open then
     d.gate_open = true
     K.destroy_list(site, "gate")
-    K.say(site, { "pd-legendary-minesweeper.gate" })
-    K.sound(site, "utility/game_won", K.abs(site, 0, -41))
+    if not site.training then
+      K.say(site, { "pd-legendary-minesweeper.gate" })
+      K.sound(site, "utility/game_won", K.abs(site, 0, -41))
+    end
   end
 end
 
@@ -283,9 +308,12 @@ function KIND.lever(site, key, player, entity, K)
   d.magnet_ready = K.now(site) + K.ticks(120)
 end
 
-function KIND.hud(site, _, flow, K)
+function KIND.hud(site, player, flow, K)
   local d = site.data
-  if d.gate_open then K.station(flow, msg("open"))
+  local crossing = d.crossing and d.crossing[player.index]
+  if d.connected and d.crossing and crossing ~= -1 then
+    K.station(flow, msg(crossing and "trail" or "cross"), nil, nil, msg("logic"))
+  elseif d.gate_open then K.station(flow, msg("open"))
   elseif not d.trail then K.station(flow, { "pd-legendary-minesweeper.sign" })
   elseif d.connected then K.station(flow, msg("trail"))
   else

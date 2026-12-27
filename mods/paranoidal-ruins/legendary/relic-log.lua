@@ -25,17 +25,54 @@ local function ring(view, target, radius, color)
     radius=radius, color=color, filled=false, width=3, draw_on_ground=true, time_to_live=TTL},true)
 end
 
+-- Show the same working rule before the choice and on the way out. Look
+-- at the final prototypes on demand, never poll placed passive buildings.
+local function extra(item, force)
+  local e = item.place_result
+  if not e then return end
+  if item.name == "pd-relic-minelayer" then return msg("mine-list", R.mine_types()) end
+  if item.name == "pd-relic-prism-turret" and e.attack_parameters then
+    return msg("range", e.attack_parameters.range)
+  end
+  if item.name == "pd-relic-archive" and e.type == "lab" then
+    local packs = {}
+    for _, name in ipairs(e.lab_inputs or {}) do
+      if prototypes.item[name] then packs[#packs+1] = "[item=" .. name .. "]" end
+    end
+    if #packs > 0 then return msg("packs", table.concat(packs, " ")) end
+  end
+  if item.name == "pd-relic-daedalus-workshop" and e.type == "assembling-machine" then
+    local accepts = e.crafting_categories or {}
+    for _, name in ipairs({"iron-gear-wheel", "copper-cable", "pipe", "inserter", "iron-stick"}) do
+      local recipe = force.recipes[name]
+      if recipe and recipe.enabled and not recipe.hidden then
+        for _, category in ipairs(recipe.categories) do
+          if accepts[category] then return msg("example", recipe.localised_name) end
+        end
+      end
+    end
+  end
+end
+
+function M.guide(item, force)
+  local rule = item.localised_description or { "item-description." .. item.name }
+  local detail = extra(item, force)
+  return detail and { "", rule, "\n", detail } or rule
+end
+
 -- Use exactly the same item, grade and bar boundaries as the exchange.
 -- Enough input is not proof that the output fits its filters.
 local function scales(e)
   local inv = e.get_inventory(defines.inventory.chest)
   local last = inv.supports_bar() and inv.get_bar()-1 or #inv
-  local groups, ready = {}, 0
+  local groups, ready, protected = {}, 0, 0
   local closest, missing
   for i=1,last do
     local stack = inv[i]
     local need = stack.valid_for_read and R.trade_size(stack.quality.name)
-    if need then
+    if need and not R.exchangeable(stack) then
+      protected = protected + stack.count
+    elseif need then
       local key = stack.name .. ":" .. need
       local n = (groups[key] or 0) + stack.count
       groups[key] = n % need
@@ -44,9 +81,11 @@ local function scales(e)
       if not missing or gap < missing then closest, missing = stack, gap end
     end
   end
-  if ready > 0 then return msg("scales-ready",ready) end
-  if closest then return msg("scales-short",closest.prototype.localised_name,closest.quality.localised_name,missing) end
-  return msg("scales-empty")
+  local status = ready > 0 and msg("scales-ready",ready)
+    or closest and msg("scales-short",closest.prototype.localised_name,closest.quality.localised_name,missing)
+    or msg("scales-empty")
+  if protected > 0 then return {"",status," ",msg("scales-protected",protected)} end
+  return status
 end
 
 local function gate(view, r)
@@ -81,9 +120,13 @@ local function reading(view, r)
   if name == "pd-relic-minelayer" then
     ring(view,e,5,GOLD); ring(view,e,14,BLUE)
     local n = R.mine_count(e)
-    if n >= 24 then return msg("mines-full") end
-    local status = msg("mines",n,6-(r.cycles or 0)%6)
-    return r.mine_failed and {"",status," ",msg("mine-failed")} or status
+    local stock = R.mine_stock(e.get_inventory(defines.inventory.chest))
+    local next_mine = stock and msg("mine-next",prototypes.item[stock.name].localised_name,
+      prototypes.quality[stock.quality].localised_name) or msg("mine-empty",6-(r.cycles or 0)%6)
+    local line = {"", n >= 24 and msg("mines-full") or msg("mines",n), " ", next_mine,
+      " ", msg("mine-list",R.mine_types())}
+    if r.mine_failed then line[#line+1] = {""," ",msg("mine-failed")} end
+    return line
   end
   if name == "pd-relic-themis-scales" then
     local status = scales(e)

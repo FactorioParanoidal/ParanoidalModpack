@@ -120,7 +120,16 @@ function KIND.step(site, p, K)
   if site.parent then return sun.step(site, p, K) end
   if d.collapse and not d.done and game.tick < d.deadline then
     local outside = math.abs(p.rx) > 41.5 or math.abs(p.ry) > 41.5
-    if outside and p.char.get_item_count(KIND.relic) > 0 then
+    -- Identical obelisks have no serial number. Require a bearer seen
+    -- inside this collapse to cross the boundary with the same character.
+    d.bearers = d.bearers or {}
+    local id = p.player.index
+    local carrying = p.char.get_item_count(KIND.relic) > 0
+    if not outside then
+      d.bearers[id] = carrying and p.char or nil
+      return
+    end
+    if carrying and d.bearers[id] == p.char then
       d.done = true
       local name = p.player.name
       K.say(site, name ~= "" and { "pd-legendary-pyramid.escaped", name }
@@ -173,7 +182,11 @@ function KIND.tick(site, ctx, K)
   if site.parent then return sun.tick(site, ctx, K) end
   local altar = not d.collapse and K.get(site, "altar")
   if altar and altar.get_item_count(KIND.relic) == 0 then
-    d.collapse = ctx.tick
+    d.collapse, d.bearers = ctx.tick, {}
+    for _, p in ipairs(ctx.players) do
+      if math.abs(p.rx) <= 41.5 and math.abs(p.ry) <= 41.5 and p.char.valid
+          and p.char.get_item_count(KIND.relic) > 0 then d.bearers[p.player.index] = p.char end
+    end
     d.deadline = ctx.tick + K.ticks(45)
     K.say(site, { "pd-legendary-pyramid.collapse", math.floor(K.ticks(45) / 60) })
     for _, s in ipairs(d.sarcophagi) do

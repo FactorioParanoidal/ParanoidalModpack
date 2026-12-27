@@ -89,6 +89,7 @@ local function add(entity, order)
   items[#items + 1] = {
     type = "item", hidden_in_factoriopedia = true,
     name = entity.name,
+    localised_description = entity.localised_description,
     icons = table.deepcopy(entity.icons),
     subgroup = "pd-legendary-relics",
     order = order,
@@ -284,6 +285,10 @@ local function fixed_machine(name, base, fallback, recipe, category, tint, order
   e.energy_source = { type = "void", emissions_per_minute = emissions }
   e.crafting_categories = { category }
   e.fixed_recipe = recipe
+  -- A single branch determines the product and both placement descriptions.
+  if recipe == "pd-relic-xeno-culture" and ARTIFACT == "raw-fish" then
+    e.localised_description = { "pd-service.fish-culture" }
+  end
   e.crafting_speed = 1
   e.module_slots = 0
   e.allowed_effects = nil
@@ -343,7 +348,7 @@ do
   add(e, "v")
 end
 
--- 23–32. The city at 25:00. All ten rewards use the engine's own machines:
+-- 23–32. Shift Recorder 25:00. All ten rewards use the engine's own machines:
 -- no background polling, free inventories, hidden receivers or custom recipes.
 local function heirloom(kind, donor, id, order, tint, tune)
   local e = copy(kind, donor)

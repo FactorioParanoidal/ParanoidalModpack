@@ -39,7 +39,7 @@ function M.sleep(s)
 end
 function M.action(s,p,action,K)
   local d=s.data
-  if not s.parent or s.state~="dormant" or p.physical_surface_index~=s.surface then return end
+  if not s.parent or not (s.state=="dormant" or s.training) or p.physical_surface_index~=s.surface then return end
   if d.watch then
     if action=="unwatch-"..d.watch then M.sleep(s) end
     return

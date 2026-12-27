@@ -75,10 +75,15 @@ function KIND.tick(site, ctx, K)
       K.cloud(site, K.abs(site, pod[1] + math.random(-3, 3), pod[2] + math.random(-3, 3)))
     end
   end
-  local present = {}
+  -- Infection belongs to a body, not a connection. Binding the entity
+  -- also distinguishes a respawn from a reconnect with the same index.
+  if site.parent then d.hosts = d.hosts or {} end
   for _, p in ipairs(ctx.players) do
     local id = p.player.index
-    present[id] = true
+    if site.parent and d.hosts[id] ~= p.char then
+      if d.hosts[id] then d.meter[id] = nil end
+      d.hosts[id] = p.char
+    end
     local m = d.meter[id] or 0
     if p.inside then
       local gain = 0.15
@@ -101,9 +106,6 @@ function KIND.tick(site, ctx, K)
         color = m >= 100 and { 1, 0.2, 0.2 } or { 0.5, 1, 0.3 }, scale = 1.1, alignment = "center", time_to_live = 7 })
     end
   end
-  if site.parent then
-    for id in pairs(d.meter) do if not present[id] then d.meter[id] = nil end end
-  end
 end
 
 -- Relever runs on the world clock; the actual switch is authoritative, even
@@ -118,7 +120,8 @@ function KIND.hud(site, player, flow, K)
       if not distance or r < distance then nearest, distance, index = e.position, r, i end
     end
   end
-  local value = math.floor(d.meter[player.index] or 0)
+  local host = d.hosts and d.hosts[player.index]
+  local value = host and host ~= player.character and 0 or math.floor(d.meter[player.index] or 0)
   local status = { "pd-hall.wash-wait", value, d.samples }
   if nearest then
     local dx, dy = nearest.x - pos.x, nearest.y - pos.y
@@ -128,8 +131,14 @@ function KIND.hud(site, player, flow, K)
   K.station(flow, status, nil, nil, { "pd-hall.wash-route" })
 end
 
-function KIND.sleep(site)
-  if site.parent then site.data.meter = {} end
+function KIND.depart(site, id)
+  local d = site.data
+  if d.meter then d.meter[id] = nil end
+  if d.hosts then d.hosts[id] = nil end
+end
+
+function KIND.solved(site)
+  if site.parent then site.data.hosts, site.data.meter = nil, {} end
 end
 
 function KIND.lever(site, key, player, entity, K)

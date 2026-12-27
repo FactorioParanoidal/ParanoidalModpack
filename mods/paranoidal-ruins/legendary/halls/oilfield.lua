@@ -143,14 +143,17 @@ local function gauges(site)
   end
 end
 
+local function gas_mark(horizontal) return horizontal and "← →" or "↑↓" end
+
 function H.built(site)
   local d = site.data
+  d.gas_marked = true
   for _, e in ipairs(d.edges) do
     e.lines = mark(site, node(e.u), node(e.v), e.gas and GAS or COLD, e.gas)
     if e.at then e.label = K.text(site, { e.at.x, e.at.y-1.9 }, "+", COLD, 1.5, nil, true) end
     if e.gas then
       local a, b = node(e.u), node(e.v)
-      K.ground_text(site, { (a.x+b.x)/2, (a.y+b.y)/2 }, e.horizontal and ">>" or "VV", GAS, 1, true)
+      K.ground_text(site, { (a.x+b.x)/2, (a.y+b.y)/2 }, gas_mark(e.horizontal), GAS, 1, true)
     end
   end
   K.text(site, pos(0,-57), msg("entry"), COLD, 1.2, nil, true)
@@ -306,7 +309,9 @@ local function settle(site, player)
   site.result = { "", msg("score", n), "\n", msg(d.tanks[1], 1), " · ", msg(d.tanks[2], 2),
     "\n", msg(d.tanks[3], 3), " · ", msg(d.tanks[4], 4) }
   if not site.cargo.oil then d.extra_stacks = 2*(n-1) end -- pre-update contracts
-  if n == 4 and d.phase == "vent" then K.feat(site, "oilfield-dry", player) end
+  -- A pre-update vent did not record its operator. Passing nil to feat
+  -- would credit bystanders or the whole roster for a personal action.
+  if n == 4 and d.phase == "vent" and player and player.valid then K.feat(site, "oilfield-dry", player) end
   K.say(site, site.result)
   K.solve(site, player)
 end
@@ -331,6 +336,7 @@ function H.action(site, player, action)
     K.say(site, msg("reset"))
   elseif action == "vent" and d.phase == "fire" and d.approaches == 0 then
     d.phase, d.next = "vent", K.now(site)+180
+    K.commit_finish(site, player) -- no more valve decisions during the flare
     for i, e in ipairs(d.edges) do
       if d.closed[i] then K.line(site, e.at, pos(25,-44), GAS, 180, 5, 0.6) end
     end
@@ -352,6 +358,15 @@ end
 
 function H.tick(site, ctx)
   local d = site.data
+  if not d.gas_marked then
+    -- These two plain text markers belong to this hall's own render list.
+    for _, r in ipairs(site.renders or {}) do
+      if r.valid and r.type == "text" and (r.text == ">>" or r.text == "VV") then
+        r.text = gas_mark(r.text == ">>")
+      end
+    end
+    d.gas_marked = true
+  end
   if not d.next or ctx.tick < d.next then return end
   if d.phase == "fire" then
     d.next = ctx.tick+K.ticks(12)
@@ -362,7 +377,7 @@ function H.tick(site, ctx)
     settle(site, ctx.players[1] and ctx.players[1].player)
   elseif d.phase == "vent" then
     for i = 1, 4 do d.tanks[i] = "saved"; signal(site, i) end
-    settle(site, ctx.players[1] and ctx.players[1].player)
+    settle(site, site.finisher and site.finisher.valid and site.finisher or nil)
   end
 end
 

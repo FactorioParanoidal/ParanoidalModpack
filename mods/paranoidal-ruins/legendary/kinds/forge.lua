@@ -50,7 +50,7 @@ function KIND.layout(plan, site)
   for i, b in ipairs(BELLOWS) do plan:lever("bellows-" .. i, b[1], b[2]) end
   -- sparks: scorch decorations on the hall floor
   plan:sprinkle({ "medium-scorchmark", "big-scorchmark" }, 24, nil, { HX0, HY0, HX0 + NI * CELL - 1, HY0 + NJ * CELL - 1 })
-  d.input = {}
+  d.input, d.misses = {}, 0
 end
 
 function KIND.built(site, K)
@@ -63,13 +63,15 @@ function KIND.built(site, K)
   K.text(site, K.abs(site, 0.5, 33), { "pd-legendary-forge.sign" }, { 1, 0.6, 0.3 }, 1.4, nil, true)
 end
 
+function KIND.pending(site) return site.data.striking ~= nil end
+
 function KIND.tick(site, ctx, K)
   local d = site.data
   if d.striking then
     local n = math.floor((ctx.tick - d.striking) / 60) + 1
     if n > 3 then
       K.say(site, { "pd-legendary-forge.awake" })
-      K.solve(site, game.get_player(d.smith))
+      K.solve(site, site.finisher and site.finisher.valid and site.finisher or nil)
     elseif n ~= d.struck then
       d.struck = n
       local b = BELLOWS[d.order[n]]
@@ -90,9 +92,9 @@ function KIND.tick(site, ctx, K)
     local color = rehearsal and { 0.3, 0.8, 1, 0.42 } or t < WARN and { 0.9, 0.5, 0.1, 0.35 } or { 1, 0.15, 0.05, 0.55 }
     local ttl = t < WARN and WARN or PERIOD - WARN
     for _, r in ipairs(phases[rehearsal and COLD / PERIOD or phase]) do
-      rendering.draw_rectangle({ surface = site.surface, filled = true, draw_on_ground = true, color = color,
+      K.keep(site, rendering.draw_rectangle({ surface = site.surface, filled = true, draw_on_ground = true, color = color,
         left_top = K.abs(site, HX0 + r[1] * CELL, HY0 + r[2] * CELL),
-        right_bottom = K.abs(site, HX0 + (r[3] + 1) * CELL, HY0 + (r[4] + 1) * CELL), time_to_live = ttl })
+        right_bottom = K.abs(site, HX0 + (r[3] + 1) * CELL, HY0 + (r[4] + 1) * CELL), time_to_live = ttl }), site.training)
     end
   end
   if not cold and t >= WARN then
@@ -137,15 +139,18 @@ function KIND.lever(site, key, player, entity, K)
   local n = #d.input
   if d.order[n] ~= i then
     d.input = {}
+    if d.misses then d.misses = d.misses + 1 end
     K.say(site, site.parent and msg("miss", n, STAMPS[i], STAMPS[d.order[n]]) or { "pd-legendary-forge.wrong" })
+    if site.training then return end
     for _ = 1, 6 do K.flame(site, K.abs(site, b[1] + math.random(-3, 3), b[2] + math.random(1, 4))) end
     K.explode(site, K.abs(site, b[1] + 0.5, b[2] + 2), 3, 60, "big-explosion")
     return
   end
-  K.float(site, entity.valid and entity.position or K.abs(site, b[1], b[2]), { "pd-legendary-forge.bellows", n, 3 }, { 1, 0.7, 0.3 })
+  K.float(site, entity and entity.valid and entity.position or K.abs(site, b[1], b[2]), { "pd-legendary-forge.bellows", n, 3 }, { 1, 0.7, 0.3 })
   if n == 3 then
     if site.parent and player then
       d.striking, d.smith = K.now(site), player.index
+      K.commit_finish(site, player)
     else
       K.say(site, { "pd-legendary-forge.awake" })
       K.solve(site, player)

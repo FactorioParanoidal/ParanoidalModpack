@@ -137,7 +137,9 @@ function KIND.lever(site, key, player, entity, K)
   t.used = true
   d.lure_until = K.now(site) + K.ticks(30)
   K.say(site, { "pd-legendary-dune.thumper", math.floor(K.ticks(30) / 60) })
-  local pos = K.abs(site, t.x, t.y + 3)
+  -- put_near may have moved the switch. The bait circle must miss the
+  -- actual control; existing red circles remain dangerous during the lure.
+  local pos = { x = entity.position.x, y = entity.position.y + 6 }
   d.strikes = d.strikes or {}
   table.insert(d.strikes, { at = K.now(site) + 120, pos = pos })
   K.circle(site, pos, 4.5, { 0.9, 0.6, 0.2, 0.35 }, 120, true)
@@ -185,7 +187,17 @@ local function seams(site, surface)
       total = total + placed
     end
   end
-  site.result = total > 0 and { "pd-hall.dune-freight", total } or { "pd-hall.dune-none" }
+  if total == 0 then site.result = { "pd-hall.dune-none" }; return end
+  local receipt = { "", { "pd-hall.dune-freight", total } }
+  for i = 1, #PATCHES do
+    local seam = site.data.seams[i]
+    if seam then
+      local fluid = seam.fluid and prototypes.fluid[seam.fluid]
+      local need = fluid and fluid.localised_name or seam.fluid or { "pd-hall.dune-dry" }
+      receipt[#receipt+1] = { "pd-hall.dune-bed-" .. i, seam.count, need }
+    end
+  end
+  site.result = receipt
 end
 
 function KIND.step(site, p, K)

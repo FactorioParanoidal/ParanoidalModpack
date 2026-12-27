@@ -16,7 +16,7 @@ function M.layout(plan,s)
     plan:disc("lab-dark-1",0,-4,radii[4-i]-1)
     plan:lever(tostring(i),(i-2)*5,19)
   end
-  s.data.angle,s.data.held={},{}
+  s.data.angle,s.data.held,s.data.misses={},{},0
   for i=1,3 do s.data.angle[i]=plan.rng.next(2,10)*turn/12 end
 end
 
@@ -60,6 +60,7 @@ end
 function M.lever(s,key,p,e)
   local d,i=s.data,tonumber(key)
   d.held[i]=not d.held[i]; dial(s,i)
+  if d.held[i] and not north(d.angle[i]) and d.misses then d.misses=d.misses+1 end
   for j=1,3 do if not (d.held[j] and north(d.angle[j])) then return A.retry(s,key,e) end end
   A.finish(s,p)
 end

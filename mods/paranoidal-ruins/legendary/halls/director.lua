@@ -164,13 +164,24 @@ local function post(site, s, lane, tick)
   return true
 end
 
+-- A jam is not a cut. Point to the actual blockage; the original belt
+-- remains destructible and the sorter never copies or refunds its cargo.
+local function jam(site, s, target, tick)
+  status(s, "jam", RED)
+  if tick < (s.mark_again or 0) then return end
+  s.mark_again = tick + 120
+  K.circle(site, target.position, 1.6, RED, 120, false)
+  K.line(site, s.lever, target.position, RED, 120, 3, 0.6)
+end
+
 local function issue(site, s, tick)
   local stock = get(site,s,"stock")
   if s.remaining <= 0 or stock.get_item_count(ONE.name) == 0 then cut(site, s); return end
-  if #line_at(site, s, "out", 1) > 0 then return end
+  if #line_at(site, s, "out", 1) > 0 then jam(site, s, links(site,s,"out")[1], tick); return end
   if stock.remove_item(ONE) ~= 1 then return end
   if not post(site, s, "out", tick) then
     stock.insert(ONE) -- return to the exact slot just freed in the sealed source
+    jam(site, s, links(site,s,"out")[1], tick)
     return
   end
   s.issued, s.remaining = s.issued+1, s.remaining-1
@@ -195,7 +206,7 @@ local function receive(site, s, tick)
         local route = f.lane == "back" and "bin" or s.divert and "back" or "gun"
         if (route == "back" and not line_at(site,s,"back",1).can_insert_at_back())
           or (route ~= "back" and not get(site,s,route).can_insert(ONE)) then
-          status(s, "jam", RED)
+          jam(site, s, route == "back" and links(site,s,"back")[1] or get(site,s,route), tick)
           return
         end
         -- Exactly one proven, full normal magazine on this terminal. Persist
@@ -211,7 +222,11 @@ local function receive(site, s, tick)
     -- Observe, never clear or refund, a blocked or foreign belt.
     for n = 1, LENGTH do
       for _, row in ipairs(line_at(site,s,f.lane,n).get_detailed_contents()) do
-        if f.id and row.unique_id == f.id then f.tick = tick; status(s,"jam",RED); return end
+        if f.id and row.unique_id == f.id then
+          f.tick = tick
+          jam(site, s, links(site,s,f.lane)[n], tick)
+          return
+        end
       end
     end
     s.flight, s.accepted, s.next = nil, false, tick+60
@@ -224,10 +239,11 @@ local function deliver(site,s,tick)
     if post(site,s,"back",tick) then
       s.hand = nil
       status(s, s.test and s.accepted and "returning-x" or "returning", AMBER)
-    else status(s, "jam", RED) end
+    else jam(site, s, links(site,s,"back")[1], tick) end
     return
   end
-  if get(site,s,s.hand).insert(ONE) ~= 1 then status(s, "jam", RED); return end
+  local target = get(site,s,s.hand)
+  if target.insert(ONE) ~= 1 then jam(site, s, target, tick); return end
   local back = s.hand == "bin"
   s.hand, s.next = nil, tick+90
   if back and s.test and s.accepted then stamp(site, s); return end
@@ -267,7 +283,7 @@ local function dispatch(site, tick)
   d.recall_complete = true
   site.result, d.extra_stacks = msg("shipped"), 4 -- older contracts still pay four lots of repairs
   K.say(site, site.result)
-  K.solve(site, game.get_player(d.operator))
+  K.solve(site, site.finisher and site.finisher.valid and site.finisher or nil)
 end
 
 function H.tick(site, ctx)
@@ -325,6 +341,7 @@ function H.lever(site, key, player, entity)
       return
     end
     d.phase, d.started, d.operator = "dispatch", K.now(site), player.index
+    K.commit_finish(site, player)
     local core = K.get(site,"core")
     if core then core.destroy() end
     -- The crate is a projection. The only material hive comes from settlement.
@@ -363,7 +380,9 @@ function H.hud(site, player, flow)
       if s.flight and s.flight.lane == "back" then load = (s.sx < 0 and "→ " or "← ") .. load end
       local hint = i == 1 and lesson and msg("lesson-stock", msg(lesson, i), s.remaining)
         or msg("remaining", i, s.remaining, load)
-      K.station(flow, hint, "switch" .. i, msg(s.divert and "straight" or "return"), msg("spring"))
+      if s.status == "jam" then hint = msg("jam", i) end
+      K.station(flow, hint, "switch" .. i, msg(s.divert and "straight" or "return"),
+        s.status == "jam" and msg("jam-help") or msg("spring"))
       return
     end
   end
