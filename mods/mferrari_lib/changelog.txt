@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.6.6
   Changes:
+    - Separate the shared camera registry from the owner UI and update loop. Keep the mf_lib remote methods and the camera API for existing clients.
+    - Tint and scale infantry, remains and the sniper beam in one pass over their graphics. Reuse the list helper from logic and keep the separate public sprite helpers.
     - Do not overwrite the ship's inherited fields with an obsolete impact sound lookup.
     - Drop unused references to newly created close buttons without changing the controls.
     - Paranoidal: isolate generated attacks, loot and resistances. Respect fire cluster sizes, explicit weakness types and infantry options; distinguish boss death sounds and normal and boss nest settings.

@@ -2,9 +2,7 @@ require('util')
 mf_mod_name = 'Big-Monsters'
 mf_camera_chart = true
 mf_Camera_Default_Icon = '[img=utility/gps_map_icon]'
-require('__mferrari_lib__/cameras')
-require('__mferrari_lib__/mf_lib')
-require('__mferrari_lib__/particles')
+require('__mferrari_lib__/cameras') -- also loads mf_lib, including particles
 
 local policy = require('scripts.policy')
 local terrain = require('scripts.terrain')

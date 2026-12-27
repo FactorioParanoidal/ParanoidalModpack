@@ -1,5 +1,7 @@
 require('util')
-require('__mferrari_lib__/mf_lib')
+require('__mferrari_lib__/logic')
+require('__mferrari_lib__/enemies') -- CallFrenzyAttack
+require('__mferrari_lib__/particles')
 local sites = require('sites')
 local path = require('construction-path')
 local records = require('site-copies')

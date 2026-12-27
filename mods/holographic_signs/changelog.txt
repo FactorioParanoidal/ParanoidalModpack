@@ -20,6 +20,7 @@ Date: 2025-08-26
     - Fixed input config being lost when server updated
     - Fixed blueprint with signal was not rotatable
   Optimizations:
+    - Load only the MFerrari formatting, GUI and speech helpers needed by signs.
     - Removed unused editor bindings, an unused text-match endpoint and a second lookup of the existing sign icon button.
     - Release expired accumulator lists once a minute even after the last sign is gone. Skip green signal reads when red already overrides them.
     - Reuse stable map tags and text, and read only the requested side of a power network once per refresh.

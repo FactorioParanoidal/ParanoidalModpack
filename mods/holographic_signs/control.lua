@@ -1,5 +1,6 @@
 require('util')
-require('__mferrari_lib__/mf_lib')
+require('__mferrari_lib__/logic')
+require('__mferrari_lib__/gui')
 require('__mferrari_lib__/speech-bubbles')
 local settings_io = require('sign-settings')
 local inputs = require('sign-inputs')

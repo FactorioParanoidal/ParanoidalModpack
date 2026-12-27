@@ -151,57 +151,8 @@ function add_new_science_pack(technology, pack, amount)
     log("Science pack " .. pack .. " does not exist.")
 end
 
-local function is_sprite(node)
-    return (node.size or node.width and node.height) and (node.filename or node.stripes or node.filenames)
-end
-
-local function visit(node, seen, process)
-    if seen[node] then return end
-    seen[node] = true
-    process(node)
-    for _, part in pairs(node) do
-        if type(part) == "table" then visit(part, seen, process) end
-    end
-end
-
-function hack_tint(array, tint, check_runtime, only_layer_tint)
-    visit(array, {}, function(node)
-        if is_sprite(node) and (not check_runtime or node.apply_runtime_tint) and (not only_layer_tint or node.tint) then
-            node.tint = tint
-            if node.apply_runtime_tint then node.apply_runtime_tint = false end
-        end
-    end)
-end
-
-local function scale_vector(vector, factor)
-    if vector.x ~= nil then vector.x, vector.y = vector.x * factor, vector.y * factor
-    else vector[1], vector[2] = vector[1] * factor, vector[2] * factor end
-end
-
-function hack_scale(array, scale, skip_shift)
-    if scale == 1 then return end
-    -- Shifts can be shared even by two distinct layers of the same sprite.
-    local scaled = {}
-    local function vector(v)
-        if not v or scaled[v] then return end
-        scaled[v] = true
-        scale_vector(v, scale)
-    end
-    visit(array, {}, function(node)
-        if is_sprite(node) then
-            node.scale = (node.scale or 1) * scale
-            if not skip_shift then vector(node.shift) end
-        end
-        vector(node.source_offset)
-        vector(node.projectile_center)
-        if node.projectile_creation_distance then node.projectile_creation_distance = node.projectile_creation_distance * scale end
-    end)
-end
-
-function scale_box(box, scale)
-    if not box then return end
-    -- Historical API takes twice the desired factor.
-    scale_vector(box.left_top or box[1], scale / 2)
-    scale_vector(box.right_bottom or box[2], scale / 2)
-    return box
-end
+-- Keep the standalone helpers available to mods importing proto.lua.
+local transform = require("__mferrari_lib__/prototypes/sprite-transform")
+hack_tint = transform.tint
+hack_scale = transform.scale
+scale_box = transform.scale_box

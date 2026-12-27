@@ -7,6 +7,7 @@ require('__mferrari_lib__/prototypes/fake_humans-turrets')
 require('__mferrari_lib__/prototypes/human-attacks')
 local colors = require('__mferrari_lib__/colors')
 local level_icons = require('__mferrari_lib__/prototypes/level-icon')
+local tint_and_scale = require('__mferrari_lib__/prototypes/sprite-transform').tint_and_scale
 local tile_sounds = require('__base__/prototypes/tile/tile-sounds')
 local path = '__mferrari_lib__/'
 local hp, damage = mf_hp_multiplier or 1, mf_dmg_multiplier or 1
@@ -18,11 +19,6 @@ local mechanicus = skin_corpse ~= nil and skin_corpse ~= false
 local character = mechanicus and skin or data.raw.character.character
 local icon = path .. 'graphics/icon/fake_human.png'
 
--- Historical shared data-stage helper, also used by third-party consumers.
-function concat_lists(destination, source)
-  for _, value in pairs(source) do destination[#destination+1] = value end
-end
-
 if not data.raw['ammo-category'].humanoid_ammo_category then
   data:extend({{type = 'ammo-category', name = 'humanoid_ammo_category', icon = icon, subgroup = 'ammo-category'}})
 end
@@ -30,8 +26,7 @@ if not data.raw.beam['sniper-beam'] then
   local beam = table.deepcopy(data.raw.beam['laser-beam'])
   beam.name, beam.damage_interval, beam.random_target_offset = 'sniper-beam', 60*5, true
   beam.action, beam.working_sound = nil, nil
-  hack_tint(beam, colors.yellow)
-  hack_scale(beam, 0.5)
+  tint_and_scale(beam, colors.yellow, 0.5)
   data:extend({beam})
 end
 
@@ -102,16 +97,14 @@ local function register(prefix, kind, level, armor, color, scale, attack, health
   unit.corpse = id .. '-corpse'
   unit.vision_distance = kind:find('sniper', 1, true) and 90 or 40
   unit.dying_sound = boss and death_sounds(3, 1) or death_sounds(1, 0.4)
-  hack_tint(unit, table.deepcopy(color), kind ~= 'melee')
-  if scale ~= 1 then hack_scale(unit, scale, mechanicus) end
+  tint_and_scale(unit, table.deepcopy(color), scale, mechanicus, kind ~= 'melee')
   unit.light = lights()
   JB_Functions.Add_ALL_Damage_Resists_to_Unit_type(unit, resistance or level/2, weakness)
 
   local corpse = table.deepcopy(remains)
   corpse.name, corpse.order = unit.corpse, 'zzz-' .. name
   corpse.localised_name = {'entity-name.mf-fake-human-corpse', table.deepcopy(unit.localised_name)}
-  if scale ~= 1 then hack_scale(corpse, scale, mechanicus) end
-  hack_tint(corpse, table.deepcopy(color))
+  tint_and_scale(corpse, table.deepcopy(color), scale, mechanicus)
   data:extend({unit, corpse})
 end
 

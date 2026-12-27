@@ -7,6 +7,7 @@ Version: 2.1.2
     - Process waves and raids at an aligned deadline, not one polling interval later. Preserve the selected planetary evolution for tree and silo events.
     - Recover missing rocket silo sites at configuration changes without a new construction attack.
   Changes:
+    - Load MFerrari helpers and particles through the camera entry point instead of requiring them twice.
     - Paranoidal: build giant variants and their remains from the same family definitions. Keep level markers, distinct attacks and the event-only placement of worms. Prepare optional armoured units before assembling the boss spawn table.
     - Allow the first enemy Spidertron launcher to take the configured small nuclear rockets without changing player weapons. Apply the damage setting to the electric pulse.
   Features:
