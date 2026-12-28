@@ -83,7 +83,7 @@ local function machine(variant, stage)
         result.fluid_boxes = fluid_boxes(cargo)
     end
     if not main then
-        result.localised_name = {'RSC.variant-stage', {'entity-name.' .. variant.final}, stage}
+        result.localised_name = {'RSC.variant-stage', {'entity-name.' .. variant.final}, tostring(stage)}
     end
     return result
 end
