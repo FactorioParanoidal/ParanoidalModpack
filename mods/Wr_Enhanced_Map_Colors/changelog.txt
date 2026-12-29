@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.5.10
   Optimizations:
+    - Remove the retired legend builder, its unregistered styles and obsolete hotkey label. Keep the cleanup of owned elements in existing saves.
     - Resolve the belt, splitter, tunnel and loader prototype groups once for all colour families. Keep standalone variants independent of the corresponding belt.
   Bugfixes:
     - Remove duplicate width declarations from legend buttons, keeping their effective width of 38.
