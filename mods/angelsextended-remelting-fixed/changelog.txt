@@ -1,6 +1,9 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.1.3
   Changes:
+    - Share the four mixer identities and pollution values with the late Paranoidal skin while keeping the standalone costs, sounds and optional Shiny graphics independent.
+    - Use one research builder for mixer and separate remelting technologies. Preserve both unlock orders, the reserved branches above IV and the smaller remelting technology icons.
+    - Use the same Angel metal list for recipe registration and smooth integration. Check fluid availability before constructing rows, including hidden fluids still needed by overrides.
     - Put the default mixer distance modifier on the active and idle sounds for 2.1. A modpack can still replace the entire working sound.
     - Build the four mixer tiers from independent 2.1 machine and pipe definitions. Use the pack's 1000-unit buffers, two base machine slots and furnace emissions without relying on a late conversion.
     - Share recipe construction across metals, keeping the separate steel, solder, glass, silicon and magnesium inputs, outputs and IDs. Do not issue unlocks for missing variants.

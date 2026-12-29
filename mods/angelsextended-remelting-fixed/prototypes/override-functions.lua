@@ -1,11 +1,13 @@
 local M = {}
 
+local function set_one(name, enabled)
+  local tech = data.raw.technology[name]
+  if tech then tech.enabled = enabled end
+end
+
 local function set_enabled(targets, enabled)
-  if type(targets) ~= "table" then targets = { targets } end
-  for _, name in pairs(targets) do
-    local tech = data.raw.technology[name]
-    if tech then tech.enabled = enabled end
-  end
+  if type(targets) ~= "table" then return set_one(targets, enabled) end
+  for _, name in pairs(targets) do set_one(name, enabled) end
 end
 function M.disable_technology(targets) set_enabled(targets, false) end
 function M.enable_technology(targets) set_enabled(targets, true) end

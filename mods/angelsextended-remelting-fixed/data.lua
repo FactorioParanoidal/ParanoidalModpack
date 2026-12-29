@@ -4,31 +4,14 @@ aragasmods.functions.OV = require("prototypes.override-functions")
 
 require("prototypes.remelting-category")
 
-require("prototypes.buildings.alloy-mixer-mk1")
-require("prototypes.buildings.alloy-mixer-mk2")
-require("prototypes.buildings.alloy-mixer-mk3")
-require("prototypes.buildings.alloy-mixer-mk4")
-
+for tier in ipairs(require("prototypes.mixer-tiers")) do
+    require("prototypes.buildings.alloy-mixer-mk" .. tier)
+end
 
 if angelsmods and angelsmods.smelting then
-    require("prototypes.recipes.angelssmelting.remelting-aluminium")
-    require("prototypes.recipes.angelssmelting.remelting-chrome")
-    require("prototypes.recipes.angelssmelting.remelting-cobalt")
-    require("prototypes.recipes.angelssmelting.remelting-copper")
-    require("prototypes.recipes.angelssmelting.remelting-glass")
-    require("prototypes.recipes.angelssmelting.remelting-gold")
-    require("prototypes.recipes.angelssmelting.remelting-iron")
-    require("prototypes.recipes.angelssmelting.remelting-lead")
-    require("prototypes.recipes.angelssmelting.remelting-manganese")
-    require("prototypes.recipes.angelssmelting.remelting-nickel")
-    require("prototypes.recipes.angelssmelting.remelting-platinum")
-    require("prototypes.recipes.angelssmelting.remelting-silicon")
-    require("prototypes.recipes.angelssmelting.remelting-silver")
-    require("prototypes.recipes.angelssmelting.remelting-solder")
-    require("prototypes.recipes.angelssmelting.remelting-steel")
-    require("prototypes.recipes.angelssmelting.remelting-tin")
-    require("prototypes.recipes.angelssmelting.remelting-titanium")
-    require("prototypes.recipes.angelssmelting.remelting-zinc")
+    for _, metal in ipairs(require("prototypes.angel-metals")) do
+        require("prototypes.recipes.angelssmelting.remelting-" .. metal)
+    end
 end
 
 require("prototypes.technology.remelting-technology")

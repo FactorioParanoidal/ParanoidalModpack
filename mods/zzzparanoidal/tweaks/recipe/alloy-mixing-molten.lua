@@ -14,7 +14,6 @@ local R_LAYER = {
 	scale = 0.32,
 	shift = { -12, -12 },
 }
-local MIXER = "remelting-alloy-mixer-"
 local mixers = require("tweaks.recipe.alloy-mixer-tiers")
 local CATEGORY = mixers.categories
 
@@ -95,7 +94,7 @@ end
 
 local transfers, destinations = {}, {}
 for tier = 1, #CATEGORY do
-	local owner = data.raw.technology[MIXER .. tier]
+	local owner = data.raw.technology[mixers.tiers[tier].technology]
 	if owner and owner.enabled ~= false and not owner.hidden and owner.max_level ~= "infinite" and mixers.supports(tier) then
 		destinations[tier] = owner.name
 	end

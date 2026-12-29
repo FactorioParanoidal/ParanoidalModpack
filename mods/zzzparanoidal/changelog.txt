@@ -5,6 +5,7 @@ Version: 8.1.32
     - Keep the Paranoidal-Nuclear guide to reactor controls, signals and example circuits in Tips and tricks.
     - Automatic-Cursed-FMD: select any supported ore for the self-supplied Deep Drill, including infinite deposits. Retain player filters.
     - Document which chemistry, metallurgy and graphics inputs the full 2.1.24 build uses despite optional manifest entries.
+    - Read mixer IDs and pollution from Remelting. Copy furnace icons only for their final targets, keeping the pack's own colours and late upgrade checks.
     - Define the six Bio Industries upgrades once for machines, items and recipes. Share family layouts while retaining independent ports, sounds and animation layers.
     - Resolve MFerrari infantry corpse labels from the character corpse list instead of scanning all units.
     - Resolve induction furnace body frames from the shared port layout and only copy retained shadows for standard views.

@@ -1,7 +1,10 @@
 if angelsmods and angelsmods.refining then
-	--Fallbacks for the recipe builder
-	angelsmods.functions.RB.set_fallback("item", "alloym-1", { { "block-production-1", 1 } })
-	angelsmods.functions.RB.set_fallback("item", "alloym-2", { { "block-production-2", 1 }, { "alloy-mixer" } })
-	angelsmods.functions.RB.set_fallback("item", "alloym-3", { { "block-mprocessing-3", 1 }, { "alloy-mixer-2" } })
-	angelsmods.functions.RB.set_fallback("item", "alloym-4", { { "block-mprocessing-4", 1 }, { "alloy-mixer-3" } })
+  -- Register at updates: the recipe builder resolves availability immediately.
+  local mixers = require("prototypes.mixer-tiers")
+  for tier in ipairs(mixers) do
+    local block = tier <= 2 and "block-production-" or "block-mprocessing-"
+    local choices = { { block .. tier, 1 } }
+    if tier > 1 then choices[2] = { mixers[tier - 1].name } end
+    angelsmods.functions.RB.set_fallback("item", "alloym-" .. tier, choices)
+  end
 end

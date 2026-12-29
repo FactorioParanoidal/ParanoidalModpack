@@ -3,10 +3,12 @@
 local categories = { "molten-alloy-mixing", "molten-alloy-mixing-2", "molten-alloy-mixing-3", "molten-alloy-mixing-4" }
 local owned = {}
 for _, category in ipairs(categories) do owned[category] = true end
-local M = { categories = categories }
+local tiers = require("__angelsextended-remelting-fixed__.prototypes.mixer-tiers")
+local M = { categories = categories, tiers = tiers }
 
 local function machine(tier)
-	return data.raw["assembling-machine"][tier == 1 and "alloy-mixer" or "alloy-mixer-" .. tier]
+	local spec = tiers[tier]
+	return spec and data.raw["assembling-machine"][spec.name]
 end
 
 local function with_other_categories(list, original)

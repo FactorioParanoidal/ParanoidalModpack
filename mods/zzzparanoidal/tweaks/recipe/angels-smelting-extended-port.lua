@@ -162,9 +162,9 @@ end
 -- Build cost: tier-N alloy-mixer требует 2× tier-(N-1) (default было 1×).
 -- Поддерживаем оба формата ingredient'ов: long {name=,amount=} и short {n,a}.
 local bill = require("tweaks.recipe.fixed-bill")
-for tier = 2, 4 do
-	local previous = tier == 2 and "alloy-mixer" or "alloy-mixer-" .. (tier - 1)
-	bill.replace_items("alloy-mixer-" .. tier, {[previous] = previous}, {[previous] = 2})
+for tier = 2, #mixers.tiers do
+	local previous = mixers.tiers[tier - 1].name
+	bill.replace_items(mixers.tiers[tier].name, {[previous] = previous}, {[previous] = 2})
 end
 
 -- =============================================================================

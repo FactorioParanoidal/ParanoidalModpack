@@ -14,17 +14,18 @@ local function icons(metal, clowns)
   }
 end
 
+-- Test the live fluid catalogue before allocating the row. Hidden materials
+-- still count: OV may alias them or re-enable their smelting later.
 local function liquid(metal, amount)
   local prefix = metal == "magnesium" and "clowns-" or "angels-"
-  return { type = "fluid", name = prefix .. "liquid-molten-" .. metal, amount = amount }
+  local name = prefix .. "liquid-molten-" .. metal
+  if data.raw.fluid[name] then return { type = "fluid", name = name, amount = amount } end
 end
 
 function M.remelt(metal, plate, amount, alloy_order)
   local clowns = metal == "magnesium"
   local output = liquid(metal, amount)
-  -- Some conditional alloy families do not exist in every Angel configuration.
-  -- Keep hidden materials: OV may still alias them or re-enable their smelting.
-  if not data.raw.fluid[output.name] then return end
+  if not output then return end
   data:extend({ {
     type = "recipe", name = "molten-" .. metal .. "-remelting", enabled = false,
     categories = { "angels-induction-smelting" }, energy_required = 6,
@@ -38,12 +39,17 @@ end
 -- input ratio. Non-molten ingredients carry their full type and prototype ID.
 function M.mix(metal, variant, order, amount, inputs)
   local output = liquid(metal, amount)
-  if not data.raw.fluid[output.name] then return end
+  if not output then return end
   local ingredients = {}
   for i, input in ipairs(inputs) do
-    local row = input.type and table.deepcopy(input) or liquid(input[1], input[2])
-    if row.type == "fluid" and not data.raw.fluid[row.name] then return end
-    ingredients[i] = row
+    if input.type then
+      if input.type == "fluid" and not data.raw.fluid[input.name] then return end
+      ingredients[i] = table.deepcopy(input)
+    else
+      local row = liquid(input[1], input[2])
+      if not row then return end
+      ingredients[i] = row
+    end
   end
   local suffix = variant and "-" .. variant or ""
   data:extend({ {

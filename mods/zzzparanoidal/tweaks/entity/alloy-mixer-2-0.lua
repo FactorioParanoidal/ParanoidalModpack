@@ -10,11 +10,13 @@
 
 local R_ICON = "__angelsextended-remelting-fixed__/graphics/icons/remelting.png"
 
-local tiers = {
-	{ name = "alloy-mixer", furnace = "angels-induction-furnace", pollution = 1.8, next = "alloy-mixer-2", tint = { r = 1, g = 0.718, b = 0.149, a = 1 } },
-	{ name = "alloy-mixer-2", furnace = "angels-induction-furnace-2", pollution = 2.4, next = "alloy-mixer-3", tint = { r = 0.949, g = 0.137, b = 0.094, a = 1 } },
-	{ name = "alloy-mixer-3", furnace = "angels-induction-furnace-3", pollution = 3, next = "alloy-mixer-4", tint = { r = 0.2, g = 0.706, b = 1, a = 1 } },
-	{ name = "alloy-mixer-4", furnace = "angels-induction-furnace-4", pollution = 3.6, tint = { r = 0.706, g = 0.349, b = 1, a = 1 } },
+local tiers = require("__angelsextended-remelting-fixed__.prototypes.mixer-tiers")
+-- Pack colours differ from the early Remelting icons. Do not write to the shared profiles.
+local tints = {
+	{ r = 1, g = 0.718, b = 0.149, a = 1 },
+	{ r = 0.949, g = 0.137, b = 0.094, a = 1 },
+	{ r = 0.2, g = 0.706, b = 1, a = 1 },
+	{ r = 0.706, g = 0.349, b = 1, a = 1 },
 }
 
 -- The pack's mixer housing is mirrored relative to the furnace. Mount on its side rail in both poses.
@@ -41,7 +43,8 @@ local function add_badge(set, x, tint)
 end
 
 local function source_icons(prototype)
-	if prototype.icons then return table.deepcopy(prototype.icons) end
+	-- set_icons makes the independent copies before adding the badge.
+	if prototype.icons then return prototype.icons end
 	if prototype.icon then return { { icon = prototype.icon, icon_size = prototype.icon_size or 64 } } end
 end
 
@@ -57,6 +60,7 @@ local function set_icons(prototype, furnace_icons, tint)
 end
 
 for tier, spec in ipairs(tiers) do
+	local tint = tints[tier]
 	local machine = data.raw["assembling-machine"][spec.name]
 	local furnace = data.raw["assembling-machine"][spec.furnace]
 	if machine and furnace then
@@ -94,13 +98,13 @@ for tier, spec in ipairs(tiers) do
 			machine.graphics_set_flipped = table.deepcopy(furnace.graphics_set)
 			machine.circuit_connector = table.deepcopy(mirror_connector)
 			machine.circuit_connector_flipped = table.deepcopy(ordinary_connector)
-			add_badge(machine.graphics_set, -1.15, spec.tint)
-			add_badge(machine.graphics_set_flipped, 1.15, spec.tint)
+			add_badge(machine.graphics_set, -1.15, tint)
+			add_badge(machine.graphics_set_flipped, 1.15, tint)
 		else
 			machine.graphics_set = table.deepcopy(furnace.graphics_set)
 			machine.graphics_set_flipped = nil
 			machine.circuit_connector = table.deepcopy(ordinary_connector)
-			add_badge(machine.graphics_set, 1.15, spec.tint)
+			add_badge(machine.graphics_set, 1.15, tint)
 		end
 		machine.working_sound = table.deepcopy(working_sound)
 		machine.vehicle_impact_sound = nil
@@ -108,12 +112,12 @@ for tier, spec in ipairs(tiers) do
 
 		local furnace_item = data.raw.item[spec.furnace]
 		local furnace_icons = source_icons(furnace_item or furnace)
-		set_icons(machine, furnace_icons, spec.tint)
-		set_icons(data.raw.item[spec.name], furnace_icons, spec.tint)
-		set_icons(data.raw.recipe[spec.name], furnace_icons, spec.tint)
+		set_icons(machine, furnace_icons, tint)
+		set_icons(data.raw.item[spec.name], furnace_icons, tint)
+		set_icons(data.raw.recipe[spec.name], furnace_icons, tint)
 
 		-- Технология: та же картинка (индукционная печь) + маска медных деталей; маркер уровня добавит icon-markers.
-		local technology = data.raw.technology["remelting-alloy-mixer-" .. tier]
+		local technology = data.raw.technology[spec.technology]
 		if technology then
 			if not technology.icons then
 				technology.icons = { { icon = technology.icon, icon_size = technology.icon_size or 256 } }
@@ -126,7 +130,7 @@ for tier, spec in ipairs(tiers) do
 				icon_size = technology.icons[1].icon_size or 256,
 				scale = technology.icons[1].scale,
 				shift = technology.icons[1].shift,
-				tint = spec.tint,
+				tint = tint,
 			})
 		end
 	else

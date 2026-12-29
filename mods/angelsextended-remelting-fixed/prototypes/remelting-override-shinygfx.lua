@@ -8,8 +8,8 @@ local function sheet(filename)
     }
 end
 
-for tier = 1, 4 do
-    local name = tier == 1 and "alloy-mixer" or "alloy-mixer-" .. tier
+for tier, mixer in ipairs(require("prototypes.mixer-tiers")) do
+    local name = mixer.name
     local machine = data.raw["assembling-machine"][name]
     if machine then
         local icons = {

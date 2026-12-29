@@ -25,13 +25,14 @@ local function port(flow, x)
   }
 end
 
-local function suffix(tier) return tier == 1 and "" or "-" .. tier end
+local mixers = require("prototypes.mixer-tiers")
 return function(tier, spec)
-  local name = "alloy-mixer" .. suffix(tier)
-  local furnace = data.raw["assembling-machine"]["angels-induction-furnace" .. suffix(tier)]
+  local mixer = mixers[tier]
+  local name = mixer.name
+  local furnace = data.raw["assembling-machine"][mixer.furnace]
   local ingredients = {}
   if tier > 1 then
-    ingredients[1] = { type = "item", name = "alloy-mixer" .. suffix(tier - 1), amount = 1 }
+    ingredients[1] = { type = "item", name = mixers[tier - 1].name, amount = 1 }
   end
   for _, row in ipairs(spec.bill) do
     ingredients[#ingredients + 1] = { type = "item", name = row[1], amount = row[2] }
@@ -58,7 +59,7 @@ return function(tier, spec)
       crafting_categories = { "molten-alloy-mixing" }, crafting_speed = spec.speed,
       energy_source = {
         type = "electric", usage_priority = "secondary-input",
-        emissions_per_minute = { pollution = spec.pollution },
+        emissions_per_minute = { pollution = spec.pollution or mixer.pollution },
       },
       energy_usage = spec.power, ingredient_count = tier * 2,
       graphics_set = table.deepcopy(furnace.graphics_set), use_mirroring = true,
