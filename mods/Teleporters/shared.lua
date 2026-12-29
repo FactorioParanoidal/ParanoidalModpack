@@ -2,6 +2,8 @@
 
 local data = {}
 
+data.entity_path = "__Teleporters__/data/entities/teleporters/"
+
 data.entities =
 {
   teleporter = "teleporter",

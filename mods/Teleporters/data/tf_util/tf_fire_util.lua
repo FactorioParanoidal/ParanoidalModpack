@@ -1,7 +1,7 @@
 --Copy paste from base game
-local util = require("data/tf_util/tf_util")
+local util = require("util")
 local fire_util = {}
-local path = util.path("data/entities/teleporters/")
+local path = require("shared").entity_path
 
 fire_util.create_fire_pictures = function(opts)
   local opts = opts or {}

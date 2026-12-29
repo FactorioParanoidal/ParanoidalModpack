@@ -1,7 +1,9 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.0
   Optimizations:
+    - Retire the unused private prototype helpers. The pads still use their fire animation helper.
     - Read each pad's last visit once when sorting destinations. Search the displayed name without slicing a string per card.
+    - Load the core copy and pixel helpers directly instead of loading the general prototype editing library to define the pads.
   Locale:
     - Clarified which map tag icons players cannot add or change in the English messages.
     - The rename button now shows Factorio's standard Confirm tooltip in the player's language. It previously requested a missing train rename string.

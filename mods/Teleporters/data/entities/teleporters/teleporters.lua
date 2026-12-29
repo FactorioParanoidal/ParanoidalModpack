@@ -1,7 +1,7 @@
-local util = require("data/tf_util/tf_util")
-local path = util.path("data/entities/teleporters/")
-local teleporter = util.copy(data.raw["land-mine"]["land-mine"])
+local copy = require("util").table.deepcopy
 local names = require("shared")
+local path = names.entity_path
+local teleporter = copy(data.raw["land-mine"]["land-mine"])
 local name = names.entities.teleporter
 local localised_name = {name}
 
@@ -10,7 +10,6 @@ teleporter.localised_name = localised_name
 teleporter.trigger_radius = 1
 teleporter.timeout = 5 * 60
 teleporter.max_health = 200
---teleporter.shooting_cursor_size = 0
 teleporter.dying_explosion = nil
 teleporter.action =
 {
@@ -30,7 +29,6 @@ teleporter.action =
 }
 teleporter.force_die_on_attack = false
 teleporter.trigger_force = "all"
---teleporter.create_ghost_on_death = false
 teleporter.order = name
 teleporter.picture_safe =
 {
@@ -59,7 +57,6 @@ teleporter.picture_set_enemy =
 teleporter.minable = {result = name, mining_time = 3}
 teleporter.flags =
 {
-  --"not-blueprintable",
   "placeable-neutral",
   "placeable-player",
   "player-creation",
@@ -74,15 +71,13 @@ local sticker =
 {
   type = "sticker",
   name = names.entities.teleporter_sticker,
-  --icon = "__base__/graphics/icons/slowdown-sticker.png",
   flags = {},
-  animation = util.empty_sprite(),
+  animation = {filename = "__core__/graphics/empty.png", height = 1, width = 1, frame_count = 1},
   duration_in_ticks = 1,
-  --target_movement_modifier = 1
 }
 
 
-local teleporter_item = util.copy(data.raw.item["land-mine"])
+local teleporter_item = copy(data.raw.item["land-mine"])
 teleporter_item.name = name
 teleporter_item.localised_name = localised_name
 teleporter_item.place_result = name
@@ -94,7 +89,7 @@ teleporter_item.subgroup = "circuit-network"
 
 local fire = require("data/tf_util/tf_fire_util")
 
-local teleporter_explosion = util.copy(data.raw.explosion.explosion)
+local teleporter_explosion = copy(data.raw.explosion.explosion)
 teleporter_explosion.name = "teleporter-explosion"
 teleporter_explosion.animations = fire.create_fire_pictures({scale = 1, animation_speed = 0.3})
 teleporter_explosion.sound =
@@ -103,7 +98,7 @@ teleporter_explosion.sound =
   volume = 0.45
 }
 
-local teleporter_explosion_2 = util.copy(teleporter_explosion)
+local teleporter_explosion_2 = copy(teleporter_explosion)
 teleporter_explosion_2.name = "teleporter-explosion-no-sound"
 teleporter_explosion_2.sound = nil
 
@@ -151,11 +146,10 @@ local technology =
   order = "y-a"
 }
 
-local hotkey_name = require"shared".hotkeys.focus_search
 local hotkey =
 {
   type = "custom-input",
-  name = hotkey_name,
+  name = names.hotkeys.focus_search,
   linked_game_control = "focus-search",
   key_sequence = "Control + F"
 }
