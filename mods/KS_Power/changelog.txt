@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.0
   Changes:
+    - Build both burner generators' smoke, sound and activity settings from shared definitions, keeping separate effects and directional offsets.
     - Use 2.1 per-prototype sound limits for the oil boiler and diesel generator. Move the generators' animation minima and sound activity factors into perceived_performance without changing their power ratings.
     - Removed the unused energy parser and empty lookup table from the fluid update pass.
     - Removed 24 obsolete low-resolution boiler and generator images. All directional HR sheets and shadows remain.

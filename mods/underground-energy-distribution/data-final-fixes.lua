@@ -12,16 +12,15 @@ table.sort(keys)
 local ingredients, found = {}, false
 for _, key in ipairs(keys) do
     local old = recipe.ingredients[key]
-    local item = table.deepcopy(old)
-    if (item.type or "item") == "item" and (item.name or item[1]) == name then
-        if found then
-            item = nil
-        else
+    local component = (old.type or "item") == "item" and (old.name or old[1]) == name
+    if not component or not found then
+        local item = table.deepcopy(old)
+        if component then
             found = true
             if item.name then item.amount = 3 else item[2] = 3 end
         end
+        ingredients[#ingredients + 1] = item
     end
-    if item then ingredients[#ingredients + 1] = item end
 end
 if not found then ingredients[#ingredients + 1] = {type = "item", name = name, amount = 3} end
 recipe.ingredients = ingredients

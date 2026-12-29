@@ -38,19 +38,11 @@ if data.raw.technology["bob-advanced-processing-unit"] then
   tech.add_prerequisite(common[4], "bob-advanced-processing-unit")
 end
 
-local pictures = {
-  speed = "blue/blue", efficiency = "green/green", productivity = "red-yellow/red-yellow",
-  ["pollution-clean"] = "pine/pine", ["pollution-create"] = "brown/brown", quality = "quality/gray-red",
-}
-local function icon(family, tier)
-  return "__bobmodules__/graphics/technology/" .. pictures[family.key] .. "_0" .. tier .. ".png"
-end
-
 -- Do not recreate the first three native tiers: their science sets, unlocks
 -- (including Quality's non-recipe effects) and other mods' edits must survive.
 local function adapt(family, tier, name)
   local prototype = data.raw.technology[name]
-  prototype.icons, prototype.icon, prototype.icon_size = nil, icon(family, tier), 256
+  prototype.icons, prototype.icon, prototype.icon_size = nil, catalog.icon("technology", family, tier), 256
   prototype.upgrade = false
   if tier == 2 then tech.remove_prerequisite(name, "processing-unit") end
   if tier > 1 then tech.add_prerequisite(name, common[tier]) end
@@ -62,7 +54,7 @@ local function create(family, tier, name)
   local processor = family.processors[tier - 1]
   if processor then effects[2] = unlock(processor) end
   local prototype = {
-    type = "technology", name = name, icon = icon(family, tier), icon_size = 256,
+    type = "technology", name = name, icon = catalog.icon("technology", family, tier), icon_size = 256,
     prerequisites = tier == 1 and {common[1]} or {family.modules[tier - 1], common[tier]},
     effects = effects, unit = unit(tier, 50 * tier, tier <= 2 and 30 or 60),
   }

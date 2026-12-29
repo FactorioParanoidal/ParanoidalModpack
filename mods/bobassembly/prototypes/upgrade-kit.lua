@@ -32,6 +32,7 @@ function K.apply(name, owner, changes)
   local recipe = raw.recipe[name]
   if not recipe then return end
   owner = owner or name
+  local last_gate
   for _, row in ipairs(changes) do
     local source, material, gate = row[1], row[2], row[3]
     if raw.item[material] and (not gate or raw.technology[gate]) then
@@ -43,7 +44,11 @@ function K.apply(name, owner, changes)
       end
       -- Another provider may already have converted this exact input. An
       -- unrelated, absent source is not grounds for blocking the technology.
-      if gate and (used or K.contains(recipe, material)) then K.gate(owner, gate) end
+      -- Other edits in this batch only change the bill, not prerequisites.
+      if gate and gate ~= last_gate and (used or K.contains(recipe, material)) then
+        K.gate(owner, gate)
+        last_gate = gate
+      end
     end
   end
 end

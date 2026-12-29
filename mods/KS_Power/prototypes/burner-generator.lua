@@ -1,56 +1,26 @@
 require "util"
 
-local north_animation =
-{
-  layers =
-  {
-    {
-      filename = "__KS_Power__/graphics/entity/burner-generator/hr-burner-generator-h.png",
-      priority = "extra-high",
-      width = 241,
-      height = 160,
-      scale = 0.5,
-      shift = util.by_pixel(0, 4),
-      frame_count = 1,
-    },
-    {
-      filename = "__KS_Power__/graphics/entity/burner-generator/hr-burner-generator-h-shadow.png",
-      priority = "extra-high",
-      width = 241,
-      height = 160,
-      scale = 0.5,
-      shift = util.by_pixel(20, 4),
-      frame_count = 1,
-      draw_as_shadow = true,
-    },
-  }
-}
+local effects = require("prototypes.burner-effects")
 
-local east_animation =
-{
-  layers =
-  {
-    {
-      filename = "__KS_Power__/graphics/entity/burner-generator/hr-burner-generator-v.png",
+local function animation(axis, width, height, y, shadow_x)
+  local path = "__KS_Power__/graphics/entity/burner-generator/hr-burner-generator-" .. axis
+  local function layer(suffix, x, shadow)
+    return {
+      filename = path .. suffix,
       priority = "extra-high",
-      width = 186,
-      height = 224,
+      width = width,
+      height = height,
       scale = 0.5,
-      shift = util.by_pixel(0, -0.5),
+      shift = util.by_pixel(x, y),
       frame_count = 1,
-    },
-    {
-      filename = "__KS_Power__/graphics/entity/burner-generator/hr-burner-generator-v-shadow.png",
-      priority = "extra-high",
-      width = 186,
-      height = 224,
-      scale = 0.5,
-      shift = util.by_pixel(12, -0.5),
-      frame_count = 1,
-      draw_as_shadow = true,
-    },
-  }
-}
+      draw_as_shadow = shadow,
+    }
+  end
+  return {layers = {layer(".png", 0), layer("-shadow.png", shadow_x, true)}}
+end
+
+local north_animation = animation("h", 241, 160, 4, 20)
+local east_animation = animation("v", 186, 224, -0.5, 12)
 
 local north_smoke = {-0.05, 0.8}
 local east_smoke = {-0.1, 0.7}
@@ -142,45 +112,13 @@ data:extend({
       east = east_animation,
       west = east_animation
     },
-    working_sound =
-    {
-      sound =
-      {
-        filename = "__base__/sound/steam-engine-90bpm.ogg",
-        volume = 0.5
-      },
-      match_speed_to_activity = true,
-    },
-    perceived_performance = {minimum = 0.25, performance_to_activity_rate = 0.5},
+    working_sound = effects.sound(),
+    perceived_performance = effects.performance(),
     max_power_output = "0.5MW",
   },
 
-  {
-    type = "trivial-smoke",
-    name = "burner-generator-smoke",
-    flags = {"not-on-map"},
-    duration = 50,
-    fade_in_duration = 5,
-    fade_away_duration = 30,
-    spread_duration = 200,
-    slow_down_factor = 0.5,
-    start_scale = 1,
-    end_scale = 0,
-    color = {r = 1, g = 0.5, b = 0.5, a = 0.1},
-    cyclic = false,
-    affected_by_wind = false,
-    animation =
-    {
-      filename = "__base__/graphics/entity/flamethrower-fire-stream/flamethrower-explosion.png",
-      priority = "extra-high",
-      line_length = 6,
-      width = 124,
-      height = 108,
-      frame_count = 36,
-      scale = 0.20,
-      animation_speed = 32 / 200,
-      blend_mode = "additive",
-      draw_as_glow = true,
-    },
-  },
+  effects.smoke("burner-generator-smoke", {
+    duration = 50, fade_in = 5, fade_away = 30,
+    tint = 0.5, scale = 0.20, speed = 32 / 200,
+  }),
 })

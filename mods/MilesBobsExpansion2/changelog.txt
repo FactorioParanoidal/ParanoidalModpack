@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.6.1
+  Changes:
+    - Load the assembler factory only for available families and keep the science pack order specific to each series.
   Graphics:
     - Paranoidal: use compact C1 animations for assembling machines 8 and 9.
   Features:

@@ -7,6 +7,7 @@ Version: 8.1.32
     - Document which chemistry, metallurgy and graphics inputs the full 2.1.24 build uses despite optional manifest entries.
     - Read mixer IDs and pollution from Remelting. Copy furnace icons only for their final targets, keeping the pack's own colours and late upgrade checks.
     - Define the six Bio Industries upgrades once for machines, items and recipes. Share family layouts while retaining independent ports, sounds and animation layers.
+    - Merge each Miles assembler's original, electronics and Bob Mk 6 crafting categories into one private list in their original order.
     - Resolve MFerrari infantry corpse labels from the character corpse list instead of scanning all units.
     - Resolve induction furnace body frames from the shared port layout and only copy retained shadows for standard views.
     - Retire thirteen late blank and pipe path substitutions now supplied by the Angel builders. Keep the independent Reskins path mapping.

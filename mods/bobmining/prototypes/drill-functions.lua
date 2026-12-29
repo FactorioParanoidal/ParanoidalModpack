@@ -3,25 +3,26 @@ data.raw.item[base_name].order = "a[items]-b-0[electric-mining-drill]"
 local folder = "__bobmining__/graphics/entity/electric-mining-drill/"
 local bodies = { "east", "north", "west" }
 local facings = { "east", "south", "west" }
+local directions = { "north", "east", "south", "west" }
 local vanilla = data.raw["mining-drill"][base_name]
 
 -- The output is in front on the south view, behind the cover on the others.
 -- Select the actual fascia by filename: other mods may insert lights, bases or masks.
 local function fascia(set, direction, wet)
+  if not set.working_visualisations then return end
   local suffix = "electric-mining-drill-" .. direction:sub(1, 1):upper() .. (wet and "-wet" or "") .. "-front.png"
   local field = direction .. "_animation"
-  for _, visual in ipairs(set.working_visualisations or {}) do
+  for _, visual in ipairs(set.working_visualisations) do
     local animation = visual[field]
-    if animation then
-      for _, sprite in ipairs(animation.layers or { animation }) do
-        if sprite.filename and sprite.filename:sub(-#suffix) == suffix then
-          if not animation.layers then
-            animation = { layers = { sprite } }
-            visual[field] = animation
-          end
-          return animation.layers, sprite
-        end
+    if animation and animation.layers then
+      for _, sprite in ipairs(animation.layers) do
+        if sprite.filename and sprite.filename:sub(-#suffix) == suffix then return animation.layers, sprite end
       end
+    elseif animation and animation.filename and animation.filename:sub(-#suffix) == suffix then
+      -- Only the matching single sprite needs a layer container.
+      local layers = { animation }
+      visual[field] = { layers = layers }
+      return layers, animation
     end
   end
 end
@@ -78,17 +79,24 @@ local function style(animation, speed, inputs)
   end
 end
 
+local function duration(dry, wet, field, frames, speed)
+  local adjust_dry, adjust_wet = dry and dry[field], wet and wet[field]
+  if not (adjust_dry or adjust_wet) then return end
+  local value = frames / speed
+  if adjust_dry then dry[field] = value end
+  if adjust_wet then wet[field] = value end
+end
+
 local function style_set(set, speed, inputs)
   if not set then return end
-  if set.shift_animation_waypoint_stop_duration then set.shift_animation_waypoint_stop_duration = 195 / speed end
-  if set.shift_animation_transition_duration then set.shift_animation_transition_duration = 30 / speed end
   local animation = set.animation
   if animation and animation.north then
-    for _, direction in ipairs({ "north", "east", "south", "west" }) do style(animation[direction], speed, inputs) end
+    for _, direction in ipairs(directions) do style(animation[direction], speed, inputs) end
   else
     style(animation, speed, inputs)
   end
-  for _, visual in ipairs(set.working_visualisations or {}) do
+  if not set.working_visualisations then return end
+  for _, visual in ipairs(set.working_visualisations) do
     style(visual.animation, speed, inputs)
     style(visual.north_animation, speed, inputs)
     style(visual.east_animation, speed, inputs)
@@ -122,8 +130,11 @@ function bobmods.mining.electric_mining_drill(inputs)
   drill.icons_positioning = { layout }
   local speed = (inputs.animation_speed or 1) * 0.8
   if speed <= 0 then speed = 0.8 end
-  style_set(drill.graphics_set, speed, inputs)
-  style_set(drill.wet_mining_graphics_set, speed, inputs)
+  local dry, wet = drill.graphics_set, drill.wet_mining_graphics_set
+  duration(dry, wet, "shift_animation_waypoint_stop_duration", 195, speed)
+  duration(dry, wet, "shift_animation_transition_duration", 30, speed)
+  style_set(dry, speed, inputs)
+  style_set(wet, speed, inputs)
   if mods["Krastorio2"] then drill.fast_replaceable_group = base_name end
   return drill
 end

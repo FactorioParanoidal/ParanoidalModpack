@@ -8,6 +8,7 @@ Date: 2026-10-10
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Changes:
+    - Build the three board recipes directly from their ingredient lists, derive box sizes from tile counts and skip copying discarded duplicate components.
     - Local Paranoidal port of upstream 1.10.61 (Factorio 1.1) to Factorio 2.0; not an upstream release.
     - 2.0 prototype format: recipe results/ingredients, boolean enabled, collision layers, drawing_box_vertical_extension.
     - Board values, recipes, technologies and the Paranoidal structure-components ingredient are kept as in Beta 8.

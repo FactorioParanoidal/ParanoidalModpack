@@ -6,17 +6,14 @@ local function assign(group, name, key, value)
     if machine then machine[key] = value end
 end
 
-local function extend_categories(machine, extra)
-    local categories, seen = {}, {}
-    for _, list in ipairs({machine.crafting_categories or {}, extra or {}}) do
-        for _, name in ipairs(list) do
-            if not seen[name] then
-                seen[name] = true
-                categories[#categories + 1] = name
-            end
+local function append_categories(categories, seen, list)
+    if not list then return end
+    for _, name in ipairs(list) do
+        if not seen[name] then
+            seen[name] = true
+            categories[#categories + 1] = name
         end
     end
-    machine.crafting_categories = categories
 end
 
 -- Condensers need the two electronics categories. Give each tier its own
@@ -25,11 +22,16 @@ local electronics = {}
 for _, name in ipairs({"electronics", "electronics-with-fluid"}) do
     if data.raw["recipe-category"][name] then electronics[#electronics + 1] = name end
 end
-local function assembler(name, limit)
+local function assembler(name, limit, donor)
     local machine = machines[name]
     if not machine then return end
-    extend_categories(machine, electronics)
+    local categories, seen = {}, {}
+    append_categories(categories, seen, machine.crafting_categories)
+    append_categories(categories, seen, electronics)
+    if donor then append_categories(categories, seen, donor.crafting_categories) end
+    machine.crafting_categories = categories
     if limit then machine.ingredient_count = limit end
+    return machine
 end
 assembler("burner-assembling-machine", 5)
 for i, limit in ipairs({6, 7, 9, 12, 15, 20}) do
@@ -37,11 +39,8 @@ for i, limit in ipairs({6, 7, 9, 12, 15, 20}) do
 end
 local reference = machines["bob-assembling-machine-6"]
 for i = 7, 9 do
-    local name = "assembling-machine-" .. i
-    local machine = machines[name]
-    assembler(name)
+    local machine = assembler("assembling-machine-" .. i, nil, reference)
     if machine and reference then
-        extend_categories(machine, reference.crafting_categories)
         for _, field in ipairs({"allowed_effects", "allowed_module_categories", "circuit_connector"}) do
             machine[field] = table.deepcopy(reference[field])
         end

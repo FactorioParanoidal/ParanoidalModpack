@@ -34,17 +34,16 @@ local effects = {
   end,
 }
 
-local function art(path, order, primary, secondary)
-  return {path = "__bobmodules__/graphics/icons/" .. path, order = order,
-    tint = {primary = util.color(primary), secondary = util.color(secondary)}}
+local function art(order, primary, secondary)
+  return {order = order, tint = {primary = util.color(primary), secondary = util.color(secondary)}}
 end
 local styles = {
-  speed = art("blue/blue", "m-s-", "70b6ff", "30d2ff"),
-  efficiency = art("green/green", "m-e-", "95e26c", "2bff2b"),
-  productivity = art("red-yellow/red-yellow", "m-p-", "f27c52", "ffe27c"),
-  ["pollution-clean"] = art("pine/pine", "m-p-cl-", "7a9e96", "bfffd2"),
-  ["pollution-create"] = art("brown/brown", "m-p-cr-", "9c7c60", "fff0d9"),
-  quality = art("quality/gray-red", nil, "b7b7b7", "ff5959"),
+  speed = art("m-s-", "70b6ff", "30d2ff"),
+  efficiency = art("m-e-", "95e26c", "2bff2b"),
+  productivity = art("m-p-", "f27c52", "ffe27c"),
+  ["pollution-clean"] = art("m-p-cl-", "7a9e96", "bfffd2"),
+  ["pollution-create"] = art("m-p-cr-", "9c7c60", "fff0d9"),
+  quality = art(nil, "b7b7b7", "ff5959"),
 }
 local function new_module(family, tier, name)
   local module = {
@@ -75,7 +74,7 @@ for _, family in ipairs(catalog.families) do
       module = new_module(family, tier, name)
       additions[#additions + 1] = module
     end
-    module.icons, module.icon, module.icon_size = nil, style.path .. "_0" .. tier .. ".png", 64
+    module.icons, module.icon, module.icon_size = nil, catalog.icon("icons", family, tier), 64
     module.subgroup = family.key .. "-module"
     if style.order then module.order = style.order .. tier end
     module.beacon_tint = table.deepcopy(style.tint)

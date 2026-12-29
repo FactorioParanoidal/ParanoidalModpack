@@ -1,4 +1,3 @@
-local make = require("prototypes.machine")
 local donor = "bob-assembling-machine-6"
 local source = data.raw["assembling-machine"][donor]
 if not (source and data.raw.item[donor] and data.raw.technology["automation-6"]) then return end
@@ -6,6 +5,7 @@ if not (source and data.raw.item[donor] and data.raw.technology["automation-6"])
 -- tier 7 if the gear components of this chain are not supplied.
 if not (data.raw.item["bob-brass-gear-wheel"] and data.raw.item["bob-cobalt-steel-gear-wheel"]) then return end
 
+local make = require("prototypes.machine")
 make{
   name = "assembling-machine-7", next_upgrade = "assembling-machine-8", donor = donor,
   health = 800, speed = 4, power = "1000kW", limit = 20, slots = 7,

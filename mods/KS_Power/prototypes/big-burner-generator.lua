@@ -1,3 +1,4 @@
+local effects = require("prototypes.burner-effects")
 local burner_picture =
 {
   layers =
@@ -108,16 +109,8 @@ data:extend({
       }
     },
     animation = burner_picture,
-    working_sound =
-    {
-      sound =
-      {
-        filename = "__base__/sound/steam-engine-90bpm.ogg",
-        volume = 0.5
-      },
-      match_speed_to_activity = true,
-    },
-    perceived_performance = {minimum = 0.25, performance_to_activity_rate = 0.5},
+    working_sound = effects.sound(),
+    perceived_performance = effects.performance(),
     max_power_output = "50MW",
   },
 
@@ -147,32 +140,8 @@ data:extend({
     },
     order = "f-b-d",
   },
-  {
-    type = "trivial-smoke",
-    name = "big-burner-generator-smoke",
-    flags = {"not-on-map"},
-    duration = 170,
-    fade_in_duration = 20,
-    fade_away_duration = 100,
-    spread_duration = 200,
-    slow_down_factor = 0.5,
-    start_scale = 1,
-    end_scale = 0,
-    color = {r = 1, g = 0.4, b = 0.4, a = 0.1},
-    cyclic = false,
-    affected_by_wind = false,
-    animation =
-    {
-      filename = "__base__/graphics/entity/flamethrower-fire-stream/flamethrower-explosion.png",
-      priority = "extra-high",
-      line_length = 6,
-      width = 124,
-      height = 108,
-      frame_count = 36,
-      scale = 0.5,
-      animation_speed = 32 / 100,
-      blend_mode = "additive",
-      draw_as_glow = true,
-    },
-  },
+  effects.smoke("big-burner-generator-smoke", {
+    duration = 170, fade_in = 20, fade_away = 100,
+    tint = 0.4, scale = 0.5, speed = 32 / 100,
+  }),
 })

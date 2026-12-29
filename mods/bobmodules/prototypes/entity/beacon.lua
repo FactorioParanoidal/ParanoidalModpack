@@ -6,7 +6,14 @@ local module_slots_to_base_image_map = {
   [6] = 3,
 }
 
-local base_graphics = require("__base__/prototypes/entity/beacon-animations")
+-- Copy only the fields we keep. Never remove the animation list from the
+-- shared Base module, or share mutable socket layouts between beacons.
+local source = require("__base__/prototypes/entity/beacon-animations")
+local base_graphics = {}
+for key, value in pairs(source) do
+  if key ~= "animation_list" then base_graphics[key] = value end
+end
+setmetatable(base_graphics, getmetatable(source))
 for _, name in ipairs(beacons) do
   ---@type data.BeaconPrototype
   local beacon = data.raw["beacon"][name]
@@ -14,8 +21,6 @@ for _, name in ipairs(beacons) do
   -- Fallback to the basic beacon if not a supported count of module slots.
   local image_index = module_slots_to_base_image_map[beacon.module_slots] or 1
 
-  -- require returns a shared table. Each body and its module layout are
-  -- replaced independently here and by Reskins later in the data stage.
   beacon.graphics_set = table.deepcopy(base_graphics)
   beacon.graphics_set.animation_list = {
     {

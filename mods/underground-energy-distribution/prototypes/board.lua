@@ -20,7 +20,7 @@ local function make_board(def)
 	board.icon = GRAPHICS .. def.icon
 	board.icon_size = 64
 
-	local h = def.half
+	local h = def.tiles / 2
 	board.selection_box = {{-h, -h}, {h, h}}
 	board.map_generator_bounding_box = {{-h, -h}, {h, h}}
 	board.tile_width = def.tiles
@@ -60,11 +60,6 @@ local function make_board(def)
 	board.fast_replaceable_group = def.fast_replaceable_group
 	board.next_upgrade = nil
 
-	local ingredients = {}
-	for _, ingredient in ipairs(def.ingredients) do
-		ingredients[#ingredients + 1] = {type = "item", name = ingredient[1], amount = ingredient[2]}
-	end
-
 	data:extend({
 		{
 			type = "item",
@@ -80,7 +75,7 @@ local function make_board(def)
 			type = "recipe",
 			name = def.name,
 			enabled = false,
-			ingredients = ingredients,
+			ingredients = def.ingredients,
 			results = {{type = "item", name = def.name, amount = 1}},
 		},
 		board,

@@ -2,6 +2,8 @@
 Version: 2.1.0
 Date: 01. 06. 2026
   Optimizations:
+    - Resolve installed water wells once per tier and avoid building material indexes for single substitutions. Keep multi-part upgrades atomic.
+    - Match front sprites without wrapping unrelated graphics and reuse shared timing calculations for dry and wet drills.
     - Generate regular and area drill tiers, oil pumps, water wells and axe technologies from their individual progression data. Build each pump's own geometry before registration.
     - Limit drill animation changes to graphics and select front masks by the corresponding frame rather than a fixed visualisation index.
     - Use a compact motion region for the optional water miner horsehead.

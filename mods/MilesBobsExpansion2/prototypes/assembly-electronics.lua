@@ -1,10 +1,10 @@
-local make = require("prototypes.machine")
 local donor = "bob-electronics-machine-3"
 local source = data.raw["assembling-machine"][donor]
 if not (source and data.raw.item[donor] and data.raw.technology[donor]) then return end
 -- The electronics setting alone does not provide either material.
 if not (data.raw.item["bob-nitinol-gear-wheel"] and data.raw.item["bob-gilded-copper-cable"]) then return end
 
+local make = require("prototypes.machine")
 local function prerequisites(previous)
   local list = {previous}
   if data.raw.technology["bob-electronics"] then list[2] = "bob-electronics" end

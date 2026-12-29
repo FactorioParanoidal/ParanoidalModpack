@@ -50,11 +50,13 @@ local function sounds(compact)
   }
 end
 
+-- Pack order differs between the two series. Only the labels are common;
+-- pack quantities and the arrays written to the technologies stay private.
+local general = {"automation", "logistic", "chemical", "production", "utility", "space"}
+local electronics = {"automation", "logistic", "utility", "production", "space", "chemical"}
 local function unit(spec)
   local packs = {}
-  local order = spec.compact and {"automation", "logistic", "utility", "production", "space", "chemical"}
-    or {"automation", "logistic", "chemical", "production", "utility", "space"}
-  for _, key in ipairs(order) do
+  for _, key in ipairs(spec.compact and electronics or general) do
     packs[#packs + 1] = {key .. "-science-pack", spec.packs and spec.packs[key] or 1}
   end
   return {count = spec.count, time = spec.time, ingredients = packs}
