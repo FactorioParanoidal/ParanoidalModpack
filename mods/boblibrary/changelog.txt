@@ -33,6 +33,8 @@ Date: 01. 06. 2026
     - Stop searching at the first matching machine or resource category, existing recipe unlock or prerequisite.
     - Skip the item subtype scan when resolving a known fluid; the existing fluid-first result on a name collision is unchanged.
   Graphics:
+    - Restore the original colours and transparency of the three Computer Age achievements, coal cracking, ferric chloride solution and power armour MK3–MK5 item icons. Keep the shared library paths.
+    - Host shared laser sheets, robot and armour icons, furnace layers, research, achievement and chemical icons for Bob's mods. Keep both random draw slots for one repeated ore fragment.
     - Paranoidal: replaced 6 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
     - Paranoidal build: removed 16 duplicate ore particle images already redirected to Angel's Refining Graphics by zzzparanoidal's final graphics pass. Prototype and runtime code are unchanged; this trimmed copy targets the full modpack.
   Changes:

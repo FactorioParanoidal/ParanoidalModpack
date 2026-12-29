@@ -257,6 +257,8 @@ local icon_piece_sizes = {
     {
       width = 12,
       height = 11,
+      -- Keep the sixteenth draw slot and its weight, sharing only its pixels.
+      filename = "__boblibrary__/graphics/icons/ore/4/5.png",
     },
     {
       width = 25,
