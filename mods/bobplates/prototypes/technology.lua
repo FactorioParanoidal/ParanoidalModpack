@@ -1,3 +1,5 @@
+local gem_unlocks = require("prototypes.gem-processing").unlocks
+
 data:extend({
   {
     type = "technology",
@@ -759,32 +761,7 @@ data:extend({
       },
       time = 15,
     },
-    effects = {
-      {
-        type = "unlock-recipe",
-        recipe = "bob-ruby-3",
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "bob-sapphire-3",
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "bob-emerald-3",
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "bob-amethyst-3",
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "bob-topaz-3",
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "bob-diamond-3",
-      },
-    },
+    effects = gem_unlocks(3),
     order = "c-b-i1",
   },
 
@@ -806,32 +783,7 @@ data:extend({
       },
       time = 30,
     },
-    effects = {
-      {
-        type = "unlock-recipe",
-        recipe = "bob-ruby-4",
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "bob-sapphire-4",
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "bob-emerald-4",
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "bob-amethyst-4",
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "bob-topaz-4",
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "bob-diamond-4",
-      },
-    },
+    effects = gem_unlocks(4),
     order = "c-b-i2",
   },
 
@@ -852,32 +804,7 @@ data:extend({
       },
       time = 30,
     },
-    effects = {
-      {
-        type = "unlock-recipe",
-        recipe = "bob-ruby-5",
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "bob-sapphire-5",
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "bob-emerald-5",
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "bob-amethyst-5",
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "bob-topaz-5",
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "bob-diamond-5",
-      },
-    },
+    effects = gem_unlocks(5),
     order = "c-b-i3",
   },
 

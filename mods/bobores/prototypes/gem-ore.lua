@@ -30,70 +30,23 @@ function bobmods.ores.gems.create_autoplace()
   bobmods.ores.gems.enabled = true
 end
 
-data:extend({
-  {
-    type = "optimized-particle",
-    name = "gem-ore-particle",
-    life_time = 180,
-    pictures = {
-      {
-        filename = "__bobores__/graphics/entity/gem-ore/gem-ore-particle-1.png",
-        priority = "extra-high",
-        width = 4,
-        height = 3,
-        frame_count = 1,
-      },
-      {
-        filename = "__bobores__/graphics/entity/gem-ore/gem-ore-particle-2.png",
-        priority = "extra-high",
-        width = 3,
-        height = 3,
-        frame_count = 1,
-      },
-      {
-        filename = "__bobores__/graphics/entity/gem-ore/gem-ore-particle-3.png",
-        priority = "extra-high",
-        width = 4,
-        height = 4,
-        frame_count = 1,
-      },
-      {
-        filename = "__bobores__/graphics/entity/gem-ore/gem-ore-particle-4.png",
-        priority = "extra-high",
-        width = 6,
-        height = 6,
-        frame_count = 1,
-      },
-    },
-    shadows = {
-      {
-        filename = "__bobores__/graphics/entity/gem-ore/gem-ore-particle-shadow-1.png",
-        priority = "extra-high",
-        width = 4,
-        height = 3,
-        frame_count = 1,
-      },
-      {
-        filename = "__bobores__/graphics/entity/gem-ore/gem-ore-particle-shadow-2.png",
-        priority = "extra-high",
-        width = 3,
-        height = 3,
-        frame_count = 1,
-      },
-      {
-        filename = "__bobores__/graphics/entity/gem-ore/gem-ore-particle-shadow-3.png",
-        priority = "extra-high",
-        width = 4,
-        height = 4,
-        frame_count = 1,
-      },
-      {
-        filename = "__bobores__/graphics/entity/gem-ore/gem-ore-particle-shadow-4.png",
-        priority = "extra-high",
-        width = 6,
-        height = 6,
-        frame_count = 1,
-      },
-    },
-  },
-})
+local function sprite(suffix, width, height)
+  return {
+    filename = "__bobores__/graphics/entity/gem-ore/gem-ore-particle-" .. suffix .. ".png",
+    priority = "extra-high", width = width, height = height, frame_count = 1,
+  }
+end
+local pictures, shadows = {}, {}
+local function fragment(index, width, height)
+  pictures[index] = sprite(index, width, height)
+  shadows[index] = sprite("shadow-" .. index, width, height)
+end
+fragment(1, 4, 3)
+fragment(2, 3, 3)
+fragment(3, 4, 4)
+fragment(4, 6, 6)
+
+data:extend({{
+  type = "optimized-particle", name = "gem-ore-particle", life_time = 180,
+  pictures = pictures, shadows = shadows,
+}})

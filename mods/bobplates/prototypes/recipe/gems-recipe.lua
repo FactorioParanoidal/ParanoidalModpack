@@ -1,256 +1,28 @@
-data:extend({
-  {
-    type = "recipe",
-    name = "bob-ruby-3",
-    categories = {"advanced-crafting"},
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 1,
-    ingredients = {
-      { type = "item", name = "bob-ruby-ore", amount = 1 },
-    },
-    results = { { type = "item", name = "bob-ruby-3", amount = 4 } },
-    allow_productivity = true,
-  },
-  {
-    type = "recipe",
-    name = "bob-sapphire-3",
-    categories = {"advanced-crafting"},
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 1,
-    ingredients = {
-      { type = "item", name = "bob-sapphire-ore", amount = 1 },
-    },
-    results = { { type = "item", name = "bob-sapphire-3", amount = 4 } },
-    allow_productivity = true,
-  },
-  {
-    type = "recipe",
-    name = "bob-emerald-3",
-    categories = {"advanced-crafting"},
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 1,
-    ingredients = {
-      { type = "item", name = "bob-emerald-ore", amount = 1 },
-    },
-    results = { { type = "item", name = "bob-emerald-3", amount = 4 } },
-    allow_productivity = true,
-  },
-  {
-    type = "recipe",
-    name = "bob-amethyst-3",
-    categories = {"advanced-crafting"},
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 1,
-    ingredients = {
-      { type = "item", name = "bob-amethyst-ore", amount = 1 },
-    },
-    results = { { type = "item", name = "bob-amethyst-3", amount = 4 } },
-    allow_productivity = true,
-  },
-  {
-    type = "recipe",
-    name = "bob-topaz-3",
-    categories = {"advanced-crafting"},
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 1,
-    ingredients = {
-      { type = "item", name = "bob-topaz-ore", amount = 1 },
-    },
-    results = { { type = "item", name = "bob-topaz-3", amount = 4 } },
-    allow_productivity = true,
-  },
-  {
-    type = "recipe",
-    name = "bob-diamond-3",
-    categories = {"advanced-crafting"},
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 1,
-    ingredients = {
-      { type = "item", name = "bob-diamond-ore", amount = 1 },
-    },
-    results = { { type = "item", name = "bob-diamond-3", amount = 4 } },
-    allow_productivity = true,
-  },
+local processing = require("prototypes.gem-processing")
+local function item(name, amount) return { type = "item", name = name, amount = amount } end
 
-  {
-    type = "recipe",
-    name = "bob-ruby-4",
-    categories = {"crafting-with-fluid"},
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 3.5,
-    ingredients = {
-      { type = "item", name = "bob-ruby-3", amount = 1 },
-      { type = "item", name = "bob-grinding-wheel", amount = 1 },
+local function ingredients(gem, grade)
+  local prefix = "bob-" .. gem .. "-"
+  if grade == 3 then return { item(prefix .. "ore", 1) } end
+  if grade == 4 then
+    return {
+      item(prefix .. "3", 1), item("bob-grinding-wheel", 1),
       { type = "fluid", name = "water", amount = 10 },
-    },
-    results = { { type = "item", name = "bob-ruby-4", amount = 1 } },
-    allow_productivity = true,
-  },
-  {
-    type = "recipe",
-    name = "bob-sapphire-4",
-    categories = {"crafting-with-fluid"},
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 3.5,
-    ingredients = {
-      { type = "item", name = "bob-sapphire-3", amount = 1 },
-      { type = "item", name = "bob-grinding-wheel", amount = 1 },
-      { type = "fluid", name = "water", amount = 10 },
-    },
-    results = { { type = "item", name = "bob-sapphire-4", amount = 1 } },
-    allow_productivity = true,
-  },
-  {
-    type = "recipe",
-    name = "bob-emerald-4",
-    categories = {"crafting-with-fluid"},
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 3.5,
-    ingredients = {
-      { type = "item", name = "bob-emerald-3", amount = 1 },
-      { type = "item", name = "bob-grinding-wheel", amount = 1 },
-      { type = "fluid", name = "water", amount = 10 },
-    },
-    results = { { type = "item", name = "bob-emerald-4", amount = 1 } },
-    allow_productivity = true,
-  },
-  {
-    type = "recipe",
-    name = "bob-amethyst-4",
-    categories = {"crafting-with-fluid"},
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 3.5,
-    ingredients = {
-      { type = "item", name = "bob-amethyst-3", amount = 1 },
-      { type = "item", name = "bob-grinding-wheel", amount = 1 },
-      { type = "fluid", name = "water", amount = 10 },
-    },
-    results = { { type = "item", name = "bob-amethyst-4", amount = 1 } },
-    allow_productivity = true,
-  },
-  {
-    type = "recipe",
-    name = "bob-topaz-4",
-    categories = {"crafting-with-fluid"},
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 3.5,
-    ingredients = {
-      { type = "item", name = "bob-topaz-3", amount = 1 },
-      { type = "item", name = "bob-grinding-wheel", amount = 1 },
-      { type = "fluid", name = "water", amount = 10 },
-    },
-    results = { { type = "item", name = "bob-topaz-4", amount = 1 } },
-    allow_productivity = true,
-  },
-  {
-    type = "recipe",
-    name = "bob-diamond-4",
-    categories = {"crafting-with-fluid"},
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 3.5,
-    ingredients = {
-      { type = "item", name = "bob-diamond-3", amount = 1 },
-      { type = "item", name = "bob-grinding-wheel", amount = 1 },
-      { type = "fluid", name = "water", amount = 10 },
-    },
-    results = { { type = "item", name = "bob-diamond-4", amount = 1 } },
-    allow_productivity = true,
-  },
+    }
+  end
+  return { item(prefix .. "4", 1), item("bob-polishing-wheel", 1), item("bob-polishing-compound", 1) }
+end
 
-  {
-    type = "recipe",
-    name = "bob-ruby-5",
-    categories = {"advanced-crafting"},
+local times = { [3] = 1, [4] = 3.5, [5] = 17.5 }
+data:extend(processing.series(function(name, grade, gem)
+  return {
+    type = "recipe", name = name,
+    categories = { grade == 4 and "crafting-with-fluid" or "advanced-crafting" },
     enabled = false,
     auto_recycle = false,
-    energy_required = 17.5,
-    ingredients = {
-      { type = "item", name = "bob-ruby-4", amount = 1 },
-      { type = "item", name = "bob-polishing-wheel", amount = 1 },
-      { type = "item", name = "bob-polishing-compound", amount = 1 },
-    },
-    results = { { type = "item", name = "bob-ruby-5", amount = 1 } },
-  },
-  {
-    type = "recipe",
-    name = "bob-sapphire-5",
-    categories = {"advanced-crafting"},
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 17.5,
-    ingredients = {
-      { type = "item", name = "bob-sapphire-4", amount = 1 },
-      { type = "item", name = "bob-polishing-wheel", amount = 1 },
-      { type = "item", name = "bob-polishing-compound", amount = 1 },
-    },
-    results = { { type = "item", name = "bob-sapphire-5", amount = 1 } },
-  },
-  {
-    type = "recipe",
-    name = "bob-emerald-5",
-    categories = {"advanced-crafting"},
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 17.5,
-    ingredients = {
-      { type = "item", name = "bob-emerald-4", amount = 1 },
-      { type = "item", name = "bob-polishing-wheel", amount = 1 },
-      { type = "item", name = "bob-polishing-compound", amount = 1 },
-    },
-    results = { { type = "item", name = "bob-emerald-5", amount = 1 } },
-  },
-  {
-    type = "recipe",
-    name = "bob-amethyst-5",
-    categories = {"advanced-crafting"},
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 17.5,
-    ingredients = {
-      { type = "item", name = "bob-amethyst-4", amount = 1 },
-      { type = "item", name = "bob-polishing-wheel", amount = 1 },
-      { type = "item", name = "bob-polishing-compound", amount = 1 },
-    },
-    results = { { type = "item", name = "bob-amethyst-5", amount = 1 } },
-  },
-  {
-    type = "recipe",
-    name = "bob-topaz-5",
-    categories = {"advanced-crafting"},
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 17.5,
-    ingredients = {
-      { type = "item", name = "bob-topaz-4", amount = 1 },
-      { type = "item", name = "bob-polishing-wheel", amount = 1 },
-      { type = "item", name = "bob-polishing-compound", amount = 1 },
-    },
-    results = { { type = "item", name = "bob-topaz-5", amount = 1 } },
-  },
-  {
-    type = "recipe",
-    name = "bob-diamond-5",
-    categories = {"advanced-crafting"},
-    enabled = false,
-    auto_recycle = false,
-    energy_required = 17.5,
-    ingredients = {
-      { type = "item", name = "bob-diamond-4", amount = 1 },
-      { type = "item", name = "bob-polishing-wheel", amount = 1 },
-      { type = "item", name = "bob-polishing-compound", amount = 1 },
-    },
-    results = { { type = "item", name = "bob-diamond-5", amount = 1 } },
-  },
-})
+    energy_required = times[grade],
+    ingredients = ingredients(gem, grade),
+    results = { item(name, grade == 3 and 4 or 1) },
+    allow_productivity = grade < 5 or nil,
+  }
+end))

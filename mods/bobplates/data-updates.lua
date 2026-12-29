@@ -212,35 +212,34 @@ local barrel_recipes = {}
 local barrel_owner = data.raw.technology["bob-fluid-barrel-processing"]
 local barrel_ready = barrel_owner and not barrel_owner.hidden and barrel_owner.enabled ~= false
   and barrel_owner.max_level ~= "infinite" and data.raw["recipe-category"].barrelling
-local function container_pair(rows, fluid, barrel)
+local function matches_barrel(fluid, loose, packed, full)
+  if not (data.raw.fluid[fluid] and loose and packed) then return false end
   local found_fluid, found_barrel = false, false
-  for _, row in ipairs(rows or {}) do
+  for _, row in ipairs(loose) do
     local name = row.name or row[1]
     if row.type == "fluid" and name == fluid then found_fluid = true
-    elseif (row.type or "item") == "item" and name == barrel then found_barrel = true end
+    elseif (row.type or "item") == "item" and name == "barrel" then found_barrel = true end
+    if found_fluid and found_barrel then break end
   end
-  return found_fluid and found_barrel
-end
-local function package_present(rows, fluid)
-  local full = fluid .. "-barrel"
-  for _, row in ipairs(rows or {}) do
+  if not (found_fluid and found_barrel) then return false end
+  full = full or fluid .. "-barrel"
+  for _, row in ipairs(packed) do
     if (row.type or "item") == "item" and (row.name or row[1]) == full then return true end
   end
+  return false
 end
 local function conversion(recipe, name)
+  -- A fluid itself may start with fill- or empty-. Try its full name first.
   local base = name:sub(1, -8)
-  if data.raw.fluid[base] and container_pair(recipe.ingredients, base, "barrel")
-      and package_present(recipe.results, base) then return true end
+  if matches_barrel(base, recipe.ingredients, recipe.results, name) then return true end
   local fill = base:match("^fill%-(.+)$")
-  if fill and data.raw.fluid[fill] and container_pair(recipe.ingredients, fill, "barrel")
-      and package_present(recipe.results, fill) then return true end
+  if fill then return matches_barrel(fill, recipe.ingredients, recipe.results) end
   local empty = base:match("^empty%-(.+)$")
-  return empty and data.raw.fluid[empty] and container_pair(recipe.results, empty, "barrel")
-    and package_present(recipe.ingredients, empty)
+  return empty and matches_barrel(empty, recipe.results, recipe.ingredients)
 end
 if barrel_ready then
   for name, recipe in pairs(data.raw.recipe) do
-    if name:sub(-7) == "-barrel" and api.get_category(recipe) == "crafting-with-fluid" and conversion(recipe, name) then
+    if name:find("-barrel", -7, true) and api.get_category(recipe) == "crafting-with-fluid" and conversion(recipe, name) then
       api.set_main_category(recipe, "barrelling")
       barrel_recipes[#barrel_recipes + 1] = name
     end

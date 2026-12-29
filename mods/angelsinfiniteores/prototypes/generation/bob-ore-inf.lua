@@ -1,5 +1,6 @@
 if not mods.bobores or (angelsmods.refining and not angelsmods.ores.disable_ore_override) then return end
 
+local deposits = require("prototypes.generation.ore-pairs")
 -- The regular sprite, map colour and particle come from the parent resource.
 -- Keep the core IDs independent of Bob's prefix, and preserve the original
 -- registration order even though Refining sorts thorium after zinc.
@@ -25,16 +26,10 @@ for _, spec in ipairs(catalog) do
   -- Angel sorting may enable cobalt as a product without enabling placement.
   if parent and (ore.autoplace ~= "control-only" or parent.autoplace) and not data.raw.resource[name] then
     local color = spec[4]
-    angelsmods.functions.add_resource("make", {
-      name = name, get = ore.name, order = "b", sheet = spec[3], var = spec[3],
-      infinite = true, glow = true, map_color = table.deepcopy(parent.map_color),
-      tint = {r = color[1], g = color[2], b = color[3]}, mining_time = 1, type = "item",
-      minimum = angelsmods.ores.yield, normal = 1500, maximum = 6000, acid_to_mine = "sulfuric-acid",
-      output_name = ore.name, output_min = 1, output_max = 1, output_probability = angelsmods.ores.loweryield,
-      autoplace = {
-        starting_area = false, resource_index = spec[1] == "bauxite" and ore.name or nil,
-        base_density = 5, regular_rq_factor_multiplier = 0.3, starting_rq_factor_multiplier = 0.5,
-      },
-    })
+    deposits.make({
+      name = name, get = ore.name, output_name = ore.name, sheet = spec[3],
+      map_color = table.deepcopy(parent.map_color), tint = {r = color[1], g = color[2], b = color[3]},
+      mining_time = 1, acid_to_mine = "sulfuric-acid",
+    }, 5, spec[1] == "bauxite" and ore.name or nil)
   end
 end

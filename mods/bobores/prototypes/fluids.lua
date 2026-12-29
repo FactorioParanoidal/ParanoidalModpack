@@ -1,123 +1,65 @@
-bobmods.ores.water = {
-  name = "bob-ground-water",
-  icon = "__base__/graphics/icons/fluid/water.png",
-  icon_size = 64,
-  subgroup = "fluid",
-  category = "water",
-  infinite = true,
-  minimum = 400000,
-  normal = 400000,
-  highlight = true,
-  resource_patch_search_radius = 12,
-  mining_time = 1,
-  tint = { r = 0.2, g = 0.8, b = 1 },
-  map_color = { r = 0.2, g = 0.8, b = 1 },
-  collision_box = { { -1.4, -1.4 }, { 1.4, 1.4 } },
-  particle = nil,
-  items = {
-    {
-      type = "fluid",
-      name = "water",
-      amount_min = 10,
-      amount_max = 10,
-      independent_probability = 1,
-    },
-  },
-  sprite = {
-    sheet = 5,
-  },
-  walking_sound = "oil",
-  driving_sound = "oil",
-  disable_map_grid = true,
-  enabled = false,
-  autoplace = "control-only",
-  planets = { "nauvis" },
-}
-
-function bobmods.ores.water.create_autoplace()
-  local ground_water_parameters
-  if settings.startup["bobmods-ores-startinggroundwater"].value == true then
-    ground_water_parameters = {
-      name = "bob-ground-water",
-      order = "c",
-      base_density = 8.2,
-      base_spots_per_km2 = 1.8,
-      random_probability = 1 / 48,
-      random_spot_size_minimum = 1,
-      random_spot_size_maximum = 1,
-      additional_richness = 1000000,
-      has_starting_area_placement = true,
-      regular_rq_factor_multiplier = 1,
-      starting_rq_factor_multiplier = 2,
-    }
-  else
-    ground_water_parameters = {
-      name = "bob-ground-water",
-      order = "c",
-      base_density = 8.2,
-      base_spots_per_km2 = 1.8,
-      random_probability = 1 / 48,
-      random_spot_size_minimum = 1,
-      random_spot_size_maximum = 1,
-      additional_richness = 1000000,
-      has_starting_area_placement = false,
-      regular_rq_factor_multiplier = 1,
-    }
-  end
-  data.raw.resource["bob-ground-water"].autoplace =
-    bobmods.lib.resource_autoplace.resource_autoplace_settings(ground_water_parameters)
-  bobmods.ores.water.enabled = true
+local function groundwater(ore, product, richness)
+  ore.subgroup = "fluid"
+  ore.category = "water"
+  ore.infinite = true
+  ore.minimum, ore.normal = richness, richness
+  ore.highlight = true
+  ore.resource_patch_search_radius = 12
+  ore.mining_time = 1
+  ore.collision_box = { { -1.4, -1.4 }, { 1.4, 1.4 } }
+  ore.items = {
+    { type = "fluid", name = product, amount_min = 10, amount_max = 10, independent_probability = 1 },
+  }
+  ore.sprite = { sheet = 5 }
+  ore.walking_sound, ore.driving_sound = "oil", "oil"
+  ore.disable_map_grid = true
+  ore.enabled = false
+  ore.autoplace = "control-only"
+  ore.planets = { "nauvis" }
+  return ore
 end
 
-bobmods.ores.lithia_water = {
-  name = "bob-lithia-water",
-  icon = "__bobores__/graphics/icons/lithia-water.png",
-  subgroup = "fluid",
-  category = "water",
-  infinite = true,
-  minimum = 2000000,
-  normal = 2000000,
-  highlight = true,
-  resource_patch_search_radius = 12,
-  mining_time = 1,
-  tint = { r = 0.5, g = 0.7, b = 0.8 },
-  map_color = { r = 0.5, g = 1, b = 0.8 },
-  collision_box = { { -1.4, -1.4 }, { 1.4, 1.4 } },
-  particle = nil,
-  items = {
-    {
-      type = "fluid",
-      name = "bob-lithia-water",
-      amount_min = 10,
-      amount_max = 10,
-      independent_probability = 1,
-    },
-  },
-  sprite = {
-    sheet = 5,
-  },
-  walking_sound = "oil",
-  driving_sound = "oil",
-  disable_map_grid = true,
-  enabled = false,
-  autoplace = "control-only",
-  planets = { "nauvis" },
-}
-
-function bobmods.ores.lithia_water.create_autoplace()
-  bobmods.lib.resource.generate_autoplace_control("bob-lithia-water")
-  data.raw.resource["bob-lithia-water"].autoplace = bobmods.lib.resource_autoplace.resource_autoplace_settings({
-    name = "bob-lithia-water",
+local function placement(name, density, spots, starting)
+  return bobmods.lib.resource_autoplace.resource_autoplace_settings({
+    name = name,
     order = "c",
-    base_density = 5,
-    base_spots_per_km2 = 0.6,
+    base_density = density,
+    base_spots_per_km2 = spots,
     random_probability = 1 / 48,
     random_spot_size_minimum = 1,
     random_spot_size_maximum = 1,
     additional_richness = 1000000,
-    has_starting_area_placement = false,
+    has_starting_area_placement = starting,
     regular_rq_factor_multiplier = 1,
+    starting_rq_factor_multiplier = starting and 2 or nil,
   })
+end
+
+bobmods.ores.water = groundwater({
+  name = "bob-ground-water",
+  icon = "__base__/graphics/icons/fluid/water.png",
+  icon_size = 64,
+  tint = { r = 0.2, g = 0.8, b = 1 },
+  map_color = { r = 0.2, g = 0.8, b = 1 },
+}, "water", 400000)
+
+function bobmods.ores.water.create_autoplace()
+  local starting = settings.startup["bobmods-ores-startinggroundwater"].value == true
+  data.raw.resource["bob-ground-water"].autoplace = placement("bob-ground-water", 8.2, 1.8, starting)
+  bobmods.ores.water.enabled = true
+end
+
+bobmods.ores.lithia_water = groundwater({
+  name = "bob-lithia-water",
+  icon = "__bobores__/graphics/icons/lithia-water.png",
+  tint = { r = 0.5, g = 0.7, b = 0.8 },
+  map_color = { r = 0.5, g = 1, b = 0.8 },
+}, "bob-lithia-water", 2000000)
+
+function bobmods.ores.lithia_water.create_autoplace()
+  -- Unlike plain water, this control must already exist when Core runs.
+  bobmods.lib.resource.generate_autoplace_control("bob-lithia-water")
+  data.raw.resource["bob-lithia-water"].autoplace = placement("bob-lithia-water", 5, 0.6, false)
   bobmods.ores.lithia_water.enabled = true
 end
 

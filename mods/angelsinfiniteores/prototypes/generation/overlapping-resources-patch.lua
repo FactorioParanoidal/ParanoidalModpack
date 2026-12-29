@@ -172,6 +172,18 @@ So in addition to the normal spot_noise parameters, we also need to know the oth
   })
 end
 
+-- Match exactly one vanilla call. The name is also a suffix of our own
+-- function. Return the prefix literally, even if a mod ID contains '%'.
+local function paired_expression(expression, other, regular, starting, fallback)
+  if type(expression) ~= "string" then return end
+  local changed, count = expression:gsub("%f[%w_]resource_autoplace_all_patches%s*{", function()
+    return string.format(
+      "paired_resource_autoplace_all_patches{ other_frequency = var('control:%s:frequency'), other_skip_offset = %i, other_starting_skip_offset = %i, ",
+      other, regular, starting ~= 0 and starting or fallback)
+  end)
+  if count == 1 then return changed end
+end
+
 -- Use our custom "paired_resource_autoplace_all_patches" function for resources that are paired up (normal ore and infinite ore).
 local function patch_resource_pair(name1, name2)
   -- autoplace_sets is a global defined in core\lualib\resource-autoplace.lua
@@ -189,31 +201,13 @@ local function patch_resource_pair(name1, name2)
     return
   end
 
-  local new_expression_format =
-    "paired_resource_autoplace_all_patches{ other_frequency = var('control:%s:frequency'), other_skip_offset = %i, other_starting_skip_offset = %i, "
-
-  -- when the paired resource has no starting patches, use the resource's own starting index. That way, there's no weird interaction with the eg. the 0 indexed starting resource.
-  local resource1_other_starting_index = resource2_starting_index ~= 0 and resource2_starting_index
-    or resource1_starting_index
-  local resource2_other_starting_index = resource1_starting_index ~= 0 and resource1_starting_index
-    or resource2_starting_index
-
-  local resource1_parameters =
-    new_expression_format:format(name2, resource2_regular_index, resource1_other_starting_index)
-  local resource2_parameters =
-    new_expression_format:format(name1, resource1_regular_index, resource2_other_starting_index)
-
-  -- Rewrite the two vanilla calls together. The original name is also a
-  -- suffix of our own function, so a plain substring match can double-patch
-  -- a parent or pair it with two different cores.
-  local function prepare(expression, parameters)
-    if type(expression) ~= "string" then return end
-    local changed, count = expression:gsub("%f[%w_]resource_autoplace_all_patches%s*{", function() return parameters end)
-    if count == 1 then return changed end
-  end
-  local first = prepare(resource1_exp.expression, resource1_parameters)
-  local second = prepare(resource2_exp.expression, resource2_parameters)
-  if first and second then resource1_exp.expression, resource2_exp.expression = first, second end
+  -- Snapshot both sides. A missing starting patch uses its partner's index.
+  -- Do not scan the parent if the core cannot pair, or publish half a pair.
+  local core, parent = resource1_exp.expression, resource2_exp.expression
+  local first = paired_expression(core, name2, resource2_regular_index, resource2_starting_index, resource1_starting_index)
+  if not first then return end
+  local second = paired_expression(parent, name1, resource1_regular_index, resource1_starting_index, resource2_starting_index)
+  if second then resource1_exp.expression, resource2_exp.expression = first, second end
 end
 
 -- Go through the registered resources, find paired up resources, patch their noise expression
