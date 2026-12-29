@@ -49,8 +49,20 @@ local function key(p)
   return p.x .. ":" .. p.y
 end
 
-local function area(p)
-  return {{p.x * 32, p.y * 32}, {p.x * 32 + 32, p.y * 32 + 32}}
+local function area(p, bounds)
+  local x, y = p.x * 32, p.y * 32
+  bounds = bounds or {{}, {}}
+  bounds[1][1], bounds[1][2] = x, y
+  bounds[2][1], bounds[2][2] = x + 32, y + 32
+  return bounds
+end
+
+-- Only this synchronous count sees the scratch bounds. Charting gets its own
+-- inclusive box and can raise events without exposing or reusing this one.
+local resource_filter = {area = {{}, {}}, type = "resource", limit = 1}
+local function has_resource(surface, position)
+  area(position, resource_filter.area)
+  return surface.count_entities_filtered(resource_filter) > 0
 end
 
 local function remove_chunk(index, position)
@@ -76,10 +88,10 @@ local function get_index(surface_index)
   return index
 end
 
-local function index_chunk(surface, position)
+local function index_chunk(surface, position, index)
   if not surface.is_chunk_generated(position) then return end
-  local index = get_index(surface.index)
-  if surface.count_entities_filtered{area = area(position), type = "resource", limit = 1} > 0 then
+  index = index or get_index(surface.index)
+  if has_resource(surface, position) then
     local k = key(position)
     if not index.lookup[k] then
       index.chunks[#index.chunks + 1] = {x = position.x, y = position.y}
@@ -90,24 +102,21 @@ local function index_chunk(surface, position)
   end
 end
 
-local function work_step()
-  local q = storage.work
-  local job = q[q.first]
-  local surface = game.get_surface(job.surface_index)
+local function work_step(q, job, surface)
   if not surface then pop(q); return end
   -- Clearing a surface invalidates work for its previous resource index.
-  if job.index and storage.surfaces[job.surface_index] ~= job.index then pop(q); return end
+  local index = storage.surfaces[job.surface_index]
+  if job.index and index ~= job.index then pop(q); return end
   if job.iterator then
     if not job.iterator.valid then job.index.ready = true; pop(q); return end
     local position = job.iterator()
     if position then
-      index_chunk(surface, position)
+      index_chunk(surface, position, index)
     else
       job.index.ready = true
       pop(q)
     end
   elseif job.positions then
-    local index = storage.surfaces[job.surface_index]
     local position = job.positions[job.cursor]
     -- Old queues have no index reference. Never erase a regenerated chunk
     -- on behalf of an old deletion; its generation job owns the next update.
@@ -115,7 +124,7 @@ local function work_step()
     job.cursor = job.cursor + 1
     if job.cursor > #job.positions then pop(q) end
   else
-    index_chunk(surface, job.position)
+    index_chunk(surface, job.position, index)
     job.index.pending = job.index.pending - 1
     pop(q)
   end
@@ -137,8 +146,7 @@ local function reveal_ore(surface, force, index)
     -- Keep every draw. The fallback was already checked in this scan; no world
     -- change or remote call intervenes before we either chart or try another pick.
     if position ~= fallback then
-      if not surface.is_chunk_generated(position)
-          or surface.count_entities_filtered{area = area(position), type = "resource", limit = 1} == 0 then
+      if not surface.is_chunk_generated(position) or not has_resource(surface, position) then
         -- Swap with the last entry instead of shifting a potentially large ore index.
         remove_chunk(index, position)
       elseif not force.is_chunk_charted(surface, position) then
@@ -167,13 +175,6 @@ local function reveal_ruin(surface, force)
   return true
 end
 
-local function forecast(surface, force, position)
-  local interface = remote.interfaces[RSO]
-  if not interface then return false end
-  local method = interface.survey_forecast and "survey_forecast" or interface.forecast and "forecast"
-  return method ~= nil and not not remote.call(RSO, method, surface.index, force.index, position)
-end
-
 local function modes()
   storage.modes = storage.modes or {}
   return storage.modes
@@ -191,8 +192,9 @@ local function scan_step()
   local entry = pop(storage.scans)
   if type(entry) ~= "table" then entry = {radar = entry} end
   local radar = entry.radar
-  if not (radar and radar.valid and radar.name == NAME and requests.matches(entry,radar)) then return true end
+  if not (radar and radar.valid and radar.name == NAME) then return true end
   local surface, force = radar.surface, radar.force
+  if not requests.matches(entry, surface, force) then return true end
   local mode, tried_mode = mode_of(radar), false
   if entry.order and (mode~=SURVEY or requests.withdrawn(entry,radar)) then
     entry.order=nil; entry.tried_survey=true
@@ -204,7 +206,7 @@ local function scan_step()
   if mode and not entry.tried then
     if mode == SURVEY and not entry.tried_survey then
       entry.tried_survey, tried_mode = true, true
-      if requests.scan(entry,surface,force,forecast) then return true end
+      if requests.scan(entry, surface, force) then return true end
     elseif mode == true and not entry.tried_signal then
       entry.tried_signal, tried_mode = true, true
       if reveal_ruin(surface, force) then return true end
@@ -233,9 +235,17 @@ on_tick = function()
   for _ = 1, attempts do
     if scan_step() then remaining = remaining - 1 end
   end
+  -- No remote calls or chart events in this read-only pass over the world.
+  -- Reuse the surface only for consecutive jobs, never across ticks or scans.
+  local q, surface_index, surface = storage.work
   for _ = 1, remaining do
-    if storage.work.last == 0 then break end
-    work_step()
+    if q.last == 0 then break end
+    local job = q[q.first]
+    if surface_index ~= job.surface_index then
+      surface_index = job.surface_index
+      surface = game.get_surface(surface_index)
+    end
+    work_step(q, job, surface)
   end
   if not pending() then set_ticking(false) end
 end
@@ -246,9 +256,10 @@ local function rebuild()
   storage.work = queue()
   storage.scans = storage.scans or queue()
   for _, surface in pairs(game.surfaces) do
-    local index = get_index(surface.index)
+    local id = surface.index
+    local index = get_index(id)
     index.ready = false
-    push(storage.work, {surface_index = surface.index, iterator = surface.get_chunks(), index = index})
+    push(storage.work, {surface_index = id, iterator = surface.get_chunks(), index = index})
   end
   set_ticking(not not pending())
 end
@@ -259,9 +270,10 @@ script.on_load(function()
 end)
 
 script.on_event(defines.events.on_chunk_generated, function(event)
-  local index = get_index(event.surface.index)
+  local id = event.surface.index
+  local index = get_index(id)
   index.pending = index.pending + 1
-  push(storage.work, {surface_index = event.surface.index, position = event.position, index = index})
+  push(storage.work, {surface_index = id, position = event.position, index = index})
   set_ticking(true)
 end)
 

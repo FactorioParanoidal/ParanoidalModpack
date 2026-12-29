@@ -171,34 +171,44 @@ end
 local SITE_PROPERTIES = {"kind", "valid", "liq", "rad", "estimate", "grade", "veinon", "coretiles", "multi", "partner",
 	"e_guard", "form", "ci", "cj"}
 
-local function query_cells(surface, info, G, wanted)
+local function query_cells(surface, info, G, cells, first_i, first_j)
 	local p = info.prefix
-	local cells = storage.cells[surface.index]
+	-- Keep ci outermost and cj innermost. The zero-based offset identifies
+	-- the requested cell even when its centre belongs to a different owner.
 	local positions = {}
-	for i, c in ipairs(wanted) do positions[i] = {(c[1] + 0.5) * G, (c[2] + 0.5) * G} end
-	local r = surface.calculate_tile_properties({p .. "cell_on", p .. "cell_x", p .. "cell_y"}, positions)
+	for ci = first_i, first_i + BLOCK - 1 do
+		local x = (ci + 0.5) * G
+		for cj = first_j, first_j + BLOCK - 1 do
+			positions[#positions + 1] = {x, (cj + 0.5) * G}
+		end
+	end
+	local fields = {p .. "cell_on", p .. "cell_x", p .. "cell_y"}
+	local r = surface.calculate_tile_properties(fields, positions)
+	local active, xs, ys = r[fields[1]], r[fields[2]], r[fields[3]]
 	local on, centres = {}, {}
-	for i, c in ipairs(wanted) do
-		if r[p .. "cell_on"][i] > 0 then
-			on[#on + 1] = c
-			centres[#centres + 1] = {r[p .. "cell_x"][i], r[p .. "cell_y"][i]}
+	for i = 1, #positions do
+		if active[i] > 0 then
+			on[#on + 1] = i - 1
+			centres[#centres + 1] = {xs[i], ys[i]}
 		end
 	end
 	if #on == 0 then return end
 	local props = {}
 	for i, name in ipairs(SITE_PROPERTIES) do props[i] = p .. name end
-	local d = surface.calculate_tile_properties(props, centres)
+	local result = surface.calculate_tile_properties(props, centres)
+	local d = {}
+	for i, name in ipairs(SITE_PROPERTIES) do d[name] = result[props[i]] end
 	local function v(name, i)
-		local values = d[p .. name]
+		local values = d[name]
 		return values and values[i] or 0
 	end
-	for i, c in ipairs(on) do
+	for i, offset in ipairs(on) do
 		local name = info.resources[floor(v("kind", i) + 0.5)]
 		if v("valid", i) > 0 and name then
 			local ore = v("liq", i) == 0
-			local ci = d[p .. "ci"] and d[p .. "ci"][i]
-			local cj = d[p .. "cj"] and d[p .. "cj"][i]
-			cells[tile_key(c[1], c[2])] = {
+			local ci = d.ci and d.ci[i]
+			local cj = d.cj and d.cj[i]
+			cells[tile_key(first_i + floor(offset / BLOCK), first_j + offset % BLOCK)] = {
 				-- A missing owner property must not turn into a claim on 0:0.
 				owner = ci and cj and (floor(ci + 0.5) .. ":" .. floor(cj + 0.5)) or nil,
 				x = centres[i][1], y = centres[i][2], name = name, liquid = not ore, radius = v("rad", i),
@@ -215,37 +225,35 @@ local function block_of(c)
 	return floor((c + BLOCK / 2) / BLOCK)
 end
 
--- sites of the cells ci1..ci2 x cj1..cj2 (read by blocks)
+-- Both consumers only iterate this result. Do not allocate a list for an empty chunk.
+local NO_SITES = {}
 local function sites_in(surface, info, G, ci1, cj1, ci2, cj2)
-	storage.cells = storage.cells or {}
-	storage.blocks = storage.blocks or {}
+	if not storage.cells then storage.cells = {} end
+	if not storage.blocks then storage.blocks = {} end
 	local index = surface.index
-	storage.cells[index] = storage.cells[index] or {}
-	storage.blocks[index] = storage.blocks[index] or {}
 	local cells, blocks = storage.cells[index], storage.blocks[index]
+	if not cells then cells = {}; storage.cells[index] = cells end
+	if not blocks then blocks = {}; storage.blocks[index] = blocks end
 	for bi = block_of(ci1), block_of(ci2) do
 		for bj = block_of(cj1), block_of(cj2) do
 			local key = tile_key(bi, bj)
 			if not blocks[key] then
 				blocks[key] = true
-				local wanted = {}
-				for ci = bi * BLOCK - BLOCK / 2, bi * BLOCK + BLOCK / 2 - 1 do
-					for cj = bj * BLOCK - BLOCK / 2, bj * BLOCK + BLOCK / 2 - 1 do
-						wanted[#wanted + 1] = {ci, cj}
-					end
-				end
-				query_cells(surface, info, G, wanted)
+				query_cells(surface, info, G, cells, bi * BLOCK - BLOCK / 2, bj * BLOCK - BLOCK / 2)
 			end
 		end
 	end
-	local out = {}
+	local out
 	for ci = ci1, ci2 do
 		for cj = cj1, cj2 do
 			local site = cells[tile_key(ci, cj)]
-			if site then out[#out + 1] = site end
+			if site then
+				out = out or {}
+				out[#out + 1] = site
+			end
 		end
 	end
-	return out
+	return out or NO_SITES
 end
 
 -- Sites of rich veins and guard bases, for the per-force counters read by achievements (remote
@@ -644,8 +652,8 @@ local function forecast(surface_index, force_index, position, surveyed, order)
 	local ci, cj = floor(position.x / G), floor(position.y / G)
 	local best, bestD, bestKey, bestRank
 	for _, site in ipairs(sites_in(surface, info, G, ci - FORECAST_CELLS, cj - FORECAST_CELLS, ci + FORECAST_CELLS, cj + FORECAST_CELLS)) do
-		local chunk = {floor(site.x / CHUNK_SIZE), floor(site.y / CHUNK_SIZE)}
-		local key = tile_key(chunk[1] * CHUNK_SIZE, chunk[2] * CHUNK_SIZE)
+		local cx, cy = floor(site.x / CHUNK_SIZE), floor(site.y / CHUNK_SIZE)
+		local key = tile_key(cx * CHUNK_SIZE, cy * CHUNK_SIZE)
 		local d = (site.x - position.x)^2 + (site.y - position.y)^2
 		local forces = marks[key]
 		local label = forces and forces[force_index]
@@ -657,7 +665,7 @@ local function forecast(surface_index, force_index, position, surveyed, order)
 		local rank = order and orders.rank(order, position, site) or 0
 		if site.x >= -limit_x and site.x < limit_x and site.y >= -limit_y and site.y < limit_y
 			and (not bestD or rank < bestRank or (rank == bestRank and d < bestD))
-			and not label and not force.is_chunk_charted(surface, chunk) then
+			and not label and not force.is_chunk_charted(surface, {cx, cy}) then
 			best, bestD, bestKey, bestRank = site, d, key, rank
 		end
 	end

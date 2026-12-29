@@ -1296,8 +1296,6 @@ function render_util.draw_consumed_resources(player_data, event)
 		end
 	end
 
-	-- G:clear_consumed(state.resource_tiles)
-	
 	renderer.draw_text{
 		x = C.gx - 2,
 		y = C.gy - 4,

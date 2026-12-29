@@ -2,6 +2,7 @@
 Version: 1.7.19
 Date: 2026-06-02
   Changes:
+    - Mark newly covered ore while checking postponed drills, retaining ranking, placement order and tick budgets. Read each resource, water tile and cliff position once per grid visit and retire unused grid routines.
     - Removed empty pole lane tables and reverse loops from both Compact placement paths. Pole order, connections and debug markers are unchanged.
     - Use the pipe specification's x coordinate for filled vertical runs.
     - Removed an unreachable loop that repeated area selections. Normal selections and debug adapter controls are unchanged.

@@ -1,7 +1,5 @@
 local ceil = math.ceil
 
-local mpp_util = require("mpp.mpp_util")
-
 ---@class GridRow: table<number, GridTile>
 ---@field [number] GridTile
 
@@ -69,86 +67,12 @@ local need_electricity = {
 ---@field convolve_inner number Separable convolution calculation
 ---@field convolve_amount number
 
----@class BlueprintGridTile : GridTile
----@field neighbor_counts table<number, number>
----@field neighbors_inner nil
----@field neighbors_outer nil
-
----comment
 ---@param x integer Grid coordinate
 ---@param y integer Grid coordinate
 ---@return GridTile|nil
 function grid_mt:get_tile(x, y)
 	local row = self[y]
 	if row then return row[x] end
-end
-
----Convolves resource count for a grid cell
----For usage in blueprint layouts
----@param ox any
----@param oy any
----@param size any
-function grid_mt:convolve(ox, oy, size)
-	local nx1, nx2 = ox, ox+size - 1
-	local ny1, ny2 = oy, oy+size - 1
-
-	for y = ny1, ny2 do
-		---@type table<number, BlueprintGridTile>
-		local row = self[y]
-		if row == nil then goto continue_row end
-		for x = nx1, nx2 do
-			local tile = row[x]
-			if tile == nil then goto continue_column end
-			local counts = tile.neighbor_counts
-			counts[size] = counts[size] + 1
-			::continue_column::
-		end
-		::continue_row::
-	end
-end
-
----Convolves resource count for a grid cell
----@param ox any
----@param oy any
----@param size any
-function grid_mt:convolve_inner(ox, oy, size)
-	local nx1, nx2 = ox, ox+size - 1
-	local ny1, ny2 = oy, oy+size - 1
-
-	for y = ny1, ny2 do
-		---@type table<number, GridTile>
-		local row = self[y]
-		if row == nil then goto continue_row end
-		for x = nx1, nx2 do
-			local tile = row[x]
-			if tile == nil then goto continue_column end
-			tile.neighbors_inner = tile.neighbors_inner + 1
-			::continue_column::
-		end
-		::continue_row::
-	end
-end
-
----Convolves resource count for a grid cell
----@param ox any
----@param oy any
----@param size any
-function grid_mt:convolve_outer(ox, oy, size, amount)
-	local nx1, nx2 = ox, ox+size - 1
-	local ny1, ny2 = oy, oy+size - 1
-
-	for y = ny1, ny2 do
-		---@type table<number, GridTile>
-		local row = self[y]
-		if row == nil then goto continue_row end
-		for x = nx1, nx2 do
-			local tile = row[x]
-			if tile == nil then goto continue_column end
-			tile.neighbors_outer = tile.neighbors_outer + 1
-			::continue_column::
-		end
-		::continue_row::
-	end
 end
 
 function grid_mt:forbid(ox, oy, size)
@@ -216,75 +140,10 @@ function grid_mt:convolve_separable_vertical(ox, oy, extent, size, area, target)
 	end
 end
 
----@deprecated
----@param ox number
----@param oy number
----@param extent_negative number
----@param size number
----@param area number
-function grid_mt:convolve_miner(ox, oy, extent_negative, size, area)
-	local x1, x2 = ox+extent_negative, ox+extent_negative+area-1
-	local y1, y2 = oy+extent_negative, oy+extent_negative+area-1
-	local nx, ny = ox + size-1, oy + size-1
-
-	for y = y1, y2 do
-		local row = self[y]
-		if row then
-			for x = x1, x2 do
-				---@type GridTile
-				local tile = row[x]
-				if tile then
-					tile.neighbors_outer = tile.neighbors_outer + 1
-					if ox <= x and x <= nx and oy <= y and y <= ny then
-						tile.neighbors_inner = tile.neighbors_inner + 1
-					end
-				end
-			end
-		end
-	end
-end
-
-
----Marks tiles (with resources) as consumed by a mining drill
----@param ox integer
----@param oy integer
+---The cover pass commits a drill exactly when it reaches new ore.
+---@return boolean
 function grid_mt:consume(ox, oy, size)
-	local nx1, nx2 = ox, ox+size - 1
-	local ny1, ny2 = oy, oy+size - 1
-
-	for y = ny1, ny2 do
-		local row = self[y]
-		if row == nil then goto continue_row end
-		for x = nx1, nx2 do
-			local tile = row[x]
-			if tile and tile.amount > 0 then
-				tile.consumed = true
-			end
-		end
-		::continue_row::
-	end
-end
-
----@param cx number
----@param cy number
----@param w number
----@param evenw boolean
----@param evenh boolean
----@deprecated
-function grid_mt:consume_custom(cx, cy, w, evenw, evenh)
-	local ox, oy = evenw and 1 or 0, evenh and 1 or 0
-	local x1, x2 = cx+ox-w, cx+w
-	for y = cy+oy-w, cy+w do
-		local row = self[y]
-		if row == nil then goto continue_row end
-		for x = x1, x2 do
-			local tile = row[x]
-			if tile and tile.amount then
-				tile.consumed = true
-			end
-		end
-		::continue_row::
-	end
+	return self:get_unconsumed(ox, oy, size, true) > 0
 end
 
 ---@param ox number
@@ -315,15 +174,6 @@ function grid_mt:consume_separable_vertical(ox, oy, area)
 	for y = ny_1, ny_2 do
 		local tile = self[y] and self[y][ox]
 		if tile then tile.consumed = true end
-	end
-end
-
----Marks tiles as consumed by a miner
----@param tiles GridTile[]
-function grid_mt:clear_consumed(tiles)
-	for _, tile in pairs(tiles) do
-		---@cast tile GridTile
-		tile.consumed = false
 	end
 end
 
@@ -415,35 +265,12 @@ function grid_mt:find_thing(cx, cy, thing, size)
 	return false
 end
 
----Finds if an entity type is built near
----@param cx number x coord
----@param cy number y coord
----@param things table<string, true> Types of entities
----@param r number Radius
----@param even boolean Is even width building
----@return boolean
-function grid_mt:find_thing_in(cx, cy, things, r, even)
-	things = mpp_util.list_to_keys(things)
-	local o = even and 1 or 0
-	for y = cy+o-r, cy+r do
-		local row = self[y]
-		if row == nil then goto continue_row end
-		for x = cx+o-r, cx+r do
-			local tile = row[x]
-			if tile and things[tile.built_thing] then
-				return true
-			end
-		end
-		::continue_row::
-	end
-	return false
-end
-
 function grid_mt:build_miner(cx, cy, size)
 	self:build_thing(cx, cy, "miner", size, size)
 end
 
-function grid_mt:get_unconsumed(ox, oy, size)
+---@param consume boolean? Mark new tiles during placement, never during ranking
+function grid_mt:get_unconsumed(ox, oy, size, consume)
 	local nx1, nx2 = ox, ox+size - 1
 	local ny1, ny2 = oy, oy+size - 1
 	local count = 0
@@ -454,7 +281,8 @@ function grid_mt:get_unconsumed(ox, oy, size)
 		for x = nx1, nx2 do
 			local tile = row[x]
 			if tile and tile.amount > 0 and not tile.consumed then
-					count = count + 1
+				count = count + 1
+				if consume then tile.consumed = true end
 			end
 		end
 		::continue_row::

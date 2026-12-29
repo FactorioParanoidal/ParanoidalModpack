@@ -888,14 +888,6 @@ function mpp_util.validate_blueprint(player, blueprint)
 	return true
 end
 
-function mpp_util.list_to_keys(t)
-	local temp = {}
-	for _, k in ipairs(t) do
-		temp[k] = true
-	end
-	return temp
-end
-
 ---@param bp LuaItemStack
 function mpp_util.blueprint_label(bp)
 	local label = bp.label

@@ -366,7 +366,7 @@ local function add_footer_button(footer, style, caption, action, enabled)
   return button
 end
 
-local function valid_shift_prompt(player, prompt)
+local function shift_prompt_surface(player, prompt)
   local saved = storage.player_spawns[player.index]
   local surface = saved and resolve_saved_surface(saved)
   -- on_player_died runs before the engine has necessarily assigned the respawn timer.
@@ -375,7 +375,7 @@ local function valid_shift_prompt(player, prompt)
     and surface.index == prompt.surface_index
     and prompt.origin and saved.position.x == prompt.origin.x and saved.position.y == prompt.origin.y
     and saved.last_set_tick == prompt.last_set_tick
-    and prompt.character_name and prototypes.entity[prompt.character_name] ~= nil
+    and prompt.character_name and prototypes.entity[prompt.character_name] ~= nil and surface
 end
 
 local function wrapped_label(parent, name, caption, width)
@@ -402,7 +402,7 @@ local function build_shift_gui(player, prompt, open_dialog)
   local location = old_frame and old_frame.valid and old_frame.location or nil
   remove_element(screen, SHIFT_FRAME)
 
-  if not valid_shift_prompt(player, prompt) then
+  if not shift_prompt_surface(player, prompt) then
     close_shift_prompt(player.index)
     return
   end
@@ -509,8 +509,8 @@ local function build_shift_gui(player, prompt, open_dialog)
   if reopen then player.opened = frame end
 end
 
-local function shift_preview(player, prompt, saved, direction)
-  local surface = resolve_saved_surface(saved)
+local function shift_preview(player, prompt, saved, direction, surface)
+  surface = surface or resolve_saved_surface(saved)
   local nominal = shifted_position(saved, direction)
   local position = surface and find_respawn_position(prompt.character_name, surface, nominal)
   local enemy = position and surface.find_nearest_enemy{
@@ -557,10 +557,12 @@ select_shift_direction = function(player, prompt, key, refreshed)
   end
 end
 
-local function confirm_shift(player, prompt)
+-- The click handler just validated this surface and respawn timer. Always
+-- recompute the position and danger; neither is stable between clicks.
+local function confirm_shift(player, prompt, surface)
   local saved = storage.player_spawns[player.index]
   local direction = prompt.choice and DIRECTION_BY_KEY[prompt.choice]
-  if not direction or player.ticks_to_respawn == nil or not valid_shift_prompt(player, prompt) then
+  if not direction then
     print_message(player, {"timed-spawn-control.shift-failed"})
     close_shift_prompt(player.index)
     return
@@ -568,7 +570,7 @@ local function confirm_shift(player, prompt)
   -- A warning is advisory, but consent applies to the actual position shown.
   -- Old dialogs without a snapshot must present a destination before committing.
   local old = prompt.preview
-  local current = shift_preview(player, prompt, saved, direction)
+  local current = shift_preview(player, prompt, saved, direction, surface)
   local point = current.position
   if not (old and old.position and point and old.choice == current.choice
       and old.position.x == point.x and old.position.y == point.y and old.danger == current.danger) then
@@ -585,7 +587,8 @@ end
 local function handle_shift_click(player, tags)
   ensure_state()
   local prompt = storage.shift_prompts[player.index]
-  if not prompt or player.ticks_to_respawn == nil or not valid_shift_prompt(player, prompt) then
+  local surface = prompt and player.ticks_to_respawn ~= nil and shift_prompt_surface(player, prompt)
+  if not surface then
     close_shift_prompt(player.index)
     return
   end
@@ -602,7 +605,7 @@ local function handle_shift_click(player, tags)
   elseif action == "direction" and prompt.step == 2 then
     select_shift_direction(player, prompt, tags.direction)
   elseif action == "confirm" and prompt.step == 2 then
-    confirm_shift(player, prompt)
+    confirm_shift(player, prompt, surface)
   end
 end
 
@@ -824,7 +827,7 @@ local function initialize()
   -- Old unconfirmed dialogs have no character prototype/origin. Do not guess.
   for index, prompt in pairs(storage.shift_prompts) do
     local player = game.get_player(index)
-    if not player or player.ticks_to_respawn == nil or not valid_shift_prompt(player, prompt) then close_shift_prompt(index) end
+    if not player or player.ticks_to_respawn == nil or not shift_prompt_surface(player, prompt) then close_shift_prompt(index) end
   end
   ensure_all_guis()
 end
@@ -903,35 +906,32 @@ script.on_event(defines.events.on_player_respawned, function(event)
   respawn_at_saved_point(game.get_player(event.player_index))
 end)
 
-script.on_event(defines.events.on_surface_renamed, function(event)
+-- Update saved identities first, then rebuild open dialogs in player order.
+local function surface_changed(event)
   ensure_state()
+  local deleted = event.name == defines.events.on_surface_deleted
+  local affected = false
   for _, saved in pairs(storage.player_spawns) do
-    if saved.surface_index == event.surface_index and saved.surface_name == event.old_name then
-      saved.surface_name = event.new_name
+    if saved.surface_index == event.surface_index then
+      affected = true
+      if deleted then saved.surface_deleted = true
+      elseif saved.surface_name == event.old_name then saved.surface_name = event.new_name end
     end
   end
+  if deleted then
+    for index, prompt in pairs(storage.shift_prompts) do
+      if prompt.surface_index == event.surface_index then close_shift_prompt(index) end
+    end
+  end
+  if not affected then return end
   for _, player in pairs(game.players) do
     local saved = storage.player_spawns[player.index]
-    if player.gui.screen[MANAGE_FRAME] and saved and saved.surface_index == event.surface_index then
+    if saved and saved.surface_index == event.surface_index and player.gui.screen[MANAGE_FRAME] then
       build_manage_gui(player, false, false)
     end
   end
-end)
-
-script.on_event(defines.events.on_surface_deleted, function(event)
-  ensure_state()
-  for _, saved in pairs(storage.player_spawns) do
-    if saved.surface_index == event.surface_index then saved.surface_deleted = true end
-  end
-  for index, prompt in pairs(storage.shift_prompts) do
-    if prompt.surface_index == event.surface_index then close_shift_prompt(index) end
-  end
-  for _, player in pairs(game.players) do
-    local frame = player.gui.screen[MANAGE_FRAME]
-    local saved = storage.player_spawns[player.index]
-    if frame and saved and saved.surface_index == event.surface_index then build_manage_gui(player, false, false) end
-  end
-end)
+end
+script.on_event({defines.events.on_surface_renamed, defines.events.on_surface_deleted}, surface_changed)
 
 script.on_event(defines.events.on_gui_closed, function(event)
   local element = event.element

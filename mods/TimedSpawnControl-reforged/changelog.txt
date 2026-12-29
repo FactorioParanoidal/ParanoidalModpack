@@ -2,6 +2,7 @@
 Version: 9.0.0
 Date: 2026-11-11
   Optimizations:
+    - Check only affected spawn management dialogs on surface changes. Resolve the saved surface once per confirmation while rechecking the actual position and danger.
     - Ignore unrelated GUI clicks before looking up the player and read each button's action tags once.
   Graphics:
     - Uses the user's improved 144x144 thumbnail.png without re-encoding it.

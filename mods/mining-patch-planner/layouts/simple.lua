@@ -161,11 +161,6 @@ function layout:initialize_grid(state)
 	}
 	--]]
 
-	-- local m_size, m_area =  state.miner.size, state.miner.area
-	-- local function init_counts()
-	-- 	return {[m_size]=0, [m_area]=0}
-	-- end
-
 	-- Persist the next row, not a coroutine. Even a very wide patch always
 	-- advances by at least one row and a save can resume a partial grid.
 	local grid = state.grid or setmetatable({}, grid_mt)
@@ -184,7 +179,6 @@ function layout:initialize_grid(state)
 				neighbors_inner = 0,
 				neighbors_outer = 0,
 				neighbors_amount = 0,
-				--neighbor_counts = init_counts(),
 				gx = c.x1 + x, gy = c.y1 + y,
 				consumed = false,
 				convolve_amount = 0,
@@ -220,11 +214,12 @@ function layout:preprocess_grid(state)
 		local avoid_tiles = state.surface.find_tiles_filtered{area=tile_area, collision_mask="water_tile"}
 
 		for i, avoid_tile in ipairs(avoid_tiles) do
-			local tx, ty = avoid_tile.position.x-.5, avoid_tile.position.y-.5
-			local x, y = conv(tx-gx, ty-gy, c.w, c.h)
-			local tile = grid:get_tile(ceil(x), ceil(y))
+			local pos = avoid_tile.position
+			local x, y = conv(pos.x-.5-gx, pos.y-.5-gy, c.w, c.h)
+			x, y = ceil(x), ceil(y)
+			local tile = grid:get_tile(x, y)
 			if tile then tile.avoid = true end
-			grid:forbid(ceil(x)-M.size+1, ceil(y)-M.size+1, M.size)
+			grid:forbid(x-M.size+1, y-M.size+1, M.size)
 		end
 	end
 	
@@ -232,8 +227,8 @@ function layout:preprocess_grid(state)
 		local avoided_cliffs = state.surface.find_entities_filtered{area=tile_area, type="cliff"}
 		
 		for _, cliff in ipairs(avoided_cliffs) do
-			local px, py = cliff.position.x-1, cliff.position.y-1
-			local fx, fy = px-gx, py-gy
+			local pos = cliff.position
+			local fx, fy = pos.x-1-gx, pos.y-1-gy
 			
 			for _, exclusion in ipairs(cliffs.hardcoded_collisions[cliff.cliff_orientation]) do
 				
@@ -294,7 +289,7 @@ function layout:process_grid(state)
 	local i = state.resource_iter or 1
 	while i <= num_resources and cost < budget do
 		local ent = resources[i] --[[@as LuaEntity]]
-		local x, y, tx, ty, tile, amount
+		local pos, tx, ty, tile, amount
 		i = i + 1
 		cost = cost + 1 -- a depleted or moved entity still consumes a visit
 		if ent == nil or not ent.valid or ent.surface ~= state.surface then
@@ -302,8 +297,8 @@ function layout:process_grid(state)
 		end
 		
 		amount = ent.amount
-		x, y = ent.position.x - gx - .5, ent.position.y - gy - .5
-		tx, ty = conv(x, y, c.w, c.h)
+		pos = ent.position
+		tx, ty = conv(pos.x - gx - .5, pos.y - gy - .5, c.w, c.h)
 		tx, ty = floor(tx + 1), floor(ty + 1)
 		if tx < 1 or tx > c.tw or ty < 1 or ty > c.th then goto skip_resource end
 		tile = grid[ty][tx]

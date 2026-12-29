@@ -20,6 +20,8 @@ Date: 2026-10-14
     - The ore index is rebuilt only when Ore Radar itself changes, not on every configuration change.
     - The item is sorted after the standard radars.
   Optimizations:
+    - Reuse resource query bounds and resolve the surface once per consecutive run of indexing jobs within a tick. Chart bounds and work limits are unchanged.
+    - Look up the RSO survey methods once per attempt. Paid priorities keep their original coordinates; ordinary surveys still use the current radar position.
     - Paranoidal: release the obsolete ore tables when a surface is cleared or deleted, even while old jobs wait in the queue. Skip duplicate checks of the fallback chunk within a scan without skipping random draws.
     - Coalesce adjacent chunk removal jobs for the same surface, keeping FIFO order and the per-tick work budget.
     - Dropping the last indexed ore chunk no longer swaps it with itself or looks up its coordinates twice.

@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.2.0
+  Optimizations:
+    - Build each 12-by-12 field query directly in cell order. Keep the two noise passes and owner coordinates separate, and allocate forecast chunk positions only for chart checks.
   Features:
     - Compare field forecasts, observations and mining supplies in /rso-journal or from your Ore Radar. Inspect current startup, surface and depletion rules separately. Optional direction or resource requests use the next completed sector, not a second scan.
     - Link discoveries at old mines to field notes, coordinate expedition tasks, inspect visible cross-sections and test mining areas using the selected drill quality or a placed drill.

@@ -247,9 +247,9 @@ function common.process_postponed(state, attempt, miners, postponed, budget)
 				work.phase, work.index = "count", 1
 			else
 				local x, y = drill.x + off, drill.y + off
-				if grid:get_unconsumed(x, y, area) > 0 then
+				if grid:consume(x, y, area) then
 					common.add_heuristic_values(attempt.heuristics, m, drill.tile, true)
-					grid:consume(x, y, area)
+					-- Keep the original tick boundary even though the two scans are now one.
 					spent = spent + square
 					miners[#miners+1], drill.postponed = drill, true
 				end

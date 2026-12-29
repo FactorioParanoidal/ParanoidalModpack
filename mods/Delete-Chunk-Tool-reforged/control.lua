@@ -354,24 +354,36 @@ end
 -- Index exact closed squares as a union of aligned power-of-two rectangles. Each axis needs
 -- only logarithmically many intervals, even for a modded radar with a huge chart range.
 -- Scales are stored as numbers; floor gives the same alignment on either side of zero.
-local function cover_square(index, x, y, radius)
+local function aligned_span(first, last)
+    local size = 1
+    while first % (2 * size) == 0 and first + 2 * size - 1 <= last do size = size * 2 end
+    return size
+end
+
+local function cover_square(index, x, y, radius, bands)
     radius = floor(radius)
-    local x1, x2, y1, y2 = x - radius, x + radius, y - radius, y + radius
+    local x1, x2, top, y2 = x - radius, x + radius, y - radius, y + radius
+    -- Every column uses the same Y decomposition. Reuse the batch's numeric
+    -- scratch space, never its previous contents (alignment depends on top).
+    local n = 0
+    while top <= y2 do
+        local sy = aligned_span(top, y2)
+        bands[n + 1], bands[n + 2] = sy, top / sy
+        n = n + 2
+        top = top + sy
+    end
     while x1 <= x2 do
-        local sx = 1
-        while x1 % (2 * sx) == 0 and x1 + 2 * sx - 1 <= x2 do sx = sx * 2 end
+        local sx = aligned_span(x1, x2)
         local by_height = index[sx]
         if not by_height then by_height = {}; index[sx] = by_height end
-        local left, top = x1 / sx, y1
-        while top <= y2 do
-            local sy = 1
-            while top % (2 * sy) == 0 and top + 2 * sy - 1 <= y2 do sy = sy * 2 end
+        local left = x1 / sx
+        for i = 1, n, 2 do
+            local sy = bands[i]
             local columns = by_height[sy]
             if not columns then columns = {}; by_height[sy] = columns end
             local column = columns[left]
             if not column then column = {}; columns[left] = column end
-            column[top / sy] = true
-            top = top + sy
+            column[bands[i + 1]] = true
         end
         x1 = x1 + sx
     end
@@ -457,14 +469,15 @@ end
 
 local function build_coverage(job)
     local seeds, radars = job.seeds, job.radars
+    local bands = {}
     local last = math.min(job.i + COVER_PER_TICK - 1, #seeds + #radars)
     for i = job.i, last do
         if i <= #seeds then
             local c = seeds[i]
-            cover_square(job.coverage, c.x, c.y, job.distance)
+            cover_square(job.coverage, c.x, c.y, job.distance, bands)
         else
             local r = radars[i - #seeds]
-            cover_square(job.coverage, r[1], r[2], r[3])
+            cover_square(job.coverage, r[1], r[2], r[3], bands)
         end
     end
     job.i = last + 1
@@ -559,13 +572,13 @@ local function live_radar_coverage(surface, owned, bounds)
     if not bounds or #owned == 0 then return end
     local radars = live_radars(surface, owned)
     -- Positions and quality are live, even when the complete membership proved unchanged.
-    local index
+    local index, bands
     for _, radar in pairs(radars) do
         local p, r = radar.position, radar_radius(radar)
         local x, y = floor(p.x / 32), floor(p.y / 32)
         if x + r >= bounds.x1 and x - r <= bounds.x2 and y + r >= bounds.y1 and y - r <= bounds.y2 then
-            index = index or {}
-            cover_square(index, x, y, r)
+            if not index then index, bands = {}, {} end
+            cover_square(index, x, y, r, bands)
         end
     end
     return index
@@ -596,7 +609,7 @@ local function delete_one(job, surface, c, radar_coverage, tagged)
     local queued = storage.deletions and storage.deletions[surface.index]
     local k = key(c.x, c.y)
     if queued and queued[k] then return false end
-    if job.mode == "trim" and ((tagged and tagged[key(c.x, c.y)])
+    if job.mode == "trim" and ((tagged and tagged[k])
         or (radar_coverage and covered(radar_coverage, c.x, c.y))
         or is_visible(job.visible, surface, c)) then return false end
     local reason, risk = classify(surface, c.x, c.y, job.forces, job.rects, job.mode == "force")

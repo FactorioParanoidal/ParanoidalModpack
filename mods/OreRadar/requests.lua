@@ -76,21 +76,26 @@ function R.draw(p,r,inner)
     tags={field_request="set",revision=state and state.revision or 0,choices=values},tooltip=L("cost")}
   dropdown.style.width=255
 end
+local function origin(r)
+  local p=r.position
+  return {x=p.x,y=p.y,unit=r.unit_number}
+end
 function R.paid(r,mode)
-  local entry={radar=r,force=r.force.index,payer=r.force,surface=r.surface.index}
+  local force=r.force
+  local entry={radar=r,force=force.index,payer=force,surface=r.surface.index}
   local state=record(r)
   if mode=="survey" and state and state.order then
     entry.order=state.order
-    entry.origin={x=r.position.x,y=r.position.y,unit=r.unit_number}
+    entry.origin=origin(r)
     state.order=nil; state.result="paid"; bump(state)
     refresh(r)
   end
   return entry
 end
-function R.matches(entry,radar)
+function R.matches(entry,surface,force)
   -- Old queue rows carry neither field. Keep their original behaviour.
-  return (not entry.payer or (entry.payer.valid and entry.payer==radar.force))
-    and (not entry.force or entry.force==radar.force.index) and (not entry.surface or entry.surface==radar.surface.index)
+  return (not entry.payer or (entry.payer.valid and entry.payer==force))
+    and (not entry.force or entry.force==force.index) and (not entry.surface or entry.surface==surface.index)
 end
 -- Cancelling a mode invalidates its outstanding paid orders without walking
 -- the scan queue. Later orders (and ordinary scans) are unaffected.
@@ -98,7 +103,7 @@ function R.withdrawn(entry,r)
   local state=record(r)
   return not state or (state.withdrawn and entry.order.number<=state.withdrawn)
 end
-function R.scan(entry,surface,force,legacy)
+function R.scan(entry,surface,force)
   local r,order=entry.radar,entry.order
   entry.order=nil -- the resource fallback may wait; this request is already spent
   local api=remote.interfaces.RSO
@@ -112,8 +117,9 @@ function R.scan(entry,surface,force,legacy)
     success=answer.status~="empty" and answer.status~="unsupported"
     outcome=answer.status=="marked" and answer.outcome or "empty"
   else
-    local pos={x=r.position.x,y=r.position.y,unit=r.unit_number}
-    success=legacy(surface,force,pos)
+    -- Without a paid priority API, survey from the current radar position.
+    local method=api and (api.survey_forecast and "survey_forecast" or api.forecast and "forecast")
+    success=not not (method and remote.call("RSO",method,surface.index,force.index,origin(r)))
     outcome=success and "nearest" or "empty"
   end
   if not (r.valid and surface.valid and force.valid and r.force==force and r.surface==surface) then return true end

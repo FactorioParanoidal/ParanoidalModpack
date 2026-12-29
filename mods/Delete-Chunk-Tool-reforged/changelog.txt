@@ -15,6 +15,7 @@ Date: 2026-10-31
   Graphics:
     - The icon is renamed to graphics/chunk-eraser.png; it and thumbnail.png are recompressed (pingo -s4 -quality=45, lossy, same dimensions): 59.9 -> 33.5 KB, worst PSNR 34.4 dB.
   Optimizations:
+    - Split each building or radar square into aligned vertical intervals once for all its columns. Reuse the chunk key when checking live chart tags.
     - Reuse the radar list during trim when live force counts and references prove it complete; still read current positions and quality, and fall back to a full search otherwise.
     - Merge equal adjacent rows of map-trim highlights into taller rectangles; coverage stays complete and the confirmed chunk order is unchanged.
     - Reuse trim candidate coordinates in the deletion list and preview, and register the tick handler only when work starts or stops. The full preview and deletion order are unchanged.
