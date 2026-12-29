@@ -1,6 +1,7 @@
 local warheads = require("__paranoidal-true-nukes__.prototypes.nukes.data-nukes-building-warheads")
 local tests = require("nuclear-test-system")
 local achievements = require("achievement-system")
+local sites = require("scripts.test-sites")
 local M = {}
 
 local by_detonation = {}
@@ -8,7 +9,7 @@ for _, w in pairs(warheads) do by_detonation["detonation" .. w.name .. w.label] 
 
 function M.track(building)
   if not (building and building.valid) then return end
-  if building.name ~= "nuclear-test-site" and building.name ~= "fusion-test-site" then return end
+  if not sites.names[building.name] then return end
   local list = storage.nukeBuildings
   for _, other in ipairs(list) do if other == building then return end end
   list[#list + 1] = building

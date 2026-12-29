@@ -4,6 +4,7 @@ local function allowed()
   return storage.allowAchievements ~= false
 end
 
+local sites = require("scripts.test-sites")
 local BPSB = "blueprint-sandboxes"
 local function sandbox_check(method, ...)
   local api = script.active_mods[BPSB] and remote.interfaces[BPSB]
@@ -38,7 +39,7 @@ local function buildingDamaged(e)
   end
 end
 
-script.on_event(defines.events.on_entity_damaged, buildingDamaged, {{filter="name",name="fusion-test-site"}, {filter="damage-type", mode = "and", type = "physical"}})
+script.on_event(defines.events.on_entity_damaged, buildingDamaged, sites.physical)
 
 local function stopped_gigaton(entity)
   if not (entity.valid and entity.crafting_progress > 0) then return false end
@@ -54,7 +55,7 @@ local function buildingDied(e)
   end
 end
 
-script.on_event(defines.events.on_entity_died, buildingDied, {{filter="name",name="fusion-test-site"}})
+script.on_event(defines.events.on_entity_died, buildingDied, sites.fusion)
 
 -- Read the countdown before the engine collects the machine's contents,
 -- but only credit a completed removal. A failed attempt can leave it running.
@@ -76,9 +77,8 @@ local function buildingMined(e)
   if player and allowed() then player.unlock_achievement("stop-1Gt") end
 end
 
-local site_filter = {{filter="name",name="fusion-test-site"}}
-script.on_event(defines.events.on_pre_player_mined_item, beforeMining, site_filter)
-script.on_event(defines.events.on_player_mined_entity, buildingMined, site_filter)
+script.on_event(defines.events.on_pre_player_mined_item, beforeMining, sites.fusion)
+script.on_event(defines.events.on_player_mined_entity, buildingMined, sites.fusion)
 
 local function building_detonated(building, warhead, lab)
   checkAllowAchievements()

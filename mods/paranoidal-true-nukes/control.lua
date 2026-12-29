@@ -616,7 +616,7 @@ script.on_nth_tick(1207, water.slowFill)
 
 script.on_event(defines.events.on_entity_cloned, function(event)
   building_system.track(event.destination)
-end, {{filter="name", name="nuclear-test-site"}, {filter="name", name="fusion-test-site"}})
+end, require("scripts.test-sites").all)
 
 script.on_event(defines.events.on_chunk_deleted, function(event)
   -- If the chunk is regenerated before its old queue slot, only the new

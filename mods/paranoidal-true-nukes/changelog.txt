@@ -35,6 +35,7 @@ Date: 2026-11-15
     - Fireball, crater and fires of a normal detonation run over several ticks with a budget (deaths, crater tiles and fires per tick, nearest chunks first); fireballs below radius 15 stay instant. The crater keeps True Nukes' rules and order of tile changes.
     - Lighter engine effects: no area damage of 0.1-2 points over radius up to 500 (it only raised on_entity_damaged for every entity in range), at most 2500 smoke particles (was 10000), 40% of the fallout clouds (created by script, from mod-data paranoidal-true-nukes-fallout), a quarter of True Nukes' fires on the crater and in the thermobaric wave, at most 4000 scattered fires.
   Bugfixes:
+    - Recognise newly created and cloned nuclear and fusion test sites in IC production modes II and III. Fusion site achievement filters now cover the same modes.
     - Drop obsolete working sound distance fields on the two alarms. Their sounds already use the default distance factor of one.
     - Merge ingredients by type and name in both generators, retaining the first row's fluid and quality fields. Convert positional pairs to named entries without modifying the source.
     - Count packed charges separately from extra ingredients of the same name. Scale fixed and ranged by-products and their statistics and productivity exclusions with the batch.
