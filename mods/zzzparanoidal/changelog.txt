@@ -98,6 +98,9 @@ Version: 8.1.32
     - Bind HeroTurretRedux deployment exemptions and priority-list undo records to individual turret replacements instead of the next matching build. Copy independent undo records on clone.
     - Respect a superseding script status when a turret's deployment timer expires.
   Graphics:
+    - Reuse the original Angel's and Reskins artwork in eight Beta 8 menus, including shared ore layers, numerals and casting icons. Keep the two gold wire recipes distinct from the item and recycling artwork.
+    - Preserve the single recipe layer on Heavy Armor 2 and twelve W93 products when the product and recipe use the same image.
+    - Share 172 optimized BobIcons strips between inventory, native Alt and world graphics. Add a 128 px level above 64/32/16/8 and preserve recipe layers and ore picture sizes.
     - Use the turret demotion tool's own icon for both shortcut sizes. Preserve all layers if supplied, without falling back to a missing core image.
     - Removed five redirects to missing technology icons. Gold and tin casting and chrome, gold and tin smelting now keep the original Reskins artwork when no later icon replaces it. The separate chrome casting override and chemical element cards are unchanged.
     - Removed five obsolete menu icon copies outside the active layouts and shared highlight lists. Optional icon owners and fallback choices are unchanged.

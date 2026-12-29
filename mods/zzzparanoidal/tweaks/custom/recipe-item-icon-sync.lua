@@ -28,6 +28,18 @@ local product_icon_authoritative = {
     ["bob-topaz-ore"] = true,
 }
 
+-- These Beta 8 recipes now share their PNG with the product. Keep installing
+-- the single recipe layer (and clearing legacy mipmaps) even when paths match.
+local layered_products = {
+    ["heavy-armor-2"] = true,
+    ["w93-hardened-inserter"] = true, ["w93-slowdown-magazine"] = true,
+    ["w93-radar-turret"] = true, ["w93-scattergun-turret"] = true,
+    ["w93-modular-gun-hmg"] = true, ["w93-modular-gun-beam"] = true,
+    ["w93-modular-gun-hcannon"] = true, ["w93-modular-gun-lcannon"] = true,
+    ["w93-modular-gun-plaser"] = true, ["w93-modular-gun-rocket"] = true,
+    ["w93-modular-gun-radar"] = true, ["w93-modular-gun-radar2"] = true,
+}
+
 local function equal(a, b, layer)
     if a == b then return true end
     if type(a) ~= "table" or type(b) ~= "table" then return false end
@@ -126,7 +138,8 @@ function M.apply(raw, item_types, emit)
             local entry = name .. " [" .. conflict .. "]: " .. table.concat(recipes, ", ")
             report.conflicts[#report.conflicts + 1] = entry
             emit("[recipe-item-icon-sync] skipped " .. entry)
-        elseif not same_icons(icon_layers(items[name]), list[1].layers) then
+        elseif not same_icons(icon_layers(items[name]), list[1].layers)
+            or (layered_products[name] and list[1].name == name and items[name].icon and not items[name].icons) then
             local item = items[name]
             item.icons = table.deepcopy(list[1].layers)
             for _, layer in ipairs(item.icons) do layer.icon_size = layer.icon_size or 64 end

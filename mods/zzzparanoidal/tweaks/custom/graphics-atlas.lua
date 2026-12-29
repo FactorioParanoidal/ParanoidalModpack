@@ -177,6 +177,17 @@ for old, target in pairs(require("tweaks.custom.reskins-library-icons")) do
 	remap[old] = remap[target] or target
 end
 
+-- The two casting recipes deliberately use the original cable, not the pack's
+-- different item/recycling artwork. Only protect their own copied first layers.
+local casting_cables = {}
+for _, name in ipairs({ "angels-wire-gold", "angels-wire-gold-2" }) do
+	local recipe = data.raw.recipe[name]
+	local layer = recipe and recipe.icons and recipe.icons[1]
+	if layer and layer.icon == "__reskins-library__/graphics/icons/shared/items/gilded-copper-cable.png" then
+		casting_cables[layer] = true
+	end
+end
+
 -- Apply the Beta 8 path before normal deduplication, exactly as the former
 -- separate traversal did. Fluid colours are assigned by the same module.
 for old, target in pairs(require("tweaks.custom.molten-tin-chrome-beta8")) do
@@ -224,7 +235,7 @@ local function walk(t)
 				if not visited[effect] then walk(effect) end
 			end
 			local target = remap[value]
-			if target then
+			if target and not (key == "icon" and casting_cables[t]) then
 				t[key] = target
 				value = target
 				inc("files_remapped")

@@ -6,20 +6,12 @@
 local entries = require("tweaks.custom.bobicons-beta8-data")
 local ore_pictures = require("tweaks.custom.bobicons-beta8-ore-pictures-data")
 
--- Reskins 1.1 ore icons copied into the Beta 8 menu patches (matched pixel-for-pixel to the Beta 8 sources).
+-- Most menu layers now use the same files as entry.before below. Tungsten's item
+-- starts with the Smelting icon instead, so its Reskins menu file still needs a key.
 local menu_snapshots = {
-    ["__zzzparanoidal__/graphics/refining-smelting-menu-beta8/8c5bda9289479be65450.png"] = "bob-quartz",
-    ["__zzzparanoidal__/graphics/refining-smelting-menu-beta8/3ba6e8df7069ce82cd3e.png"] = "bob-nickel-ore",
-    ["__zzzparanoidal__/graphics/refining-smelting-menu-beta8/41468bf35988aa262284.png"] = "tungsten-ore",
-    ["__zzzparanoidal__/graphics/refining-smelting-menu-beta8/4d4a3d340916930b4bf0.png"] = "bob-cobalt-ore",
-    ["__zzzparanoidal__/graphics/refining-smelting-menu-beta8/8a1895be03530e411644.png"] = "bob-lead-ore",
-    ["__zzzparanoidal__/graphics/refining-smelting-menu-beta8/8cea21de2c9ff1f1f8ec.png"] = "bob-zinc-ore",
+    ["__reskins-library__/graphics/icons/shared/ores/bob-tungsten-ore/bob-tungsten-ore.png"] = "tungsten-ore",
     ["__zzzparanoidal__/graphics/refining-smelting-menu-beta8/ba08c1386af301c822fc.png"] = "bob-tin-ore",
     ["__zzzparanoidal__/graphics/reskins-overrides/reskins-angels/icons/smelting/ores/tin-ore/tin-ore.png"] = "bob-tin-ore",
-    ["__zzzparanoidal__/graphics/refining-smelting-menu-beta8/c40f64a51b209bfb9934.png"] = "bob-bauxite-ore",
-    ["__zzzparanoidal__/graphics/refining-smelting-menu-beta8/ced4fe660ad05f6c497f.png"] = "bob-gold-ore",
-    ["__zzzparanoidal__/graphics/refining-smelting-menu-beta8/0d44a932f8cd4f6ccb0f.png"] = "bob-thorium-ore",
-    ["__zzzparanoidal__/graphics/refining-smelting-menu-beta8/18821b224320ff52f1ce.png"] = "bob-rutile-ore",
     ["__zzzparanoidal__/graphics/refining-smelting-menu-beta8/70ecddc333966186b528.png"] = "bob-silver-ore",
 }
 
