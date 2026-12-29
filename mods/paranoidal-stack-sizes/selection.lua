@@ -5,7 +5,6 @@ local snapshot, conversions
 local barrel_shape = require("__zzzparanoidal__/tweaks/custom/barrel-shape")
 function M.capture(raw)
     assert(not snapshot, "Размеры стопок: снимок категорий уже создан")
-    local data = {raw = raw}
     local RS = C.categories
 local ReStack_Items = {}
 local Tile_Whitelist = { ["stone-brick"] = true }
@@ -34,10 +33,18 @@ end
 
 -- lib (Optera), адаптировано под 2.0: recipe.normal/expensive убраны.
 local function add_from_item_array(items, stack_size, category, placed_entity, alternatives)
+  local reverse = placed_entity ~= nil
   for _, item in pairs(items) do
     local name = item.name or item[1]
     if name and (not item.type or item.type == "item") and (not placed_entity or places(name, placed_entity, alternatives)) then
-      ReStack_Items[name] = { stack_size = stack_size, type = category, reverse = placed_entity ~= nil }
+      -- Each name owns one row. Science packs recur across many technologies;
+      -- reuse the row, still taking the last match (including reverse = false).
+      local row = ReStack_Items[name]
+      if row then
+        row.stack_size, row.type, row.reverse = stack_size, category, reverse
+      else
+        ReStack_Items[name] = {stack_size = stack_size, type = category, reverse = reverse}
+      end
     end
   end
 end
@@ -45,7 +52,7 @@ end
 local function SelectItemByEntity(ent_type, stack_size, category, reverse_check)
   category = category or ent_type
   if reverse_check == nil then reverse_check = true end
-  for name, entity in pairs(data.raw[ent_type] or {}) do
+  for name, entity in pairs(raw[ent_type] or {}) do
     if entity.minable then
       if entity.minable.result then
         local result = entity.minable.result
@@ -78,7 +85,7 @@ end
 
 -- INTERMEDIATE
 SelectItemByEntity("resource", RS.ores, "ore", false)
-for _, recipe in pairs(data.raw.recipe) do
+for _, recipe in pairs(raw.recipe) do
   local fill, container, fluid, full = barrel_shape(recipe, C.empty_barrels)
   if fill ~= nil then
     barrels[full.name or full[1]] = true
@@ -91,7 +98,7 @@ for _, recipe in pairs(data.raw.recipe) do
     SelectItemsByRecipeInput(recipe, RS["rocket-parts"], "rocket-part")
   end
 end
-for _, tech in pairs(data.raw.technology) do
+for _, tech in pairs(raw.technology) do
   if tech.unit and tech.unit.ingredients then
     add_from_item_array(tech.unit.ingredients, RS["science-pack"], "science-pack")
   end
@@ -104,7 +111,7 @@ local function has_fuel_category(item, category)
   end
   return false
 end
-for _, item in pairs(data.raw.item) do
+for _, item in pairs(raw.item) do
   if has_fuel_category(item, "nuclear") then
     ReStack_Items[item.name] = { stack_size = RS["fuel-category-nuclear"], type = "fuel-category-nuclear" }
     if item.burnt_result then
@@ -118,7 +125,7 @@ ReStack_Items["wood"] = { stack_size = RS.wood, type = "wood" }
 ReStack_Items["solid-fuel"] = { stack_size = RS["solid-fuel"], type = "solid-fuel" }
 ReStack_Items["nuclear-fuel"] = { stack_size = RS["nuclear-fuel"], type = "nuclear-fuel" }
 -- Preserve prior material choices except for explicitly whitelisted tiles.
-for _, item in pairs(data.raw.item) do
+for _, item in pairs(raw.item) do
   if item.place_as_tile and (Tile_Whitelist[item.name] or not ReStack_Items[item.name]) then
     ReStack_Items[item.name] = { stack_size = RS.tiles, type = "tile" }
   end
@@ -137,7 +144,7 @@ SelectItemByEntity("electric-pole", RS["electric-pole"], "electric-pole")
 SelectItemByEntity("roboport", RS.roboport, "roboport")
 SelectItemByEntity("logistic-robot", RS.robot, "robot")
 SelectItemByEntity("construction-robot", RS.robot, "robot")
-for _, item in pairs(data.raw["rail-planner"] or {}) do
+for _, item in pairs(raw["rail-planner"] or {}) do
   ReStack_Items[item.name] = { stack_size = RS.rail, type = "rail" }
 end
 SelectItemByEntity("rail-signal", RS["rail-signal"], "rail-signal")
@@ -162,7 +169,7 @@ SelectItemByEntity("beacon", RS.beacon, "beacon")
 SelectItemByEntity("mining-drill", RS["mining-drill"], "mining-drill")
 SelectItemByEntity("boiler", RS.boiler, "boiler")
 SelectItemByEntity("generator", RS.generator, "generator")
-for _, item in pairs(data.raw["module"] or {}) do
+for _, item in pairs(raw.module or {}) do
   ReStack_Items[item.name] = { stack_size = RS.modules, type = "module" }
 end
 

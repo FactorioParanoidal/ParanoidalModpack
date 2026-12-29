@@ -12,6 +12,7 @@ Version: 1.0.0
     - Russian hardcoded player-facing text: 10 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-11-10
   Optimizations:
+    - Reuse category rows for repeated products and research packs. Check item flags once per plan, validate final overrides and build error messages only on failure.
     - Share barrel recognition with the immediately following capacity pass, scan ammo once, restrict launch product collection to items and reuse plan rows in the public audit.
     - Read each recipe's main category once and skip missing fuel/launch lists without allocating empty tables for every prototype. The selection boundary and rule precedence are unchanged.
   Changes:

@@ -17,7 +17,9 @@ function M.apply(raw, item_types, active_mods, startup, triggers, snapshot, requ
     end
     local function assign(entry, size, source, action)
         if not entry then return end -- Optional integrations may refer to absent prototypes.
-        assert(type(size) == "number" and size >= 1 and size % 1 == 0, "Недопустимое правило размера стопки: " .. source)
+        if not (type(size) == "number" and size >= 1 and size % 1 == 0) then
+            error("Недопустимое правило размера стопки: " .. source)
+        end
         if action == "minimum" then size = math.max(entry.size, size)
         elseif action == "maximum" then size = math.min(entry.size, size) end
         entry.size, entry.source = size, source
@@ -78,22 +80,26 @@ function M.apply(raw, item_types, active_mods, startup, triggers, snapshot, requ
     end
     for _, key in ipairs(keys) do
         local entry = plan[key]
-        local selected = snapshot.categories[entry.name]
-        if selected and selected.stack_size > 0 then
-            local not_stackable = false
-            for _, flag in pairs(entry.item.flags or {}) do
-                if flag == "not-stackable" then not_stackable = true break end
+        -- Later rules can override a category, but none of them changes flags.
+        local flags = entry.item.flags
+        if flags then
+            for _, flag in pairs(flags) do
+                if flag == "not-stackable" then entry.not_stackable = true; break end
             end
+        end
+        local selected = snapshot.categories[entry.name]
+        if selected and selected.stack_size > 0 and not entry.not_stackable then
             -- Restored 2.1 matches must not shrink a stack that older saves
             -- could already contain. Later explicit pack rules remain authoritative.
             local new_match = selected.reverse or selected.native_ammo
-            if not not_stackable and not (new_match and selected.stack_size < entry.size) then
+            if not (new_match and selected.stack_size < entry.size) then
                 assign(entry, selected.stack_size, "restack-" .. selected.type)
             end
         end
     end
+    local module_kinds = {"item", "module", "tool"}
     for name, size in pairs(C.module_items) do
-        for _, kind in ipairs({"item", "module", "tool"}) do set(kind, name, size, "modules-beta8") end
+        for _, kind in ipairs(module_kinds) do set(kind, name, size, "modules-beta8") end
     end
     for name, size in pairs(C.created_ammo) do set("ammo", name, size, "created-ammo") end
     for size, names in pairs(C.ammo) do
@@ -112,10 +118,13 @@ function M.apply(raw, item_types, active_mods, startup, triggers, snapshot, requ
     local changed, sources, audit = 0, {}, {}
     for _, key in ipairs(keys) do
         local entry = plan[key]
-        for _, flag in pairs(entry.item.flags or {}) do
-            assert(flag ~= "not-stackable" or entry.size == 1, "Для нескладываемого предмета задано правило размера стопки: " .. key)
+        if entry.not_stackable then
+            if entry.size ~= 1 then error("Для нескладываемого предмета задано правило размера стопки: " .. key) end
+            entry.not_stackable = nil
         end
-        assert(entry.size >= 1 and entry.size % 1 == 0, "Недопустимый объявленный размер стопки: " .. key)
+        if not (entry.size >= 1 and entry.size % 1 == 0) then
+            error("Недопустимый объявленный размер стопки: " .. key)
+        end
         if entry.item.stack_size ~= entry.size then
             entry.item.stack_size = entry.size
             changed = changed + 1
