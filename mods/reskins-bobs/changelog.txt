@@ -29,6 +29,7 @@ Date: 2026-06-01
     - Use the five bob-shot sprites in the shot directory for ground variations.
     - Paranoidal: preserve the untinted steam assembler icon mask when no color override is supplied, so the mod loads with the baked icon.
   Graphics:
+    - Place the sRGB chunk before the palette in the bronze and steel pipe and pipe-to-ground icons. The colours and alpha values in the palettes are unchanged.
     - Paranoidal: use a single propeller animation on standard electric furnaces and another on mixing furnaces.
     - Paranoidal: use C1 for the vertical steam engine and baked centrifuge B, retaining the tier masks.
     - Paranoidal: use C1 motion for centrifuge C and horizontal steam engines, with one shared horizontal tint frame.
