@@ -22,6 +22,7 @@ local KEEP_CATEGORIES = {
     -- Советы своих и доработанных модов, сверенные с их кодом (2026-11-16); без мода категории нет.
     ["factorissimo"] = true,       -- Paranoidal-factorissimo-4: «Фабрики»
     ["ppd"] = true,                -- paranoidal-power-districts: «Регулируемые районы»
+    ["pnuc-automation"] = true,    -- Paranoidal-Nuclear: управление реакторами и схемы без симуляций.
     ["tpr-smog"] = true,           -- ToxicPollution2-reforged: «Токсичный смог»
     ["pab-field-guide"] = true,    -- География Наувиса: статический справочник без симуляций.
     ["bpsb-intro"] = true,         -- blueprint-sandboxes: песочница

@@ -4,7 +4,12 @@ data:extend({
     name = "angels-ore-generation",
     order = "c-a[ore-generation]",
   },
+})
 
+-- The pack moves the four workshop tips out of this category and drops its introduction.
+if mods["zzzparanoidal"] then return end
+
+data:extend({
   {
     type = "tips-and-tricks-item",
     name = "angels-ore-generation",
