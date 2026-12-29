@@ -1,517 +1,153 @@
-local function create_icon(name, number_icon_layer)
-  return angelsmods.functions.add_icon_layer(angelsmods.functions.get_object_icons(name), number_icon_layer)
+local AF = angelsmods.functions
+local parts = require("prototypes.recipe-parts")
+local recipe, item, fluid = parts.recipe, parts.item, parts.fluid
+local icons = "__paranoidal-petrochem__/graphics/icons/"
+
+-- Keep both early Bob bills independent. Later Angel and pack passes may
+-- hide them, substitute the resin, or restore a different rubber recipe.
+local function replace_bill(name, ingredient)
+  local target = data.raw.recipe[name]
+  if target and type(target.ingredients) == "table" then target.ingredients = {item(ingredient, 5)} end
 end
+replace_bill("bob-rubber", "bob-resin")
+replace_bill("bob-resin-wood", "wood")
 
---[[Rubber Additions]] --
---[[
-==--Hexadragon's Suggestions:--==
-Aside from styrene-butadiene rubbers, there are also butyl rubbers, which the production chain could go
-==Butyl Rubber==
-butane --(isomerization)
---> isobutane --(dehydrogenation)
---> isobutylene --(polymerization)
---> polyisobutylene + small amount of isoprene--(could be raw bio rubber or get it from cracking naphtha like butadiene)
---> rubber
-
---[[AB rubber options:
-Angels styrene-butadiene (20 Styrene+20 butadiene-->10 liq rubber) (40 liq rubber-->4 rubber)
-Angels Biorubber (5 sand+2 Des Tree Seed+1 Fert+50 saline-->3 tree+4 raw biorubber )(1 raw biorubber+20 acetone-->5 liq rubber)
-Bobs resin cooking (1 resin-->1 rubber)[Allows Prod]
-]] --
---NERF THE HELL OUT OF BOBS METHOD-- may change this with the addition of liquid rubber post processing
-if data.raw.recipe["bob-rubber"] and type(data.raw.recipe["bob-rubber"].ingredients) == "table" then
-  data.raw.recipe["bob-rubber"].ingredients = { { type = "item", name = "bob-resin", amount = 5 } }  --25
-end
-if data.raw.recipe["bob-resin-wood"] and type(data.raw.recipe["bob-resin-wood"].ingredients) == "table" then
-  data.raw.recipe["bob-resin-wood"].ingredients = { { type = "item", name = "wood", amount = 5 } }  --8
-end
-
--- New Rubber Recipe that uses: 175 ethylene and 75 Butane--
--- 8/6*175 ethylene
--- 8/6*75 benzene
--- 2 1/3 ethy to benz (7 ethylene per 3 benzene)
-
-
---[[
-==Chloroprene from Butane Path==
-add recipes for butate->butadiene (butane+GMC+steam=butadiene+H2+frame)
-Two step chlorination
-add chlorination butadiene +  Cl2 --> dichlorobutene mixture (butadiene+chlorine->DCB)
-add dehydrochlorination DCB+NaOH--> chlorobutadiene + saline
-add chlorobutadiene polymerisation chlorobutadiene-->liquid rubber]]
-data:extend({
-  {
-    type = "recipe",
-    name = "catalyst-steam-cracking-butane-2",
+-- Chloroprene routes via butadiene and acetylene. These share the cracker
+-- balance, but not the catalyst, molecule source or research unlock.
+local function cracking(name, feed, catalyst, product, layers)
+  return recipe(name, "cracking", 4, {
     categories = {"angels-steam-cracking"},
-    subgroup = "angels-petrochem-cracking",
-    energy_required = 4,
-    enabled = false,
-    ingredients = {
-      { type = "fluid", name = "angels-gas-butane",           amount = 60 },
-      { type = "fluid", name = "steam",                       amount = 120 },
-      { type = "item",  name = "angels-catalyst-metal-green", amount = 1 }, --Ag
-    },
-    results =
-    {
-      { type = "fluid", name = "angels-gas-butadiene",          amount = 70 },
-      { type = "fluid", name = "angels-gas-residual",           amount = 10 },
-      { type = "item",  name = "angels-catalyst-metal-carrier", amount = 1,
-        ignored_by_stats = 1, ignored_by_productivity = 1, affected_by_quality = false },
-    },
-    icons = angelsmods.functions.create_gas_recipe_icon(
-      { { "__angelspetrochemgraphics__/graphics/icons/molecules/butadiene.png", 72 } }, "CHSg"),
-    crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint("angels-gas-butadiene"),
-    order = "d[catalyst-steam-cracking-butane-2]",
-  },
-  {
-    type = "recipe",
-    name = "butadiene-chlorination",
-    categories = {"chemistry"},
-    subgroup = "angels-petrochem-chlorine-2",
-    energy_required = 4,
-    enabled = false,
-    ingredients = {
-      { type = "fluid", name = "angels-gas-butadiene", amount = 60 },
-      { type = "fluid", name = "angels-gas-chlorine",  amount = 60 },
-    },
-    results =
-    {
-      { type = "fluid", name = "liquid-dichlorobutene", amount = 120 },
-    },
-    icons = angelsmods.functions.create_liquid_recipe_icon(
-      { { icon = "__paranoidal-petrochem__/graphics/icons/raw/dichlorobutene.png", icon_size = 72 } }, "CClH"),
-    crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint("liquid-dichlorobutene"),
+    ingredients = {fluid(feed, 60), fluid("steam", 120), item(catalyst, 1)},
+    results = {fluid(product, 70), fluid("angels-gas-residual", 10), parts.carrier(1)},
+    icons = layers, crafting_machine_tint = AF.get_fluid_recipe_tint(product), order = "d[" .. name .. "]",
+  })
+end
+
+data:extend({
+  cracking("catalyst-steam-cracking-butane-2", "angels-gas-butane", "angels-catalyst-metal-green",
+    "angels-gas-butadiene", AF.create_gas_recipe_icon({
+      {"__angelspetrochemgraphics__/graphics/icons/molecules/butadiene.png", 72},
+    }, "CHSg")),
+  recipe("butadiene-chlorination", "chlorine-2", 4, {
+    ingredients = {fluid("angels-gas-butadiene", 60), fluid("angels-gas-chlorine", 60)},
+    results = {fluid("liquid-dichlorobutene", 120)},
+    icons = parts.liquid("dichlorobutene", "CClH"),
+    crafting_machine_tint = AF.get_fluid_recipe_tint("liquid-dichlorobutene"),
     order = "d[butadiene-chlorination]",
-  },
-  {
-    type = "recipe",
-    name = "dichlorobutene-dechlorination",
-    categories = {"chemistry"},
-    subgroup = "angels-petrochem-chlorine-2",
-    energy_required = 4,
-    enabled = false,
-    ingredients = {
-      { type = "fluid", name = "liquid-dichlorobutene",         amount = 100 },
-      { type = "item",  name = "angels-solid-sodium-hydroxide", amount = 1 },
-    },
-    results =
-    {
-      { type = "fluid", name = "liquid-chlorobutadiene", amount = 100 },
-      { type = "fluid", name = "angels-water-saline",    amount = 100 },
-    },
-    icons = angelsmods.functions.create_liquid_recipe_icon(
-      { { icon = "__paranoidal-petrochem__/graphics/icons/raw/chloroprene.png", icon_size = 72 } }, "CClH"),
-    crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint("liquid-chlorobutadiene"),
+  }),
+  recipe("dichlorobutene-dechlorination", "chlorine-2", 4, {
+    ingredients = {fluid("liquid-dichlorobutene", 100), item("angels-solid-sodium-hydroxide", 1)},
+    results = {fluid("liquid-chlorobutadiene", 100), fluid("angels-water-saline", 100)},
+    icons = parts.liquid("chloroprene", "CClH"),
+    crafting_machine_tint = AF.get_fluid_recipe_tint("liquid-chlorobutadiene"),
     order = "d[dichlorbutene-dechlorination]",
-  },
-  {
-    type = "recipe",
-    name = "liquid-rubber-2",
-    categories = {"chemistry"},
-    subgroup = "angels-petrochem-solids-2",
-    energy_required = 2,
-    enabled = false,
-    ingredients = {
-      { type = "fluid", name = "liquid-chlorobutadiene", amount = 100 },
-    },
-    results =
-    {
-      { type = "fluid", name = "angels-liquid-rubber", amount = 100 },
-    },
-    icons = create_icon("angels-liquid-rubber", {
-      icon = "__angelsrefininggraphics__/graphics/icons/num_2.png",
-      icon_size = 32,
-      tint = { r = 0.8, g = 0.8, b = 0.8, a = 0.5 },
-      scale = 0.32,
-      shift = { -12, -12 },
-    }),
-    crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint("angels-liquid-rubber"),
+  }),
+  recipe("liquid-rubber-2", "solids-2", 2, {
+    ingredients = {fluid("liquid-chlorobutadiene", 100)},
+    results = {fluid("angels-liquid-rubber", 100)},
+    icons = parts.numbered_fluid("angels-liquid-rubber", 2),
+    crafting_machine_tint = AF.get_fluid_recipe_tint("angels-liquid-rubber"),
     order = "b[rubber]-a[liquid]-a",
-  },
-}) --[[
-==Chloroprene from Acetylene Path==
-add acetylene ethylene + RMC --> acetlyene + H2 (dehydrogenation)
-add acetylene diomerisation 2 acetylene -->vinyl acetylene (VAC)
-add vinyl acetlyene chlorination VAC+HCl-->chlorobutadiene]]
-data:extend({
-  {
-    type = "recipe",
-    name = "catalyst-steam-cracking-acetylene",
-    categories = {"angels-steam-cracking"},
-    subgroup = "angels-petrochem-cracking",
-    energy_required = 4,
-    enabled = false,
-    ingredients = {
-      { type = "fluid", name = "angels-gas-ethylene",       amount = 60 },
-      { type = "fluid", name = "steam",                     amount = 120 },
-      { type = "item",  name = "angels-catalyst-metal-red", amount = 1 }, --cu
-    },
-    results =
-    {
-      { type = "fluid", name = "gas-acetylene",                 amount = 70 },
-      { type = "fluid", name = "angels-gas-residual",           amount = 10 },
-      { type = "item",  name = "angels-catalyst-metal-carrier", amount = 1,
-        ignored_by_stats = 1, ignored_by_productivity = 1, affected_by_quality = false },
-    },
-    icons = angelsmods.functions.create_gas_recipe_icon(
-      { { icon = "__paranoidal-petrochem__/graphics/icons/raw/acetylene.png", icon_size = 72 } }, "CHSg"),
-    crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint("gas-acetylene"),
-    order = "d[catalyst-steam-cracking-acetylene]",
-  },
-  {
-    type = "recipe",
-    name = "acetylene-diomerisation",
-    categories = {"chemistry"},
-    subgroup = "angels-petrochem-chemistry",
-    energy_required = 4,
-    enabled = false,
-    ingredients = {
-      { type = "fluid", name = "gas-acetylene", amount = 60 },
-    },
-    results =
-    {
-      { type = "fluid", name = "gas-vinyl-acetylene", amount = 30 },
-    },
-    icons = angelsmods.functions.create_gas_recipe_icon(
-      { { icon = "__paranoidal-petrochem__/graphics/icons/raw/vinyl-acetylene.png", icon_size = 72 } }, "CCH"),
-    crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint("gas-vinyl-acetylene"),
-    order = "d[acetylene-diomerisation]",
-  },
-  {
-    type = "recipe",
-    name = "vinyl-acetlyene-chlorination",
-    categories = {"chemistry"},
-    subgroup = "angels-petrochem-chlorine-2",
-    energy_required = 4,
-    enabled = false,
-    ingredients = {
-      { type = "fluid", name = "gas-vinyl-acetylene",          amount = 30 },
-      { type = "fluid", name = "angels-gas-hydrogen-chloride", amount = 40 },
-    },
-    results =
-    {
-      { type = "fluid", name = "liquid-chlorobutadiene", amount = 50 },
-    },
-    icons = angelsmods.functions.create_liquid_recipe_icon(
-      { { icon = "__paranoidal-petrochem__/graphics/icons/raw/chloroprene.png", icon_size = 72 } }, "CClH"),
-    crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint("liquid-chlorobutadiene"),
-    order = "d[vinyl-acetlyene-chlorination]",
-  },
-}) --[[
-==Rubber Solidification==
-rubber additive 1 (5 carbon->2rubber additive) 0.5
-rubber additive 2 (2 carbon+4 spent rubber->3rubber additive) 0.5
+  }),
+})
 
-25Liquid Rubber + 2rubber additive -> 35masterbatch rubber(liquid) - 2chemplant 1
-70masterbatch rubber+4sulfur -> 90pre-rubber (liquid) -1chemplant 1
-45pre-rubber+160water->5rubber block -2chemplant 1
-(1)sawblade+11rubber block->33rubber slab+sawblade(0.9) -1assembly 0.5
-6rubber slab->24rubber pellets+1spent rubber -3pellet press 0.25
-32rubber pellets->48rubber powder -6powderiser 1
-72rubber powder+100air -> 6vulcanised rubber -2steam reformer 0.5
-4vulcanised rubber+100water->1rubber coil -3casting machine 0.5
-4rubber coil->16rubber -1assembly (allow prod) 0.5]]
 data:extend({
-  --rubber additive 1 (5 carbon->2rubber additive) 0.5
-  {
-    type = "recipe",
-    name = "rubber-additive-1",
-    categories = {"chemistry"},
-    subgroup = "angels-petrochem-solids",
-    energy_required = 0.5,
-    enabled = false,
-    ingredients = {
-      { type = "item", name = "angels-solid-carbon", amount = 5 },
-    },
-    results =
-    {
-      { type = "item", name = "solid-rubber-additive", amount = 2 },
-    },
-    icons = {
-      { icon = "__paranoidal-petrochem__/graphics/icons/solid-rubber-additive.png", icon_size = 64 },
-      {
-        icon = "__angelsrefininggraphics__/graphics/icons/num_1.png",
-        icon_size = 32,
-        tint = { r = 0.8, g = 0.8, b = 0.8, a = 0.5 },
-        scale = 0.32,
-        shift = { -12, -12 },
-      },
-    },
-    crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint("angels-liquid-rubber"),
-    order = "f[rubber-additive]",
-  },
-  --rubber additive 2 (2 carbon+4 spent rubber->3rubber additive) 0.5
-  {
-    type = "recipe",
-    name = "rubber-additive-2",
-    categories = {"chemistry"},
-    subgroup = "angels-petrochem-solids",
-    energy_required = 0.5,
-    enabled = false,
-    ingredients = {
-      { type = "item", name = "angels-solid-carbon", amount = 2 },
-      { type = "item", name = "solid-rubber-waste",  amount = 4 }
-    },
-    results =
-    {
-      { type = "item", name = "solid-rubber-additive", amount = 3 },
-    },
-    icons = {
-      { icon = "__paranoidal-petrochem__/graphics/icons/solid-rubber-additive.png", icon_size = 64 },
-      {
-        icon = "__angelsrefininggraphics__/graphics/icons/num_2.png",
-        tint = { r = 0.8, g = 0.8, b = 0.8, a = 0.5 },
-        icon_size = 32,
-        scale = 0.32,
-        shift = { -12, -12 },
-      }
-    },
-    order = "f[rubber-additive]",
-  },
-  --4rubber coil->16rubber -1assembly (allow prod) 0.5
-  {
-    type = "recipe",
-    name = "angels-roll-rubber-converting",
+  cracking("catalyst-steam-cracking-acetylene", "angels-gas-ethylene", "angels-catalyst-metal-red",
+    "gas-acetylene", parts.gas("acetylene", "CHSg")),
+  recipe("acetylene-diomerisation", "chemistry", 4, {
+    ingredients = {fluid("gas-acetylene", 60)},
+    results = {fluid("gas-vinyl-acetylene", 30)},
+    icons = parts.gas("vinyl-acetylene", "CCH"),
+    crafting_machine_tint = AF.get_fluid_recipe_tint("gas-vinyl-acetylene"),
+    order = "d[acetylene-diomerisation]",
+  }),
+  recipe("vinyl-acetlyene-chlorination", "chlorine-2", 4, {
+    ingredients = {fluid("gas-vinyl-acetylene", 30), fluid("angels-gas-hydrogen-chloride", 40)},
+    results = {fluid("liquid-chlorobutadiene", 50)},
+    icons = parts.liquid("chloroprene", "CClH"),
+    crafting_machine_tint = AF.get_fluid_recipe_tint("liquid-chlorobutadiene"),
+    order = "d[vinyl-acetlyene-chlorination]",
+  }),
+})
+
+local function unlock(name) return {type = "unlock-recipe", recipe = name} end
+
+-- The roll and machine categories, saw return and productivity are adjusted
+-- by data.lua after this batch. The technology has its own effect order.
+data:extend({
+  recipe("rubber-additive-1", "solids", 0.5, {
+    ingredients = {item("angels-solid-carbon", 5)},
+    results = {item("solid-rubber-additive", 2)},
+    icons = parts.numbered_solid("solid-rubber-additive", 64, 1, 32),
+    crafting_machine_tint = AF.get_fluid_recipe_tint("angels-liquid-rubber"), order = "f[rubber-additive]",
+  }),
+  recipe("rubber-additive-2", "solids", 0.5, {
+    ingredients = {item("angels-solid-carbon", 2), item("solid-rubber-waste", 4)},
+    results = {item("solid-rubber-additive", 3)},
+    icons = parts.numbered_solid("solid-rubber-additive", 64, 2, 32), order = "f[rubber-additive]",
+  }),
+  recipe("angels-roll-rubber-converting", "solids", 0.5, {
     categories = {"crafting"},
-    subgroup = "angels-petrochem-solids",
-    energy_required = 0.5,
-    enabled = false,
-    ingredients = {
-      { type = "item", name = "angels-roll-rubber", amount = 1 },
-    },
-    results =
-    {
-      { type = "item", name = "angels-solid-rubber", amount = 4 },
-    },
+    ingredients = {item("angels-roll-rubber", 1)}, results = {item("angels-solid-rubber", 4)},
     icons = {
-      {
-        icon = "__angelspetrochemgraphics__/graphics/icons/solid-rubber.png",
-        icon_size = 32
-      },
-      {
-        icon = "__paranoidal-petrochem__/graphics/icons/roll-blank.png",
-        tint = { r = 0.1, g = 0.1, b = 0.1 },
-        scale = 0.4375,
-        shift = { -10, -10 }
-      }
+      {icon = "__angelspetrochemgraphics__/graphics/icons/solid-rubber.png", icon_size = 32},
+      {icon = icons .. "roll-blank.png", tint = {r = 0.1, g = 0.1, b = 0.1}, scale = 0.4375, shift = {-10, -10}},
     },
-    icon_size = 32,
-    order = "yb",
-  },
-  --4vulcanised rubber+100water->1rubber coil -3casting machine 0.5
-  {
-    type = "recipe",
-    name = "angels-roll-rubber-casting",
+    icon_size = 32, order = "yb",
+  }),
+  recipe("angels-roll-rubber-casting", "solids", 0.5, {
     categories = {"advanced-crafting"},
-    subgroup = "angels-petrochem-solids",
-    energy_required = 0.5,
-    enabled = false,
-    ingredients = {
-      { type = "item",  name = "solid-rubber-vulcanised", amount = 4 },
-      { type = "fluid", name = "water",                   amount = 100 }
-    },
-    results =
-    {
-      { type = "item", name = "angels-roll-rubber", amount = 1 },
-    },
-    order = "ya",
-  },
-  --72rubber powder+100air -> 6vulcanised rubber -2steam reformer 0.5
-  {
-    type = "recipe",
-    name = "vulcanised-rubber-reforming",
+    ingredients = {item("solid-rubber-vulcanised", 4), fluid("water", 100)},
+    results = {item("angels-roll-rubber", 1)}, order = "ya",
+  }),
+  recipe("vulcanised-rubber-reforming", "feedstock", 0.5, {
     categories = {"angels-steam-cracking"},
-    subgroup = "angels-petrochem-feedstock",
-    energy_required = 0.5,
-    enabled = false,
-    ingredients = {
-      { type = "item",  name = "solid-rubber-powder",       amount = 72 },
-      { type = "fluid", name = "angels-gas-compressed-air", amount = 100 }
-    },
-    results =
-    {
-      { type = "item", name = "solid-rubber-vulcanised", amount = 6 },
-    },
-    order = "ya",
-  },
-  --32rubber pellets->48rubber powder -6powderiser 1
-  {
-    type = "recipe",
-    name = "rubber-powderisation",
+    ingredients = {item("solid-rubber-powder", 72), fluid("angels-gas-compressed-air", 100)},
+    results = {item("solid-rubber-vulcanised", 6)}, order = "ya",
+  }),
+  recipe("rubber-powderisation", "solids", 1, {
     categories = {"crafting"},
-    subgroup = "angels-petrochem-solids",
-    energy_required = 1,
-    enabled = false,
-    ingredients = {
-      { type = "item", name = "solid-rubber-pellet", amount = 32 },
-    },
-    results =
-    {
-      { type = "item", name = "solid-rubber-powder", amount = 48 },
-    },
-    order = "ya",
-  },
-  --6rubber slab->24rubber pellets+1spent rubber -3pellet press 0.25
-  {
-    type = "recipe",
-    name = "rubber-pelletisation",
+    ingredients = {item("solid-rubber-pellet", 32)}, results = {item("solid-rubber-powder", 48)}, order = "ya",
+  }),
+  recipe("rubber-pelletisation", "solids", 0.25, {
     categories = {"crafting"},
-    subgroup = "angels-petrochem-solids",
-    energy_required = 0.25,
-    enabled = false,
-    ingredients = {
-      { type = "item", name = "solid-rubber-slab", amount = 6 },
-    },
-    results =
-    {
-      { type = "item", name = "solid-rubber-pellet", amount = 24 },
-      { type = "item", name = "solid-rubber-waste",  amount = 1 },
-    },
-    order = "ya",
-    icons = { { icon = "__paranoidal-petrochem__/graphics/icons/solid-rubber-pellet.png", icon_size = 64, } },
-  },
-  --(1)sawblade+11rubber block->33rubber slab+sawblade(0.9) -1assembly 0.5
-  {
-    type = "recipe",
-    name = "rubber-slabbing",
+    ingredients = {item("solid-rubber-slab", 6)},
+    results = {item("solid-rubber-pellet", 24), item("solid-rubber-waste", 1)},
+    icons = {{icon = icons .. "solid-rubber-pellet.png", icon_size = 64}}, order = "ya",
+  }),
+  recipe("rubber-slabbing", "solids", 0.5, {
     categories = {"crafting"},
-    subgroup = "angels-petrochem-solids",
-    energy_required = 0.5,
-    enabled = false,
-    ingredients = {
-      { type = "item", name = "solid-rubber-block", amount = 11 },
-    },
-    results =
-    {
-      { type = "item", name = "solid-rubber-slab", amount = 33 },
-    },
-    order = "ya",
-    icons = { { icon = "__paranoidal-petrochem__/graphics/icons/solid-rubber-slab.png", icon_size = 64, } },
-  },
-  --45pre-rubber+160water->5rubber block -2chemplant 1
+    ingredients = {item("solid-rubber-block", 11)}, results = {item("solid-rubber-slab", 33)},
+    icons = {{icon = icons .. "solid-rubber-slab.png", icon_size = 64}}, order = "ya",
+  }),
+  recipe("rubber-block-molding", "solids", 1, {
+    ingredients = {fluid("liquid-rubber-pre", 45), fluid("water", 160)},
+    results = {item("solid-rubber-block", 5)},
+    crafting_machine_tint = AF.get_fluid_recipe_tint("liquid-rubber-pre"), order = "ya",
+  }),
+  recipe("rubber-masterbatching", "solids", 1, {
+    ingredients = {fluid("angels-liquid-rubber", 25), item("solid-rubber-additive", 2)},
+    results = {fluid("liquid-rubber-masterbatch", 35)},
+    crafting_machine_tint = AF.get_fluid_recipe_tint("liquid-rubber-masterbatch"), order = "ya",
+  }),
+  recipe("pre-rubber-mixing", "solids", 1, {
+    ingredients = {fluid("liquid-rubber-masterbatch", 70), item("sulfur", 4)},
+    results = {fluid("liquid-rubber-pre", 90)},
+    crafting_machine_tint = AF.get_fluid_recipe_tint("liquid-rubber-pre"), order = "ya",
+  }),
   {
-    type = "recipe",
-    name = "rubber-block-molding",
-    categories = {"chemistry"},
-    subgroup = "angels-petrochem-solids",
-    energy_required = 1,
-    enabled = false,
-    ingredients = {
-      { type = "fluid", name = "liquid-rubber-pre", amount = 45 },
-      { type = "fluid", name = "water",             amount = 160 }
+    type = "technology", name = "rubber-processing",
+    icon = "__angelspetrochemgraphics__/graphics/technology/separator-tech.png", icon_size = 128,
+    prerequisites = {"angels-rubber", angelsmods.bioprocessing and "angels-bio-arboretum-1" or nil},
+    effects = {
+      unlock("rubber-block-molding"), unlock("rubber-masterbatching"), unlock("pre-rubber-mixing"),
+      unlock("rubber-slabbing"), unlock("rubber-powderisation"), unlock("vulcanised-rubber-reforming"),
+      unlock("angels-roll-rubber-casting"), unlock("rubber-additive-2"), unlock("rubber-additive-1"),
+      unlock("angels-roll-rubber-converting"), unlock("rubber-pelletisation"),
     },
-    results =
-    {
-      { type = "item", name = "solid-rubber-block", amount = 5 },
-    },
-    crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint("liquid-rubber-pre"),
-    order = "ya",
-  },
-  --25Liquid Rubber + 2rubber additive -> 35masterbatch rubber(liquid) - 2chemplant 1
-  {
-    type = "recipe",
-    name = "rubber-masterbatching",
-    categories = {"chemistry"},
-    subgroup = "angels-petrochem-solids",
-    energy_required = 1,
-    enabled = false,
-    ingredients = {
-      { type = "fluid", name = "angels-liquid-rubber",  amount = 25 },
-      { type = "item",  name = "solid-rubber-additive", amount = 2 }
-    },
-    results =
-    {
-      { type = "fluid", name = "liquid-rubber-masterbatch", amount = 35 },
-    },
-    crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint("liquid-rubber-masterbatch"),
-    order = "ya",
-  },
-  --70masterbatch rubber+4sulfur -> 90pre-rubber (liquid) -1chemplant 1
-  {
-    type = "recipe",
-    name = "pre-rubber-mixing",
-    categories = {"chemistry"},
-    subgroup = "angels-petrochem-solids",
-    energy_required = 1,
-    enabled = false,
-    ingredients = {
-      { type = "fluid", name = "liquid-rubber-masterbatch", amount = 70 },
-      { type = "item",  name = "sulfur",                    amount = 4 }
-    },
-    results =
-    {
-      { type = "fluid", name = "liquid-rubber-pre", amount = 90 },
-    },
-    crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint("liquid-rubber-pre"),
-    order = "ya",
-  },
-  {
-    type = "technology",
-    name = "rubber-processing",
-    icon = "__angelspetrochemgraphics__/graphics/technology/separator-tech.png",
-    icon_size = 128,
-    prerequisites =
-    {
-      "angels-rubber",
-      angelsmods.bioprocessing and "angels-bio-arboretum-1" or nil
-    },
-    effects =
-    {
-      {
-        type = "unlock-recipe",
-        recipe = "rubber-block-molding"
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "rubber-masterbatching"
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "pre-rubber-mixing"
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "rubber-slabbing"
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "rubber-powderisation"
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "vulcanised-rubber-reforming"
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "angels-roll-rubber-casting"
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "rubber-additive-2"
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "rubber-additive-1"
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "angels-roll-rubber-converting"
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "rubber-pelletisation"
-      },
-    },
-    unit =
-    {
-      count = 75,
-      ingredients = {
-        { "automation-science-pack", 1 },
-        { "logistic-science-pack",   1 },
-        { "chemical-science-pack",   1 },
-      },
-      time = 30
+    unit = {
+      count = 75, time = 30,
+      ingredients = {{"automation-science-pack", 1}, {"logistic-science-pack", 1}, {"chemical-science-pack", 1}},
     },
   },
 })

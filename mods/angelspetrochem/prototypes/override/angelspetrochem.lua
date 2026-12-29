@@ -72,103 +72,36 @@ OV.set_temperature_barreling("angels-liquid-water-heavy", 25)
 -------------------------------------------------------------------------------
 -- CATALYSTS ------------------------------------------------------------------
 -------------------------------------------------------------------------------
-if angelsmods.trigger.ores["platinum"] then
+-- Append two metals to each carrier recipe. This switch follows ore triggers,
+-- not the smelting products used below for ammonium chloride.
+local function catalyst(name, first, second)
+  return {
+    name = name,
+    ingredients = {
+      { type = "item", name = first, amount = 1 },
+      { type = "item", name = second, amount = 1 },
+    },
+  }
+end
+
+local platinum = angelsmods.trigger.ores["platinum"]
+if platinum or mods["bobplates"] or mods["angelssmelting"] then
   OV.patch_recipes({
-    {
-      name = "angels-catalyst-metal-red",
-      ingredients = {
-        { type = "item", name = get_ore_name("iron-ore"), amount = 1 },
-        { type = "item", name = get_ore_name("copper-ore"), amount = 1 },
-      },
-    },
-    {
-      name = "angels-catalyst-metal-green",
-      ingredients = {
-        { type = "item", name = get_ore_name("angels-bauxite-ore"), amount = 1 },
-        { type = "item", name = get_ore_name("angels-silver-ore"), amount = 1 },
-      },
-    },
-    {
-      name = "angels-catalyst-metal-blue",
-      ingredients = {
-        { type = "item", name = get_ore_name("angels-rutile-ore"), amount = 1 },
-        { type = "item", name = get_ore_name("angels-gold-ore"), amount = 1 },
-      },
-    },
-    {
-      name = "angels-catalyst-metal-yellow",
-      ingredients = {
-        { type = "item", name = get_ore_name("angels-tungsten-ore"), amount = 1 },
-        { type = "item", name = get_ore_name("angels-platinum-ore"), amount = 1 },
-      },
-    },
-  })
-  OV.add_prereq("angels-advanced-chemistry-3", "angels-ore-leaching")
-  OV.add_prereq("angels-advanced-chemistry-5", "angels-ore-refining")
-elseif mods["bobplates"] or mods["angelssmelting"] then
-  -- regular overhaul/full angels mode
-  OV.patch_recipes({
-    {
-      name = "angels-catalyst-metal-red",
-      ingredients = {
-        { type = "item", name = get_ore_name("iron-ore"), amount = 1 },
-        { type = "item", name = get_ore_name("copper-ore"), amount = 1 },
-      },
-    },
-    {
-      name = "angels-catalyst-metal-green",
-      ingredients = {
-        { type = "item", name = get_ore_name("angels-bauxite-ore"), amount = 1 },
-        { type = "item", name = get_ore_name("angels-silver-ore"), amount = 1 },
-      },
-    },
-    {
-      name = "angels-catalyst-metal-blue",
-      ingredients = {
-        { type = "item", name = get_ore_name("angels-rutile-ore"), amount = 1 },
-        { type = "item", name = get_ore_name("angels-cobalt-ore"), amount = 1 },
-      },
-    },
-    {
-      name = "angels-catalyst-metal-yellow",
-      ingredients = {
-        { type = "item", name = get_ore_name("angels-tungsten-ore"), amount = 1 },
-        { type = "item", name = get_ore_name("angels-nickel-ore"), amount = 1 },
-      },
-    },
+    catalyst("angels-catalyst-metal-red", get_ore_name("iron-ore"), get_ore_name("copper-ore")),
+    catalyst("angels-catalyst-metal-green", get_ore_name("angels-bauxite-ore"), get_ore_name("angels-silver-ore")),
+    catalyst("angels-catalyst-metal-blue", get_ore_name("angels-rutile-ore"),
+      get_ore_name(platinum and "angels-gold-ore" or "angels-cobalt-ore")),
+    catalyst("angels-catalyst-metal-yellow", get_ore_name("angels-tungsten-ore"),
+      get_ore_name(platinum and "angels-platinum-ore" or "angels-nickel-ore")),
   })
   OV.add_prereq("angels-advanced-chemistry-3", "angels-ore-leaching")
   OV.add_prereq("angels-advanced-chemistry-5", "angels-ore-refining")
 else -- special vanilla
   OV.patch_recipes({
-    {
-      name = "angels-catalyst-metal-red",
-      ingredients = {
-        { type = "item", name = "angels-ore1", amount = 1 },
-        { type = "item", name = "angels-ore3", amount = 1 },
-      },
-    },
-    {
-      name = "angels-catalyst-metal-green",
-      ingredients = {
-        { type = "item", name = "angels-ore1", amount = 1 },
-        { type = "item", name = "angels-ore2", amount = 1 },
-      },
-    },
-    {
-      name = "angels-catalyst-metal-blue",
-      ingredients = {
-        { type = "item", name = "angels-ore3", amount = 1 },
-        { type = "item", name = "angels-ore4", amount = 1 },
-      },
-    },
-    {
-      name = "angels-catalyst-metal-yellow",
-      ingredients = {
-        { type = "item", name = "angels-ore2", amount = 1 },
-        { type = "item", name = "angels-ore4", amount = 1 },
-      },
-    },
+    catalyst("angels-catalyst-metal-red", "angels-ore1", "angels-ore3"),
+    catalyst("angels-catalyst-metal-green", "angels-ore1", "angels-ore2"),
+    catalyst("angels-catalyst-metal-blue", "angels-ore3", "angels-ore4"),
+    catalyst("angels-catalyst-metal-yellow", "angels-ore2", "angels-ore4"),
   })
 end
 
@@ -184,8 +117,7 @@ if angelsmods.functions.is_special_vanilla() then
   })
 end
 
-if angelsmods.trigger.gas_acetone then
-else
+if not angelsmods.trigger.gas_acetone then
   OV.disable_recipe({
     "angels-cumene-process",
   })
@@ -194,8 +126,7 @@ else
   })
 end
 
-if angelsmods.trigger.gas_urea then
-else
+if not angelsmods.trigger.gas_urea then
   OV.disable_recipe({
     "angels-gas-urea",
   })
@@ -204,8 +135,7 @@ else
   })
 end
 
-if angelsmods.trigger.resin then
-else
+if not angelsmods.trigger.resin then
   OV.disable_recipe({
     "angels-solid-resin",
     "angels-liquid-resin",
@@ -228,8 +158,7 @@ else
   })
 end
 
-if angelsmods.trigger.rubber then
-else
+if not angelsmods.trigger.rubber then
   OV.disable_recipe({
     "angels-liquid-rubber",
     "angels-solid-rubber",
@@ -250,8 +179,7 @@ else
   })
 end
 
-if angelsmods.trigger.liquid_ferric_chloride_solution then
-else
+if not angelsmods.trigger.liquid_ferric_chloride_solution then
   OV.disable_recipe({
     "angels-liquid-ferric-chloride-solution",
   })
@@ -259,8 +187,7 @@ else
   angelsmods.functions.hide("angels-liquid-ferric-chloride-solution")
 end
 
-if angelsmods.trigger.liquid_cupric_chloride_solution then
-else
+if not angelsmods.trigger.liquid_cupric_chloride_solution then
   OV.disable_recipe({
     "angels-liquid-cupric-chloride-solution",
   })
@@ -279,8 +206,7 @@ if
 then
   angelsmods.trigger.gas_ammonium_chloride = true
 end
-if angelsmods.trigger.gas_ammonium_chloride then
-else
+if not angelsmods.trigger.gas_ammonium_chloride then
   OV.disable_recipe({
     "angels-gas-ammonium-chloride",
   })

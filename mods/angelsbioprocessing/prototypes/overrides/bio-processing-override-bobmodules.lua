@@ -11,11 +11,11 @@ end
 local group = raw["item-group"].bobmodules
 if group then group.order = "lb[bobs]-d[modules]" end
 local function tiered(base, tier) return tier == 1 and base or base .. "-" .. tier end
-local shapes = {"splinter", "shard", "full"}
-local function crystal(tier, color) return "angels-crystal-" .. shapes[tier] .. "-" .. color end
+local grades = require("prototypes.crystal-grades")
+local function crystal(tier, color) return grades[tier].prefix .. color end
 local function gate(tier, harmonic)
-  local grade = tier == 3 and "" or (harmonic and "-2" or "-1")
-  return "angels-bio-processing-crystal-" .. shapes[tier] .. grade
+  local grade = grades[tier]
+  return harmonic and grade.harmonic or grade.basic
 end
 
 -- Move the crystal from a finished Base module to the matching Bob processor.

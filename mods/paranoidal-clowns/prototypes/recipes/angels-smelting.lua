@@ -1,196 +1,65 @@
-local recipe={}
---set required triggers
-angelsmods.trigger.smelting_products["iron"].plate = true
-angelsmods.trigger.smelting_products["iron"].ingot = true
-  angelsmods.trigger.smelting_products["manganese"].ingot = true
-  --iron ingot recipes
-  recipe[#recipe+1]=
-  {
-    type = "recipe",
-    name = "molten-iron-smelting-6",
-    categories = {"angels-induction-smelting"},
-    subgroup = "angels-iron-casting",
-    localised_name = {"fluid-name.angels-liquid-molten-iron"},
-    energy_required = 4,
-    enabled = false,
-    ingredients =
-    {
-      {type="item", name="angels-ingot-iron", amount=12},
-      {type="item", name="clowns-ingot-magnesium", amount=12},
-      {type="item", name="angels-ingot-manganese", amount=12},
-    },
-    results=
-    {
-      {type="fluid", name="angels-liquid-molten-iron", amount=360},
-    },
-    icons = angelsmods.functions.add_number_icon_layer(
-      angelsmods.functions.get_object_icons("angels-liquid-molten-iron"),
-      6, angelsmods.smelting.number_tint),
-    order = "i[liquid-molten-iron]-f",
-    crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint("angels-liquid-molten-iron"),
-  }
---magnesium sink only without Bob's plates or the Angel's Industries overhaul (they get molten-iron-smelting-6)
-if not (mods["bobplates"] or (mods["angelsindustries"] and angelsmods.industries.overhaul)) then
-  recipe[#recipe+1]=
-  {
-    type = "recipe",
-    name = "molten-steel-smelting-c2",
-    categories = {"angels-induction-smelting-2"},
-    subgroup = "angels-steel-casting",
-    localised_name = {"fluid-name.angels-liquid-molten-steel"},
-    energy_required = 4,
-    enabled = false,
-    ingredients =
-    {
-      {type="item", name="angels-ingot-steel", amount=12},
-      {type="item", name="clowns-ingot-magnesium", amount=12},
-      {type="item", name="clowns-solid-white-phosphorus", amount=12},
-    },
-    results=
-    {
-      {type="fluid", name="angels-liquid-molten-steel", amount=360},
-    },
-    icons =angelsmods.functions.add_number_icon_layer(
-      angelsmods.functions.get_object_icons("angels-liquid-molten-steel"),
-      2, angelsmods.smelting.number_tint),
-    order = "i[liquid-molten-iron]-b",
-    crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint("angels-liquid-molten-steel"),
-  }
+local AF = angelsmods.functions
+local parts = require("prototypes.recipes.parts")
+local recipe, item, fluid = parts.recipe, parts.item, parts.fluid
+local products = angelsmods.trigger.smelting_products
+products.iron.plate = true
+products.iron.ingot = true
+products.manganese.ingot = true
+
+local recipes = {}
+local function melt(name, metal, number, order, ingredients, amount, icon)
+  local product = "angels-liquid-molten-" .. metal
+  local group = metal == "brass" and "angels-alloys-casting" or "angels-" .. metal .. "-casting"
+  local category = metal == "steel" and "angels-induction-smelting-2" or "angels-induction-smelting"
+  recipes[#recipes + 1] = recipe(name, category, group, 4, order, {
+    localised_name = {"fluid-name." .. product}, ingredients = ingredients, results = {fluid(product, amount)},
+    icons = AF.add_number_icon_layer(icon or AF.get_object_icons(product), number, angelsmods.smelting.number_tint),
+    crafting_machine_tint = AF.get_fluid_recipe_tint(product),
+  })
 end
---aluminium ingot recipes
-if angelsmods.trigger.smelting_products["aluminium"].plate then
-  recipe[#recipe+1]=
-  {
-    type = "recipe",
-    name = "molten-aluminium-smelting-4",
-    categories = {"angels-induction-smelting"},
-    subgroup = "angels-aluminium-casting",
-    localised_name = {"fluid-name.angels-liquid-molten-aluminium"},
-    energy_required = 4,
-    enabled = false,
-    ingredients =
-    {
-      {type="item", name="angels-ingot-aluminium", amount=12},
-      {type="item", name="clowns-ingot-magnesium", amount=12}
-    },
-    results=
-    {
-      {type="fluid", name="angels-liquid-molten-aluminium", amount=240},
-    },
-    icons = angelsmods.functions.add_number_icon_layer(
-      angelsmods.functions.get_object_icons("angels-liquid-molten-aluminium"),
-      4, angelsmods.smelting.number_tint),
-    order = "i[liquid-molten-aluminium]-c",
-    crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint("angels-liquid-molten-aluminium"),
-  }
-  if angelsmods.trigger.smelting_products["zinc"].plate then 
-    recipe[#recipe+1]=
-    {
-      type = "recipe",
-      name = "molten-aluminium-smelting-5",
-      categories = {"angels-induction-smelting"},
-      subgroup = "angels-aluminium-casting",
-      localised_name = {"fluid-name.angels-liquid-molten-aluminium"},
-      energy_required = 4,
-      enabled = false,
-      ingredients =
-      {
-        {type="item", name="angels-ingot-aluminium", amount=12},
-        {type="item", name="clowns-ingot-magnesium", amount=12},
-        {type="item", name="angels-ingot-zinc", amount=12},
-      },
-      results=
-      {
-        {type="fluid", name="angels-liquid-molten-aluminium", amount=360},
-      },
-      icons = angelsmods.functions.add_number_icon_layer(
-        angelsmods.functions.get_object_icons("angels-liquid-molten-aluminium"),
-        5, angelsmods.smelting.number_tint),
-      order = "i[liquid-molten-aluminium]-e",
-      crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint("angels-liquid-molten-aluminium"),
-    }
+
+melt("molten-iron-smelting-6", "iron", 6, "i[liquid-molten-iron]-f", {
+  item("angels-ingot-iron", 12), item("clowns-ingot-magnesium", 12), item("angels-ingot-manganese", 12),
+}, 360)
+
+-- Steel is a separate magnesium sink; its order intentionally uses the iron key.
+if not (mods["bobplates"] or (mods["angelsindustries"] and angelsmods.industries.overhaul)) then
+  melt("molten-steel-smelting-c2", "steel", 2, "i[liquid-molten-iron]-b", {
+    item("angels-ingot-steel", 12), item("clowns-ingot-magnesium", 12), item("clowns-solid-white-phosphorus", 12),
+  }, 360)
+end
+
+if products.aluminium.plate then
+  melt("molten-aluminium-smelting-4", "aluminium", 4, "i[liquid-molten-aluminium]-c", {
+    item("angels-ingot-aluminium", 12), item("clowns-ingot-magnesium", 12),
+  }, 240)
+  if products.zinc.plate then
+    melt("molten-aluminium-smelting-5", "aluminium", 5, "i[liquid-molten-aluminium]-e", {
+      item("angels-ingot-aluminium", 12), item("clowns-ingot-magnesium", 12), item("angels-ingot-zinc", 12),
+    }, 360)
   end
 end
---brass ingot recipes
-if angelsmods.trigger.smelting_products["brass"].plate then
-    recipe[#recipe+1]=
-    {
-      type = "recipe",
-      name = "angels-brass-smelting-4",
-      categories = {"angels-induction-smelting"},
-      subgroup = "angels-alloys-casting",
-      localised_name = {"fluid-name.angels-liquid-molten-brass"},
-      energy_required = 4,
-      enabled = false,
-      ingredients =
-      {
-        {type="item", name="angels-ingot-copper", amount=18},
-        {type="item", name="angels-ingot-zinc", amount=12},
-        {type="item", name="clowns-solid-white-phosphorus", amount=6},
-      },
-      results=
-      {
-        {type="fluid", name="angels-liquid-molten-brass", amount=360},
-      },
-      icons = angelsmods.functions.add_number_icon_layer(
-        {{icon = "__angelssmeltinggraphics__/graphics/icons/molten-brass.png",icon_size = 64, icon_mipmaps = 4, scale = 32/64}},
-        4, angelsmods.smelting.number_tint),
-      crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint("angels-liquid-molten-brass"),
-      order = "b[brass]-a[liquid-molten-brass]-d",
-    }
+
+if products.brass.plate then
+  melt("angels-brass-smelting-4", "brass", 4, "b[brass]-a[liquid-molten-brass]-d", {
+    item("angels-ingot-copper", 18), item("angels-ingot-zinc", 12), item("clowns-solid-white-phosphorus", 6),
+  }, 360, {{icon = "__angelssmeltinggraphics__/graphics/icons/molten-brass.png", icon_size = 64, icon_mipmaps = 4, scale = 0.5}})
 end
---titanium ingot recipes
-if angelsmods.trigger.smelting_products["titanium"].plate then
-  recipe[#recipe+1]=
-  {
-		type = "recipe",
-		name = "angels-sponge-magnesium-titanium-smelting",
-		categories = {"angels-chemical-smelting"},
-		subgroup = "angels-titanium",
-    localised_name = {"item-name.angels-sponge-titanium"},
-		energy_required = 6,
-		enabled = false,
-		ingredients =
-		{
-			{type="fluid", name="angels-liquid-titanium-tetrachloride", amount=90},
-			{type="item", name="angels-solid-sodium", amount=8},
-		},
-		results=
-		{
-			{type="item", name="angels-sponge-titanium", amount=24},
-			{type="item", name="angels-solid-salt", amount=8}
-		},
-		main_product= "angels-sponge-titanium",
-		icon_size = 32,
-		order = "ea",
-  }
-  recipe[#recipe+1]=
-  {
-		type = "recipe",
-		name = "angels-pellet-magnesium-titanium-smelting",
-		categories = {"angels-chemical-smelting"},
-		subgroup = "angels-titanium",
-    localised_name = {"item-name.angels-ingot-titanium"},
-		energy_required = 6,
-		enabled = false,
-		ingredients =
-		{
-			{type="item", name="angels-pellet-titanium", amount=8},
-			{type="item", name="clowns-ingot-magnesium", amount=6},
-		},
-		results=
-		{
-			{type="item", name="angels-ingot-titanium", amount=24},
-			{type="item", name="clowns-magnesium-ore", amount=6}
-		},
-    main_product= "angels-ingot-titanium",
-    icons = angelsmods.functions.add_number_icon_layer(
-      angelsmods.functions.get_object_icons("angels-ingot-titanium"),
-      3, angelsmods.smelting.number_tint),
-    crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint("angels-ingot-titanium"),
-    order = "f[ingot-titanium]-c",
-  }
+
+-- The sponge gets its number later in prototypes.overrides, the ingot here.
+if products.titanium.plate then
+  recipes[#recipes + 1] = recipe("angels-sponge-magnesium-titanium-smelting", "angels-chemical-smelting", "angels-titanium", 6, "ea", {
+    localised_name = {"item-name.angels-sponge-titanium"}, main_product = "angels-sponge-titanium", icon_size = 32,
+    ingredients = {fluid("angels-liquid-titanium-tetrachloride", 90), item("angels-solid-sodium", 8)},
+    results = {item("angels-sponge-titanium", 24), item("angels-solid-salt", 8)},
+  })
+  recipes[#recipes + 1] = recipe("angels-pellet-magnesium-titanium-smelting", "angels-chemical-smelting", "angels-titanium", 6, "f[ingot-titanium]-c", {
+    localised_name = {"item-name.angels-ingot-titanium"}, main_product = "angels-ingot-titanium",
+    ingredients = {item("angels-pellet-titanium", 8), item("clowns-ingot-magnesium", 6)},
+    results = {item("angels-ingot-titanium", 24), item("clowns-magnesium-ore", 6)},
+    icons = AF.add_number_icon_layer(AF.get_object_icons("angels-ingot-titanium"), 3, angelsmods.smelting.number_tint),
+    crafting_machine_tint = AF.get_fluid_recipe_tint("angels-ingot-titanium"),
+  })
 end
-if #recipe >=1 then
-  data:extend(recipe)
-end
+
+data:extend(recipes)

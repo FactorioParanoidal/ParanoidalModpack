@@ -22,8 +22,13 @@ local function get_icons(object_name)
 end
 angelsmods.functions.get_object_icons = get_icons
 
+local function copy_layers(icon_layers)
+  if type(icon_layers) == "string" then return {{icon = icon_layers, icon_size = 32}} end
+  return table.deepcopy(icon_layers)
+end
+
 function angelsmods.functions.add_icon_layer(icon_layers, layers_to_add, layer_shift, layer_scale)
-  local result = type(icon_layers) == "string" and {{icon = icon_layers, icon_size = 32}} or table.deepcopy(icon_layers)
+  local result = copy_layers(icon_layers)
   local scale, offset = layer_scale or 1, layer_shift or {}
   local dx, dy = offset[1] or offset.x or 0, offset[2] or offset.y or 0
   if type(layers_to_add) == "string" then layers_to_add = {icon = layers_to_add, icon_size = 32} end
@@ -72,6 +77,16 @@ local function clean_table(t)
   if type(t) ~= "table" then
     return t
   end
+  -- Most ingredient and badge arrays are already compact. Only skip the
+  -- rewrite for ordinary tables visited in exactly the requested order.
+  if not getmetatable(t) then
+    local index = 1
+    for key in pairs(t) do
+      if key ~= index then index = nil; break end
+      index = index + 1
+    end
+    if index then return t end
+  end
   -- Sparse numeric keys need not be returned in layer order by pairs().
   -- Retain the public in-place contract, including any non-numeric tail.
   local keys, tail = {}, {}
@@ -94,13 +109,13 @@ function angelsmods.functions.add_number_icon_layer(icon_layers, number_tier, nu
   -- adds a new layer to icon_layers to show the tier number (with a color)
   -- outline_tint is optional
   local icon_size_scale = 1
-  local icon_size_shift = { 0, 0 }
+  local x, y = 0, 0
 
   icon_layers = icon_layers or {}
   if #icon_layers == 0 then
     -- if the icon_layer is empty, we make sure it will be a full sized number after usage in the recipe functions
     icon_size_scale = 32 / 10.24
-    icon_size_shift = { 11.5 * icon_size_scale, 12 * icon_size_scale }
+    x, y = 11.5 * icon_size_scale, 12 * icon_size_scale
   elseif type(icon_layers) == "string" then --to deal with errors passing the void icon as a string
     icon_layers = { { icon = icon_layers, icon_size = 32 } }
   elseif icon_layers[1].scale then
@@ -109,22 +124,19 @@ function angelsmods.functions.add_number_icon_layer(icon_layers, number_tier, nu
     icon_layers[1].scale = 32 / (icon_layers[1].icon_size or 64)
   end
 
-  return angelsmods.functions.add_icon_layer(icon_layers, {
-    {
-      icon = "__angelsrefininggraphics__/graphics/icons/numerals/num-" .. number_tier .. "-outline.png",
-      icon_size = 64,
-      tint = unify_tint(outline_tint or { 0, 0, 0, 1 }),
-      scale = 0.5 * icon_size_scale,
-      shift = icon_size_shift,
-    },
-    {
-      icon = "__angelsrefininggraphics__/graphics/icons/numerals/num-" .. number_tier .. ".png",
-      icon_size = 64,
-      tint = unify_tint(number_tint),
-      scale = 0.5 * icon_size_scale,
-      shift = icon_size_shift,
-    },
-  })
+  -- Only the base is caller-owned. Build the two new layers directly;
+  -- later consumers can move or recolour either of them independently.
+  local layers = copy_layers(icon_layers)
+  local path = "__angelsrefininggraphics__/graphics/icons/numerals/num-" .. number_tier
+  layers[#layers + 1] = {
+    icon = path .. "-outline.png", icon_size = 64, scale = 0.5 * icon_size_scale,
+    tint = unify_tint(outline_tint or { 0, 0, 0, 1 }), shift = {x, y},
+  }
+  layers[#layers + 1] = {
+    icon = path .. ".png", icon_size = 64, scale = 0.5 * icon_size_scale,
+    tint = unify_tint(number_tint), shift = {x, y},
+  }
+  return layers
 end
 
 ---
@@ -319,11 +331,16 @@ local function viscous_tints(input)
   return result
 end
 
-local function create_recipe_molecule_icons(molecules_icon, molecules_shift, molecules_scale)
+-- Private offsets, never attached to a prototype. Each output gets its own shift.
+local bottom_offsets = { { -11.5, 12 }, { 11.5, 12 }, { 0, 12 } }
+local top_offsets = { { -11.5, -12 }, { 11.5, -12 }, { 0, -12 } }
+local molecules_scale = 10.24 / 32
+local function create_recipe_molecule_icons(molecules_icon, molecules_shift)
+  if not molecules_icon then return end
   -- Compact into a new list: callers can reuse the same molecule table for
   -- the bottom and top rows and for more than one recipe.
   local inputs = {}
-  for index, value in pairs(molecules_icon or {}) do inputs[index] = value end
+  for index, value in pairs(molecules_icon) do inputs[index] = value end
   molecules_icon = {}
   for _, value in ipairs(clean_table(inputs)) do
     if type(value) == "table" then
@@ -333,8 +350,6 @@ local function create_recipe_molecule_icons(molecules_icon, molecules_shift, mol
       molecules_icon[#molecules_icon + 1] = icons == void_icon and value or table.deepcopy(icons)
     end
   end
-  molecules_shift = molecules_shift or { { -11.5, 12 }, { 11.5, 12 }, { 0, 12 } }
-  molecules_scale = molecules_scale or (10.24 / 32) -- assume base 64 size, scaled by 0.5
 
   for molecule_index, molecule_icon in ipairs(molecules_icon) do
     if type(molecule_icon) ~= "table" then
@@ -396,211 +411,85 @@ local function create_recipe_molecule_icons(molecules_icon, molecules_shift, mol
   return molecules_icon
 end
 
--- CREATE GAS FLUID ICONS (NOT FOR RECIPES)
+local function append_badges(icons, row)
+  if not row then return end
+  for _, badge in pairs(row) do
+    for _, layer in pairs(badge) do table.insert(icons, layer) end
+  end
+end
+
+-- Only filenames and dimensions are shared. Shifts, background and tint
+-- tables belong to one layer, even for repeated calls with the same input.
+local function molecule_art(size, base, top, mid, bot)
+  return {size = size, scale = 32 / size, base, top, mid, bot}
+end
+local gas_item = molecule_art(596,
+  "__angelsrefininggraphics__/graphics/icons/angels-gas/gas-item-base.png",
+  "__angelsrefininggraphics__/graphics/icons/angels-gas/gas-item-top.png",
+  "__angelsrefininggraphics__/graphics/icons/angels-gas/gas-item-mid.png",
+  "__angelsrefininggraphics__/graphics/icons/angels-gas/gas-item-bot.png")
+local gas_recipe = molecule_art(750,
+  "__angelsrefininggraphics__/graphics/icons/angels-gas/gas-recipe-base.png",
+  "__angelsrefininggraphics__/graphics/icons/angels-gas/gas-recipe-top.png",
+  "__angelsrefininggraphics__/graphics/icons/angels-gas/gas-recipe-mid.png",
+  "__angelsrefininggraphics__/graphics/icons/angels-gas/gas-recipe-bot.png")
+local gas_tech = molecule_art(604,
+  "__angelsrefininggraphics__/graphics/icons/angels-gas/gas-tech-base.png",
+  "__angelsrefininggraphics__/graphics/icons/angels-gas/gas-tech-top.png",
+  "__angelsrefininggraphics__/graphics/icons/angels-gas/gas-tech-mid.png",
+  "__angelsrefininggraphics__/graphics/icons/angels-gas/gas-tech-bot.png")
+local liquid_item = molecule_art(330,
+  "__angelsrefininggraphics__/graphics/icons/angels-liquid/liquid-item-base.png",
+  "__angelsrefininggraphics__/graphics/icons/angels-liquid/liquid-item-top.png",
+  "__angelsrefininggraphics__/graphics/icons/angels-liquid/liquid-item-mid.png",
+  "__angelsrefininggraphics__/graphics/icons/angels-liquid/liquid-item-bot.png")
+local liquid_recipe = molecule_art(600,
+  "__angelsrefininggraphics__/graphics/icons/angels-liquid/liquid-recipe-base.png",
+  "__angelsrefininggraphics__/graphics/icons/angels-liquid/liquid-recipe-top.png",
+  "__angelsrefininggraphics__/graphics/icons/angels-liquid/liquid-recipe-mid.png",
+  "__angelsrefininggraphics__/graphics/icons/angels-liquid/liquid-recipe-bot.png")
+
+local function molecule_layers(art, input, dx, badge)
+  local tints = molecule_tints(input)
+  local size, scale = art.size, art.scale
+  return {
+    {icon = art[1], icon_size = size, scale = scale, tint = {r = 0.25, g = 0.25, b = 0.25, a = 0.7}, shift = dx and {dx, 0}},
+    {icon = art[2], icon_size = size, scale = scale, tint = tints.top, shift = dx and {dx, 0}},
+    {icon = art[3], icon_size = size, scale = scale, tint = tints.mid, shift = dx and {dx, 0}},
+    {icon = art[4], icon_size = size, scale = scale, tint = tints.bot, shift = dx and {dx, 0}},
+    badge,
+  }
+end
+
+local function molecule_recipe(art, bottom, tints, top)
+  local lower = create_recipe_molecule_icons(bottom, bottom_offsets)
+  local upper = create_recipe_molecule_icons(top, top_offsets)
+  local icons = molecule_layers(art, tints)
+  append_badges(icons, lower)
+  append_badges(icons, upper)
+  return icons
+end
+
 function angelsmods.functions.create_gas_fluid_icon(molecule_icon, tints)
-  molecule_icon = molecule_badge(molecule_icon, 32)
-  tints = molecule_tints(tints)
-
-  return {
-    {
-      -- base layer required for background shadow
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-gas/gas-item-base.png",
-      icon_size = 596,
-      scale = 32 / 596,
-      tint = { r = 0.25, g = 0.25, b = 0.25, a = 0.7 },
-      shift = not molecule_icon and { -3.5, 0 } or nil,
-    },
-    {
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-gas/gas-item-top.png",
-      icon_size = 596,
-      scale = 32 / 596,
-      tint = tints.top,
-      shift = not molecule_icon and { -3.5, 0 } or nil,
-    },
-    {
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-gas/gas-item-mid.png",
-      icon_size = 596,
-      scale = 32 / 596,
-      tint = tints.mid,
-      shift = not molecule_icon and { -3.5, 0 } or nil,
-    },
-    {
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-gas/gas-item-bot.png",
-      icon_size = 596,
-      scale = 32 / 596,
-      tint = tints.bot,
-      shift = not molecule_icon and { -3.5, 0 } or nil,
-    },
-    molecule_icon,
-  }
+  local badge = molecule_badge(molecule_icon, 32)
+  return molecule_layers(gas_item, tints, not badge and -3.5 or nil, badge)
 end
 
--- CREATE GAS RECIPE ICONS (NOT FOR FLUIDS)
 function angelsmods.functions.create_gas_recipe_icon(bot_molecules_icon, tints, top_molecules_icon)
-  -- bot_molecules_icon and top_molecules_icon is a table of molecule_icon, which can be a string
-  -- (assumes icon_size 64) or be a table with size defined
-  bot_molecules_icon = create_recipe_molecule_icons(bot_molecules_icon, { { -11.5, 12 }, { 11.5, 12 }, { 0, 12 } })
-  top_molecules_icon = create_recipe_molecule_icons(top_molecules_icon, { { -11.5, -12 }, { 11.5, -12 }, { 0, -12 } })
-
-  tints = molecule_tints(tints)
-  local recipe_icons = {
-    {
-      -- base layer required for background shadow
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-gas/gas-recipe-base.png",
-      icon_size = 750,
-      scale = 32 / 750,
-      tint = { r = 0.25, g = 0.25, b = 0.25, a = 0.7 },
-    },
-    {
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-gas/gas-recipe-top.png",
-      icon_size = 750,
-      scale = 32 / 750,
-      tint = tints.top,
-    },
-    {
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-gas/gas-recipe-mid.png",
-      icon_size = 750,
-      scale = 32 / 750,
-      tint = tints.mid,
-    },
-    {
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-gas/gas-recipe-bot.png",
-      icon_size = 750,
-      scale = 32 / 750,
-      tint = tints.bot,
-    },
-  }
-  for _, bot_molecule_icon in pairs(bot_molecules_icon) do
-    for _, bot_molecule_icon_layer in pairs(bot_molecule_icon) do
-      table.insert(recipe_icons, bot_molecule_icon_layer)
-    end
-  end
-  for _, top_molecule_icon in pairs(top_molecules_icon) do
-    for _, top_molecule_icon_layer in pairs(top_molecule_icon) do
-      table.insert(recipe_icons, top_molecule_icon_layer)
-    end
-  end
-  return recipe_icons
+  return molecule_recipe(gas_recipe, bot_molecules_icon, tints, top_molecules_icon)
 end
 
--- CREATE GAS TECH ICONS
 function angelsmods.functions.create_gas_tech_icon(tints)
-  tints = molecule_tints(tints)
-
-  return {
-    {
-      -- base layer required for background shadow
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-gas/gas-tech-base.png",
-      icon_size = 604,
-      scale = 32 / 604,
-      tint = { r = 0.25, g = 0.25, b = 0.25, a = 0.7 },
-    },
-    {
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-gas/gas-tech-top.png",
-      icon_size = 604,
-      scale = 32 / 604,
-      tint = tints.top,
-    },
-    {
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-gas/gas-tech-mid.png",
-      icon_size = 604,
-      scale = 32 / 604,
-      tint = tints.mid,
-    },
-    {
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-gas/gas-tech-bot.png",
-      icon_size = 604,
-      scale = 32 / 604,
-      tint = tints.bot,
-    },
-  }
+  return molecule_layers(gas_tech, tints)
 end
 
--- CREATE LIQUID FLUID ICONS (NOT FOR RECIPES)
 function angelsmods.functions.create_liquid_fluid_icon(molecule_icon, tints)
-  molecule_icon = molecule_badge(molecule_icon, 64)
-  tints = molecule_tints(tints)
-
-  return {
-    {
-      -- base layer required for background shadow
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-liquid/liquid-item-base.png",
-      icon_size = 330,
-      scale = 32 / 330,
-      tint = { r = 0.25, g = 0.25, b = 0.25, a = 0.7 },
-      shift = molecule_icon and { 3.5, 0 } or nil,
-    },
-    {
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-liquid/liquid-item-top.png",
-      icon_size = 330,
-      scale = 32 / 330,
-      tint = tints.top,
-      shift = molecule_icon and { 3.5, 0 } or nil,
-    },
-    {
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-liquid/liquid-item-mid.png",
-      icon_size = 330,
-      scale = 32 / 330,
-      tint = tints.mid,
-      shift = molecule_icon and { 3.5, 0 } or nil,
-    },
-    {
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-liquid/liquid-item-bot.png",
-      icon_size = 330,
-      scale = 32 / 330,
-      tint = tints.bot,
-      shift = molecule_icon and { 3.5, 0 } or nil,
-    },
-    molecule_icon,
-  }
+  local badge = molecule_badge(molecule_icon, 64)
+  return molecule_layers(liquid_item, tints, badge and 3.5 or nil, badge)
 end
 
--- CREATE LIQUID RECIPE ICONS (NOT FOR FLUIDS)
 function angelsmods.functions.create_liquid_recipe_icon(bot_molecules_icon, tints, top_molecules_icon)
-  -- bot_molecules_icon and top_molecules_icon is a table of molecule_icon, which can be a string
-  -- (assumes icon_size 64) or be a table with size defined
-  bot_molecules_icon = create_recipe_molecule_icons(bot_molecules_icon, { { -11.5, 12 }, { 11.5, 12 }, { 0, 12 } })
-  top_molecules_icon = create_recipe_molecule_icons(top_molecules_icon, { { -11.5, -12 }, { 11.5, -12 }, { 0, -12 } })
-
-  tints = molecule_tints(tints)
-  local recipe_icons = {
-    {
-      -- base layer required for background shadow
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-liquid/liquid-recipe-base.png",
-      icon_size = 600,
-      scale = 32 / 600,
-      tint = { r = 0.25, g = 0.25, b = 0.25, a = 0.7 },
-    },
-    {
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-liquid/liquid-recipe-top.png",
-      icon_size = 600,
-      scale = 32 / 600,
-      tint = tints.top,
-    },
-    {
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-liquid/liquid-recipe-mid.png",
-      icon_size = 600,
-      scale = 32 / 600,
-      tint = tints.mid,
-    },
-    {
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-liquid/liquid-recipe-bot.png",
-      icon_size = 600,
-      scale = 32 / 600,
-      tint = tints.bot,
-    },
-  }
-  for _, bot_molecule_icon in pairs(bot_molecules_icon) do
-    for _, bot_molecule_icon_layer in pairs(bot_molecule_icon) do
-      table.insert(recipe_icons, bot_molecule_icon_layer)
-    end
-  end
-  for _, top_molecule_icon in pairs(top_molecules_icon) do
-    for _, top_molecule_icon_layer in pairs(top_molecule_icon) do
-      table.insert(recipe_icons, top_molecule_icon_layer)
-    end
-  end
-  return recipe_icons
+  return molecule_recipe(liquid_recipe, bot_molecules_icon, tints, top_molecules_icon)
 end
 
 -- CREATE VISCOUS LIQUID FLUID ICONS (NOT FOR RECIPES)
@@ -667,23 +556,13 @@ end
 function angelsmods.functions.create_viscous_liquid_recipe_icon(bot_molecules_icon, tints, top_molecules_icon)
   -- bot_molecules_icon and top_molecules_icon is a table of molecule_icon, which can be a string
   -- (assumes icon_size 64) or be a table with size defined
-  bot_molecules_icon = create_recipe_molecule_icons(bot_molecules_icon, { { -11.5, 12 }, { 11.5, 12 }, { 0, 12 } })
-  top_molecules_icon = create_recipe_molecule_icons(top_molecules_icon, { { -11.5, -12 }, { 11.5, -12 }, { 0, -12 } })
-
-  -- Compact optional layers before appending badges; # on a sparse array
-  -- can select a hole in the middle and overwrite a later mask.
+  local lower = create_recipe_molecule_icons(bot_molecules_icon, bottom_offsets)
+  local upper = create_recipe_molecule_icons(top_molecules_icon, top_offsets)
+  -- The fluid builder compacts optional masks before any badges are appended.
   local recipe_icons = angelsmods.functions.create_viscous_liquid_fluid_icon(nil, tints, true)
-  for _, bot_molecule_icon in pairs(bot_molecules_icon) do
-    for _, bot_molecule_icon_layer in pairs(bot_molecule_icon) do
-      table.insert(recipe_icons, bot_molecule_icon_layer)
-    end
-  end
-  for _, top_molecule_icon in pairs(top_molecules_icon) do
-    for _, top_molecule_icon_layer in pairs(top_molecule_icon) do
-      table.insert(recipe_icons, top_molecule_icon_layer)
-    end
-  end
-  return clean_table(recipe_icons)
+  append_badges(recipe_icons, lower)
+  append_badges(recipe_icons, upper)
+  return recipe_icons
 end
 
 -- CREATE VISCOUS LIQUID FILTERING RECIPE ICONS (NOT FOR FLUIDS)
@@ -695,15 +574,9 @@ function angelsmods.functions.create_viscous_liquid_filtering_recipe_icon(
 )
   -- bot_molecules_icon and top_molecules_icon is a table of molecule_icon, which can be a string
   -- (assumes icon_size 64) or be a table with size defined
-  bot_molecules_icon = create_recipe_molecule_icons(bot_molecules_icon, { { -11.5, 12 }, { 11.5, 12 }, { 0, 12 } })
-  top_molecules_icon = create_recipe_molecule_icons(top_molecules_icon, { { -11.5, -12 }, { 11.5, -12 }, { 0, -12 } })
-
-  -- filter_type is a string, can be "coal" or "ceramic"
-  local valid_filter_type = {
-    ["coal"] = true,
-    ["ceramic"] = true,
-  }
-  filter_type = valid_filter_type[filter_type] and filter_type or "coal"
+  local lower = create_recipe_molecule_icons(bot_molecules_icon, bottom_offsets)
+  local upper = create_recipe_molecule_icons(top_molecules_icon, top_offsets)
+  if filter_type ~= "ceramic" then filter_type = "coal" end
 
   local viscous_liquid_fluid_icon = angelsmods.functions.create_viscous_liquid_fluid_icon(nil, tints)
 
@@ -715,49 +588,28 @@ function angelsmods.functions.create_viscous_liquid_filtering_recipe_icon(
       scale = 0.85,
     },
   }
-  viscous_liquid_fluid_icon[1] = nil
-  viscous_liquid_fluid_icon = clean_table(viscous_liquid_fluid_icon)
-  for _, viscous_liquid_fluid_icon_layer in pairs(viscous_liquid_fluid_icon) do
-    table.insert(recipe_icons, viscous_liquid_fluid_icon_layer)
+  for i = 2, #viscous_liquid_fluid_icon do
+    recipe_icons[#recipe_icons + 1] = viscous_liquid_fluid_icon[i]
   end
   table.insert(recipe_icons, {
     icon = string.format("__angelsrefininggraphics__/graphics/icons/angels-liquid/filter-%s-front.png", filter_type),
     icon_size = 32,
     scale = 0.85,
   })
-  for _, bot_molecule_icon in pairs(bot_molecules_icon) do
-    for _, bot_molecule_icon_layer in pairs(bot_molecule_icon) do
-      table.insert(recipe_icons, bot_molecule_icon_layer)
-    end
-  end
-  for _, top_molecule_icon in pairs(top_molecules_icon) do
-    for _, top_molecule_icon_layer in pairs(top_molecule_icon) do
-      table.insert(recipe_icons, top_molecule_icon_layer)
-    end
-  end
-  return clean_table(recipe_icons)
+  append_badges(recipe_icons, lower)
+  append_badges(recipe_icons, upper)
+  return recipe_icons
 end
 
 -- CREATE SOLID RECIPE ICONS (NOT FOR ICONS)
 function angelsmods.functions.create_solid_recipe_icon(bot_molecules_icon, solid_item_name, top_molecules_icon)
   -- bot_molecules_icon and top_molecules_icon is a table of molecule_icon, which can be a string
   -- (assumes icon_size 64) or be a table with size defined
-  bot_molecules_icon = create_recipe_molecule_icons(bot_molecules_icon, { { -11.5, 12 }, { 11.5, 12 }, { 0, 12 } })
-  top_molecules_icon = create_recipe_molecule_icons(top_molecules_icon, { { -11.5, -12 }, { 11.5, -12 }, { 0, -12 } })
-
-  local icons = get_icons(solid_item_name)
-  local recipe_icons = icons == void_icon and {{icon = void_icon, icon_size = 32}} or table.deepcopy(icons)
-
-  for _, bot_molecule_icon in pairs(bot_molecules_icon) do
-    for _, bot_molecule_icon_layer in pairs(bot_molecule_icon) do
-      table.insert(recipe_icons, bot_molecule_icon_layer)
-    end
-  end
-  for _, top_molecule_icon in pairs(top_molecules_icon) do
-    for _, top_molecule_icon_layer in pairs(top_molecule_icon) do
-      table.insert(recipe_icons, top_molecule_icon_layer)
-    end
-  end
+  local lower = create_recipe_molecule_icons(bot_molecules_icon, bottom_offsets)
+  local upper = create_recipe_molecule_icons(top_molecules_icon, top_offsets)
+  local recipe_icons = copy_layers(get_icons(solid_item_name))
+  append_badges(recipe_icons, lower)
+  append_badges(recipe_icons, upper)
   return recipe_icons
 end
 
@@ -1130,7 +982,8 @@ function angelsmods.functions.modify_barreling_icon()
     local item = data.raw.item[name .. "-barrel"]
     if item and item.icons and item.subgroup then
       if fluid.icons then
-        item.icons = util.combine_icons(table.deepcopy(item.icons), table.deepcopy(fluid.icons), {scale = 0.5, shift = {0, 5}}, 64)
+        -- Core copies the base and builds fresh layers from the fluid.
+        item.icons = util.combine_icons(item.icons, fluid.icons, {scale = 0.5, shift = {0, 5}}, 64)
       elseif fluid.icon then
         local size, layers = fluid.icon_size or 64, table.deepcopy(item.icons)
         layers[#layers + 1] = {icon = fluid.icon, icon_size = size, shift = {0, 5}, scale = 16 / size}
@@ -1343,34 +1196,23 @@ function angelsmods.functions.ore_enabled(ore_name)
   return false
 end
 
+-- Sorting and Petrochem query this for every output, including unmapped ores.
+local bob_ore_names = {
+  ["angels-bauxite-ore"] = "bob-bauxite-ore",
+  ["angels-cobalt-ore"] = "bob-cobalt-ore",
+  ["angels-gold-ore"] = "bob-gold-ore",
+  ["angels-lead-ore"] = "bob-lead-ore",
+  ["angels-nickel-ore"] = "bob-nickel-ore",
+  ["angels-quartz"] = "bob-quartz",
+  ["angels-rutile-ore"] = "bob-rutile-ore",
+  ["angels-silver-ore"] = "bob-silver-ore",
+  ["angels-thorium-ore"] = "bob-thorium-ore",
+  ["angels-tin-ore"] = "bob-tin-ore",
+  ["angels-tungsten-ore"] = "tungsten-ore",
+  ["angels-zinc-ore"] = "bob-zinc-ore",
+}
 function angelsmods.functions.get_ore_name(ore_name)
-  local ore_lookup_table = {
-    ["angels-copper-nugget"] = "angels-copper-nugget",
-    ["angels-copper-pebbles"] = "angels-copper-pebbles",
-    ["angels-copper-slag"] = "angels-copper-slag",
-    ["angels-iron-nugget"] = "angels-iron-nugget",
-    ["angels-iron-pebbles"] = "angels-iron-pebbles",
-    ["angels-iron-slag"] = "angels-iron-slag",
-    ["angels-bauxite-ore"] = mods["bobores"] and "bob-bauxite-ore" or "angels-bauxite-ore",
-    ["angels-chrome-ore"] = "angels-chrome-ore",
-    ["angels-cobalt-ore"] = mods["bobores"] and "bob-cobalt-ore" or "angels-cobalt-ore",
-    ["copper-ore"] = "copper-ore",
-    ["angels-fluorite-ore"] = "angels-fluorite-ore",
-    ["angels-gold-ore"] = mods["bobores"] and "bob-gold-ore" or "angels-gold-ore",
-    ["iron-ore"] = "iron-ore",
-    ["angels-lead-ore"] = mods["bobores"] and "bob-lead-ore" or "angels-lead-ore",
-    ["angels-nickel-ore"] = mods["bobores"] and "bob-nickel-ore" or "angels-nickel-ore",
-    ["angels-platinum-ore"] = "angels-platinum-ore",
-    ["angels-quartz"] = mods["bobores"] and "bob-quartz" or "angels-quartz",
-    ["angels-rutile-ore"] = mods["bobores"] and "bob-rutile-ore" or "angels-rutile-ore",
-    ["angels-silver-ore"] = mods["bobores"] and "bob-silver-ore" or "angels-silver-ore",
-    ["angels-thorium-ore"] = mods["bobores"] and "bob-thorium-ore" or "angels-thorium-ore",
-    ["angels-tin-ore"] = mods["bobores"] and "bob-tin-ore" or "angels-tin-ore",
-    ["angels-tungsten-ore"] = mods["bobores"] and "tungsten-ore" or "angels-tungsten-ore",
-    ["uranium-ore"] = "uranium-ore",
-    ["angels-zinc-ore"] = mods["bobores"] and "bob-zinc-ore" or "angels-zinc-ore",
-  }
-  return ore_lookup_table[ore_name] or ore_name
+  return mods["bobores"] and bob_ore_names[ore_name] or ore_name
 end
 
 -------------------------------------------------------------------------------

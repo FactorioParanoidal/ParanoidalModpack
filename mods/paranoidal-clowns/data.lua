@@ -32,6 +32,7 @@ clowns.special_vanilla = true
 for ore_name, ore_enabled in pairs(angelsmods.trigger.ores or {}) do
   if ore_enabled and ore_name ~= "iron" and ore_name ~= "copper" and ore_name ~= "uranium" then
     clowns.special_vanilla = false
+    break
   end
 end
 

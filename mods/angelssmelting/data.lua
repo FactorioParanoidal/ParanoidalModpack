@@ -22,112 +22,62 @@ angelsmods.trigger.early_sintering_oven = false
 --create all the tables for smelting triggers ---------------------------------
 angelsmods.trigger.smelting_molds = false
 angelsmods.trigger.smelting_products = angelsmods.trigger.smelting_products or {}
-angelsmods.trigger.smelting_products["enable-all"] = false -- setting to override and enable everything (debug mode)
-angelsmods.trigger.smelting_products["brass"] = angelsmods.trigger.smelting_products["brass"] or {}
-angelsmods.trigger.smelting_products["bronze"] = angelsmods.trigger.smelting_products["bronze"] or {}
-angelsmods.trigger.smelting_products["cobalt-steel"] = angelsmods.trigger.smelting_products["cobalt-steel"] or {}
-angelsmods.trigger.smelting_products["gunmetal"] = angelsmods.trigger.smelting_products["gunmetal"] or {}
-angelsmods.trigger.smelting_products["invar"] = angelsmods.trigger.smelting_products["invar"] or {}
-angelsmods.trigger.smelting_products["nitinol"] = angelsmods.trigger.smelting_products["nitinol"] or {}
-angelsmods.trigger.smelting_products["solder"] = angelsmods.trigger.smelting_products["solder"] or {}
-angelsmods.trigger.smelting_products["steel"] = angelsmods.trigger.smelting_products["steel"] or {}
-angelsmods.trigger.smelting_products["aluminium"] = angelsmods.trigger.smelting_products["aluminium"] or {}
-angelsmods.trigger.smelting_products["chrome"] = angelsmods.trigger.smelting_products["chrome"] or {}
-angelsmods.trigger.smelting_products["cobalt"] = angelsmods.trigger.smelting_products["cobalt"] or {}
-angelsmods.trigger.smelting_products["copper"] = angelsmods.trigger.smelting_products["copper"] or {}
-angelsmods.trigger.smelting_products["glass"] = angelsmods.trigger.smelting_products["glass"] or {}
-angelsmods.trigger.smelting_products["gold"] = angelsmods.trigger.smelting_products["gold"] or {}
-angelsmods.trigger.smelting_products["iron"] = angelsmods.trigger.smelting_products["iron"] or {}
-angelsmods.trigger.smelting_products["lead"] = angelsmods.trigger.smelting_products["lead"] or {}
-angelsmods.trigger.smelting_products["manganese"] = angelsmods.trigger.smelting_products["manganese"] or {}
-angelsmods.trigger.smelting_products["nickel"] = angelsmods.trigger.smelting_products["nickel"] or {}
-angelsmods.trigger.smelting_products["platinum"] = angelsmods.trigger.smelting_products["platinum"] or {}
-angelsmods.trigger.smelting_products["silicon"] = angelsmods.trigger.smelting_products["silicon"] or {}
-angelsmods.trigger.smelting_products["silver"] = angelsmods.trigger.smelting_products["silver"] or {}
-angelsmods.trigger.smelting_products["stone"] = angelsmods.trigger.smelting_products["stone"] or {}
-angelsmods.trigger.smelting_products["tin"] = angelsmods.trigger.smelting_products["tin"] or {}
-angelsmods.trigger.smelting_products["titanium"] = angelsmods.trigger.smelting_products["titanium"] or {}
-angelsmods.trigger.smelting_products["tungsten"] = angelsmods.trigger.smelting_products["tungsten"] or {}
-angelsmods.trigger.smelting_products["zinc"] = angelsmods.trigger.smelting_products["zinc"] or {}
+local products = angelsmods.trigger.smelting_products
+products["enable-all"] = false -- setting to override and enable everything (debug mode)
+-- Keep the product tables supplied by earlier mods. Some retain references
+-- and add more products before the data-updates dependency pass.
+for _, metal in ipairs({
+  "brass", "bronze", "cobalt-steel", "gunmetal", "invar", "nitinol", "solder", "steel",
+  "aluminium", "chrome", "cobalt", "copper", "glass", "gold", "iron", "lead", "manganese",
+  "nickel", "platinum", "silicon", "silver", "stone", "tin", "titanium", "tungsten", "zinc",
+}) do
+  products[metal] = products[metal] or {}
+end
 
---create casting products -----------------------------------------------------
---alloy-brass
-angelsmods.trigger.smelting_products["brass"].plate = mods["bobplates"] and true or false
---alloy-bronze
-angelsmods.trigger.smelting_products["bronze"].plate = mods["bobplates"] and true or false
---alloy-cobalt-steel
-angelsmods.trigger.smelting_products["cobalt-steel"].plate = mods["bobplates"] and true or false
---alloy-gunmetal
-angelsmods.trigger.smelting_products["gunmetal"].plate = mods["bobplates"] and true or false
---alloy-invar
-angelsmods.trigger.smelting_products["invar"].plate = mods["bobplates"] and true or false
---alloy-nitinol
-angelsmods.trigger.smelting_products["nitinol"].plate = mods["bobplates"] and true or false
---alloy-solder
-angelsmods.trigger.smelting_products["solder"].wire = false
---alloy-steel
-angelsmods.trigger.smelting_products["steel"].plate = true
-angelsmods.trigger.smelting_products["steel"].rod = angelsmods.trigger.smelting_products["steel"].rod or false
---aluminium
-angelsmods.trigger.smelting_products["aluminium"].plate = true
---cobalt
-angelsmods.trigger.smelting_products["cobalt"].plate = false
---copper
-angelsmods.trigger.smelting_products["copper"].plate = true
-angelsmods.trigger.smelting_products["copper"].wire = true
-angelsmods.trigger.smelting_products["copper"].powder = mods["bobplates"] and true or false
---glass
-angelsmods.trigger.smelting_products["glass"].plate = mods["bobplates"] and true or false
-angelsmods.trigger.smelting_products["glass"].fibre = false
-angelsmods.trigger.smelting_products["glass"].board = false
---gold
-angelsmods.trigger.smelting_products["gold"].plate = mods["bobplates"] and true or false
-angelsmods.trigger.smelting_products["gold"].wire = false
---iron
-angelsmods.trigger.smelting_products["iron"].plate = true
---lead
-angelsmods.trigger.smelting_products["lead"].plate = mods["bobplates"] and true or false
---nickel
-angelsmods.trigger.smelting_products["nickel"].plate = mods["bobplates"] and true or false
---platinum
-angelsmods.trigger.smelting_products["platinum"].wire = false
---silicon
-angelsmods.trigger.smelting_products["silicon"].mono = mods["bobplates"] and true or false
-angelsmods.trigger.smelting_products["silicon"].powder = true
-angelsmods.trigger.smelting_products["silicon"].wafer = mods["bobplates"] and true or false
---silver
-angelsmods.trigger.smelting_products["silver"].plate = mods["bobplates"] and true or false
-angelsmods.trigger.smelting_products["silver"].wire = false
---stone
---tin
-angelsmods.trigger.smelting_products["tin"].plate = mods["bobplates"] and true or false
-angelsmods.trigger.smelting_products["tin"].wire = false
---titanium
-angelsmods.trigger.smelting_products["titanium"].plate = true
---tungsten
-angelsmods.trigger.smelting_products["tungsten"].plate = true
---zinc
-angelsmods.trigger.smelting_products["zinc"].plate = mods["bobplates"] and true or false
+-- Base casting products. Explicit false is distinct from an unspecified flag.
+local plates = not not mods["bobplates"]
+products.brass.plate = plates
+products.bronze.plate = plates
+products["cobalt-steel"].plate = plates
+products.gunmetal.plate = plates
+products.invar.plate = plates
+products.nitinol.plate = plates
+products.solder.wire = false
+products.steel.plate = true
+products.steel.rod = products.steel.rod or false
+products.aluminium.plate = true
+products.cobalt.plate = false
+products.copper.plate = true
+products.copper.wire = true
+products.copper.powder = plates
+products.glass.plate = plates
+products.glass.fibre = false
+products.glass.board = false
+products.gold.plate = plates
+products.gold.wire = false
+products.iron.plate = true
+products.lead.plate = plates
+products.nickel.plate = plates
+products.platinum.wire = false
+products.silicon.mono = plates
+products.silicon.powder = true
+products.silicon.wafer = plates
+products.silver.plate = plates
+products.silver.wire = false
+products.tin.plate = plates
+products.tin.wire = false
+products.titanium.plate = true
+products.tungsten.plate = true
+products.zinc.plate = plates
 
 if mods["bobelectronics"] then
-  angelsmods.trigger.ores["gold"] = true
-  angelsmods.trigger.ores["platinum"] = true
-  angelsmods.trigger.ores["silver"] = true
-  angelsmods.trigger.ores["tin"] = true
-
-  angelsmods.trigger.smelting_products["gold"].plate = true
-  angelsmods.trigger.smelting_products["platinum"].plate = true
-  angelsmods.trigger.smelting_products["silver"].plate = true
-  angelsmods.trigger.smelting_products["tin"].plate = true
-
-  angelsmods.trigger.smelting_products["gold"].wire = true
-  angelsmods.trigger.smelting_products["platinum"].wire = true
-  angelsmods.trigger.smelting_products["silver"].wire = true
-  angelsmods.trigger.smelting_products["tin"].wire = true
-
-  if mods["bobplates"] then
-    angelsmods.trigger.smelting_products["glass"].board = true
-    angelsmods.trigger.smelting_products["solder"].wire = true
+  local wires = {"gold", "platinum", "silver", "tin"}
+  for _, metal in ipairs(wires) do angelsmods.trigger.ores[metal] = true end
+  for _, metal in ipairs(wires) do products[metal].plate = true end
+  for _, metal in ipairs(wires) do products[metal].wire = true end
+  if plates then
+    products.glass.board = true
+    products.solder.wire = true
   end
 end
 

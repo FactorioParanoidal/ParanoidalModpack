@@ -26,7 +26,24 @@ end
 
 local filling = sprite("filling", false, 48, 56, 0, -1)
 filling.variation_count, filling.line_length = 8, 8
-local wall = table.deepcopy(data.raw.wall["stone-wall"])
+-- Copy the donor graph once, omitting only the pictures we replace below.
+-- Other fields can share subtrees (even with pictures); don't detach them
+-- from the live donor or copy each field with a separate lookup table.
+local function inherit_wall(source)
+  local copies = {}
+  local function copy(value)
+    if type(value) ~= "table" then return value end
+    if copies[value] then return copies[value] end
+    local result = {}
+    copies[value] = result
+    for key, child in pairs(value) do
+      if value ~= source or key ~= "pictures" then result[copy(key)] = copy(child) end
+    end
+    return setmetatable(result, getmetatable(value))
+  end
+  return copy(source)
+end
+local wall = inherit_wall(data.raw.wall["stone-wall"])
 wall.name = "plaswall"
 wall.minable.result = wall.name
 wall.max_health = 750

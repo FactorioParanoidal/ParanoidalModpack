@@ -1,224 +1,120 @@
---TRIGGER CHECKS
---alloy-brass
-if angelsmods.trigger.smelting_products["brass"].plate then
-  angelsmods.trigger.smelting_products["copper"].ingot = true
-  angelsmods.trigger.smelting_products["zinc"].ingot = true
-  angelsmods.trigger.smelting_products["tin"].ingot = true
-  angelsmods.trigger.smelting_products["lead"].ingot = true
+-- Take the live tables here, after the other mods' data passes. This is an
+-- ordered propagation, not a fixed point: e.g. tungsten enables cobalt and
+-- nickel powders, and manganese can still enable iron at the end.
+local products = angelsmods.trigger.smelting_products
+local function ingot_for_plate_or_powder(metal)
+  if metal.plate or metal.powder then metal.ingot = true end
 end
---alloy-bronze
-if angelsmods.trigger.smelting_products["bronze"].plate then
-  angelsmods.trigger.smelting_products["copper"].ingot = true
-  angelsmods.trigger.smelting_products["tin"].ingot = true
-  angelsmods.trigger.smelting_products["nickel"].ingot = true
-  angelsmods.trigger.smelting_products["zinc"].ingot = true
+
+-- Alloys feed both the plate and the ingot checks below.
+if products.brass.plate then
+  products.copper.ingot = true
+  products.zinc.ingot = true
+  products.tin.ingot = true
+  products.lead.ingot = true
 end
---alloy-cobalt-steel
-if angelsmods.trigger.smelting_products["cobalt-steel"].plate then
-  angelsmods.trigger.smelting_products["cobalt"].ingot = true
-  angelsmods.trigger.smelting_products["steel"].ingot = true
+if products.bronze.plate then
+  products.copper.ingot = true
+  products.tin.ingot = true
+  products.nickel.ingot = true
+  products.zinc.ingot = true
 end
---alloy-gunmetal
-if angelsmods.trigger.smelting_products["gunmetal"].plate then
-  angelsmods.trigger.smelting_products["copper"].ingot = true
-  angelsmods.trigger.smelting_products["tin"].ingot = true
-  angelsmods.trigger.smelting_products["zinc"].ingot = true
+if products["cobalt-steel"].plate then
+  products.cobalt.ingot = true
+  products.steel.ingot = true
 end
---alloy-invar
-if angelsmods.trigger.smelting_products["invar"].plate then
-  angelsmods.trigger.smelting_products["steel"].ingot = true
-  angelsmods.trigger.smelting_products["nickel"].ingot = true
+if products.gunmetal.plate then
+  products.copper.ingot = true
+  products.tin.ingot = true
+  products.zinc.ingot = true
 end
---alloy-nitinol
-if angelsmods.trigger.smelting_products["nitinol"].plate then
-  angelsmods.trigger.smelting_products["nickel"].ingot = true
-  angelsmods.trigger.smelting_products["titanium"].ingot = true
+if products.invar.plate then
+  products.steel.ingot = true
+  products.nickel.ingot = true
 end
---alloy-solder
-if angelsmods.trigger.smelting_products["solder"].wire then
-  angelsmods.trigger.smelting_products["tin"].plate = true
-  angelsmods.trigger.smelting_products["lead"].plate = true
-  angelsmods.trigger.smelting_products["tin"].ingot = true
-  angelsmods.trigger.smelting_products["lead"].ingot = true
-  angelsmods.trigger.smelting_products["zinc"].ingot = true
-  angelsmods.trigger.smelting_products["copper"].ingot = true
-  angelsmods.trigger.smelting_products["silver"].ingot = true
+if products.nitinol.plate then
+  products.nickel.ingot = true
+  products.titanium.ingot = true
 end
---alloy-steel
-if angelsmods.trigger.smelting_products["iron"].rod then
-  angelsmods.trigger.smelting_products["steel"].rod = true
+if products.solder.wire then
+  products.tin.plate = true
+  products.lead.plate = true
+  products.tin.ingot = true
+  products.lead.ingot = true
+  products.zinc.ingot = true
+  products.copper.ingot = true
+  products.silver.ingot = true
 end
-if angelsmods.trigger.smelting_products["steel"].rod then
-  angelsmods.trigger.smelting_products["steel"].plate = true
+
+if products.iron.rod then products.steel.rod = true end
+if products.steel.rod then products.steel.plate = true end
+ingot_for_plate_or_powder(products.steel)
+if products.steel.ingot then products.iron.ingot = true end
+
+ingot_for_plate_or_powder(products.aluminium)
+if products.aluminium.plate then
+  products.manganese.ingot = true
+  products.copper.ingot = true
 end
-if angelsmods.trigger.smelting_products["steel"].plate then
-  angelsmods.trigger.smelting_products["steel"].ingot = true
+ingot_for_plate_or_powder(products.chrome)
+if products.tungsten.plate then
+  products.tungsten.powder = true
+  products.nickel.powder = true
+  products.cobalt.powder = true
 end
-if angelsmods.trigger.smelting_products["steel"].powder then
-  angelsmods.trigger.smelting_products["steel"].ingot = true
+ingot_for_plate_or_powder(products.cobalt)
+if products.copper.wire then products.copper.plate = true end
+ingot_for_plate_or_powder(products.copper)
+
+if products.glass.board then products.glass.fibre = true end
+if products.glass.fibre or products.glass.plate then
+  products.glass.mixture = true
+  products.lead.ingot = true
+  products.tin.ingot = true
 end
-if angelsmods.trigger.smelting_products["steel"].ingot then
-  angelsmods.trigger.smelting_products["iron"].ingot = true
+
+if products.gold.powder then products.gold.ingot = true end
+if products.gold.wire then
+  products.gold.plate = true
+  products.copper.ingot = true
 end
---aluminium
-if angelsmods.trigger.smelting_products["aluminium"].powder then
-  angelsmods.trigger.smelting_products["aluminium"].ingot = true
+if products.gold.plate then products.gold.ingot = true end
+if products.iron.powder then products.iron.ingot = true end
+if products.iron.rod then products.iron.plate = true end
+if products.iron.plate then products.iron.ingot = true end
+ingot_for_plate_or_powder(products.lead)
+ingot_for_plate_or_powder(products.nickel)
+if products.platinum.wire then
+  products.platinum.plate = true
+  products.copper.ingot = true
 end
-if angelsmods.trigger.smelting_products["aluminium"].plate then
-  angelsmods.trigger.smelting_products["aluminium"].ingot = true
-  angelsmods.trigger.smelting_products["manganese"].ingot = true
-  angelsmods.trigger.smelting_products["copper"].ingot = true
+ingot_for_plate_or_powder(products.platinum)
+if products.silicon.powder then products.silicon.ingot = true end
+if products.silicon.wafer then products.silicon.mono = true end
+if products.silicon.mono then products.silicon.ingot = true end
+
+-- Unlike gold, platinum and tin, silver wire needs no plate trigger.
+if products.silver.wire then
+  products.silver.ingot = true
+  products.copper.ingot = true
 end
---chrome
-if angelsmods.trigger.smelting_products["chrome"].powder then
-  angelsmods.trigger.smelting_products["chrome"].ingot = true
+ingot_for_plate_or_powder(products.silver)
+if products.tin.wire then
+  products.tin.plate = true
+  products.copper.ingot = true
 end
-if angelsmods.trigger.smelting_products["chrome"].plate then
-  angelsmods.trigger.smelting_products["chrome"].ingot = true
+ingot_for_plate_or_powder(products.tin)
+if products.titanium.plate then
+  products.titanium.ingot = true
+  products.manganese.ingot = true
+  products.nickel.ingot = true
+  products.cobalt.ingot = true
+  products.chrome.ingot = true
 end
---tungsten
-if angelsmods.trigger.smelting_products["tungsten"].plate then
-  angelsmods.trigger.smelting_products["tungsten"].powder = true
-  angelsmods.trigger.smelting_products["nickel"].powder = true
-  angelsmods.trigger.smelting_products["cobalt"].powder = true
-end
---cobalt
-if angelsmods.trigger.smelting_products["cobalt"].plate then
-  angelsmods.trigger.smelting_products["cobalt"].ingot = true
-end
-if angelsmods.trigger.smelting_products["cobalt"].powder then
-  angelsmods.trigger.smelting_products["cobalt"].ingot = true
-end
---copper
-if angelsmods.trigger.smelting_products["copper"].wire then
-  angelsmods.trigger.smelting_products["copper"].plate = true
-end
-if angelsmods.trigger.smelting_products["copper"].plate then
-  angelsmods.trigger.smelting_products["copper"].ingot = true
-end
-if angelsmods.trigger.smelting_products["copper"].powder then
-  angelsmods.trigger.smelting_products["copper"].ingot = true
-end
---glass
-if angelsmods.trigger.smelting_products["glass"].board then
-  angelsmods.trigger.smelting_products["glass"].fibre = true
-end
-if angelsmods.trigger.smelting_products["glass"].fibre then
-  angelsmods.trigger.smelting_products["glass"].mixture = true
-  angelsmods.trigger.smelting_products["lead"].ingot = true
-  angelsmods.trigger.smelting_products["tin"].ingot = true
-end
-if angelsmods.trigger.smelting_products["glass"].plate then
-  angelsmods.trigger.smelting_products["glass"].mixture = true
-  angelsmods.trigger.smelting_products["lead"].ingot = true
-  angelsmods.trigger.smelting_products["tin"].ingot = true
-end
---gold
-if angelsmods.trigger.smelting_products["gold"].powder then
-  angelsmods.trigger.smelting_products["gold"].ingot = true
-end
-if angelsmods.trigger.smelting_products["gold"].wire then
-  angelsmods.trigger.smelting_products["gold"].plate = true
-  angelsmods.trigger.smelting_products["copper"].ingot = true
-end
-if angelsmods.trigger.smelting_products["gold"].plate then
-  angelsmods.trigger.smelting_products["gold"].ingot = true
-end
---iron
-if angelsmods.trigger.smelting_products["iron"].powder then
-  angelsmods.trigger.smelting_products["iron"].ingot = true
-end
-if angelsmods.trigger.smelting_products["iron"].rod then
-  angelsmods.trigger.smelting_products["iron"].plate = true
-end
-if angelsmods.trigger.smelting_products["iron"].plate then
-  angelsmods.trigger.smelting_products["iron"].ingot = true
-end
---lead
-if angelsmods.trigger.smelting_products["lead"].powder then
-  angelsmods.trigger.smelting_products["lead"].ingot = true
-end
-if angelsmods.trigger.smelting_products["lead"].plate then
-  angelsmods.trigger.smelting_products["lead"].ingot = true
-end
---nickel
-if angelsmods.trigger.smelting_products["nickel"].plate then
-  angelsmods.trigger.smelting_products["nickel"].ingot = true
-end
-if angelsmods.trigger.smelting_products["nickel"].powder then
-  angelsmods.trigger.smelting_products["nickel"].ingot = true
-end
---platinum
-if angelsmods.trigger.smelting_products["platinum"].wire then
-  angelsmods.trigger.smelting_products["platinum"].plate = true
-  angelsmods.trigger.smelting_products["copper"].ingot = true
-end
-if angelsmods.trigger.smelting_products["platinum"].plate then
-  angelsmods.trigger.smelting_products["platinum"].ingot = true
-end
-if angelsmods.trigger.smelting_products["platinum"].powder then
-  angelsmods.trigger.smelting_products["platinum"].ingot = true
-end
---silicon
-if angelsmods.trigger.smelting_products["silicon"].powder then
-  angelsmods.trigger.smelting_products["silicon"].ingot = true
-end
-if angelsmods.trigger.smelting_products["silicon"].wafer then
-  angelsmods.trigger.smelting_products["silicon"].mono = true
-end
-if angelsmods.trigger.smelting_products["silicon"].mono then
-  angelsmods.trigger.smelting_products["silicon"].ingot = true
-end
---silver
-if angelsmods.trigger.smelting_products["silver"].wire then
-  angelsmods.trigger.smelting_products["silver"].ingot = true
-  angelsmods.trigger.smelting_products["copper"].ingot = true
-end
-if angelsmods.trigger.smelting_products["silver"].plate then
-  angelsmods.trigger.smelting_products["silver"].ingot = true
-end
-if angelsmods.trigger.smelting_products["silver"].powder then
-  angelsmods.trigger.smelting_products["silver"].ingot = true
-end
---tin
-if angelsmods.trigger.smelting_products["tin"].wire then
-  angelsmods.trigger.smelting_products["tin"].plate = true
-  angelsmods.trigger.smelting_products["copper"].ingot = true
-end
-if angelsmods.trigger.smelting_products["tin"].plate then
-  angelsmods.trigger.smelting_products["tin"].ingot = true
-end
-if angelsmods.trigger.smelting_products["tin"].powder then
-  angelsmods.trigger.smelting_products["tin"].ingot = true
-end
---titanium
-if angelsmods.trigger.smelting_products["titanium"].plate then
-  angelsmods.trigger.smelting_products["titanium"].ingot = true
-  angelsmods.trigger.smelting_products["manganese"].ingot = true
-  angelsmods.trigger.smelting_products["nickel"].ingot = true
-  angelsmods.trigger.smelting_products["cobalt"].ingot = true
-  angelsmods.trigger.smelting_products["chrome"].ingot = true
-end
-if angelsmods.trigger.smelting_products["titanium"].powder then
-  angelsmods.trigger.smelting_products["titanium"].ingot = true
-end
---zinc
-if angelsmods.trigger.smelting_products["zinc"].plate then
-  angelsmods.trigger.smelting_products["zinc"].ingot = true
-end
-if angelsmods.trigger.smelting_products["zinc"].powder then
-  angelsmods.trigger.smelting_products["zinc"].ingot = true
-end
---manganese
-if angelsmods.trigger.smelting_products["manganese"].powder then
-  angelsmods.trigger.smelting_products["manganese"].ingot = true
-end
-if angelsmods.trigger.smelting_products["manganese"].plate then
-  angelsmods.trigger.smelting_products["manganese"].ingot = true
-end
-if angelsmods.trigger.smelting_products["manganese"].ingot then
-  angelsmods.trigger.smelting_products["iron"].ingot = true
-end
+if products.titanium.powder then products.titanium.ingot = true end
+ingot_for_plate_or_powder(products.zinc)
+ingot_for_plate_or_powder(products.manganese)
+if products.manganese.ingot then products.iron.ingot = true end
 
 --Generic recipe generation
 require("prototypes.smelting-generate")

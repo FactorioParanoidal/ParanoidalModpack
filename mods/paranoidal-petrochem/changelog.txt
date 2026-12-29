@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
   Optimizations:
+    - Share chemistry and rubber recipe definitions, catalyst returns and number badges. Copy the donor icons without copying the new badge a second time.
+    - Skip the stone wall picture tree when inheriting the plastic wall. Keep shared references in the remaining fields.
     - Generate related polymer technologies, glass routes, item families and wall sections from common definitions. Chemical formulae drive both liquid colours and tooltip subscripts.
     - Build the complete plastic wall picture set once instead of once per connection shape.
     - Resolve the fallback cyan-catalyst ore ingredients before writing its recipe.
@@ -16,6 +18,7 @@ Date: 2026-11-01
   Graphics:
     - Only the 36 pictures the game uses are kept (of 51 in the two mods); they are recompressed (lossy palette, the plastic wall sprites at a higher quality): 0.62 MB -> 0.35 MB of kept graphics, the whole mod 1.0 MB -> 0.55 MB.
   Bugfixes:
+    - Set the PVC, PMMA and ABS recipe number layers to the actual 32 px badge size before menu overrides.
     - Keep the returned saw and metal catalyst carriers at recipe quality. Exclude recirculated carriers from productivity and statistics, including the cyan carrier input.
     - Provide an in-mod fallback icon for Fuel-Additive and skip unavailable electrolyser tiers.
     - Account for recirculated seeds and the returned saw as catalysts. Keep the 95% independent tool return and the two-seed net increase.

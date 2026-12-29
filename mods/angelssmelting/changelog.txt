@@ -3,6 +3,7 @@ Version: 2.0.5
 Date: 04.06.2026
   Optimizations:
     - Register blast and chemical furnaces, powder mixers, ore processors, pellet presses, sintering ovens and strand casting machines by tier. Keep their distinct energy sources, connectors, sounds and fluid layouts.
+    - Reuse the product tables and Bob plate flag during setup. Combine identical ingot and glass requests in the ordered data-updates pass, after other mods add their products.
     - Share induction and casting tiers, including their cumulative categories, without giving casting machines an elevated rail mask. Use the same port layout as Extended Angels.
     - Use the existing Petrochem shadow directly for both cooling tower directions.
     - Derive standalone induction furnace and pellet press layers from the shared Angel sheet definitions, including mirrored graphics.

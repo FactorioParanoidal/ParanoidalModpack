@@ -11,6 +11,7 @@ Date: 2026-11-01
     - Include Bob's uranium projectile and shotgun shell in the depleted uranium plate substitution.
     - Keep magnesium casting available to Remelting and Paranoidal before Angel's override pass.
   Optimizations:
+    - Share material, smelting, powder mix, salination, electrolysis and optional garden recipe definitions. Stop checking special vanilla ores at the first qualifying extra ore.
     - Build both sluicers with the shared Angel ports and connector. Use the same standalone sheet splitter as Bio Processing, without changing when pack previews are made.
     - Removed unused recipe temporaries, unused effect calculations and a repeated import of the smoke animation module.
     - Split the shared sluicer animation into a fixed frame and compact C1 motion sheet.
