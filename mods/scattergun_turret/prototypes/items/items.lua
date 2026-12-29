@@ -1,717 +1,82 @@
-local item_sounds = require("__base__.prototypes.item_sounds")
+local sounds = require("__base__.prototypes.item_sounds")
+local families = require("prototypes.turret-families")
+local items = {}
 
-data:extend({{
+local function item(stem, subgroup, order, sound, weight)
+  local name = "w93-" .. stem
+  local move = sounds[sound .. "_inventory_move"]
+  local prototype = {
     type = "item",
-    name = "w93-scattergun-turret",
-    icon = "__scattergun_turret__/graphics/icons/scattergun-turret.png",
-    icon_size = 32,
-    subgroup = "turret",
-    order = "b[turret]-aa[scattergun-turret]",
-
-    inventory_move_sound = item_sounds.turret_inventory_move,
-
-    pick_sound = item_sounds.turret_inventory_pickup,
-
-    drop_sound = item_sounds.turret_inventory_move,
-    place_result = "w93-scattergun-turret",
-
-    stack_size = 50
-,
-    weight = 20*kg
-},
-{
-    type = "item",
-    name = "w93-hmg-turret",
-    icon = "__scattergun_turret__/graphics/icons/hmg-turret.png",
+    name = name,
+    icon = "__scattergun_turret__/graphics/icons/" .. stem .. ".png",
     icon_size = 64,
-    subgroup = "modular-turrets-combat",
-    order = "j[modular-turrets-combat]-a[w93-hmg-turret]",
-    inventory_move_sound = item_sounds.turret_inventory_move,
-
-    pick_sound = item_sounds.turret_inventory_pickup,
-
-    drop_sound = item_sounds.turret_inventory_move,
-    place_result = "w93-hmg-turret",
-
-    stack_size = 50
-
-,
-    weight = 40*kg
-},
-{
-    type = "item",
-    name = "w93-hmg-turret2",
-    icon = "__scattergun_turret__/graphics/icons/hmg-turret2.png",
-    icon_size = 64,
-    subgroup = "modular-turrets2-combat",
-    order = "k[modular-turrets2-combat]-a[w93-hmg-turret2]",
-
-    inventory_move_sound = item_sounds.turret_inventory_move,
-
-    pick_sound = item_sounds.turret_inventory_pickup,
-
-    drop_sound = item_sounds.turret_inventory_move,
-    place_result = "w93-hmg-turret2",
-
-    stack_size = 50
-,
-    weight = 40*kg
-},
-{
-    type = "item",
-    name = "w93-gatling-turret",
-    icon = "__scattergun_turret__/graphics/icons/gatling-turret.png",
-    icon_size = 64,
-    subgroup = "modular-turrets-combat",
-    order = "j[modular-turrets-combat]-b[w93-gatling-turret]",
-
-    inventory_move_sound = item_sounds.turret_inventory_move,
-
-    pick_sound = item_sounds.turret_inventory_pickup,
-
-    drop_sound = item_sounds.turret_inventory_move,
-    place_result = "w93-gatling-turret",
-
-    stack_size = 50
-,
-    weight = 40*kg
-},
-{
-    type = "item",
-    name = "w93-gatling-turret2",
-    icon = "__scattergun_turret__/graphics/icons/gatling-turret2.png",
-    icon_size = 64,
-    subgroup = "modular-turrets2-combat",
-    order = "k[modular-turrets2-combat]-b[w93-gatling-turret2]",
-
-    inventory_move_sound = item_sounds.turret_inventory_move,
-
-    pick_sound = item_sounds.turret_inventory_pickup,
-
-    drop_sound = item_sounds.turret_inventory_move,
-    place_result = "w93-gatling-turret2",
-
-    stack_size = 50
-,
-    weight = 40*kg
-},
-{
-    type = "item",
-    name = "w93-lcannon-turret",
-    icon = "__scattergun_turret__/graphics/icons/lcannon-turret.png",
-    icon_size = 64,
-    subgroup = "modular-turrets-combat",
-    order = "j[modular-turrets-combat]-c[w93-lcannon-turret]",
-
-    inventory_move_sound = item_sounds.turret_inventory_move,
-
-    pick_sound = item_sounds.turret_inventory_pickup,
-
-    drop_sound = item_sounds.turret_inventory_move,
-    place_result = "w93-lcannon-turret",
-
-    stack_size = 50
-,
-    weight = 40*kg
-},
-{
-    type = "item",
-    name = "w93-lcannon-turret2",
-    icon = "__scattergun_turret__/graphics/icons/lcannon-turret2.png",
-    icon_size = 64,
-    subgroup = "modular-turrets2-combat",
-    order = "k[modular-turrets2-combat]-c[w93-lcannon-turret2]",
-
-    inventory_move_sound = item_sounds.turret_inventory_move,
-
-    pick_sound = item_sounds.turret_inventory_pickup,
-
-    drop_sound = item_sounds.turret_inventory_move,
-    place_result = "w93-lcannon-turret2",
-
-    stack_size = 50
-,
-    weight = 40*kg
-},
-{
-    type = "item",
-    name = "w93-dcannon-turret",
-    icon = "__scattergun_turret__/graphics/icons/dcannon-turret.png",
-    icon_size = 64,
-    subgroup = "modular-turrets-combat",
-    order = "j[modular-turrets-combat]-d[w93-dcannon-turret]",
-
-    inventory_move_sound = item_sounds.turret_inventory_move,
-
-    pick_sound = item_sounds.turret_inventory_pickup,
-
-    drop_sound = item_sounds.turret_inventory_move,
-    place_result = "w93-dcannon-turret",
-
-    stack_size = 50
-,
-    weight = 40*kg
-},
-{
-    type = "item",
-    name = "w93-dcannon-turret2",
-    icon = "__scattergun_turret__/graphics/icons/dcannon-turret2.png",
-    icon_size = 64,
-    subgroup = "modular-turrets2-combat",
-    order = "k[modular-turrets2-combat]-d[w93-dcannon-turret2]",
-
-    inventory_move_sound = item_sounds.turret_inventory_move,
-
-    pick_sound = item_sounds.turret_inventory_pickup,
-
-    drop_sound = item_sounds.turret_inventory_move,
-    place_result = "w93-dcannon-turret2",
-
-    stack_size = 50
-,
-    weight = 40*kg
-},
-{
-    type = "item",
-    name = "w93-hcannon-turret",
-    icon = "__scattergun_turret__/graphics/icons/hcannon-turret.png",
-    icon_size = 64,
-    subgroup = "modular-turrets-combat",
-    order = "j[modular-turrets-combat]-e[w93-hcannon-turret]",
-
-    inventory_move_sound = item_sounds.turret_inventory_move,
-
-    pick_sound = item_sounds.turret_inventory_pickup,
-
-    drop_sound = item_sounds.turret_inventory_move,
-    place_result = "w93-hcannon-turret",
-
-    stack_size = 50
-,
-    weight = 40*kg
-},
-{
-    type = "item",
-    name = "w93-hcannon-turret2",
-    icon = "__scattergun_turret__/graphics/icons/hcannon-turret2.png",
-    icon_size = 64,
-    subgroup = "modular-turrets2-combat",
-    order = "k[modular-turrets2-combat]-e[w93-hcannon-turret2]",
-
-    inventory_move_sound = item_sounds.turret_inventory_move,
-
-    pick_sound = item_sounds.turret_inventory_pickup,
-
-    drop_sound = item_sounds.turret_inventory_move,
-    place_result = "w93-hcannon-turret2",
-
-    stack_size = 50
-,
-    weight = 40*kg
-},
-{
-    type = "item",
-    name = "w93-rocket-turret",
-    icon = "__scattergun_turret__/graphics/icons/rocket-turret.png",
-    icon_size = 64,
-    subgroup = "modular-turrets-combat",
-    order = "j[modular-turrets-combat]-f[w93-rocket-turret]",
-
-    inventory_move_sound = item_sounds.turret_inventory_move,
-
-    pick_sound = item_sounds.turret_inventory_pickup,
-
-    drop_sound = item_sounds.turret_inventory_move,
-    place_result = "w93-rocket-turret",
-
-    stack_size = 50
-,
-    weight = 40*kg
-},
-{
-    type = "item",
-    name = "w93-rocket-turret2",
-    icon = "__scattergun_turret__/graphics/icons/rocket-turret2.png",
-    icon_size = 64,
-    subgroup = "modular-turrets2-combat",
-    order = "k[modular-turrets2-combat]-f[w93-rocket-turret2]",
-
-    inventory_move_sound = item_sounds.turret_inventory_move,
-
-    pick_sound = item_sounds.turret_inventory_pickup,
-
-    drop_sound = item_sounds.turret_inventory_move,
-    place_result = "w93-rocket-turret2",
-
-    stack_size = 50
-,
-    weight = 40*kg
-},
-{
-    type = "item",
-    name = "w93-plaser-turret",
-    icon = "__scattergun_turret__/graphics/icons/plaser-turret.png",
-    icon_size = 64,
-    subgroup = "modular-turrets-combat",
-    order = "j[modular-turrets-combat]-g[w93-plaser-turret]",
-
-    inventory_move_sound = item_sounds.turret_inventory_move,
-
-    pick_sound = item_sounds.turret_inventory_pickup,
-
-    drop_sound = item_sounds.turret_inventory_move,
-    place_result = "w93-plaser-turret",
-
-    stack_size = 50
-,
-    weight = 40*kg
-},
-{
-    type = "item",
-    name = "w93-plaser-turret2",
-    icon = "__scattergun_turret__/graphics/icons/plaser-turret2.png",
-    icon_size = 64,
-    subgroup = "modular-turrets2-combat",
-    order = "k[modular-turrets2-combat]-g[w93-plaser-turret2]",
-
-    inventory_move_sound = item_sounds.turret_inventory_move,
-
-    pick_sound = item_sounds.turret_inventory_pickup,
-
-    drop_sound = item_sounds.turret_inventory_move,
-    place_result = "w93-plaser-turret2",
-
-    stack_size = 50
-,
-    weight = 40*kg
-},
-{
-    type = "item",
-    name = "w93-tlaser-turret",
-    icon = "__scattergun_turret__/graphics/icons/tlaser-turret.png",
-    icon_size = 64,
-    subgroup = "modular-turrets-combat",
-    order = "j[modular-turrets-combat]-h[w93-tlaser-turret]",
-
-    inventory_move_sound = item_sounds.turret_inventory_move,
-
-    pick_sound = item_sounds.turret_inventory_pickup,
-
-    drop_sound = item_sounds.turret_inventory_move,
-    place_result = "w93-tlaser-turret",
-
-    stack_size = 50
-,
-    weight = 40*kg
-},
-{
-    type = "item",
-    name = "w93-tlaser-turret2",
-    icon = "__scattergun_turret__/graphics/icons/tlaser-turret2.png",
-    icon_size = 64,
-    subgroup = "modular-turrets2-combat",
-    order = "k[modular-turrets2-combat]-h[w93-tlaser-turret2]",
-
-    inventory_move_sound = item_sounds.turret_inventory_move,
-
-    pick_sound = item_sounds.turret_inventory_pickup,
-
-    drop_sound = item_sounds.turret_inventory_move,
-    place_result = "w93-tlaser-turret2",
-
-    stack_size = 50
-,
-    weight = 40*kg
-},
-{
-    type = "item",
-    name = "w93-beam-turret",
-    icon = "__scattergun_turret__/graphics/icons/beam-turret.png",
-    icon_size = 64,
-    subgroup = "modular-turrets-combat",
-    order = "j[modular-turrets-combat]-i[w93-beam-turret]",
-
-    inventory_move_sound = item_sounds.turret_inventory_move,
-
-    pick_sound = item_sounds.turret_inventory_pickup,
-
-    drop_sound = item_sounds.turret_inventory_move,
-    place_result = "w93-beam-turret",
-
-    stack_size = 50
-,
-    weight = 40*kg
-},
-{
-    type = "item",
-    name = "w93-beam-turret2",
-    icon = "__scattergun_turret__/graphics/icons/beam-turret2.png",
-    icon_size = 64,
-    subgroup = "modular-turrets2-combat",
-    order = "k[modular-turrets2-combat]-i[w93-beam-turret2]",
-    inventory_move_sound = item_sounds.turret_inventory_move,
-
-    pick_sound = item_sounds.turret_inventory_pickup,
-
-    drop_sound = item_sounds.turret_inventory_move,
-    place_result = "w93-beam-turret2",
-
-    stack_size = 50
-,
-    weight = 40*kg
-},
-{
-    type = "item",
-    name = "w93-radar-turret",
-    icon = "__scattergun_turret__/graphics/icons/radar-turret.png",
-    icon_size = 64,
-    subgroup = "defensive-structure",
-    order = "d[radar]-b[w93-radar-turret]",
-
-    inventory_move_sound = item_sounds.metal_large_inventory_move,
-
-    pick_sound = item_sounds.metal_large_inventory_pickup,
-
-    drop_sound = item_sounds.metal_large_inventory_move,
-    place_result = "w93-radar-turret",
-
-    stack_size = 50
-,
-    weight = 40*kg
-},
-{
-    type = "item",
-    name = "w93-radar-turret2",
-    icon = "__scattergun_turret__/graphics/icons/radar-turret2.png",
-    icon_size = 64,
-    subgroup = "defensive-structure",
-    order = "d[radar]-c[w93-radar-turret2]",
-    inventory_move_sound = item_sounds.metal_large_inventory_move,
-
-    pick_sound = item_sounds.metal_large_inventory_pickup,
-
-    drop_sound = item_sounds.metal_large_inventory_move,
-    place_result = "w93-radar-turret2",
-
-    stack_size = 50
-,
-    weight = 40*kg
-},
-
-{
-    type = "item",
-    name = "w93-modular-turret-base",
-    icon = "__scattergun_turret__/graphics/icons/modular-turret-base.png",
-    icon_size = 64,
-    subgroup = "modular-turrets",
-    order = "h[modular-turrets]-a[w93-modular-turret-base]",
-    inventory_move_sound = item_sounds.metal_large_inventory_move,
-
-    pick_sound = item_sounds.metal_large_inventory_pickup,
-
-    drop_sound = item_sounds.metal_large_inventory_move,
-    stack_size = 50
-,
-    weight = 20*kg
-},
-{
-    type = "item",
-    name = "w93-modular-turret2-base",
-    icon = "__scattergun_turret__/graphics/icons/modular-turret2-base.png",
-    icon_size = 64,
-    subgroup = "modular-turrets",
-    order = "h[modular-turrets]-b[w93-modular-turret2-base]",
-    inventory_move_sound = item_sounds.metal_large_inventory_move,
-
-    pick_sound = item_sounds.metal_large_inventory_pickup,
-
-    drop_sound = item_sounds.metal_large_inventory_move,
-    stack_size = 50
-
-,
-    weight = 20*kg
-},
-{
-    type = "gun",
-    name = "w93-modular-gun-hmg",
-    icon = "__scattergun_turret__/graphics/icons/modular-gun-hmg.png",
-    icon_size = 64,
-    subgroup = "modular-turrets",
-    order = "h[modular-turrets]-c[w93-modular-gun-hmg]",
-    inventory_move_sound = item_sounds.metal_small_inventory_move,
-
-    pick_sound = item_sounds.metal_small_inventory_pickup,
-
-    drop_sound = item_sounds.metal_small_inventory_move,
-    attack_parameters =
-
-    {
-
+    subgroup = subgroup,
+    order = order .. "[" .. name .. "]",
+    inventory_move_sound = move,
+    pick_sound = sounds[sound .. "_inventory_pickup"],
+    drop_sound = move,
+    stack_size = 50,
+    weight = weight * kg,
+  }
+  items[#items + 1] = prototype
+  return prototype
+end
+
+local function placeable(stem, subgroup, order, sound, weight)
+  local prototype = item(stem, subgroup, order, sound, weight)
+  prototype.place_result = prototype.name
+  return prototype
+end
+
+local scattergun = placeable("scattergun-turret", "turret", "b[turret]-aa", "turret", 20)
+scattergun.icon_size = 32
+scattergun.order = "b[turret]-aa[scattergun-turret]"
+for _, family in ipairs(families) do
+  local stem = family.name .. "-turret"
+  if family.kind == "radar" then
+    placeable(stem, "defensive-structure", "d[radar]-b", "metal_large", 40)
+    placeable(stem .. "2", "defensive-structure", "d[radar]-c", "metal_large", 40)
+  else
+    placeable(stem, "modular-turrets-combat", "j[modular-turrets-combat]-" .. family.order, "turret", 40)
+    placeable(stem .. "2", "modular-turrets2-combat", "k[modular-turrets2-combat]-" .. family.order, "turret", 40)
+  end
+end
+
+local function component(stem, order, sound)
+  return item("modular-" .. stem, "modular-turrets", "h[modular-turrets]-" .. order, sound, 20)
+end
+component("turret-base", "a", "metal_large")
+component("turret2-base", "b", "metal_large")
+for _, family in ipairs(families) do
+  local sound = family.kind == "ammo-turret" and "metal_small" or "electric_small"
+  local head = component("gun-" .. family.name, family.head_order, sound)
+  if family.name == "hmg" then
+    head.type = "gun"
+    head.attack_parameters = {
       type = "projectile",
-
       ammo_category = "bullet",
-
       cooldown = 10,
       movement_slow_down_factor = 0.75,
-
       damage_modifier = 2,
-      shell_particle =
-
-      {
-
-        name = "shell-particle",
-
-        direction_deviation = 0.1,
-
-        speed = 0.1,
-
-        speed_deviation = 0.03,
-
-        center = {0, 0.1},
-
-        creation_distance = -0.5,
-
-        starting_frame_speed = 0.4,
-
-        starting_frame_speed_deviation = 0.1
-
+      shell_particle = {
+        name = "shell-particle", direction_deviation = 0.1, speed = 0.1, speed_deviation = 0.03,
+        center = {0, 0.1}, creation_distance = -0.5,
+        starting_frame_speed = 0.4, starting_frame_speed_deviation = 0.1,
       },
       projectile_creation_distance = 1.125,
-
       range = 30,
+      sound = {filename = "__scattergun_turret__/sound/hmg-turret-fire.ogg", volume = 0.8},
+    }
+  elseif family.name == "tlaser" then
+    head.place_as_equipment_result = head.name
+  elseif family.second_head_order then
+    component("gun-" .. family.name .. "2", family.second_head_order, sound)
+  end
+end
 
-      sound =
-      {
-         filename = "__scattergun_turret__/sound/hmg-turret-fire.ogg",
-	 volume = 0.8,
-      },
-    },
-    stack_size = 50
-
-,
-    weight = 20*kg
-},
-{
-    type = "item",
-    name = "w93-modular-gun-gatling",
-    icon = "__scattergun_turret__/graphics/icons/modular-gun-gatling.png",
-    icon_size = 64,
-    subgroup = "modular-turrets",
-    order = "h[modular-turrets]-d[w93-modular-gun-gatling]",
-    inventory_move_sound = item_sounds.metal_small_inventory_move,
-
-    pick_sound = item_sounds.metal_small_inventory_pickup,
-
-    drop_sound = item_sounds.metal_small_inventory_move,
-    stack_size = 50
-
-,
-    weight = 20*kg
-},
-{
-    type = "item",
-    name = "w93-modular-gun-lcannon",
-    icon = "__scattergun_turret__/graphics/icons/modular-gun-lcannon.png",
-    icon_size = 64,
-    subgroup = "modular-turrets",
-    order = "h[modular-turrets]-e[w93-modular-gun-lcannon]",
-    inventory_move_sound = item_sounds.metal_small_inventory_move,
-
-    pick_sound = item_sounds.metal_small_inventory_pickup,
-
-    drop_sound = item_sounds.metal_small_inventory_move,
-    stack_size = 50
-
-,
-    weight = 20*kg
-},
-{
-    type = "item",
-    name = "w93-modular-gun-dcannon",
-    icon = "__scattergun_turret__/graphics/icons/modular-gun-dcannon.png",
-    icon_size = 64,
-    subgroup = "modular-turrets",
-    order = "h[modular-turrets]-f[w93-modular-gun-dcannon]",
-    inventory_move_sound = item_sounds.metal_small_inventory_move,
-
-    pick_sound = item_sounds.metal_small_inventory_pickup,
-
-    drop_sound = item_sounds.metal_small_inventory_move,
-    stack_size = 50
-
-,
-    weight = 20*kg
-},
-{
-    type = "item",
-    name = "w93-modular-gun-hcannon",
-    icon = "__scattergun_turret__/graphics/icons/modular-gun-hcannon.png",
-    icon_size = 64,
-    subgroup = "modular-turrets",
-    order = "h[modular-turrets]-g[w93-modular-gun-hcannon]",
-    inventory_move_sound = item_sounds.metal_small_inventory_move,
-
-    pick_sound = item_sounds.metal_small_inventory_pickup,
-
-    drop_sound = item_sounds.metal_small_inventory_move,
-    stack_size = 50
-
-,
-    weight = 20*kg
-},
-{
-    type = "item",
-    name = "w93-modular-gun-rocket",
-    icon = "__scattergun_turret__/graphics/icons/modular-gun-rocket.png",
-    icon_size = 64,
-    subgroup = "modular-turrets",
-    order = "h[modular-turrets]-h[w93-modular-gun-rocket]",
-    inventory_move_sound = item_sounds.metal_small_inventory_move,
-
-    pick_sound = item_sounds.metal_small_inventory_pickup,
-
-    drop_sound = item_sounds.metal_small_inventory_move,
-    stack_size = 50
-
-,
-    weight = 20*kg
-},
-{
-    type = "item",
-    name = "w93-modular-gun-plaser",
-    icon = "__scattergun_turret__/graphics/icons/modular-gun-plaser.png",
-    icon_size = 64,
-    subgroup = "modular-turrets",
-    order = "h[modular-turrets]-i[w93-modular-gun-plaser]",
-    inventory_move_sound = item_sounds.electric_small_inventory_move,
-
-    pick_sound = item_sounds.electric_small_inventory_pickup,
-
-    drop_sound = item_sounds.electric_small_inventory_move,
-    stack_size = 50
-
-,
-    weight = 20*kg
-},
-{
-    type = "item",
-    name = "w93-modular-gun-tlaser",
-    icon = "__scattergun_turret__/graphics/icons/modular-gun-tlaser.png",
-    icon_size = 64,
-    subgroup = "modular-turrets",
-    order = "h[modular-turrets]-j[w93-modular-gun-tlaser]",
-    place_as_equipment_result = "w93-modular-gun-tlaser",
-    inventory_move_sound = item_sounds.electric_small_inventory_move,
-
-    pick_sound = item_sounds.electric_small_inventory_pickup,
-
-    drop_sound = item_sounds.electric_small_inventory_move,
-    stack_size = 50
-
-,
-    weight = 20*kg
-},
-{
-    type = "item",
-    name = "w93-modular-gun-beam",
-    icon = "__scattergun_turret__/graphics/icons/modular-gun-beam.png",
-    icon_size = 64,
-    subgroup = "modular-turrets",
-    order = "h[modular-turrets]-k[w93-modular-gun-beam]",
-    inventory_move_sound = item_sounds.electric_small_inventory_move,
-
-    pick_sound = item_sounds.electric_small_inventory_pickup,
-
-    drop_sound = item_sounds.electric_small_inventory_move,
-    stack_size = 50
-
-,
-    weight = 20*kg
-},
-{
-    type = "item",
-    name = "w93-modular-gun-radar",
-    icon = "__scattergun_turret__/graphics/icons/modular-gun-radar.png",
-    icon_size = 64,
-    subgroup = "modular-turrets",
-    order = "h[modular-turrets]-l[w93-modular-gun-radar]",
-    inventory_move_sound = item_sounds.electric_small_inventory_move,
-
-    pick_sound = item_sounds.electric_small_inventory_pickup,
-
-    drop_sound = item_sounds.electric_small_inventory_move,
-    stack_size = 50
-
-,
-    weight = 20*kg
-},
-{
-    type = "item",
-    name = "w93-modular-gun-radar2",
-    icon = "__scattergun_turret__/graphics/icons/modular-gun-radar2.png",
-    icon_size = 64,
-    subgroup = "modular-turrets",
-    order = "h[modular-turrets]-m[w93-modular-gun-radar2]",
-    inventory_move_sound = item_sounds.electric_small_inventory_move,
-
-    pick_sound = item_sounds.electric_small_inventory_pickup,
-
-    drop_sound = item_sounds.electric_small_inventory_move,
-    stack_size = 50
-
-,
-    weight = 20*kg
-},
-{
-    type = "item",
-    name = "w93-hardened-inserter",
-
-    icon = "__scattergun_turret__/graphics/icons/hardened-inserter.png",
-
-    icon_size = 64,
-    icon_mipmaps = 4,
-    subgroup = "inserter",
-    order = "c[long-handed-inserter]-a[w93-hardened-inserter]",
-
-    inventory_move_sound = item_sounds.inserter_inventory_move,
-
-    pick_sound = item_sounds.inserter_inventory_pickup,
-
-    drop_sound = item_sounds.inserter_inventory_move,
-    place_result = "w93-hardened-inserter",
-    stack_size = 50
-
-,
-    weight = 20*kg
-},
-
-{
-    type = "item-subgroup",
-
-     name = "modular-turrets",
-
-     group = "intermediate-products",
- 
-    order = "h"
-
-},
-{
-    type = "item-subgroup",
-
-     name = "modular-turrets-combat",
-
-     group = "combat",
- 
-    order = "j"
-
-},
-{
-    type = "item-subgroup",
-
-     name = "modular-turrets2-combat",
-
-     group = "combat",
- 
-    order = "k"
-
-}})
+local inserter = placeable("hardened-inserter", "inserter", "c[long-handed-inserter]-a", "inserter", 20)
+inserter.icon_mipmaps = 4
+items[#items + 1] = {type = "item-subgroup", name = "modular-turrets", group = "intermediate-products", order = "h"}
+items[#items + 1] = {type = "item-subgroup", name = "modular-turrets-combat", group = "combat", order = "j"}
+items[#items + 1] = {type = "item-subgroup", name = "modular-turrets2-combat", group = "combat", order = "k"}
+data:extend(items)

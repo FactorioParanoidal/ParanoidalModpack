@@ -25,6 +25,7 @@ Date: 01. 06. 2026
     - Fixed Biters / Spitters deliberately targeting walls and gates. #562
     - Fixed Spidertron gatling gun missing locale #582
   Changes:
+    - Build ammunition research and alien research links from the same weapon families. Batch available unlocks and reuse effect builders without changing the order of bonuses or pack costs.
     - Removed unused drone and turret colors and redundant local bindings for sound and animation modules.
     - Remove migrations for saves from before the Factorio 2.1 port.
     - Paranoidal: tank and artillery-shell stack-size overrides moved to paranoidal-stack-sizes; ammo, vehicle and turret properties are unchanged.

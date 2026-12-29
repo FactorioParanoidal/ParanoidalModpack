@@ -1,464 +1,81 @@
-data:extend({{
-		type = "recipe",
-		name = "w93-scattergun-turret",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 20,
-		ingredients = {{type="item", name="stone-brick", amount=10},
-				{type="item", name="steel-plate", amount=5},
-				{type="item", name="copper-plate", amount=15},
-				{type="item", name="iron-gear-wheel", amount=10}},
-    		results = {{type="item", name="w93-scattergun-turret", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/scattergun-turret.png",
-    		icon_size = 32,
-	},
-	{
-		type = "recipe",
-		name = "w93-hmg-turret",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 5,
-		ingredients = {{type="item", name="w93-modular-turret-base", amount=1},
-				{type="item", name="w93-modular-gun-hmg", amount=1}},
-    		results = {{type="item", name="w93-hmg-turret", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/hmg-turret.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-hmg-turret2",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 5,
-		ingredients = {{type="item", name="w93-modular-turret2-base", amount=1},
-				{type="item", name="w93-modular-gun-hmg", amount=1}},
-    		results = {{type="item", name="w93-hmg-turret2", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/hmg-turret2.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-gatling-turret",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 5,
-		ingredients = {{type="item", name="w93-modular-turret-base", amount=1},
-				{type="item", name="w93-modular-gun-gatling", amount=1}},
-    		results = {{type="item", name="w93-gatling-turret", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/gatling-turret.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-gatling-turret2",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 5,
-		ingredients = {{type="item", name="w93-modular-turret2-base", amount=1},
-				{type="item", name="w93-modular-gun-gatling", amount=1}},
-    		results = {{type="item", name="w93-gatling-turret2", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/gatling-turret2.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-lcannon-turret",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 5,
-		ingredients = {{type="item", name="w93-modular-turret-base", amount=1},
-				{type="item", name="w93-modular-gun-lcannon", amount=1}},
-    		results = {{type="item", name="w93-lcannon-turret", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/lcannon-turret.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-lcannon-turret2",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 5,
-		ingredients = {{type="item", name="w93-modular-turret2-base", amount=1},
-				{type="item", name="w93-modular-gun-lcannon", amount=1}},
-    		results = {{type="item", name="w93-lcannon-turret2", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/lcannon-turret2.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-dcannon-turret",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 5,
-		ingredients = {{type="item", name="w93-modular-turret-base", amount=1},
-				{type="item", name="w93-modular-gun-dcannon", amount=1}},
-    		results = {{type="item", name="w93-dcannon-turret", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/dcannon-turret.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-dcannon-turret2",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 5,
-		ingredients = {{type="item", name="w93-modular-turret2-base", amount=1},
-				{type="item", name="w93-modular-gun-dcannon", amount=1}},
-    		results = {{type="item", name="w93-dcannon-turret2", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/dcannon-turret2.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-hcannon-turret",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 5,
-		ingredients = {{type="item", name="w93-modular-turret-base", amount=1},
-				{type="item", name="w93-modular-gun-hcannon", amount=1}},
-    		results = {{type="item", name="w93-hcannon-turret", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/hcannon-turret.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-hcannon-turret2",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 5,
-		ingredients = {{type="item", name="w93-modular-turret2-base", amount=1},
-				{type="item", name="w93-modular-gun-hcannon", amount=1}},
-    		results = {{type="item", name="w93-hcannon-turret2", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/hcannon-turret2.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-rocket-turret",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 5,
-		ingredients = {{type="item", name="w93-modular-turret-base", amount=1},
-				{type="item", name="w93-modular-gun-rocket", amount=1}},
-    		results = {{type="item", name="w93-rocket-turret", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/rocket-turret.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-rocket-turret2",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 5,
-		ingredients = {{type="item", name="w93-modular-turret2-base", amount=1},
-				{type="item", name="w93-modular-gun-rocket", amount=1}},
-    		results = {{type="item", name="w93-rocket-turret2", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/rocket-turret2.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-plaser-turret",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 5,
-		ingredients = {{type="item", name="w93-modular-turret-base", amount=1},
-				{type="item", name="w93-modular-gun-plaser", amount=1}},
-    		results = {{type="item", name="w93-plaser-turret", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/plaser-turret.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-plaser-turret2",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 5,
-		ingredients = {{type="item", name="w93-modular-turret2-base", amount=1},
-				{type="item", name="w93-modular-gun-plaser", amount=1}},
-    		results = {{type="item", name="w93-plaser-turret2", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/plaser-turret2.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-tlaser-turret",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 5,
-		ingredients = {{type="item", name="w93-modular-turret-base", amount=1},
-				{type="item", name="w93-modular-gun-tlaser", amount=1}},
-    		results = {{type="item", name="w93-tlaser-turret", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/tlaser-turret.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-tlaser-turret2",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 5,
-		ingredients = {{type="item", name="w93-modular-turret2-base", amount=1},
-				{type="item", name="w93-modular-gun-tlaser", amount=1}},
-    		results = {{type="item", name="w93-tlaser-turret2", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/tlaser-turret2.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-beam-turret",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 5,
-		ingredients = {{type="item", name="w93-modular-turret-base", amount=1},
-				{type="item", name="w93-modular-gun-beam", amount=1}},
-    		results = {{type="item", name="w93-beam-turret", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/beam-turret.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-beam-turret2",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 5,
-		ingredients = {{type="item", name="w93-modular-turret2-base", amount=1},
-				{type="item", name="w93-modular-gun-beam", amount=1}},
-    		results = {{type="item", name="w93-beam-turret2", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/beam-turret2.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-radar-turret",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 5,
-		ingredients = {{type="item", name="w93-modular-turret2-base", amount=1},
-				{type="item", name="w93-modular-gun-radar", amount=1}},
-    		results = {{type="item", name="w93-radar-turret", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/radar-turret.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-radar-turret2",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 5,
-		ingredients = {{type="item", name="w93-modular-turret2-base", amount=1},
-				{type="item", name="w93-modular-gun-radar2", amount=1}},
-    		results = {{type="item", name="w93-radar-turret2", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/radar-turret2.png",
-    		icon_size = 64,
-	},
+local families = require("prototypes.turret-families")
+local recipes, components = {}, {}
 
-	{
-		type = "recipe",
-		name = "w93-modular-turret-base",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 10,
-		ingredients = {{type="item", name="concrete", amount=20},
-				{type="item", name="steel-plate", amount=8},
-				{type="item", name="engine-unit", amount=1}},
-    		results = {{type="item", name="w93-modular-turret-base", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/modular-turret-base.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-modular-turret2-base",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 10,
-		ingredients = {{type="item", name="low-density-structure", amount=2},
-				{type="item", name="plastic-bar", amount=20},
-				{type="item", name="electric-engine-unit", amount=1},
-				{type="item", name="advanced-circuit", amount=4}},
-    		results = {{type="item", name="w93-modular-turret2-base", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/modular-turret2-base.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-modular-gun-hmg",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 10,
-		ingredients = {{type="item", name="iron-plate", amount=6},
-				{type="item", name="electronic-circuit", amount=3},
-				{type="item", name="iron-gear-wheel", amount=3}},
-    		results = {{type="item", name="w93-modular-gun-hmg", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/modular-gun-hmg.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-modular-gun-gatling",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 10,
-		ingredients = {{type="item", name="iron-stick", amount=12},
-				{type="item", name="copper-plate", amount=8},
-				{type="item", name="advanced-circuit", amount=2},
-				{type="item", name="electric-engine-unit", amount=1}},
-    		results = {{type="item", name="w93-modular-gun-gatling", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/modular-gun-gatling.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-modular-gun-lcannon",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 10,
-		ingredients = {{type="item", name="copper-plate", amount=5},
-				{type="item", name="steel-plate", amount=4},
-				{type="item", name="electronic-circuit", amount=2},
-				{type="item", name="iron-gear-wheel", amount=4}},
-    		results = {{type="item", name="w93-modular-gun-lcannon", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/modular-gun-lcannon.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-modular-gun-dcannon",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 10,
-		ingredients = {{type="item", name="w93-modular-gun-lcannon", amount=2},
-				{type="item", name="speed-module", amount=1}},
-    		results = {{type="item", name="w93-modular-gun-dcannon", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/modular-gun-dcannon.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-modular-gun-hcannon",
-		categories = {"crafting-with-fluid"},
-		enabled = false,
-		energy_required = 10,
-		ingredients = {{type="item", name="low-density-structure", amount=2},
-				{type="item", name="steel-plate", amount=5},
-				{type="item", name="advanced-circuit", amount=2},
-				{type="fluid", name="lubricant", amount=50}
-},
-    		results = {{type="item", name="w93-modular-gun-hcannon", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/modular-gun-hcannon.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-modular-gun-rocket",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 10,
-		ingredients = {{type="item", name="steel-plate", amount=5},
-				{type="item", name="advanced-circuit", amount=2},
-				{type="item", name="rocket-launcher", amount=2}},
-    		results = {{type="item", name="w93-modular-gun-rocket", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/modular-gun-rocket.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-modular-gun-plaser",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 10,
-		ingredients = {{type="item", name="plastic-bar", amount=10},
-				{type="item", name="battery", amount=10},
-				{type="item", name="electronic-circuit", amount=5},
-				{type="item", name="speed-module", amount=1}},
-    		results = {{type="item", name="w93-modular-gun-plaser", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/modular-gun-plaser.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-modular-gun-tlaser",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 10,
-		ingredients = {{type="item", name="plastic-bar", amount=10},
-				{type="item", name="battery", amount=10},
-				{type="item", name="efficiency-module-2", amount=1}},
-    		results = {{type="item", name="w93-modular-gun-tlaser", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/modular-gun-tlaser.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-modular-gun-beam",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 10,
-		ingredients = {{type="item", name="plastic-bar", amount=10},
-				{type="item", name="battery", amount=10},
-				{type="item", name="processing-unit", amount=2},
-				{type="item", name="uranium-fuel-cell", amount=2}},
-    		results = {{type="item", name="w93-modular-gun-beam", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/modular-gun-beam.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-modular-gun-radar",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 10,
-		ingredients = {{type="item", name="copper-plate", amount=10},
-				{type="item", name="efficiency-module-2", amount=1},
-				{type="item", name="iron-gear-wheel", amount=10}},
-		results = {{type="item", name="w93-modular-gun-radar", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/modular-gun-radar.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-modular-gun-radar2",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 10,
-		ingredients = {{type="item", name="copper-plate", amount=15},
-				{type="item", name="iron-stick", amount=20},
-				{type="item", name="speed-module-2", amount=1},
-				{type="item", name="iron-gear-wheel", amount=5}},
-		results = {{type="item", name="w93-modular-gun-radar2", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/modular-gun-radar2.png",
-    		icon_size = 64,
-	},
-	{
-		type = "recipe",
-		name = "w93-hardened-inserter",
-		categories = {"crafting"},
-		enabled = false,
-		energy_required = 0.5,
-		ingredients = {{type="item", name="long-handed-inserter", amount=1},
-				{type="item", name="steel-plate", amount=1},
-				{type="item", name="stone-brick", amount=1}},
-    		results = {{type="item", name="w93-hardened-inserter", amount=1}},
-		icon = "__scattergun_turret__/graphics/icons/hardened-inserter.png",
-    		icon_size = 64,
-		icon_mipmaps = 4,
-	}
+local function item(name, amount)
+  return {type = "item", name = name, amount = amount}
+end
+
+local function recipe(stem, time, ingredients, category, icon_size)
+  local name = "w93-" .. stem
+  local prototype = {
+    type = "recipe",
+    name = name,
+    categories = {category or "crafting"},
+    enabled = false,
+    energy_required = time,
+    ingredients = ingredients,
+    results = {item(name, 1)},
+    icon = "__scattergun_turret__/graphics/icons/" .. stem .. ".png",
+    icon_size = icon_size or 64,
+  }
+  recipes[#recipes + 1] = prototype
+  return prototype
+end
+
+recipe("scattergun-turret", 20, {
+  item("stone-brick", 10), item("steel-plate", 5), item("copper-plate", 15), item("iron-gear-wheel", 10),
+}, "crafting", 32)
+
+local base, advanced = "w93-modular-turret-base", "w93-modular-turret2-base"
+for _, family in ipairs(families) do
+  local stem, head = family.name .. "-turret", "w93-modular-gun-" .. family.name
+  local first_base = family.kind == "radar" and advanced or base
+  local second_head = family.second_head_order and head .. "2" or head
+  recipe(stem, 5, {item(first_base, 1), item(head, 1)})
+  recipe(stem .. "2", 5, {item(advanced, 1), item(second_head, 1)})
+end
+
+-- Only bases and heads belong to the legacy productivity list, in recipe order.
+local function component(stem, ingredients, category)
+  local prototype = recipe("modular-" .. stem, 10, ingredients, category)
+  components[#components + 1] = prototype.name
+end
+component("turret-base", {item("concrete", 20), item("steel-plate", 8), item("engine-unit", 1)})
+component("turret2-base", {
+  item("low-density-structure", 2), item("plastic-bar", 20), item("electric-engine-unit", 1), item("advanced-circuit", 4),
 })
+component("gun-hmg", {item("iron-plate", 6), item("electronic-circuit", 3), item("iron-gear-wheel", 3)})
+component("gun-gatling", {
+  item("iron-stick", 12), item("copper-plate", 8), item("advanced-circuit", 2), item("electric-engine-unit", 1),
+})
+component("gun-lcannon", {
+  item("copper-plate", 5), item("steel-plate", 4), item("electronic-circuit", 2), item("iron-gear-wheel", 4),
+})
+component("gun-dcannon", {item("w93-modular-gun-lcannon", 2), item("speed-module", 1)})
+component("gun-hcannon", {
+  item("low-density-structure", 2), item("steel-plate", 5), item("advanced-circuit", 2),
+  {type = "fluid", name = "lubricant", amount = 50},
+}, "crafting-with-fluid")
+component("gun-rocket", {item("steel-plate", 5), item("advanced-circuit", 2), item("rocket-launcher", 2)})
+component("gun-plaser", {
+  item("plastic-bar", 10), item("battery", 10), item("electronic-circuit", 5), item("speed-module", 1),
+})
+component("gun-tlaser", {item("plastic-bar", 10), item("battery", 10), item("efficiency-module-2", 1)})
+component("gun-beam", {
+  item("plastic-bar", 10), item("battery", 10), item("processing-unit", 2), item("uranium-fuel-cell", 2),
+})
+component("gun-radar", {item("copper-plate", 10), item("efficiency-module-2", 1), item("iron-gear-wheel", 10)})
+component("gun-radar2", {
+  item("copper-plate", 15), item("iron-stick", 20), item("speed-module-2", 1), item("iron-gear-wheel", 5),
+})
+local inserter = recipe("hardened-inserter", 0.5, {
+  item("long-handed-inserter", 1), item("steel-plate", 1), item("stone-brick", 1),
+})
+inserter.icon_mipmaps = 4
+data:extend(recipes)
 
-for k, v in pairs(data.raw.module) do
-	if v.name:find("productivity%-module") and v.limitation then
-		table.insert(v.limitation, "w93-modular-turret-base")
-		table.insert(v.limitation, "w93-modular-turret2-base")
-		table.insert(v.limitation, "w93-modular-gun-hmg")
-		table.insert(v.limitation, "w93-modular-gun-gatling")
-		table.insert(v.limitation, "w93-modular-gun-lcannon")
-		table.insert(v.limitation, "w93-modular-gun-dcannon")
-		table.insert(v.limitation, "w93-modular-gun-hcannon")
-		table.insert(v.limitation, "w93-modular-gun-rocket")
-		table.insert(v.limitation, "w93-modular-gun-plaser")
-		table.insert(v.limitation, "w93-modular-gun-tlaser")
-		table.insert(v.limitation, "w93-modular-gun-beam")
-		table.insert(v.limitation, "w93-modular-gun-radar")
-		table.insert(v.limitation, "w93-modular-gun-radar2")
-	end
+for _, module in pairs(data.raw.module) do
+  if module.name:find("productivity%-module") and module.limitation then
+    for _, name in ipairs(components) do table.insert(module.limitation, name) end
+  end
 end

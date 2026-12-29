@@ -46,19 +46,15 @@ require("prototypes.entities.w93-hardened-inserter")
 
 -- Expose a one-way chain to mods reading our prototypes before final fixes.
 -- Keep the manual fast-replacement group in both directions.
-local function upgrade_pair(kind, family)
-  local name = "w93-" .. family .. "-turret"
-  local front, back = data.raw[kind][name], data.raw[kind][name .. "2"]
+for _, family in ipairs(require("prototypes.turret-families")) do
+  local name = "w93-" .. family.name .. "-turret"
+  local prototypes = data.raw[family.kind]
+  local front, back = prototypes[name], prototypes[name .. "2"]
   if front and back then
     front.next_upgrade = back.name
     back.next_upgrade = nil
   end
 end
-for _, family in ipairs({"hmg", "gatling", "lcannon", "dcannon", "hcannon", "rocket"}) do
-  upgrade_pair("ammo-turret", family)
-end
-for _, family in ipairs({"plaser", "tlaser", "beam"}) do upgrade_pair("electric-turret", family) end
-upgrade_pair("radar", "radar")
 
 require("prototypes.projectiles.projectiles")
 require("prototypes.projectiles.projectiles-ammo")

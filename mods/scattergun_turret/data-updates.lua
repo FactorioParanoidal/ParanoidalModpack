@@ -74,21 +74,14 @@ if flame and flame.attack_parameters then
 end
 
 if settings.startup["enable-pretargeting"].value then
-  local function prepare(kind, family, front, back)
-    local name = "w93-" .. family .. "-turret"
-    local turrets = data.raw[kind]
-    if turrets[name] then turrets[name].prepare_range = front end
-    if turrets[name .. "2"] then turrets[name .. "2"].prepare_range = back end
+  for _, family in ipairs(require("prototypes.turret-families")) do
+    if family.front then
+      local name = "w93-" .. family.name .. "-turret"
+      local turrets = data.raw[family.kind]
+      if turrets[name] then turrets[name].prepare_range = family.front end
+      if turrets[name .. "2"] then turrets[name .. "2"].prepare_range = family.back end
+    end
   end
-  prepare("ammo-turret", "hmg", 35, 40)
-  prepare("ammo-turret", "gatling", 40, 45)
-  prepare("ammo-turret", "lcannon", 50, 55)
-  prepare("ammo-turret", "dcannon", 65, 70)
-  prepare("ammo-turret", "hcannon", 80, 85)
-  prepare("ammo-turret", "rocket", 95, 100)
-  prepare("electric-turret", "plaser", 45, 50)
-  prepare("electric-turret", "tlaser", 60, 65)
-  prepare("electric-turret", "beam", 35, 55)
 end
 
 if mods["space-age"] then
