@@ -1,6 +1,6 @@
 -- Blueprint Sandboxes, shared by the milestones and the achievements: nothing done in a lab counts.
 -- Its forces are "bpsb-sb-..." (the sandbox force of force F is "bpsb-sb-f-F"), its lab surfaces
--- "bpsb-lab-...". Without the mod nothing is a sandbox.
+-- initially "bpsb-lab-...". Without the mod nothing is a sandbox.
 
 local sandbox = {}
 
@@ -23,8 +23,18 @@ function sandbox.is_force(force)
   return active and force ~= nil and force.valid and sandbox.is_force_name(force.name)
 end
 
+-- Resolve the surface, not a room on a shared factory floor. Reuse the last
+-- lookup across events, never across a rename, deleted object or script reload.
+local last_surface, last_name, last_lab
 function sandbox.is_surface(surface)
-  return active and surface ~= nil and surface.valid and sandbox.is_surface_name(surface.name)
+  if not (active and surface and surface.valid) then return false end
+  local name = surface.name
+  if surface == last_surface and name == last_name then return last_lab end
+  if sandbox.is_surface_name(name) then return true end
+  local api = remote.interfaces["blueprint-sandboxes"]
+  last_lab = api and api.is_lab_surface and remote.call("blueprint-sandboxes", "is_lab_surface", surface.index) or false
+  last_surface, last_name = surface, name
+  return last_lab
 end
 
 -- Name of the real force of a sandbox force name, or nil.

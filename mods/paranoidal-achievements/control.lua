@@ -10,6 +10,7 @@
 -- storage.mxlr (achievements, as before).
 
 local events = require("scripts.events")
+local sandbox = require("scripts.sandbox")
 local identity = require("milestones.identity")
 local force_merge = require("milestones.force_merge")
 local unavailable = require("milestones.unavailable")
@@ -95,7 +96,7 @@ end
 events.on(defines.events.on_surface_created, function(event)
     if not milestones_ready() then return end
     local surface = game.get_surface(event.surface_index)
-    if not surface or is_ignored_surface_name(surface.name) then return end
+    if not surface or sandbox.is_surface(surface) then return end
     for _, force in pairs(game.forces) do
         local storage_force = storage.forces[force.name]
         if storage_force then
@@ -109,9 +110,13 @@ end)
 
 events.on(defines.events.on_surface_renamed, function(event)
     if not milestones_ready() then return end
-    if is_ignored_surface_name(event.old_name) ~= is_ignored_surface_name(event.new_name) then
+    if is_ignored_surface_name(event.old_name) == is_ignored_surface_name(event.new_name) then return end
+    reset_milestones_tracker()
+    if is_ignored_surface_name(event.new_name) then
         remove_ignored_surface_statistics()
-        reset_milestones_tracker()
+    else
+        -- Do not admit this surface while the owner may still have the old registry key.
+        storage.recheck_lab_surfaces = true
     end
 end)
 
@@ -246,6 +251,10 @@ script.on_configuration_changed(function(event)
 end)
 
 events.on(defines.events.on_tick, function(event)
+    if storage.recheck_lab_surfaces then
+        storage.recheck_lab_surfaces = nil
+        remove_ignored_surface_statistics()
+    end
     track_item_creation(event)
     local tick = event.tick
     if tick % 15 == 0 then atlas.poll(tick) end

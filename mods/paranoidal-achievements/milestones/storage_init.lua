@@ -91,9 +91,8 @@ end
 
 function add_flow_statistics_to_storage_force(force)
     local storage_force = storage.forces[force.name]
-    for surface_name, _surface in pairs(game.surfaces) do
-        -- TODO: Check for surfaces that the force has not built on and skip them?
-        if not is_ignored_surface_name(surface_name) then
+    for surface_name, surface in pairs(game.surfaces) do
+        if not sandbox.is_surface(surface) then
             table.insert(storage_force.item_stats, force.get_item_production_statistics(surface_name))
             table.insert(storage_force.fluid_stats, force.get_fluid_production_statistics(surface_name))
             table.insert(storage_force.kill_stats, force.get_kill_count_statistics(surface_name))

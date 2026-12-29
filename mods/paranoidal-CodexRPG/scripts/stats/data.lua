@@ -199,6 +199,22 @@ local function is_sandbox(name)
 	return name:sub(1, 8) == "bpsb-sb-"
 end
 
+-- The owner keeps renamed labs registered. Cache one live object and name,
+-- not a reusable surface index, so consecutive kill/movement events stay local.
+local sandbox_active = script.active_mods["blueprint-sandboxes"] ~= nil
+local last_surface, last_name, last_lab
+function M.is_sandbox_surface(surface)
+	if not (surface and surface.valid) then return false end
+	local name = surface.name
+	if surface == last_surface and name == last_name then return last_lab end
+	if name:sub(1, 9) == "bpsb-lab-" then return true end
+	if not sandbox_active then return false end
+	local api = remote.interfaces["blueprint-sandboxes"]
+	last_lab = api and api.is_lab_surface and remote.call("blueprint-sandboxes", "is_lab_surface", surface.index) or false
+	last_surface, last_name = surface, name
+	return last_lab
+end
+
 -- Forces of players: the "player" force and any force that has players.
 function M.player_force(force)
 	if not (force and force.valid) then return false end
@@ -214,7 +230,7 @@ end
 local function base_surfaces()
 	local list = {}
 	for _, surface in pairs(game.surfaces) do
-		if surface.name:sub(1, 9) ~= "bpsb-lab-" then list[#list + 1] = surface.index end
+		if not M.is_sandbox_surface(surface) then list[#list + 1] = surface.index end
 	end
 	table.sort(list)
 	return list
@@ -693,7 +709,7 @@ function M.on_built(event)
 	local force = entity.force
 	local f = storage.rpg_stats and storage.rpg_stats.forces[force.index]
 	if f and (not f.owner or f.owner == force) and f.milestones[id] then return end
-	if not M.player_force(force) or entity.surface.name:sub(1, 9) == "bpsb-lab-" then return end
+	if not M.player_force(force) or M.is_sandbox_surface(entity.surface) then return end
 	if id == "reactor" and not nuclear(entity.prototype) then return end
 	local player = event.player_index and game.get_player(event.player_index)
 	reach(force, id, player, entity.name)
@@ -723,7 +739,7 @@ local ENEMY_TYPES = {["unit"] = true, ["unit-spawner"] = true, ["turret"] = true
 function M.on_enemy_died(event)
 	local entity, force = event.entity, event.force
 	if not (force and entity and entity.valid and ENEMY_TYPES[entity.type]) then return end
-	if not storage.rpg_stats or not M.player_force(force) or entity.surface.name:sub(1, 9) == "bpsb-lab-" then return end
+	if not storage.rpg_stats or not M.player_force(force) or M.is_sandbox_surface(entity.surface) then return end
 	local victim = entity.force
 	if victim == force or force.get_friend(victim) then return end
 	local f = force_record(storage.rpg_stats, force.index)
@@ -769,7 +785,7 @@ function M.on_moved(event)
 	if not (p and p.walk) then p = M.player(player.index) end
 	local pos, si = player.physical_position, player.physical_surface_index
 	local x, y = pos.x, pos.y
-	if si ~= s.planet and player.physical_surface.name:sub(1, 9) == "bpsb-lab-" then
+	if si ~= s.planet and M.is_sandbox_surface(player.physical_surface) then
 		p.ls = nil
 		return
 	end
@@ -813,7 +829,7 @@ function M.on_crafted(event)
 	local stack = event.item_stack
 	if not (stack and stack.valid_for_read) then return end
 	local player = game.get_player(event.player_index)
-	if not player or is_sandbox(player.force.name) or player.physical_surface.name:sub(1, 9) == "bpsb-lab-" then return end
+	if not player or is_sandbox(player.force.name) or M.is_sandbox_surface(player.physical_surface) then return end
 	local p = M.player(event.player_index)
 	local n = stack.count
 	p.crafted = p.crafted + n
@@ -827,7 +843,7 @@ end
 
 function M.on_resource_depleted(event)
 	local s, entity = storage.rpg_stats, event.entity
-	if s and entity and entity.valid and entity.surface.name:sub(1, 9) ~= "bpsb-lab-" then
+	if s and entity and entity.valid and not M.is_sandbox_surface(entity.surface) then
 		s.depleted = s.depleted + 1
 	end
 end
@@ -836,7 +852,7 @@ function M.on_surface_cleared(surface_index)
 	local s = storage.rpg_stats
 	if not s then return end
 	local surface = game.surfaces[surface_index]
-	if surface and surface.name:sub(1, 9) == "bpsb-lab-" then return end
+	if M.is_sandbox_surface(surface) then return end
 	s.planet = planet_index()
 	-- Production and census include other surfaces as well. A deleted surface
 	-- is already absent from game.surfaces; discard its in-flight probes too.

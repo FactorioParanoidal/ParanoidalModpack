@@ -11,8 +11,18 @@ function M.force(force)
   return active and force and force.valid and M.force_name(force.name)
 end
 
+-- NAN-E checks the same world repeatedly. A rename changes the name key;
+-- deletion invalidates the object even if the engine reuses its index.
+local last_surface, last_name, last_lab
 function M.surface(surface)
-  return active and surface and surface.valid and surface.name:sub(1, #surface_prefix) == surface_prefix
+  if not (active and surface and surface.valid) then return false end
+  local name = surface.name
+  if surface == last_surface and name == last_name then return last_lab end
+  if name:sub(1, #surface_prefix) == surface_prefix then return true end
+  local api = remote.interfaces["blueprint-sandboxes"]
+  last_lab = api and api.is_lab_surface and remote.call("blueprint-sandboxes", "is_lab_surface", surface.index) or false
+  last_surface, last_name = surface, name
+  return last_lab
 end
 
 function M.entity(entity)

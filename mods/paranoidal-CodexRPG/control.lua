@@ -21,9 +21,7 @@ local function is_sandbox_force(force)
 	return type(name) == "string" and name:sub(1, 8) == "bpsb-sb-"
 end
 
-local function is_sandbox_surface(surface)
-	return surface and surface.valid and surface.name:sub(1, 9) == "bpsb-lab-"
-end
+local is_sandbox_surface = stats.is_sandbox_surface
 --[[  
   ** RPG SYSTEM **
 by ProjectMakers (Fork from MFerrari)  
