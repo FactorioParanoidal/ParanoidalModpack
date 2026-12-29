@@ -2,17 +2,8 @@
 -- Gems retain their existing eight rows. Only recipe placement and menu icons change.
 local layout = require("tweaks.custom.gems-equipment-menu-beta8-data")
 
-local function set_icon(prototype, icon)
-    prototype.icon = icon.icon
-    prototype.icon_size = icon.icon_size
-    prototype.icons = icon.icons and table.deepcopy(icon.icons) or nil
-    prototype.icon_mipmaps = nil
-end
-
-for _, entry in ipairs(layout.groups) do
-    local group = data.raw["item-group"][entry.name]
-    if group then set_icon(group, entry.icon) end
-end
+local menu = require("tweaks.custom.recipe-menu-rows")
+menu.group_icons(layout.groups)
 
 local moved, icons, missing = 0, 0, 0
 local function apply(entry, subgroup)
@@ -28,19 +19,14 @@ local function apply(entry, subgroup)
         moved = moved + 1
     end
     if entry.icon then
-        set_icon(recipe, entry.icon)
+        menu.set_icon(recipe, entry.icon)
         icons = icons + 1
     end
 end
 
 for _, row in ipairs(layout.rows) do
     if data.raw["item-group"][row.group] then
-        if row.create and not data.raw["item-subgroup"][row.subgroup] then
-            data:extend({{
-                type = "item-subgroup", name = row.subgroup,
-                group = row.group, order = row.order,
-            }})
-        end
+        if row.create then menu.subgroup(row.subgroup, row.group, row.order) end
         if data.raw["item-subgroup"][row.subgroup] then
             for _, entry in ipairs(row.recipes) do apply(entry, row.subgroup) end
         else

@@ -1,15 +1,11 @@
 -- Final menu-only assignments after previous menu patches.
 -- Keep all prototype IDs, current icons, availability and gameplay unchanged.
 local layout = require("tweaks.custom.production-space-menu-data")
+local menu = require("tweaks.custom.recipe-menu-rows")
 local moved, missing = 0, 0
 for _, row in ipairs(layout.rows) do
     if data.raw["item-group"][row.group] then
-        if not data.raw["item-subgroup"][row.subgroup] then
-            data:extend({{
-                type = "item-subgroup", name = row.subgroup,
-                group = row.group, order = row.order,
-            }})
-        end
+        menu.subgroup(row.subgroup, row.group, row.order)
         for _, entry in ipairs(row.recipes) do
             local recipe = data.raw.recipe[entry.name]
             if recipe then

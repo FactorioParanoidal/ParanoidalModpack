@@ -45,7 +45,7 @@ function M.apply(raw, types, emit)
     end
     local function add_products(kind, prototype_type)
         for name, prototype in pairs(raw[prototype_type] or {}) do
-            products[key(kind, name)] = {prototype = prototype, type = prototype_type, kind = kind}
+            products[key(kind, name)] = prototype
         end
     end
     for kind in pairs(types.item) do add_products("item", kind) end
@@ -56,13 +56,12 @@ function M.apply(raw, types, emit)
         local results = recipe.results or {}
         for _, result in ipairs(results) do
             if result.name == recipe.main_product or (not recipe.main_product and #results == 1) then
-                return products[key(result.type or "item", result.name)]
+                local kind = result.type or "item"
+                return products[key(kind, result.name)], kind
             end
         end
     end
-    local function placement(recipe)
-        local product = main_product(recipe)
-        local prototype = product and product.prototype
+    local function placement(recipe, prototype)
         return recipe.subgroup or (prototype and prototype.subgroup),
             recipe.order or (prototype and prototype.order) or ""
     end
@@ -78,14 +77,13 @@ function M.apply(raw, types, emit)
     end
 
     for name, recipe in pairs(raw.recipe) do
-        local subgroup, order = placement(recipe)
+        local subgroup, order = placement(recipe, main_product(recipe))
         local recipe_group = group_name(subgroup)
         if not recipe.hidden and recipe_group and not protected_groups[recipe_group] then
             local results = recipe.results or {}
             for _, result in ipairs(results) do
                 local id = key(result.type or "item", result.name)
-                local product = products[id]
-                local prototype = product and product.prototype
+                local prototype = products[id]
                 local original_group = prototype and group_name(prototype.subgroup)
                 local target_group = merged_groups[original_group] or original_group
                 if prototype and not prototype.hidden and not protected_groups[original_group] then
@@ -110,13 +108,12 @@ function M.apply(raw, types, emit)
         end
     end
 
-    for id, product in pairs(products) do
-        local prototype = product.prototype
+    for id, prototype in pairs(products) do
         local original_group = group_name(prototype.subgroup)
         if not candidates[id] and not prototype.hidden and merged_groups[original_group] then
             local recipe = raw.recipe[fallback_recipes[prototype.name] or ""]
             local subgroup, order
-            if recipe and not recipe.hidden then subgroup, order = placement(recipe) end
+            if recipe and not recipe.hidden then subgroup, order = placement(recipe, main_product(recipe)) end
             subgroup = subgroup or fallback_rows[prototype.subgroup]
             if group_name(subgroup) == merged_groups[original_group] then
                 candidates[id] = {{subgroup = subgroup, order = order or ("z-" .. (prototype.order or ""):sub(1, 198)),
@@ -142,10 +139,12 @@ function M.apply(raw, types, emit)
     table.sort(ids)
     for _, id in ipairs(ids) do
         local list = candidates[id]
-        table.sort(list, before)
         local chosen = list[1]
+        for i = 2, #list do
+            if before(list[i], chosen) then chosen = list[i] end
+        end
         -- An inherited-only recipe does not prescribe a new layout.
-        local prototype = products[id].prototype
+        local prototype = products[id]
         report.anchored[id] = chosen
         if prototype.subgroup ~= chosen.subgroup or (prototype.order or "") ~= chosen.order then
             plan[id] = chosen
@@ -154,9 +153,9 @@ function M.apply(raw, types, emit)
 
     -- Freeze inherited presentation before moving products: no recipe may move as a side effect.
     for name, recipe in pairs(raw.recipe) do
-        local product = main_product(recipe)
-        if product and plan[key(product.kind, product.prototype.name)] then
-            local subgroup, order = placement(recipe)
+        local product, kind = main_product(recipe)
+        if product and plan[key(kind, product.name)] then
+            local subgroup, order = placement(recipe, product)
             local fields = {}
             if not recipe.subgroup and subgroup then recipe.subgroup = subgroup; fields[#fields + 1] = "subgroup" end
             if not recipe.order then recipe.order = order; fields[#fields + 1] = "order" end
@@ -166,48 +165,51 @@ function M.apply(raw, types, emit)
     for _, id in ipairs(ids) do
         local chosen = plan[id]
         if chosen then
-            local prototype = products[id].prototype
+            local prototype = products[id]
             prototype.subgroup, prototype.order = chosen.subgroup, chosen.order
             report.changed[id] = chosen
         end
     end
 
     -- Linked entity/equipment pages can have explicit legacy placement of their own.
-    local entities, equipment, links = {}, {}, {}
-    for kind in pairs(types.entity or {}) do
-        for name, prototype in pairs(raw[kind] or {}) do entities[name] = {type = kind, prototype = prototype} end
+    local function index_types(kinds)
+        local index = {}
+        for kind in pairs(kinds or {}) do
+            for name in pairs(raw[kind] or {}) do index[name] = kind end
+        end
+        return index
     end
-    for kind in pairs(types.equipment or {}) do
-        for name, prototype in pairs(raw[kind] or {}) do equipment[name] = {type = kind, prototype = prototype} end
+    local entities, equipment, links = index_types(types.entity), index_types(types.equipment), {}
+    -- Only the alphabetically first placement item and agreement on the
+    -- placement matter. Finish collecting before writing any linked page.
+    local function link(item, index, name)
+        local kind = index[name]
+        if not kind then return end
+        local prototype = raw[kind][name]
+        if prototype.hidden or prototype.hidden_in_factoriopedia or protected_groups[group_name(prototype.subgroup)] then return end
+        local id = key(kind, prototype.name)
+        local chosen = links[id]
+        if not chosen then
+            links[id] = {item = item, prototype = prototype}
+            return
+        end
+        local first = chosen.item
+        if item.subgroup ~= first.subgroup or item.order ~= first.order then chosen.conflict = true end
+        if item.name < first.name then chosen.item, chosen.prototype = item, prototype end
     end
     for id in pairs(report.anchored) do
-        local product = products[id]
-        if product.kind == "item" then
-            local item = product.prototype
-            for _, linked in pairs({entity = entities[item.place_result or ""],
-                equipment = equipment[item.place_as_equipment_result or ""]}) do
-                local prototype = linked.prototype
-                if not prototype.hidden and not prototype.hidden_in_factoriopedia
-                    and not protected_groups[group_name(prototype.subgroup)] then
-                    local link_id = key(linked.type, prototype.name)
-                    local list = links[link_id] or {}
-                    links[link_id] = list
-                    list[#list + 1] = {item = item, linked = linked}
-                end
-            end
+        if id:sub(1, 5) == "item/" then
+            local item = products[id]
+            link(item, entities, item.place_result or "")
+            link(item, equipment, item.place_as_equipment_result or "")
         end
     end
-    for id, list in pairs(links) do
-        table.sort(list, function(a, b) return a.item.name < b.item.name end)
-        local chosen, conflict = list[1], false
-        for _, link in ipairs(list) do
-            if link.item.subgroup ~= chosen.item.subgroup or link.item.order ~= chosen.item.order then conflict = true end
-        end
-        if conflict then
+    for id, chosen in pairs(links) do
+        if chosen.conflict then
             report.conflicts[#report.conflicts + 1] = id
             emit("[recipe-product-menu-sync] ambiguous placement items: " .. id)
         else
-            local prototype, item = chosen.linked.prototype, chosen.item
+            local prototype, item = chosen.prototype, chosen.item
             if prototype.subgroup ~= item.subgroup or prototype.order ~= item.order then
                 prototype.subgroup, prototype.order = item.subgroup, item.order
                 report.linked[id] = item.name

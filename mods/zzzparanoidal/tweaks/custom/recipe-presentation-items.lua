@@ -1,12 +1,7 @@
 -- Approved item-icon fixes: the crafting-menu recipe artwork is authoritative.
 -- Runs after the generic sync passes so nothing overwrites it. Only the main drawing
 -- (first layer) is copied; process marks (I/II, melt, mold, raw) stay on recipes.
-local function find_item(name)
-    for item_type in pairs(defines.prototypes.item) do
-        local item = data.raw[item_type] and data.raw[item_type][name]
-        if item then return item end
-    end
-end
+local find_item = bobmods.lib.item.find_item
 
 local function set_icons(item, layers)
     item.icons = layers

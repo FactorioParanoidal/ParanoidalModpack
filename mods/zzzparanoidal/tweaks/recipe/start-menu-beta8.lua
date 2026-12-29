@@ -9,12 +9,9 @@ if not data.raw["item-group"].circuit then
 end
 if data.raw["item-group"].combat then data.raw["item-group"].combat.order = "d" end
 
-local items = {}
-for _, prototypes in pairs(data.raw) do
-	for name, prototype in pairs(prototypes) do
-		if prototype.stack_size then items[name] = prototype end
-	end
-end
+-- Only the products of the selected recipes can move. Resolve all item
+-- subtypes by name, without indexing unrelated prototypes or fluids.
+local find_item = bobmods.lib.item.find_item
 
 local function move_row(subgroup_name, group, order, recipes)
 	if not data.raw["item-group"][group] then return end
@@ -35,10 +32,11 @@ local function move_row(subgroup_name, group, order, recipes)
 				local result = recipe.results[1]
 				if result.type == "item" then product = result.name end
 			end
-			if product and items[product] then
+			local item = product and find_item(product)
+			if item and item.stack_size then
 				-- Alternate recipes can share a product but have different recipe orders.
 				-- Preserve the item's own order instead of letting pairs() choose one.
-				items[product].subgroup = subgroup_name
+				item.subgroup = subgroup_name
 			end
 		end
 	end

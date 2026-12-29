@@ -14,40 +14,15 @@ if not data.raw["item-group"]["paranoidal-unassigned"] then
     }})
 end
 
-local function subgroup(name, group, order)
-    if not data.raw["item-subgroup"][name] then
-        data:extend({{type = "item-subgroup", name = name, group = group, order = order}})
-    end
-end
-
-local moved, parked, icons, missing = 0, 0, 0, 0
-for _, row in ipairs(layout.rows) do
-    subgroup(row.subgroup, "logistics", row.order)
-    for _, entry in ipairs(row.recipes) do
-        local recipe = data.raw.recipe[entry.name]
-        if recipe then
-            recipe.subgroup = row.subgroup
-            recipe.order = entry.order
-            if entry.icon then
-                recipe.icon = entry.icon.icon
-                recipe.icon_size = entry.icon.icon_size
-                recipe.icons = entry.icon.icons and table.deepcopy(entry.icon.icons) or nil
-                recipe.icon_mipmaps = nil -- 1.1 metadata; original PNG tiles are retained.
-                icons = icons + 1
-            end
-            moved = moved + 1
-        else
-            missing = missing + 1 -- Optional owner absent: never resurrect its recipe.
-            log("[logistics-menu-beta8] missing approved recipe: " .. entry.name)
-        end
-    end
-end
+local menu = require("tweaks.custom.recipe-menu-rows")
+local moved, icons, missing = menu.rows("logistics-menu-beta8", layout.rows, "logistics")
+local parked = 0
 
 for _, entry in ipairs(layout.unassigned) do
     local recipe = data.raw.recipe[entry.name]
     if recipe then
         local name = "paranoidal-unassigned-" .. entry.subgroup
-        subgroup(name, "paranoidal-unassigned", entry.subgroup_order)
+        menu.subgroup(name, "paranoidal-unassigned", entry.subgroup_order)
         recipe.subgroup = name
         recipe.order = entry.order
         parked = parked + 1

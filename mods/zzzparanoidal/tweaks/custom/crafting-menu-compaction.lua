@@ -293,27 +293,40 @@ local function main_product(recipe)
 	end
 end
 
--- Итоговое размещение рецептов до любых переносов (подгруппа и order могут наследоваться от продукта).
+-- Index only rows that can run. Missing rows and columns are still reported in layout order.
+local sources = {}
+for _, row in ipairs(rows) do
+	if subgroups[row[1]] then
+		for _, source in ipairs(row) do
+			if subgroups[source] then sources[source] = true end
+		end
+	end
+end
+
+-- A recipe outside those rows can still inherit its order from a product about to move.
 local placement, recipes_in, others_in = {}, {}, {}
 for name, recipe in pairs(raw.recipe) do
 	local product = main_product(recipe)
-	local place = {
-		subgroup = recipe.subgroup or (product and product.subgroup),
-		order = recipe.order or (product and product.order) or "",
-		product = product,
-	}
-	placement[name] = place
-	if place.subgroup then
-		recipes_in[place.subgroup] = recipes_in[place.subgroup] or {}
-		table.insert(recipes_in[place.subgroup], name)
+	local subgroup = recipe.subgroup or (product and product.subgroup)
+	if sources[subgroup] or (product and sources[product.subgroup] and not recipe.order) then
+		placement[name] = {
+			subgroup = subgroup,
+			order = recipe.order or (product and product.order) or "",
+			product = product,
+		}
+	end
+	if sources[subgroup] then
+		recipes_in[subgroup] = recipes_in[subgroup] or {}
+		table.insert(recipes_in[subgroup], name)
 	end
 end
 for kind, prototypes in pairs(raw) do
 	if kind ~= "recipe" then
 		for _, prototype in pairs(prototypes) do
-			if type(prototype) == "table" and prototype.subgroup then
-				others_in[prototype.subgroup] = others_in[prototype.subgroup] or {}
-				table.insert(others_in[prototype.subgroup], prototype)
+			local subgroup = type(prototype) == "table" and prototype.subgroup
+			if sources[subgroup] and not shared[subgroup] then
+				others_in[subgroup] = others_in[subgroup] or {}
+				table.insert(others_in[subgroup], prototype)
 			end
 		end
 	end
@@ -390,17 +403,14 @@ for _, row in ipairs(rows) do
 end
 
 -- Рецепты в других строках, бравшие order у перенесённого продукта, остаются на своих местах.
+local barrels = 0
 for name, recipe in pairs(raw.recipe) do
 	local place = placement[name]
-	if not done[recipe] and place.product and moved_products[place.product] then
+	if place and not done[recipe] and place.product and moved_products[place.product] then
 		recipe.subgroup = recipe.subgroup or place.subgroup
 		recipe.order = recipe.order or place.order
 	end
-end
-
--- Наполнение и опустошение бочек делает только насос для бочек; в базовой 2.0 они скрыты из ручного крафта.
-local barrels = 0
-for _, recipe in pairs(raw.recipe) do
+	-- The main category is independent of placement. Hide pump-only recipes from hand crafting.
 	if bobmods.lib.recipe.get_category(recipe) == "angels-barreling-pump" and not recipe.hidden and not recipe.hide_from_player_crafting then
 		recipe.hide_from_player_crafting = true
 		barrels = barrels + 1
