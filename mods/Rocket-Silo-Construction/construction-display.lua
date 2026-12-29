@@ -16,23 +16,24 @@ function M.visibility(row, automated)
     row.visible_to = id
 end
 
+local function draw(entity, automated, width, left, right, color)
+    local forces
+    if not automated then forces = {entity.force} end
+    return rendering.draw_line{
+        color = color, width = width, from = endpoint(entity, left), to = endpoint(entity, right),
+        surface = entity.surface, forces = forces, only_in_alt_mode = storage.st_only_in_alt_mode,
+    }
+end
+
 function M.progress(row, automated, finished)
     local entity = row.silo
     M.visibility(row, automated)
-    local function draw(width, left, right, color)
-        local forces
-        if not automated then forces = {entity.force} end
-        return rendering.draw_line{
-            color = color, width = width, from = endpoint(entity, left), to = endpoint(entity, right),
-            surface = entity.surface, forces = forces, only_in_alt_mode = storage.st_only_in_alt_mode,
-        }
-    end
-    if not valid(row.bar_back) then row.bar_back = draw(10, -33/32, 33/32, {r = 1, g = 1, b = 1}) end
+    if not valid(row.bar_back) then row.bar_back = draw(entity, automated, 10, -33/32, 33/32, {r = 1, g = 1, b = 1}) end
     -- A single long assembly otherwise displays zero until it disappears.
     if row.work_value == 1 and finished == 0 then finished = entity.crafting_progress end
     local x = 2 * math.max(0, math.min(1, finished / row.work_value)) - 1
     if not valid(row.progress_bar) then
-        row.progress_bar = draw(8, -1, x, {r = 0, g = 1, b = 0})
+        row.progress_bar = draw(entity, automated, 8, -1, x, {r = 0, g = 1, b = 0})
     elseif row.bar_fraction ~= x then
         row.progress_bar.to = endpoint(entity, x)
     end
@@ -40,8 +41,11 @@ function M.progress(row, automated, finished)
 end
 
 function M.effects(entity, stage, automated)
-    if not automated and (not entity.is_crafting() or entity.crafting_progress <= 0
-        or entity.crafting_progress >= 1 or entity.energy <= 0) then return end
+    if not automated then
+        if not entity.is_crafting() then return end
+        local progress = entity.crafting_progress
+        if progress <= 0 or progress >= 1 or entity.energy <= 0 then return end
+    end
     local surface, position = entity.surface, entity.position
     if sites.excavation(stage) then
         if math.random(5) == 1 then

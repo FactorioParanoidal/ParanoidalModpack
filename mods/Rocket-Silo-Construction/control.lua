@@ -174,8 +174,9 @@ sweep = function()
     local dirty = false
     for i = #list, 1, -1 do
         local row = list[i]
-        if valid(row.silo) and records.record(row.silo) == row then check(row) end
-        if not valid(row.silo) or records.record(row.silo) ~= row then dirty = true end
+        -- record also rejects invalid entities. Recheck after any callbacks.
+        if records.record(row.silo) == row then check(row) end
+        if records.record(row.silo) ~= row then dirty = true end
     end
     if dirty then records.compact() end
     watch_sites()

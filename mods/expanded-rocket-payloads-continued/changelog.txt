@@ -2,6 +2,7 @@
 Version: 2.0.5
 Date: 29.06.2025
   Changes:
+    - Build each technology's science pack list directly, without copying fresh rows or preparing unused Space Age packs. Skip absent ingredient lists.
     - Removed the unused local binding for the satellite tracking helper; the module is still loaded.
     - Removed old space lab icons and the unused icon and translations for a separate shuttle refurbishment building.
     - Build the eight orbital research series from level bands with separate science, effect and prerequisite lists per prototype.

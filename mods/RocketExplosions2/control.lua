@@ -167,11 +167,16 @@ local function outcome_shares(failures)
 	return {nuclear = nuclear, blast = blast, accident = 1 - nuclear - blast}
 end
 
--- Everything that makes up the success chance of a launch from this silo.
-local function reliability(silo)
+-- Only labels share a research snapshot, and only within one synchronous pass.
+-- Launch orders, panels and remote queries always read the live force.
+local function reliability(silo, chance_only, revisions)
 	local force = silo.force
 	local data = force_data(force)
-	local level = revision_level(force)
+	local level = revisions and revisions[force.index]
+	if not level then
+		level = revision_level(force)
+		if revisions then revisions[force.index] = level end
+	end
 	local successes = force.rockets_launched
 	local experience = successes + data.failures * setting("re-failure-experience") / 100
 	local a = (setting("re-research-factor") / 100) ^ level
@@ -180,11 +185,13 @@ local function reliability(silo)
 	local site = site_data(silo.surface, silo.position)
 	local launches = site and site.launches or 0
 	local multiplier = (1 + setting("re-silo-bonus") / 100) ^ launches
-	local step = quality_step(silo.quality)
+	local quality = silo.quality
+	local step = quality_step(quality)
 	local quality_bonus = step * setting("re-quality-bonus") / 100
 	-- A forced streak can overflow the site factor while base success is zero.
 	local scaled = base_failure < 1 and (1 - base_failure) * multiplier or 0
 	local success = math.min(1, scaled + quality_bonus)
+	if chance_only then return success end
 	return {
 		level = level,
 		successes = successes,
@@ -193,7 +200,7 @@ local function reliability(silo)
 		base_success = 1 - base_failure,
 		launches = launches,
 		multiplier = multiplier,
-		quality = silo.quality.name,
+		quality = quality.name,
 		step = step,
 		quality_bonus = quality_bonus,
 		success = success,
@@ -235,17 +242,17 @@ local function notify_perfect(silo, value, ordered)
 		{color = {r = 0.5, g = 1, b = 0.5}})
 end
 
-local function update_label(record, changed, labs)
+local function update_label(record, changed, pass)
 	local silo = record.entity
 	if not (silo and silo.valid) then
 		return false
 	end
-	if in_sandbox(silo, labs) then
+	if in_sandbox(silo, pass and pass.labs) then
 		if record.label and record.label.valid then record.label.destroy() end
 		record.label, record.label_force, record.below_perfect = nil, nil, nil
 		return true
 	end
-	local value = reliability(silo).success
+	local value = reliability(silo, true, pass and pass.revisions)
 	if value >= 1 and (record.below_perfect or (changed and record.below_perfect == nil)) then
 		notify_perfect(silo, value, false)
 	end
@@ -290,7 +297,7 @@ local function watch_silo(record)
 	end
 end
 
-local function track(silo)
+local function track(silo, pass)
 	if not (silo and silo.valid and silo.type == "rocket-silo" and silo.unit_number) then
 		return
 	end
@@ -304,12 +311,16 @@ local function track(silo)
 		storage.silos[silo.unit_number] = record
 	end
 	watch_silo(record)
-	update_label(record)
+	update_label(record, false, pass)
+end
+
+local function label_pass()
+	return {labs = {}, revisions = {}}
 end
 
 -- force: only the silos of this force (all when nil).
 local function update_labels(force)
-	local labs = {}
+	local pass = label_pass()
 	for unit_number, record in pairs(storage.silos) do
 		local silo = record.entity
 		if not (silo and silo.valid) then
@@ -317,7 +328,7 @@ local function update_labels(force)
 		elseif exempt(silo) then
 			forget(unit_number)
 		elseif not force or silo.force == force then
-			update_label(record, force ~= nil, labs)
+			update_label(record, force ~= nil, pass)
 		end
 	end
 end
@@ -602,10 +613,10 @@ local function run(job, tick)
 	elseif job.action == "refresh_surface" then
 		local surface = job.surface
 		if not (surface and surface.valid) then return end
-		local labs = {}
+		local pass = label_pass()
 		for _, record in pairs(storage.silos) do
 			local silo = record.entity
-			if silo and silo.valid and silo.surface == surface then update_label(record, false, labs) end
+			if silo and silo.valid and silo.surface == surface then update_label(record, false, pass) end
 		end
 		for _, player in pairs(game.connected_players) do
 			local opened = player.opened_gui_type == defines.gui_type.entity and player.opened
@@ -690,7 +701,7 @@ local function on_success(silo, r)
 			end
 		end
 	end
-	notify_perfect(silo, reliability(silo).success, true)
+	notify_perfect(silo, reliability(silo, true), true)
 end
 
 script.on_event(defines.events.on_rocket_launch_ordered, function(event)
@@ -843,9 +854,10 @@ end)
 -- Lifecycle
 
 local function scan()
+	local pass = label_pass()
 	for _, surface in pairs(game.surfaces) do
 		for _, silo in pairs(surface.find_entities_filtered({type = "rocket-silo"})) do
-			track(silo)
+			track(silo, pass)
 		end
 	end
 	update_labels()

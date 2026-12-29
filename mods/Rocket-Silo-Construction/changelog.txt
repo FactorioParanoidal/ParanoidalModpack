@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.7
 Date: 26. 09. 2025
+  Optimizations:
+    - Reuse the progress line renderer and trim duplicate site lookups and progress reads during the one-second sweep. Revalidate each site after callbacks.
   Changes:
     - Load just MFerrari logic, attacks and particles for site construction instead of the full runtime library.
     - Paranoidal: add the Helion project. Track single-assembly work, progress and estimates separately from silo quotas. Carry quality, circuit wires and blueprint tuning through construction; restart newly placed later stages at excavation.

@@ -27,10 +27,9 @@ function M.index()
 end
 
 function M.record(entity)
-    if valid(entity) and entity.unit_number then
-        local row = M.index()[entity.unit_number]
-        if row and row.silo == entity then return row end
-    end
+    local unit = valid(entity) and entity.unit_number
+    local row = unit and M.index()[unit]
+    if row and row.silo == entity then return row end
 end
 
 function M.add(entity, fields)

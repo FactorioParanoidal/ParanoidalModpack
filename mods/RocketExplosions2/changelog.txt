@@ -11,6 +11,7 @@ Date: 2026-10-30
     - Recognize renamed Blueprint Sandboxes labs without a separate force. Refresh open panels and labels after the rename. Keep the owner of retained modules across force merges.
     - Update labels for script teleports, hide them in sandboxes and discard site history for deleted surfaces. Keep individual technology ingredient and icon arrays independent.
   Optimizations:
+    - Read revision levels once per force during each label pass. Avoid constructing full reliability reports for labels and threshold checks.
     - Skip the pending-job scan before the earliest due tick; keep insertion order and legacy queues.
     - Before the silo protection deadline, stop at the first nearby fire; at the deadline, restore destructibility without checking for fires.
   Locale:

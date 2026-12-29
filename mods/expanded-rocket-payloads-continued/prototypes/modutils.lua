@@ -13,7 +13,8 @@ function modutils.select(base, nospace_ingredients, space_ingredients)
     -- Prerequisites are plain strings; ingredients, packs and effects own rows.
     local result = {}
     local function append(list)
-        for _, entry in ipairs(list or {}) do
+        if not list then return end
+        for _, entry in ipairs(list) do
             result[#result + 1] = type(entry) == 'table' and table.deepcopy(entry) or entry
         end
     end
@@ -61,20 +62,22 @@ modutils.asteroid_collector = "asteroid-collector"
 modutils.crusher = "crusher"
 
 function modutils.full_science_pack()
-    return modutils.select_any(
-        {
-            { "automation-science-pack", 1 },
-            { "logistic-science-pack",   1 },
-            { "chemical-science-pack",   1 },
-            { "production-science-pack", 1 },
-            { "utility-science-pack",    1 },
-            { "space-science-pack",      1 }
-        }, nil, {
-            { "metallurgic-science-pack",     1 },
-            { "agricultural-science-pack",    1 },
-            { "electromagnetic-science-pack", 1 },
-            { "cryogenic-science-pack",       1 },
-        })
+    -- These rows are already private to the calling technology.
+    local packs = {
+        { "automation-science-pack", 1 },
+        { "logistic-science-pack",   1 },
+        { "chemical-science-pack",   1 },
+        { "production-science-pack", 1 },
+        { "utility-science-pack",    1 },
+        { "space-science-pack",      1 },
+    }
+    if mods["space-age"] then
+        packs[#packs + 1] = { "metallurgic-science-pack", 1 }
+        packs[#packs + 1] = { "agricultural-science-pack", 1 }
+        packs[#packs + 1] = { "electromagnetic-science-pack", 1 }
+        packs[#packs + 1] = { "cryogenic-science-pack", 1 }
+    end
+    return packs
 end
 
 return modutils
