@@ -665,8 +665,11 @@ function S.solve(site, player)
     E.outcome(site, kind, player)
     K.say(site, { "pd-expedition.dispatch" })
   else
-    for _, vault in ipairs(K.list(site, "vault")) do
-      loot.fill(site, kind, vault)
+    local vaults = K.list(site, "vault")
+    local count = C.relic_count(site.kind)
+    for i, vault in ipairs(vaults) do
+      -- Legacy ground sites may have one, two or four surviving vaults.
+      loot.fill(site, kind, vault, math.floor(count / #vaults) + (i <= count % #vaults and 1 or 0))
       vault.operable = true
     end
   end

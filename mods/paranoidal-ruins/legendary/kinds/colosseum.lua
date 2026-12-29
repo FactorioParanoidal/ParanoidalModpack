@@ -4,6 +4,7 @@
 -- Turrets and walls may be built on the sand. Die or leave the arena and the games start over.
 local C = require("legendary.config")
 local cargo = require("legendary.cargo")
+local rules = require("legendary.salvage-rules")
 local function msg(key, ...) return { "pd-legendary-colosseum." .. key, ... } end
 
 local KIND = { name = "colosseum", tier = "citadel", size = 96, weight = 1, relic = "pd-relic-champion-banner", requires_enemy_bases = true }
@@ -132,10 +133,12 @@ local function terms(wave)
   return math.floor(wave / 3), math.max(0, wave - 4), wave >= 5
 end
 
-local function prize(wave)
+local function prize(site, wave)
   local bonus, stacks, banner = terms(wave)
-  local count = cargo.repairs(stacks, bonus)
   local flag = msg(banner and "banner" or "no-flag")
+  local finds = site.cargo and site.cargo.finds
+  if finds then return { "pd-salvage.arena", flag, rules.waves(finds, wave) } end
+  local count = cargo.repairs(stacks, bonus)
   if count == 0 then return flag end
   return { "", flag, " +", count, " [item=repair-pack]" }
 end
@@ -145,7 +148,7 @@ local function award(site)
   local banner
   d.bonus, d.extra_stacks, banner = terms(d.wave)
   if not banner then d.relic = false end
-  if site.parent then site.result = msg("result", d.wave, prize(d.wave)) end
+  if site.parent then site.result = msg("result", d.wave, prize(site, d.wave)) end
   return banner
 end
 
@@ -267,7 +270,7 @@ function KIND.hud(site, player, flow, K)
   if site.parent and window(site, K) then
     local next_wave, enemies = d.wave + 1, 0
     for _, group in ipairs(WAVES[next_wave]) do enemies = enemies + group[2] end
-    local offer = msg("choice", d.wave, prize(d.wave), next_wave, prize(next_wave), timer)
+    local offer = msg("choice", d.wave, prize(site, d.wave), next_wave, prize(site, next_wave), timer)
     K.station(flow, offer, fallback_action(site, player, K), msg("stop", d.wave), msg("risk", next_wave, enemies))
   else
     K.station(flow, { "pd-expedition.waves", d.wave, #WAVES, timer })

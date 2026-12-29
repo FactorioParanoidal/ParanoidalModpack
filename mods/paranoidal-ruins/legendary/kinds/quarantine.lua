@@ -96,6 +96,8 @@ function KIND.tick(site, ctx, K)
     end
     d.meter[id] = m
     if m >= 100 then
+      -- First saturation counts for the whole team, even after a wash or respawn.
+      if site.cargo and site.cargo.finds then d.saturated = true end
       K.damage(p.char, 1.5, "poison")
       K.stick(site, p.char, "slowdown-sticker")
     end

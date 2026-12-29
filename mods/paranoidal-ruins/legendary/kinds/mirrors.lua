@@ -254,6 +254,10 @@ function KIND.lever(site, key, player, entity, K)
     end
     clear_preview(d)
   end
+  if site.cargo and site.cargo.finds then
+    if m.turned then d.repeat_turn = true end
+    m.turned = true
+  end
   m.kind = turn(m)
   if d.turns then d.turns = d.turns + 1 end
   draw_mirror(site, K, m)

@@ -1,5 +1,5 @@
 -- The entrance never grabs focus. A nearby player may inspect the monument or
--- commit the two named loads. Navigation and expedition state have separate owners.
+-- commit the selected loads. Navigation and expedition state have separate owners.
 local S = require("legendary.site")
 local E = require("legendary.expedition")
 local K = require("legendary.kit")
@@ -45,7 +45,9 @@ end
 
 local function choices(body, offer, width)
   local quality = prototypes.quality[offer.quality]
-  label(body, msg("choose", quality and quality.localised_name or offer.quality), width, "caption_label")
+  local picks = {}
+  label(body, msg(cargo.required(offer) == 1 and "choose-one" or "choose",
+    quality and quality.localised_name or offer.quality), width, "caption_label")
   for i, pack in ipairs(offer.packs) do
     local row = body.add({ type = "flow", direction = width < 375 and "vertical" or "horizontal" })
     row.style.vertical_align = "center"
@@ -61,7 +63,9 @@ local function choices(body, offer, width)
     end
     label(row, summary, width < 375 and width or width - 170).tooltip = tooltip
     pick.tooltip = tooltip
+    picks[i] = pick
   end
+  return picks
 end
 
 local function stack_text(stack)
@@ -82,6 +86,33 @@ end
 local function quality_name(offer)
   local q = prototypes.quality[offer.quality]
   return q and q.localised_name or offer.quality
+end
+
+-- Before victory neither captions nor tooltips contain an item from the roll.
+local function prospect(kind, finds)
+  local tier = finds and finds.tier or kind.tier
+  local text = { "", { "pd-salvage." .. tier }, "\n", { "pd-salvage." .. kind.name } }
+  if finds and finds.depleted then text[#text + 1] = { "pd-salvage.depleted" } end
+  return text
+end
+
+local function receipt_summary(finds)
+  return { "pd-salvage.receipt", #finds.base, finds.earned }
+end
+
+local function find_details(body, finds, width)
+  if not finds or not finds.earned or #finds.base + finds.earned == 0 then return end
+  local line = label(body, { "pd-salvage.details", receipt_summary(finds) }, width, "caption_label")
+  local function rows(title, stacks)
+    local text = { "", { "pd-salvage." .. title } }
+    for _, stack in ipairs(stacks) do
+      text[#text + 1] = { "", "\n", stack_text(stack), " · ", quality_name(stack) }
+    end
+    return text
+  end
+  local tip = rows("found", finds.base)
+  if finds.earned > 0 then tip = { "", tip, "\n", rows("extra", finds.bonus) } end
+  line.tooltip = tip
 end
 
 -- Only the winning row is shown on the receipt. It is the original quote,
@@ -206,8 +237,10 @@ local function view(p, home, room, inside, offer)
     if kit then label(body, msg(kit.earned and "recall-earned" or "recall-assault"), width, "caption_label") end
     if receipt.cargo.oil then oil_labels(body, receipt.cargo, width) end
     if receipt.cargo.hammer then hammer_label(body, receipt.cargo, width) end
-    if cargo.can_claim(receipt, p) then
-      if kit or receipt.cargo.oil or receipt.cargo.hammer then label(body, msg("on-hand"), width) end
+    local claim = cargo.can_claim(receipt, p)
+    if claim or receipt.cargo.teams[p.force.index] then find_details(body, receipt.cargo.finds, width) end
+    if claim then
+      label(body, msg("on-hand"), width)
       for _, stack in ipairs(receipt.cargo.pending) do
         local q = prototypes.quality[stack.quality]
         local line = { "", stack_text(stack), " · ", q and q.localised_name or stack.quality }
@@ -220,11 +253,12 @@ local function view(p, home, room, inside, offer)
     end
   end
   local waiting = room and (room.state == "waiting" or room.state == "building")
-  local action, ok, kit
+  local action, ok, kit, picks
   if home.unavailable or (room and room.state == "lost") then
     label(body, msg("unavailable"), width)
   elseif room then
     if home.state == "dormant" and room.cargo then
+      if room.cargo.finds then label(body, prospect(kind, room.cargo.finds), width) end
       if room.cargo.recall then kit_label(body, room.cargo, width) end
       if room.cargo.oil then oil_labels(body, room.cargo, width) end
       if room.cargo.hammer then hammer_label(body, room.cargo, width) end
@@ -244,10 +278,11 @@ local function view(p, home, room, inside, offer)
         if score then label(body, score, width, "caption_label") end
         label(body, practice.note(room,p), width)
       end
-      if room.cargo and room.cargo.picked then
+      if room.cargo and room.cargo.picked and room.state == "dormant" then
         local picked = {}
         for i, enabled in ipairs(room.cargo.picked) do if enabled then picked[#picked + 1] = msg(cargo.categories[i]) end end
-        label(body, msg("accepted", picked[1], picked[2]), width, "caption_label")
+        label(body, picked[2] and msg("accepted", picked[1], picked[2]) or msg("accepted-one", picked[1]),
+          width, "caption_label")
         -- A late entrant sees the exact sealed terms, not a fresh roll from
         -- their own force's research. Once paid, show only the balance above.
         if room.state == "dormant" and room.cargo.packs then
@@ -261,7 +296,7 @@ local function view(p, home, room, inside, offer)
       if not inside then action = "enter" end
     end
   elseif home.state == "dormant" then
-    offer = offer or cargo.preview(home, kind, p.force)
+    offer = offer and offer.finds and offer or cargo.preview(home, kind, p.force)
     local relic = cargo.relic_item(offer)
     if relic then
       local count = offer.relic_count or (home.kind == "gates" and 4 or 1)
@@ -270,7 +305,8 @@ local function view(p, home, room, inside, offer)
     else
       label(body, { "pd-hall.relic-missing" }, width, "caption_label")
     end
-    choices(body, offer, width)
+    picks = choices(body, offer, width)
+    label(body, prospect(kind, offer.finds), width)
     if offer.recall_parts then kit = kit_label(body, offer, width) end
     if offer.oil then oil_labels(body, offer, width) end
     if offer.hammer then hammer_label(body, offer, width) end
@@ -289,7 +325,7 @@ local function view(p, home, room, inside, offer)
   local L = storage.legend
   L.menus = L.menus or {}
   L.menus[p.index] = { home = home.id, offer = offer, waiting = waiting, state = home.state,
-    room = room and room.id, inside = inside, force = p.force.index, ok = ok, kit = kit,
+    room = room and room.id, inside = inside, force = p.force.index, ok = ok, kit = kit, picks = picks,
     revision = receipt and receipt.cargo and receipt.cargo.revision,
     controls = controls, width = width, replaying = room and room.replaying, committed = room and room.committed }
   f.auto_center = true
@@ -318,7 +354,7 @@ local function refresh(p)
   local receipt = home and home.cargo and home or room
   if menu then
     if not home or menu.home ~= home.id or menu.inside ~= inside or menu.force ~= p.force.index or not p.gui.screen[WINDOW] then close(p)
-    elseif menu.state ~= home.state or menu.room ~= (room and room.id)
+    elseif menu.offer and not menu.offer.finds or menu.state ~= home.state or menu.room ~= (room and room.id)
         or receipt and receipt.cargo and menu.revision ~= receipt.cargo.revision
         or room and (menu.replaying ~= room.replaying or menu.committed ~= room.committed)
         or menu.waiting and room and room.state ~= "waiting" and room.state ~= "building" then
@@ -446,9 +482,20 @@ function G.click(event)
       and menu.room == (room and room.id) and home.state == menu.state) then close(p); return end
   local i = tonumber(action:match("^pack%-([1-4])$"))
   local offer = menu.offer
+  if offer and not room and not offer.finds then
+    -- An unconfirmed menu can outlive an update. Show the new terms first.
+    view(p, home, room, inside)
+    return
+  end
   if i and offer and not room then
-    offer.picked[i] = not offer.picked[i]
-    el.toggled = offer.picked[i]
+    if cargo.required(offer) == 1 then
+      for j, pick in ipairs(menu.picks) do
+        offer.picked[j], pick.toggled = j == i, j == i
+      end
+    else
+      offer.picked[i] = not offer.picked[i]
+      el.toggled = offer.picked[i]
+    end
     if menu.kit and menu.kit.valid then show_kit(menu.kit, offer) end
     if menu.ok and menu.ok.valid then menu.ok.enabled = cargo.valid(offer) end
   elseif action == "prepare" and not room and offer and not inside and cargo.valid(offer) then
@@ -551,6 +598,14 @@ function G.journal(player, page)
       local pending = row.receipt.cargo.pending
       for _, stack in ipairs(pending) do total = total + stack.count end
       line[#line + 1] = msg("journal-due", total, #pending)
+    end
+    local manifest = row.receipt and row.receipt.cargo
+    local finds = manifest and manifest.finds
+    if finds and manifest.paid and finds.earned and finds.base[1] and (row.claim or manifest.teams[force]) then
+      local first = finds.base[1]
+      line[#line + 1] = { "", "\n", receipt_summary(finds), " · ", stack_text(first), " · ", quality_name(first) }
+    elseif home.state == "dormant" and not home.unavailable and (finds or not home.room) then
+      line[#line + 1] = { "", "\n", prospect(kinds.for_site(home), finds) }
     end
     if home.result then line[#line + 1] = { "", "\n", home.result } end
     if home.state == "lost" and home.crew and home.crew ~= "" then

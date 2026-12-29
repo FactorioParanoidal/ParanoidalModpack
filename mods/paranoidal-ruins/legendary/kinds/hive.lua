@@ -156,6 +156,8 @@ end
 
 function KIND.destroyed(site, tag, _, K)
   if tag ~= "queen" then return end
+  -- Cleanup below kills every surviving clutch; it is not a player kill.
+  if site.cargo and site.cargo.finds then site.data.brood_cut = #K.list(site, "egg") == 0 end
   for _, list in ipairs({ "egg", "worm", "nest", "brood" }) do
     for _, e in ipairs(list == "brood" and brood_list(site, K) or K.list(site, list)) do
       -- Death handlers may have removed other members since K.list took its snapshot.

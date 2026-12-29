@@ -2,10 +2,16 @@
 -- the actual stacks. A room, a player and a physical chest are NOT reward IDs.
 local C = require("legendary.config")
 local P = require("legendary.plan")
+local salvage = require("legendary.salvage")
 local album = require("scripts.album")
 local M = {}
 
 M.categories = { "arms", "gear", "modules", "industry" }
+
+-- A missing finds block denotes an old two-shipment agreement, even in a trial.
+function M.required(offer)
+  return offer.finds and offer.finds.tier == "trial" and 1 or 2
+end
 
 local function usable(name)
   local item = prototypes.item[name]
@@ -172,7 +178,7 @@ local function recall_parts(packs, belt_family, quality)
     parts[4] = { portion(line[1], 8), portion(line[2], 2), portion(line[3], 1) }
   else
     for _, stack in ipairs(line) do
-      if stack.name == "fast-inserter" then parts[4] = { portion(stack, 2) } end
+      if stack.name == "fast-inserter" or stack.name == "inserter" then parts[4] = { portion(stack, 2) } end
     end
   end
   return parts
@@ -194,7 +200,7 @@ function M.recall(offer)
       end
     end
   end
-  if selected ~= 2 then return end
+  if selected ~= M.required(offer) then return end
   if missing then return { reserve = true, items = offer.recall_parts.reserve } end
   return { items = items }
 end
@@ -223,7 +229,7 @@ function M.preview(site, kind, force)
     add(packs[4], prefix .. "splitter", 2, q)
   else
     add(packs[4], "assembling-machine-2", 2, q)
-    add(packs[4], "fast-inserter", 6, q)
+    add(packs[4], known_product(force, "fast-inserter") and "fast-inserter" or "inserter", 6, q)
   end
   for _, pack in ipairs(packs) do
     if #pack == 0 then reserve(pack, 20, q) end
@@ -234,7 +240,8 @@ function M.preview(site, kind, force)
     recall_parts = site.kind == "director" and recall_parts(packs, prefix, q) or nil,
     oil = site.kind == "oilfield" and oil_supply(force, q) or nil,
     hammer = site.kind == "hammer" and siege_supply(force, q) or nil,
-    relic_count = site.kind == "gates" and 4 or 1, picked = { true, false, false, true } }
+    finds = salvage.quote(site, kind, force, known_product, compatible),
+    relic_count = C.relic_count(site.kind), picked = { true, false, false, kind.tier == "citadel" } }
 end
 
 local function available(items)
@@ -263,7 +270,12 @@ function M.valid(offer)
       n = n + 1
     end
   end
-  if n ~= 2 then return false end
+  if n ~= M.required(offer) then return false end
+  if offer.finds then
+    for _, list in ipairs({ offer.finds.base, offer.finds.bonus }) do
+      if #list > 0 and not available(list) then return false end
+    end
+  end
   if offer.oil then
     for i = 2, 4 do if not available(offer.oil[i]) then return false end end
   end
@@ -298,14 +310,15 @@ local function transfer(pending, target)
   return moved, scales
 end
 
--- Shared by the Colosseum's pause display and actual settlement.
+-- Legacy Colosseum pauses and pre-salvage contracts only.
 function M.repairs(extra, bonus)
   return usable("repair-pack") and 4 * math.max(0, (extra or 0) + (bonus or 0)) or 0
 end
 
 function M.pay(site)
   local offer = site.cargo
-  if not offer or offer.paid or offer.pending then return end
+  if not offer or offer.paid or offer.pending or site.training or site.replaying
+      or site.state and site.state ~= "solved" then return end
   local oil, hammer = offer.oil, offer.hammer
   if oil or hammer then
     -- Four final verdicts, never the number of clicks or shells. Saving no
@@ -321,6 +334,7 @@ function M.pay(site)
   end
   local pending = {}
   if site.data.relic ~= false and offer.relic then
+    -- Manifests predating relic_count promised one relic except for Gates.
     local quantity = offer.relic_count or (site.kind == "gates" and 4 or 1)
     queue(pending, { name = offer.relic, count = quantity, quality = "normal" })
   end
@@ -343,12 +357,13 @@ function M.pay(site)
       if kit.earned then
         for _, item in ipairs(kit.items) do queue(pending, item, true) end
       end
-    else
-      -- Other halls and previously confirmed manifests retain their original terms.
+    elseif not offer.finds then
+      -- Previously confirmed manifests retain their original terms.
       local repairs = M.repairs(site.data.extra_stacks, site.data.bonus)
       if repairs > 0 then add(pending, "repair-pack", repairs, offer.quality) end
     end
   end
+  if offer.finds then salvage.settle(site, offer.finds, pending, queue) end
   offer.pending, offer.paid, offer.packs = pending, true, nil
   if not next(offer.teams) then
     -- Keep the fallback right to collect without inventing an entrant.

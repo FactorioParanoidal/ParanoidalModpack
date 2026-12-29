@@ -263,6 +263,8 @@ C.inherited_defaults = {
     {kind = "item", name = "angels-electro-whinning-cell-3", parent = "angels-electro-whinning-cell-2"},
 }
 
+C.relic_minimum = {default = 10, ["pd-relic-shuttle"] = 50}
+
 C.exceptions = {
     {source = "rubber-roll", mod = "paranoidal-petrochem", size = 400, names = {"angels-roll-rubber"}},
     {source = "metal-rolls", size = 400, names = {

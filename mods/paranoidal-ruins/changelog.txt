@@ -1,6 +1,9 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
   Features:
+    - New expeditions: choose one of four shipments in trials or two in citadels. All 32 halls have themed finds, revealed only on victory (5–7 or 8–12 entries). The Logistics shipment replaces the Production label.
+    - Earn up to three extra finds in trials or five in citadels. The Oilfield, Hammer and Director keep their own supplements instead. The Colosseum shows each threshold; a late Pyramid escape still pays only the obelisk. Confirmed contracts, remaining balances and outdoor vaults keep their old terms.
+    - New expeditions award two relics per site, except for four gates, one obelisk and ten shuttles. Previously confirmed cargo and unclaimed balances are unchanged.
     - RSO can link an old mine to a field. Only a physical discovery reports the link to the discovering force, not mine placement or a radar signal.
     - Six for one: inspect both original chests at a working Defect yard, follow the loose album insert to the Bazaar and use the Scales of Themis. A return lead follows actual collection; the seal records a real exchange. No new loot or chapter requirements.
     - New oil trap sites have a scorched trail at the pipe end. Discovery marks them with a crude oil icon. The journal explains the risk without revealing the site to OreRadar in advance.

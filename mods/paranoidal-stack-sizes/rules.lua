@@ -118,6 +118,9 @@ function M.apply(raw, item_types, active_mods, startup, triggers, snapshot, requ
     local changed, sources, audit = 0, {}, {}
     for _, key in ipairs(keys) do
         local entry = plan[key]
+        if entry.item.subgroup == "pd-legendary-relics" and not entry.not_stackable then
+            assign(entry, C.relic_minimum[entry.name] or C.relic_minimum.default, "ruins-relics", "minimum")
+        end
         if entry.not_stackable then
             if entry.size ~= 1 then error("Для нескладываемого предмета задано правило размера стопки: " .. key) end
             entry.not_stackable = nil

@@ -63,14 +63,14 @@ L.deliver = insert
 
 ---Fills a vault. kind.loot: extra guaranteed entries {item, min, max, tier?}; site.data.bonus:
 ---extra quality tiers earned in the ruin (Colosseum waves, untouched graves...).
-function L.fill(site, kind, vault)
+function L.fill(site, kind, vault, relic_count)
   local tiers = range(kind)
   local lo, hi = tiers[1], tiers[2]
   local bonus = site.data.bonus or 0
   local relics = kind.relic
   if type(relics) == "string" then relics = { relics } end
   if site.data.relic ~= false then
-    for _, relic in ipairs(relics or {}) do insert(vault, relic, kind.relic_count or 1, "normal") end
+    for _, relic in ipairs(relics or {}) do insert(vault, relic, relic_count, "normal") end
   end
   for _, extra in ipairs(kind.loot or {}) do
     local tier = extra[4] or L.roll_tier(lo, hi, bonus)

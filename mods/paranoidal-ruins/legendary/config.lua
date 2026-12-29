@@ -17,6 +17,12 @@ C.TILE_BUDGET = 4096             -- tiles set per tick while building
 C.ENTITY_BUDGET = 350            -- entities created per tick while building
 C.SPACING_CHUNKS_MIN = 24
 
+-- A team earns this many relics per site, not per player or per vault.
+local rewards = { pyramid = 1, gates = 4, loom = 10 }
+function C.relic_count(kind)
+  return rewards[kind] or 2
+end
+
 -- Positive quality tiers counted from "normal": 1 = uncommon ... 4 = legendary (Отличное),
 -- 5 = uncommon-t5 (Необычное), 6..10 = rare-t1..rare-t5 (blue group of ic-more-qualities).
 C.TRIAL_QUALITY = { 4, 7 }

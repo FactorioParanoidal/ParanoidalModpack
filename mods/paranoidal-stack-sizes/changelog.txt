@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.0.0
+  Changes:
+    - Allow at least ten stackable ruin relics per slot and fifty Moth's Shuttles. Preserve larger stacks.
   Bugfixes:
     - Do not reclassify a single salvage product as a building. Honour explicit placeable_by items for single and multiple mining results; resource extraction is unchanged.
     - Resolve multi-result mining through the placing item and use the 2.1 ammo category. Newly matched categories do not shrink existing stacks; explicit pack exceptions still apply.
