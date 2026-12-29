@@ -211,14 +211,15 @@ local function placeSquad(map, chunk, squadDirection, settlers)
     return squad, squadPosition
 end
 
--- Commands up to unitCount nearby units to join the squad; returns the number of units found
-local function fillSquad(map, squad, unitCount)
+-- Commands up to unitCount nearby units to join the squad; returns the number of units found.
+-- source (optional): the nest chunk whose losses decide which units are called first.
+local function fillSquad(map, squad, unitCount, source)
     local universe = map.universe
     universe.formGroupCommand.group = squad.group
     -- Scaling vengeance waves can produce a fractional count. The API takes uint32.
     if unitCount < 1 then return 0 end
     universe.formCommand.unit_count = mFloor(unitCount)
-    return task.recruit(map, squad, universe.formCommand)
+    return task.recruit(map, squad, universe.formCommand, source and aiBrain.recruitTaste(map, source))
 end
 
 local function dropSquad(squad)
@@ -330,7 +331,10 @@ function aiAttackWave.formSettlers(map, chunk)
 						end
 						local settlerCost = math.floor(AI_SETTLER_COST * rangeKf)
 						map.points = map.points - settlerCost
-                        if universe.colonyOrders then colonyLife.provision(map,chunk,squad,game.tick) end
+                        if universe.colonyOrders then
+                            colonyLife.provision(map,chunk,squad,game.tick)
+                            if not squad.siege then squad.frontier = aiBrain.operations.frontier(map,chunk,game.tick) end
+                        end
 						printSpending(map, settlerCost, settlerType, squadPosition)
 						map.vengenceLimiter = mMax(0, map.vengenceLimiter - 3)
 						squadCreated = true
@@ -406,6 +410,9 @@ function aiAttackWave.formVengenceSquad(map, chunk)
     local universe = map.universe
 	local finalSquadCost = map.finalSquadCost
 	local finalVengenceSquadCost = map.finalVengenceSquadCost
+    -- Revenge must not spend the points kept for the awaited second arm.
+    if map.campaign and aiBrain.active(universe) and map.points < finalSquadCost+finalVengenceSquadCost
+        and aiBrain.operations.holding(map,game.tick,true) then return false end
     if (universe.squadCount < universe.AI_MAX_SQUAD_COUNT) and
         ((map.points - finalVengenceSquadCost) > 0) and
         (mRandom() < map.formSquadThreshold)
@@ -420,7 +427,7 @@ function aiAttackWave.formVengenceSquad(map, chunk)
 				squad.vengence = true
                 squad.rabid = mRandom() < 0.03
 
-                local foundUnits = fillSquad(map, squad, mMin(attackWaveScaling(map), getAttackWaveMaxSize(universe)*0.8))
+                local foundUnits = fillSquad(map, squad, mMin(attackWaveScaling(map), getAttackWaveMaxSize(universe)*0.8), chunk)
                 if (foundUnits > 0) then
                     squad.kamikaze = mRandom() < map.kamikazeThreshold
                     if not keepSlot(map,squad,chunk,finalVengenceSquadCost,universe.AI_MAX_SQUAD_COUNT,aiPredicates.canHunt) then return false end
@@ -439,6 +446,12 @@ function aiAttackWave.formVengenceSquad(map, chunk)
 						-- hunters do not walk one predictable line either
 						squad.noise = 0.1
 						squad.startSize = foundUnits
+                        squad.retreatAt = 0.6 -- adjusted by aiBrain.temper once gathered
+                        -- After a retreat the squad looks for another side as seen from its nest.
+                        squad.originX,squad.originY = chunk.x+16,chunk.y+16
+                        -- They also report what they see, without joining operations.
+                        squad.doctrineEpoch,squad.orderEpoch = universe.doctrineEpoch,map.orderEpoch
+                        if universe.colonyOrders then intel.assign(map,squad,chunk,game.tick,false) end
 					end
                 else
                     dropSquad(squad)
@@ -502,7 +515,7 @@ local function formTacticExtras(map, chunk, tick, tactic, firstSquad, squadDirec
             end
 			local squad, squadPosition = placeSquad(map, chunk, squadDirection)
             if not squad or not keepSlot(map,squad,nil,cost,universe.AI_MAX_SQUAD_COUNT) then break end
-			local foundUnits = fillSquad(map, squad, unitCount)
+			local foundUnits = fillSquad(map, squad, unitCount, chunk)
 			if foundUnits <= 0 then
 				dropSquad(squad)
 				break
@@ -592,13 +605,17 @@ function aiAttackWave.formSquads(map, chunk, tick, remoteInterfaceParameters, pl
         -- The original source has already passed the normal attack roll.
         -- One alternative from the same active queue, one recruitment only;
         -- cooldown and any failed-recruitment rescan belong to the real source.
-        local priority
+        local priority,need,wing
+        -- During the pause between waves only the awaited second arm may form.
+        local paused = ordinary and (map.state==AI_STATE_AGGRESSIVE or map.state==AI_STATE_GROWING)
+            and (map.canAttackTick or 0)>=tick
         if ordinary and pool and universe.colonyOrders and map.campaign and pool~=map.chunkToNests then
-            local seat,scout=aiBrain.operations.prioritySource(map,chunk,pool,tick,field.held,patrolSlot)
+            local seat,scout,size,arm=aiBrain.operations.prioritySource(map,chunk,pool,tick,field.held,patrolSlot,paused)
             -- An inquiry still goes through chooseTactic and the normal
             -- probe prices, roster limits, gathering and return journey.
-            if seat and attackWaveValidCandidate(seat,map) then chunk,priority=seat,not scout end
+            if seat and attackWaveValidCandidate(seat,map) then chunk,priority,need,wing=seat,not scout,size,arm end
         end
+        if paused and not priority then return false end
         if ordinary and not priority and map.campaign and map.points<2*finalSquadCost
             and aiBrain.operations.holding(map,tick) then return false end
         local squadPath, squadDirection = scoreNeighborsForFormation(getNeighborChunks(map, chunk.x, chunk.y),
@@ -642,12 +659,12 @@ function aiAttackWave.formSquads(map, chunk, tick, remoteInterfaceParameters, pl
 						end
 					end
 				end
-				if universe.undergroundAttack and not breach and (not remoteInterfaceParameters) and aiBrain.heavyScriptsAllowed(universe)
+				if universe.undergroundAttack and not breach and not wing and (not remoteInterfaceParameters) and aiBrain.heavyScriptsAllowed(universe)
 					and ((not tactic) or (tactic == "assault"))
 					and (map.undergroundAttackProbability > 0) and (mRandom() < map.undergroundAttackProbability)  then
 					squad.undergoundAttack = "common"
 				end
-                squad.rabid = mRandom() < 0.03
+                squad.rabid = mRandom() < 0.03 and not wing -- the operation does not admit such an arm
 
                 local scaledWaveSize = attackWaveScaling(map)
 				if (not external) and map.supressionData and (map.supressionData.supressionType >=2) and (map.supressionData.supressionEndTick >= tick) then
@@ -661,17 +678,27 @@ function aiAttackWave.formSquads(map, chunk, tick, remoteInterfaceParameters, pl
 					scaledWaveSize = mMax(spec.minSize or 1, mCeil(scaledWaveSize * spec.sizeK))
 					squadCost = mFloor(finalSquadCost * spec.costK)
 				end
+                -- Recruit for the wall we were called to, within the usual wave
+                -- limit and at a proportional price. Suppression still applies.
+                if priority and need and need>scaledWaveSize and need<=map.attackWaveUpperBound
+                    and not (map.supressionData and (map.supressionData.supressionEndTick or 0)>=tick) then
+                    local price = mFloor(finalSquadCost*mMax(1,need/config.getAttackWaveSize(map)))
+                    if map.points>=price then scaledWaveSize,squadCost = mCeil(need),price end
+                end
 				local unitCount = scaledWaveSize
 				if remoteInterfaceParameters and remoteInterfaceParameters.size and remoteInterfaceParameters.size > 0 then
 					unitCount = remoteInterfaceParameters.size
 				end
 
-                local foundUnits = fillSquad(map, squad, unitCount)
+                local foundUnits = fillSquad(map, squad, unitCount, not remoteInterfaceParameters and chunk)
 				foundUnits = addSpiders(map, squad, unitCount, foundUnits)
 				-- an ordered attack does not send a few units on a long march: below minUnits the squad is dropped
 				local minUnits = (external and remoteInterfaceParameters.minUnits) or 1
+                -- During the pause only an arm the operation can admit may leave: a
+                -- smaller one would be an ordinary attack. Nothing is paid for it.
+                if paused and wing then minUnits = mMax(6,need) end
                 if (foundUnits >= minUnits) then
-                    squad.kamikaze = mRandom() < map.kamikazeThreshold
+                    squad.kamikaze = mRandom() < map.kamikazeThreshold and not wing
 
                     if not keepSlot(map,squad,source,not external and squadCost,limit) then return false end
                     if not task.accept(map, squad, not external and squadCost or nil) then
@@ -691,12 +718,16 @@ function aiAttackWave.formSquads(map, chunk, tick, remoteInterfaceParameters, pl
 					if tactic then
                         squad.startSize = foundUnits
                         if universe.colonyMind then squad.formationCost=squadCost end
+                        -- the operation admits or refuses it once it has gathered
+                        if wing and foundUnits>=need then
+                            aiBrain.operations.invited(map,wing,squad,squadCost,paused,tick)
+                        end
                         local actual, doctrine, short = aiBrain.fitTactic(tactic,spec,foundUnits,plan)
                         local missionPlan = plan or survey
                         if short then missionPlan=nil end
                         aiBrain.prepareSquad(map,squad,chunk,actual,doctrine,missionPlan,tick,weak)
                         if ordinary and universe.colonySurface then
-                            aiBrain.colony.orders.nominate(map,squad,tick,tactic=="assault" and not breach and not squad.undergoundAttack)
+                            aiBrain.colony.orders.nominate(map,squad,tick,tactic=="assault" and not breach and not wing and not squad.undergoundAttack)
                         end
                         if breach then field.useBreach(map, squad, breach, tick) end
                         if universe.colonyOrders then
@@ -715,7 +746,7 @@ function aiAttackWave.formSquads(map, chunk, tick, remoteInterfaceParameters, pl
                         if not squad.support and not short then callFlights(map,chunk,squad,tick) end
 					end
 					
-                    if tick and (not plan) and ((map.state == AI_STATE_AGGRESSIVE) or (map.state ==AI_STATE_GROWING)) then
+                    if tick and (not plan) and (not paused) and ((map.state == AI_STATE_AGGRESSIVE) or (map.state ==AI_STATE_GROWING)) then
 						map.squadsGenerated = (map.squadsGenerated or 0) + 1	-- this "attack-wave" only
 						local chanceForAdditionalSquad = map.activeNests/15-map.squadsGenerated
 						if universe.aiPointsScaler > 1 then

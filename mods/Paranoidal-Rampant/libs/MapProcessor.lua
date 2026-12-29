@@ -637,7 +637,8 @@ local function processSpawners(map, tick, iterator, chunks, remoteInterfaceParam
 		return
 	end
 	
-	local migrate = canMigrate(map) and map.hasNonmoddedBiters
+	-- the pause between settler parties holds for every reason to send one
+	local migrate = canMigrate(map) and map.hasNonmoddedBiters and ((map.canMigrateTick or 0) <= tick)
 	local attack = canAttack(map, tick)
 	if not map.nextSquad then
 		map.nextSquad = chooseSquad(map, migrate, attack, tick) 
@@ -668,7 +669,8 @@ local function processSpawners(map, tick, iterator, chunks, remoteInterfaceParam
 			if migrate and ((currentSquad == "migrate") or ((map.activeNests == 0) and (map.activeRaidNests == 0))) then
 				currentSquad = "migrate"
 				squadCreated = formSettlers(map, chunk)
-			elseif attack then
+			elseif attack or (map.campaign and (map.state == AI_STATE_AGGRESSIVE or map.state == AI_STATE_GROWING) and aiPredicates.attackAllowed(map, tick)
+                    and aiBrain.operations.holding(map, tick, true)) then
                 local source
                 squadCreated,source = formSquads(map,chunk,tick,nil,nil,chunks)
                 chunk = source or chunk
@@ -707,6 +709,7 @@ local function processSpawners(map, tick, iterator, chunks, remoteInterfaceParam
 				end	
 			end
 			map.nextSquad = chooseSquad(map, migrate, attack, tick)
+			map.attackStallTick = nil
 			chunk.nextSquadTick = tick + squadCooldown
 			if map.universe.aiPointsPrintSpendingToChat then
 				game.print(currentSquad.." отряд создан. Следующий — "..map.nextSquad.." отряд")
@@ -738,7 +741,26 @@ local function processFollowUp(map, tick)
     end
 end
 
+-- The planned squad changes only after a formed one. During a migration an attack
+-- is raised by raid nests alone: without any, or if none of them manages it for two
+-- minutes (no room, points or units), the turn passes to the settlers.
+local ATTACK_STALL = 7200
+local function passTurnToSettlers(map, tick)
+    local waiting = (map.state == AI_STATE_MIGRATING) and (map.nextSquad == "attack")
+        and ((map.canMigrateTick or 0) <= tick) and canMigrate(map)
+        and ((map.universe.settlementsProbability or settings.global["rampantFixed--settlementsProbability"].value) > 0)
+    if not waiting then
+        map.attackStallTick = nil
+        return
+    end
+    map.attackStallTick = map.attackStallTick or (tick + ATTACK_STALL)
+    if (next(map.chunkToActiveRaidNest) == nil) or (tick >= map.attackStallTick) then
+        map.nextSquad, map.attackStallTick = "migrate", nil
+    end
+end
+
 function mapProcessor.processSpawners(map, tick, remoteInterfaceParameters)
+    if not remoteInterfaceParameters then passTurnToSettlers(map, tick) end
     if aiBrain.active(map.universe) and (map.fieldBreach or (map.ai and map.ai.followUps[1]))
             and aiBrain.field.breachTruce(map, tick) then
         aiBrain.field.syncTruce(map, tick, true)

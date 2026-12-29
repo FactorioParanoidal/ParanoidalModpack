@@ -52,12 +52,73 @@ local function reserved(u, id, heroes)
 end
 task.reserved=reserved
 
-function task.recruit(map, squad, request)
+-- Units defending a nest or falling back finish that first.
+local function busy(commandable)
+    local cmd = commandable.command
+    local kind = cmd and cmd.type
+    return kind == defines.command.attack or kind == defines.command.attack_area
+        or kind == defines.command.go_to_location
+end
+
+local function preferable(a, b)
+    if a.score ~= b.score then return a.score > b.score end
+    if a.distance ~= b.distance then return a.distance < b.distance end
+    return a.id < b.id
+end
+
+-- Calls the best suited free units first, up to two thirds of the squad: the
+-- rest stays a natural mix. Same radius and total as the ordinary call, no
+-- choice (and no order) when everyone around is needed anyway.
+local SAMPLE = 300
+local function callPreferred(map, squad, request, prefer)
+    local group, u, want = squad.group, map.universe, request.unit_count
+    local centre = group.position
+    local found = map.surface.find_entities_filtered{position=centre, radius=request.unit_search_distance,
+        force=group.force, type='unit', limit=SAMPLE}
+    if #found <= want then return 0 end
+    local heroes = u.champions and u.champions.units
+    local picks, free = {}, 0
+    for i = 1, #found do
+        local unit = found[i]
+        local commandable = unit.commandable
+        if commandable and not commandable.parent_group and not reserved(u, unit.unit_number, heroes) then
+            free = free + 1
+            local score = prefer(unit.name)
+            if score > 0 and not busy(commandable) then
+                local p = unit.position
+                picks[#picks+1] = {unit=unit, score=score, id=unit.unit_number,
+                    distance=(p.x-centre.x)^2+(p.y-centre.y)^2}
+            end
+        end
+    end
+    if free <= want or #picks == 0 then return 0 end
+    table.sort(picks, preferable)
+    local taken = 0
+    for i = 1, math.min(#picks, math.ceil(want*2/3)) do
+        if not live(map, squad, group) then break end
+        local unit = picks[i].unit
+        local commandable = unit.valid and unit.commandable
+        if commandable and not commandable.parent_group then
+            commandable.set_command(request.command)
+            -- Count the order, not the membership: should the engine admit the
+            -- unit later, the squad must not outgrow the size it was paid for.
+            taken = taken + 1
+        end
+    end
+    return taken
+end
+
+-- prefer (optional): score of a unit name, see aiBrain.recruitTaste
+function task.recruit(map, squad, request, prefer)
     local id = squad.groupNumber
     if collecting[id] or map.universe.groupNumberToSquad[id] or request.command.group ~= squad.group
             or not live(map, squad, squad.group) then return 0 end
     collecting[id] = squad
-    local found = map.surface.set_multi_command(request)
+    local found = prefer and callPreferred(map, squad, request, prefer) or 0
+    if found < request.unit_count and live(map, squad, squad.group) then
+        request.unit_count = request.unit_count - found
+        found = found + map.surface.set_multi_command(request)
+    end
     collecting[id] = nil
     local group, u = squad.group, map.universe
     if not live(map, squad, group) or u.groupNumberToSquad[id] then return 0 end
@@ -144,8 +205,8 @@ function task.issue(map, squad, group, cmd, tick, goal, recall)
     squad.commandAttempt, squad.onTheWay, squad.gathered, squad.unordered = attempt, true, nil, nil
     if squad.learn and not squad.external and not squad.flight then
         squad.ordinaryOrder=not goal and ordinary(map.universe,squad,cmd) or nil
-        squad.idleUntil=nil
     end
+    squad.idleUntil=nil
     if goal and not squad.external then
         goal.commandAttempt = attempt
         -- A callback can cancel the first command before beginRaid records

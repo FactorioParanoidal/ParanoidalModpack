@@ -281,6 +281,14 @@ function aiPlanning.updateBasesToGrow(map, tick, ingnoreGrowingState)
 	if (basesToGrowSize > 0) and ((map.state == AI_STATE_GROWING) or ingnoreGrowingState) then
 		local growCnt = mRandom(mMin(basesToGrowSize, 2), mMin(basesToGrowSize, 4))
 		local growIndexes = mathUtils.getRandomElementIndexes(map.basesToGrow, growCnt)
+        -- The base leading the campaign takes one of the usual growth places.
+        local board = aiBrain.life.board(map)
+        local front = board and board.plan and board.plan.base
+        if front and map.basesToGrow[front] then
+            local listed = false
+            for i = 1, #growIndexes do listed = listed or growIndexes[i] == front end
+            if not listed then growIndexes[1] = front end
+        end
 		for i = 1, #growIndexes do
 			local baseId = growIndexes[i]
 			universe.growingBases[baseId] = {tick = tick}
@@ -393,6 +401,18 @@ local function planningMap(map, tick)
 	--------------------
 
     aiBrain.field.syncTruce(map, tick, map.surface.peaceful_mode or map.state == AI_STATE_PEACEFUL)
+    -- An assault under way is not dropped for growth or migration: the current
+    -- fighting state lasts a little longer, at most five minutes in all.
+    if not mapStateChanged and map.stateTick <= tick then
+        local ends = map.campaignHold or tick + 18000
+        if tick < ends and (map.state == AI_STATE_AGGRESSIVE or map.state == AI_STATE_RAIDING
+                or map.state == AI_STATE_SIEGE or map.state == AI_STATE_ONSLAUGHT)
+            and aiBrain.operations.underway(map, tick) then
+            map.campaignHold, map.stateTick = ends, tick + 1200
+        else
+            map.campaignHold = nil
+        end
+    end
 	if not mapStateChanged then
 		if universe.aiNocturnalMode 
 			and siegeAIToggle

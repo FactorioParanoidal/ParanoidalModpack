@@ -20,6 +20,7 @@ local constants = require("Constants")
 local aiBrain = require("AIBrain")
 local field = aiBrain.field
 local intel, operations = aiBrain.intel, aiBrain.operations
+local roles = require("FrontRoles")
 local chatNames = require("ChatNames")
 local aiPredicates = require("AIPredicates")
 local unitGroupUtils = require("UnitGroupUtils")
@@ -59,6 +60,41 @@ local STRIKE_TICKS = 45 * 60        -- time on a target before moving on
 local FLEE_LOSSES = 0.45
 local FLYER_SPEED = 0.2             -- tiles per tick, for the travel time estimate
 
+-- Character of a flight by the faction of its flyers (FrontRoles.wing): share of losses that sends it home, time on
+-- a target, hops to further targets.
+local WING = {
+    flank = {flee = 0.3, stay = 25 * 60, hops = 3},
+    web = {flee = 0.35, stay = 30 * 60, hops = 3},
+    screen = {flee = 0.35},
+    power = {flee = 0.45, stay = 60 * 60, hops = 1},
+    guard = {flee = 0.65, stay = 70 * 60, hops = 1},
+    hold = {flee = 0.55, stay = 60 * 60, hops = 1},
+    rush = {flee = 0.6},
+    breach = {flee = 0.8, stay = 60 * 60, hops = 1},
+}
+local POWER_TYPES = {"generator", "solar-panel", "accumulator", "boiler", "reactor", "fusion-generator"}
+local COVERS_ASSAULT = {guard = true, hold = true, breach = true}
+
+local function fleeShare(squad)
+    local wing = WING[squad.flightRole or "line"]
+    return wing and wing.flee or FLEE_LOSSES
+end
+
+local function taste(map, role, pick)
+    local entry, c = pick.entry, pick.chunk
+    if role == "power" then
+        return map.surface.count_entities_filtered({area = {{c.x, c.y}, {c.x + 32, c.y + 32}}, type = POWER_TYPES,
+            force = map.universe.activePlayerForces, limit = 1}) > 0 and 2.5 or 1
+    elseif role == "flank" or role == "web" then
+        return entry.turrets == 0 and 1.8 or 0.7
+    elseif role == "rush" then
+        return 1.5 / (1 + pick.distance / 320)
+    elseif role == "screen" then
+        return entry.shore and 1.5 or 1
+    end
+    return 1
+end
+
 aiBrain.flyers = flyerAI
 
 ----------------------------------------------------------------------------------------------------------------------
@@ -75,13 +111,6 @@ local function loadFlyerNames()
             flyerNameSet[name] = true
         end
     end
-end
-
-function flyerAI.isFlyer(name)
-    if not flyerNameSet then
-        loadFlyerNames()
-    end
-    return flyerNameSet[name] == true
 end
 
 local function flyersExist()
@@ -118,7 +147,7 @@ local FLIGHT_KINDS = {"shore", "outpost", "deep"}
 local kindNames = {}
 local kindScores = {}
 
-local function pickTarget(map, ai, x, y, range, excluded, tick, source, size)
+local function pickTarget(map, ai, x, y, range, excluded, tick, source, size, role)
     -- learned choice of the kind, then the best target of that kind
     local count = 0
     for i = 1, #FLIGHT_KINDS do
@@ -139,9 +168,12 @@ local function pickTarget(map, ai, x, y, range, excluded, tick, source, size)
         local priority,escort=operations.airScore(advice,c,x,y)
         if priority > 0 then
             score=score*priority
+            if not escort then score=score*taste(map,role,pick) end
             if not escort and escortX then
                 local away = aiBrain.distance(c.x + 16, c.y + 16, escortX, ai.escortY)
-                score = score * mMin(2, 0.5 + away / 320)
+                -- heavy flyers cover the ground assault, the others strike elsewhere
+                if COVERS_ASSAULT[role] then score = score * mMax(0.4, 2 - away / 320)
+                else score = score * mMin(2, 0.5 + away / 320) end
             end
             -- Disperse between comparable sites, but don't let a lone
             -- cheap alternative pull every follower off a major factory.
@@ -317,7 +349,8 @@ local function strike(map, squad, entry, kind, tick, escort)
             if #legs==1 then squad.flightKind=kind end
         end
     end
-    squad.strikeUntil = tick + mFloor(travel) + STRIKE_TICKS
+    local wing = WING[squad.flightRole or "line"]
+    squad.strikeUntil = tick + mFloor(travel) + (wing and wing.stay or STRIKE_TICKS)
     if objective then squad.strikeUntil = mMin(squad.strikeUntil, objective.untilTick)
     elseif map.universe.colonyMind then colonyAir.issued(map,squad,goal,tick) end
     squad.hitChunks[chunk] = true
@@ -370,10 +403,11 @@ local function relocateOrReturn(map, squad, tick)
     field.finishRaid(map, squad, "unconfirmed", tick)
     local ai = aiBrain.getMapAI(map)
     local losses = squad.losses or 0
-    if ((squad.hops or 0) < MAX_HOPS) and (losses < squad.startSize * FLEE_LOSSES) then
+    local wing = WING[squad.flightRole or "line"]
+    if ((squad.hops or 0) < (wing and wing.hops or MAX_HOPS)) and (losses < squad.startSize * fleeShare(squad)) then
         local position = squad.group.position
         local entry, kind, escort = pickTarget(map, ai, position.x, position.y, HOP_RANGE, squad.hitChunks, tick,
-            intel.origin(map,squad), squad.startSize-losses)
+            intel.origin(map,squad), squad.startSize-losses, squad.flightRole)
         if entry then
             squad.hops = (squad.hops or 0) + 1
             if strike(map, squad, entry, kind, tick, escort) then return end
@@ -421,7 +455,7 @@ end
 local function launch(map, squad, tick)
     local ai = aiBrain.getMapAI(map)
     local position = squad.group.position
-    local entry, kind, escort = pickTarget(map, ai, position.x, position.y, FLIGHT_RANGE, nil, tick, intel.origin(map,squad), squad.startSize)
+    local entry, kind, escort = pickTarget(map, ai, position.x, position.y, FLIGHT_RANGE, nil, tick, intel.origin(map,squad), squad.startSize, squad.flightRole)
     if not entry then
         squad.disbandTick = tick
         return false
@@ -472,7 +506,8 @@ function flyerAI.splitFlight(map, squad)
     local origin = flyers[1].position
     local source = intel.origin(map,squad)
     local available = count + countPackedUnits(universe, flyers)
-    local entry,kind,escort,alternative=pickTarget(map,ai,origin.x,origin.y,FLIGHT_RANGE,nil,tick,source,available)
+    local role = roles.wing(flyers)
+    local entry,kind,escort,alternative=pickTarget(map,ai,origin.x,origin.y,FLIGHT_RANGE,nil,tick,source,available,role)
     if not entry or not aiPredicates.attackAllowed(map, tick) then return end
     if count == #members then
         local units = available
@@ -488,6 +523,7 @@ function flyerAI.splitFlight(map, squad)
         if squad.colonySlot then field.colony.orders.dropped(map,squad,tick) end
         if squad.watch then intel.finish(map,squad) end
         squad.flight,squad.excluded,squad.ordinaryOrder=true,true,nil
+        squad.flightRole=role
         -- Gathering losses are already absent from this roster.
         squad.startSize,squad.losses,squad.kills=units,0,0
         if source then intel.assign(map,squad,source,tick,true) end
@@ -513,6 +549,7 @@ function flyerAI.splitFlight(map, squad)
     end
     local flight = registerFlight(map, flightGroup, units, tick)
     if not flight then return end
+    flight.flightRole=role
     if squad.startSize then
         squad.startSize = mMax(1, squad.startSize - units)
         if squad.watch then squad.watch.size=squad.startSize end
@@ -536,26 +573,20 @@ end
 local flyerQuery = {position = {0, 0}, radius = GATHER_RADIUS, force = "enemy", type = "unit", name = nil, limit = GATHER_LIMIT}
 
 -- an active nest chunk to launch from: rotates over the active nests, then over the raid nests
-local function rotate(chunks, key)
-    if key and (chunks[key] == nil) then
-        key = nil       -- the stored chunk left the table: start over
-    end
-    local chunk = next(chunks, key)
-    if (not chunk) and key then
-        chunk = next(chunks, nil)
-    end
-    return chunk
-end
-
 local function nextLaunchChunk(map, ai)
-    local chunk = rotate(map.chunkToActiveNest, ai.flightNestKey)
-    if chunk then
-        ai.flightNestKey = chunk
-        return chunk
+    -- Three passes: the rest of this list, the other list, this list from its start.
+    for _ = 1, 3 do
+        local raid = ai.flightRaidTurn
+        local chunks = raid and map.chunkToActiveRaidNest or map.chunkToActiveNest
+        local slot = raid and "flightRaidNestKey" or "flightNestKey"
+        local key = ai[slot]
+        local chunk
+        -- a stored chunk that left its table ends the list, next() would fail on it
+        if not key or chunks[key] ~= nil then chunk = next(chunks, key) end
+        ai[slot] = chunk
+        if chunk then return chunk end
+        ai.flightRaidTurn = not raid
     end
-    chunk = rotate(map.chunkToActiveRaidNest, ai.flightRaidNestKey)
-    ai.flightRaidNestKey = chunk
-    return chunk
 end
 
 local function tryLaunch(map, tick)
@@ -606,6 +637,7 @@ local function tryLaunch(map, tick)
         or not aiPredicates.attackAllowed(map,tick) then group.destroy(); return end
     local flight = registerFlight(map, group, units, tick)
     if not flight then return end
+    flight.flightRole = roles.wing(found)
     if universe.colonyOrders then intel.assign(map,flight,chunk,tick,true) end
     -- start_moving may notify a listener that recruits another paid squad.
     -- Commit the actual roster first; only an unissued flight gets it back.
@@ -728,8 +760,8 @@ function flyerAI.onLoss(map, squad, entity, tick, hostileLoss, position)
         squad.engageX = position.x
         squad.engageY = position.y
     end
-    local abort=squad.losses>=squad.startSize*FLEE_LOSSES and squad.group and squad.group.valid
-    if hostileLoss then field.recordRaidLoss(map, squad, squad.startSize * FLEE_LOSSES, tick, position or entity.position) end
+    local abort=squad.losses>=squad.startSize*fleeShare(squad) and squad.group and squad.group.valid
+    if hostileLoss then field.recordRaidLoss(map, squad, squad.startSize * fleeShare(squad), tick, position or entity.position) end
     if abort then
         aiBrain.debugPrint(map, "Авианалёт прекращает атаку; потери: " .. squad.losses .. "/" .. squad.startSize)
         goHome(map, squad, tick)

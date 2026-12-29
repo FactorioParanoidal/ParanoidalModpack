@@ -90,12 +90,13 @@ end
 function aiPredicates.canAttack(map, tick, allowDay)
     if not aiPredicates.attackAllowed(map, tick, allowDay) then return false end
 
-    local goodAI = (((map.state == AI_STATE_AGGRESSIVE) and (map.canAttackTick < tick)) or
+    -- formSquads sets the pause between waves in both of these states
+    local goodAI = (((map.state == AI_STATE_AGGRESSIVE or map.state == AI_STATE_GROWING)
+                and ((map.canAttackTick or 0) < tick)) or
             (map.state == AI_STATE_RAIDING) or
             (map.state == AI_STATE_SIEGE) or
             (map.state == AI_STATE_MIGRATING) or
-			(map.state == AI_STATE_ONSLAUGHT) or
-			(map.state == AI_STATE_GROWING)
+			(map.state == AI_STATE_ONSLAUGHT)
 		   )
    return goodAI
 end

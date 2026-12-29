@@ -307,6 +307,9 @@ end
 -- The strongpoints the AI keeps (aiBrain, the best turret clusters) are checked first; the scan of every turret
 -- chunk is left for maps without them (classic behaviour, scattered turrets).
 local function pickTarget(map)
+    -- A live campaign comes first: a leader there makes its assault possible.
+    local front = operations.front(map, game.tick)
+    if front then return front end
     local best, bestScore
     local ties = 0
     local strong = map.ai and map.ai.strong

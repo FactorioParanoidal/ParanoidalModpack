@@ -41,7 +41,8 @@ local mathUtils = require("libs/MathUtils")
 local pheromoneUtils = require("libs/PheromoneUtils")
 local squadAttack = require("libs/SquadAttack")
 local squadCompression = require("libs/SquadCompression")
-require("libs/SquadDefense")
+require("libs/NestDefence")
+require("libs/SquadRanks")
 local stringUtils = require("libs/StringUtils")
 local tests = require("libs/Tests")
 local undergroundAttack = require("libs/UndergroundAttack")
@@ -707,6 +708,9 @@ local function onDeath(event)
 						local commandable = entity.commandable
 						local group = commandable and commandable.parent_group
 						local squad = group and universe.groupNumberToSquad[group.unique_id]
+                        if hostileLoss and not group and (map.chunkToNests[chunk] or 0) > 0 then
+                            aiBrain.defend(map, chunk, entityPosition, cause, tick, artilleryBlast)
+                        end
                         if squad and (squad.group~=group or squad.map~=map or squad.closing or not aiBrain.field.modeCurrent(map,squad)) then
                             squad=nil
                         end
@@ -805,6 +809,8 @@ local function onDeath(event)
                 end
                 unregisterEnemyBaseStructure(map, entity, event.damage_type)
 
+                aiBrain.defend(map, chunk, entityPosition, cause, tick, artilleryBlast)
+
                 -- Paranoidal: a fallen super-hive brings AI points for revenge and an avenger (libs/SuperHives.lua)
                 local avenger = superHives.onDied(universe, map, entity)
                 if avenger and settings.global[champions.SETTING].value and (not surface.peaceful_mode)
@@ -865,7 +871,7 @@ local function onDeath(event)
                         if conversion then
                             local newEntity = surface.create_entity({
                                     position=entity.position,
-                                    name=convertTypeToDrainCrystal(entity.force.get_evolution_factor(surface), conversion),
+                                    name=convertTypeToDrainCrystal(game.forces.enemy.get_evolution_factor(surface), conversion),
                                     direction=entity.direction,
                                     quality=entity.quality
                             })
@@ -1135,14 +1141,24 @@ local function onGroupFinishedGathering(event)
 	end
 	
 	if squad then
-        if squad.learn and not squad.settlers and not squad.undergoundAttack and aiBrain.field.modeCurrent(map, squad)
+        -- an arm called up in the pause between waves: enough ground units left for its operation?
+        if not aiBrain.operations.gathered(map, squad, game.tick) then return end
+        if (squad.learn or squad.vengence) and not squad.settlers and not squad.undergoundAttack and aiBrain.field.modeCurrent(map, squad)
                 and (squad.orderEpoch or 0) == (map.orderEpoch or 0) then
-			flyerAI.splitFlight(map, squad)	-- flyers leave the ground squad and act as a flight of their own
+			if squad.learn or not squad.goal then flyerAI.splitFlight(map, squad) end	-- flyers leave the ground squad and act as a flight of their own
             if not squadAttack.task.owns(map, squad, group) then return end
+            aiBrain.temper(map, squad)
 		end
         if squad.goal and squad.goal.journalRaid then aiBrain.field.raidPhase(map,squad,squad.goal,game.tick,'gather') end
         if squad.colonySlot then aiBrain.colony.orders.gathered(map,squad,game.tick,aiBrain) end
         if squad.watch and squad.watch.free then aiBrain.operations.offer(map,squad,game.tick) end
+        if not aiBrain.operations.gathered(map, squad, game.tick, true) then return end
+        if squad.profile and not squad.flight and squadAttack.task.owns(map, squad, group) then
+            aiBrain.character(map, squad, game.tick)
+            local rear = aiBrain.echelon(map, squad, game.tick)
+            if rear then squadAttack.follow(map, rear) end
+            if not squadAttack.task.owns(map, squad, group) then return end
+        end
 		if squad.flight then
 			-- flights are dispatched at once and never compressed
 		elseif (not squad.undergoundAttack) or squad.hasSpiders then

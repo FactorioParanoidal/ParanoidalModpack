@@ -133,10 +133,21 @@ local function nearby(map,chunk,pool,d,tick,held,accept)
         or try(life.at(map,p.x,p.y-32)) or try(life.at(map,p.x,p.y+32))
 end
 
+-- A paid squad called to this operation is still gathering. The place is
+-- taken only by its admission (op.second); a squad lost or refused on the way
+-- opens the invitation again. true: an answer recorded by an older save.
+function team.answering(map,op)
+    local n=op.asked
+    if type(n)~='number' then return n end
+    local sq=map.universe.groupNumberToSquad[n]
+    if sq and sq.map==map and sq.invitation and sq.invitation.op==op.id then return true end
+    op.asked=nil
+end
+
 local function unstaffed(map,b,op,chunk,pool,tick,held,valid)
     local a=op.main
     local r=a.report
-    if r.cover<3 or op.asked or op.closed or op.second or op.release or op.link
+    if r.cover<3 or team.answering(map,op) or (op.asks or 0)>=4 or op.closed or op.second or op.release or op.link
         or tick+600>=min(op.ends,op.muster) or roles.leader(map,b,r) or not valid(map,op,tick) then return end
     local d=a.seat and life.resolve(map,a.base,a.seat)
     if not d then return end
@@ -152,7 +163,9 @@ end
 -- iterator's own population. Never move a builder, a follow-up, a ticket
 -- or emergency forces. At most 16 reports, at most once per 120 ticks on
 -- a surface, and always leave the next admission to the ordinary rotation.
-function team.origin(map,chunk,pool,tick,held,valid,patrolSlot)
+-- Third result: the squad size this target asks for. Fourth: the operation
+-- that waits for a second arm.
+function team.origin(map,chunk,pool,tick,held,valid,patrolSlot,wingOnly)
     local b=life.board(map)
     if not b or not (b.plan or b.operations[1] or b.reports[1]) or tick<(b.bidAfter or 0)
         or life.engaged(map) or map.fieldBreach then return end
@@ -165,17 +178,21 @@ function team.origin(map,chunk,pool,tick,held,valid,patrolSlot)
     for _,current in ipairs(b.operations) do
         local c=unstaffed(map,b,current,chunk,pool,tick,held,valid)
         if c then
-            current.asked,b.bidAfter,b.yieldNext=true,tick+900,true
+            -- An invitation is not an arrival. Until a paid squad answers,
+            -- repeat it instead of leaving the first arm alone at the wall.
+            current.asks=(current.asks or 0)+1
+            b.bidAfter,b.yieldNext=tick+300,true
             count(b,'wingBids')
-            return c
+            return c,false,2*current.main.report.cover,current
         end
     end
+    if wingOnly then return end
     local op=b.operations[1]
     if #b.operations>=2 or (op and (op.release or op.link or op.muster<=tick+600 or not valid(map,op,tick)))
         or (pace.enabled() and pace.due(map,b,tick)>tick) then return end
     local p=strategy.update(map,b,tick,intel,true)
     if not p or (not op and (p.active or p.phase=='await')) then return end
-    local best,score
+    local best,score,need
     for _,r in ipairs(b.reports) do
         if not r.air and not r.pinned and r.force==p.force and r.expires-tick>=3600
             and ((r.cover<=2 and roles.priority(r.kind)>=3) or (not op and strategy.siege(b,r)))
@@ -193,22 +210,26 @@ function team.origin(map,chunk,pool,tick,held,valid,patrolSlot)
                 local priority=strategy.score(b,life.source(map,c),r,tick)
                 if priority and (op or priority>0) then
                     local v=priority+roles.priority(r.kind)-2*r.cover
-                    if not score or v>score then best,score=c,v end
+                    if not score or v>score then
+                        best,score,need=c,v,not op and strategy.siege(b,r) and max(12,4*r.cover) or nil
+                    end
                 end
             end
         end
     end
     if best then
         b.bidAfter,b.yieldNext=tick+900,true
-        return best
+        return best,false,need
     end
     -- A stalled campaign can ask for fresh evidence instead of letting
     -- the last report expire. The request never refreshes the report.
     if not op and p.phase=='recon' and patrolSlot then
         local d=life.resolve(map,p.base,p.seat)
-        if d and tick>=(d.patrolAfter or 0) and strategy.inquiry(map,b,d,tick) then
+        if d then
+            -- Any rested seat of the district may send the scouts.
             local c=nearby(map,chunk,pool,d,tick,held,function(candidate,from)
-                return from==d and patrolSlot(map,candidate,tick)
+                return tick>=(from.patrolAfter or 0) and strategy.inquiry(map,b,from,tick)
+                    and patrolSlot(map,candidate,tick)
             end)
             if c then
                 b.bidAfter,b.yieldNext=tick+900,true

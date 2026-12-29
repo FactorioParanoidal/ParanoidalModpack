@@ -11,7 +11,7 @@ local task = require('SquadTask')
 local route = require('ColonyRoute')
 local min, max, abs = math.min, math.max, math.abs
 local LIFE, EXPERIENCE = 14400, 21600
-local NETWORK, GUNS = 256, 16
+local NETWORK, GUNS, STRENGTH = 256, 16, 24
 local TURRETS = {'turret','ammo-turret','electric-turret','fluid-turret'}
 local LOOK = {'radar','roboport','assembling-machine','mining-drill','generator','solar-panel','accumulator'}
 local guns = {}
@@ -51,16 +51,20 @@ function intel.access(map,d,r)
     end
     return false
 end
+-- FrontStrategy is loaded first and cannot require this module.
+function strategy.access(map,d,r) return intel.access(map,d,r) end
 
 -- A split into a flight starts a fresh watch. An air unit that stayed
 -- with a walking group can never testify to passage by land.
 function intel.assign(map,sq,chunk,tick,air)
-    if not life.enabled(map) or sq.external or sq.vengence or sq.settlers or sq.undergoundAttack then return end
+    if not life.enabled(map) or sq.external or sq.settlers or sq.undergoundAttack then return end
     local d = life.source(map,chunk)
     if not d then return end
     local b = life.board(map,true)
     sq.watch = {board=b.id, base=d.base, seat=d.id, air=air, formed=tick, next=tick+60, scans=0,
-        untilTick=tick+18000, size=sq.startSize or 1}
+        untilTick=tick+18000, size=sq.startSize or 1,
+        -- Hunters are many. They look twice, after a contact or a long march.
+        looks=sq.vengence and 2 or nil, scanAfter=sq.vengence and tick+1200 or nil}
 end
 
 function intel.owner(map,sq,tick)
@@ -210,6 +214,8 @@ local function put(map,b,d,r,tick)
                 if old.air==r.air then duplicate=old end
             end
             if old.air==r.air then slot=i end
+        elseif old.number==r.number and old.seen>r.seen and differs(old,r) and intel.access(map,d,old) then
+            return -- the district already has fresher news of this site
         end
         if not old.pinned and (not oldest or old.expires<list[oldest].expires) then oldest=i end
     end
@@ -233,6 +239,13 @@ local function put(map,b,d,r,tick)
             if i==slot and old.air==r.air and not old.superseded and not (old.revision and old.revision.closed) then
                 old.revision=old.revision or {}
                 r.revision=old.revision
+            end
+        elseif old.number==r.number and old.seen<r.seen and differs(old,r) and intel.access(map,d,old) then
+            -- A neighbour's older report must not outbid the fresh one.
+            local rev=old.revision or {}
+            old.superseded,old.revision,rev.closed=true,rev,true
+            if r.cover>old.cover and r.x==old.x and r.y==old.y and r.force==old.force and r.tile==old.tile then
+                rev.reinforced=r.cover
             end
         end
     end
@@ -667,9 +680,127 @@ function intel.combat(map,sq,unit,target,force,tick,hit,credit,observed)
 end
 
 -- The cover query is local, capped and never run for a remote decision.
+-- Its result is a strength in ordinary gun turrets, not a number of guns:
+-- toughness, reach, quality and firepower of each gun, and a wall in front.
+-- The caches hold prototype data only: never saved, the same on every peer.
+local hurt
+local function effects(list,depth)
+    local sum=0
+    for _,q in pairs(list or {}) do
+        local part=0
+        if q.type=='damage' and q.damage then part=q.damage.amount or 0
+        elseif q.type=='nested-result' then part=hurt(q.action,depth+1) end
+        sum=sum+part*max(1,q.repeat_count or 1)*(q.probability or 1)
+    end
+    return sum
+end
+
+-- Rough damage of one shot. An area counts as two victims.
+function hurt(items,depth)
+    if not items or depth>4 then return 0 end
+    local sum=0
+    for _,item in pairs(items) do
+        local part=0
+        for _,way in pairs(item.action_delivery or {}) do
+            part=part+effects(way.target_effects,depth)
+            if way.type=='projectile' then
+                local shell=prototypes.entity[way.projectile]
+                if shell then part=part+hurt(shell.attack_result,depth+1)+hurt(shell.final_attack_result,depth+1) end
+            elseif way.type=='beam' then
+                local beam=prototypes.entity[way.beam]
+                if beam then
+                    part=part+hurt(beam.attack_result,depth+1)*max(1,(way.duration or 1)/max(1,beam.damage_interval or 1))
+                end
+            end
+        end
+        local many=item.type=='cluster' and max(1,item.cluster_count or 1)
+            or (item.type=='area' or item.type=='line') and 2 or 1
+        sum=sum+part*many*max(1,item.repeat_count or 1)*(item.probability or 1)
+    end
+    return sum
+end
+
+local shots={}
+local function shot(key,ammo)
+    local n=shots[key]
+    if not n then
+        n=ammo and hurt(ammo.action,0)/max(0.1,ammo.cooldown_modifier or 1) or 0
+        shots[key]=n
+    end
+    return n
+end
+
+-- Damage per tick against a plain gun turret with plain magazines, including
+-- the loaded ammo and the research of its owner. Unknown (flames) counts as 1.
+local function firepower(e)
+    local a=e.prototype.attack_parameters
+    local common=prototypes.entity['gun-turret']
+    local b,plain=common and common.attack_parameters,prototypes.item['firearm-magazine']
+    if not a or not b or not plain then return 1 end
+    local base=shot('item/firearm-magazine',plain.get_ammo_type('turret'))*(b.damage_modifier or 1)/max(1,b.cooldown)
+    if base<=0 then return 1 end
+    local n,category=0,nil
+    if a.ammo_type then
+        n=shot('gun/'..e.name,a.ammo_type)
+        category=a.ammo_categories and a.ammo_categories[1]
+    elseif e.type=='ammo-turret' then
+        local slots=e.get_inventory(defines.inventory.turret_ammo)
+        local stack=slots and #slots>0 and slots[1]
+        if stack and stack.valid_for_read then
+            local item=stack.prototype
+            n=shot('item/'..item.name,item.get_ammo_type('turret'))*stack.quality.default_multiplier
+            category=item.ammo_category and item.ammo_category.name
+        end
+    end
+    if n<=0 then return 1 end
+    local force=e.force
+    n=n*(1+force.get_turret_attack_modifier(e.name))
+    if category then
+        n=n*(1+force.get_ammo_damage_modifier(category))*(1+force.get_gun_speed_modifier(category))
+    end
+    return n*(a.damage_modifier or 1)/max(1,a.cooldown)/base
+end
+
+local weights={}
+local function prowess(e)
+    local quality=e.quality.name
+    local key=e.name..'/'..quality
+    local w=weights[key]
+    if w then return w end
+    w=1
+    local gun,common=prototypes.entity[e.name],prototypes.entity['gun-turret']
+    if gun and common then
+        local a,b=gun.attack_parameters,common.attack_parameters
+        local reach=a and b and a.range and b.range and b.range>0 and a.range/b.range or 1
+        local health=gun.get_max_health(quality)/max(1,common.get_max_health())
+        w=math.sqrt(max(0.1,health)*max(0.1,reach))
+    end
+    weights[key]=w
+    return w
+end
+
+local function evolution(map) return game.forces.enemy.get_evolution_factor(map.surface) end
+
+-- The hive grows too: a gun weighs more only while it outclasses the units
+-- of today. An empty or unpowered gun counts for half.
+local function strength(e,evo)
+    local w=min(4,max(1,prowess(e)*math.sqrt(max(0.1,firepower(e)))/(1+1.5*evo)))
+    local s,states=e.status,defines.entity_status
+    if s and (s==states.no_ammo or s==states.no_power) then w=w*0.5 end
+    return w
+end
+
+-- Second result: the sample is full, there can be more guns than counted.
 function intel.cover(map,r)
-    return map.surface.count_entities_filtered{position={x=r.x,y=r.y},radius=22,
+    local found=map.surface.find_entities_filtered{position={x=r.x,y=r.y},radius=22,
         type=TURRETS,force=map.universe.activePlayerForces,limit=GUNS}
+    if not found[1] then return 0,false end
+    local evo,total=evolution(map),0
+    for i=1,#found do total=total+strength(found[i],evo) end
+    -- Guns behind a real wall shoot longer.
+    if map.surface.count_entities_filtered{position={x=r.x,y=r.y},radius=22,type='wall',
+        force=map.universe.activePlayerForces,limit=12}>=12 then total=total*1.25 end
+    return min(STRENGTH,max(1,math.floor(total+0.5))),#found>=GUNS
 end
 
 local function better(a,b)
@@ -687,8 +818,8 @@ local function chooseSight(map,visible,profile)
         for j=1,n do
             local gun=visible[j]
             if gun.turret and near(gun,q,22) then
-                q.cover=q.cover+1
-                if q.cover==GUNS then break end
+                q.cover=q.cover+gun.weight
+                if q.cover>=STRENGTH then break end
             end
         end
         q.score=roles.value(profile,q,0)
@@ -723,13 +854,14 @@ local function observe(map,sq,w,tick)
     local targets=map.surface.find_entities_filtered{position=a,radius=radius,force=map.universe.activePlayerForces,
         type=LOOK,limit=16}
     if not targets[1] then return end
-    local visible={}
+    local visible,evo={},evolution(map)
     for _,e in ipairs(targets) do
         local pos=e.position
         local from=near(a,pos,42) and a or (b and near(b,pos,42) and b) or (c and near(c,pos,42) and c)
         if from and permitted(map,e) then
             local q={entity=e,number=e.unit_number,kind=e.type,turret=guns[e.type],cover=0,
                 x=pos.x,y=pos.y,fromX=from.x,fromY=from.y,witness=from==a and first or from==b and second or third}
+            if q.turret then q.weight=strength(e,evo) end
             q.rebuilt=rebuilt(map.campaign,w,sq,q,tick)
             visible[#visible+1]=q
         end
@@ -899,7 +1031,7 @@ function intel.step(map,sq,tick)
     if tick>=w.untilTick then intel.finish(map,sq); return end
     if not sq.onTheWay or tick<w.next then return end
     local pending=w.packet or w.outcome or w.signal or w.barrier or w.warning or w.debrief
-    local scan=not w.seen and w.scans<6 and w.lastLook~=tick and not sq.retreated and not w.mixed
+    local scan=not w.seen and w.scans<(w.looks or 6) and w.lastLook~=tick and not sq.retreated and not w.mixed
         and (not w.air or sq.flightPhase=='strike')
         and (not w.scanAfter or tick>=w.scanAfter)
     if not pending and not scan then return end
@@ -909,7 +1041,10 @@ function intel.step(map,sq,tick)
         sq.interrupted=true
         return
     end
-    w.next=tick+30
+    -- With most squad slots taken, everyone looks and reports less often.
+    local u=map.universe
+    local busy=u.squadCount>(u.AI_MAX_SQUAD_COUNT or 20)*0.6
+    w.next=tick+(busy and 60 or 30)
     local b,d=intel.owner(map,sq,tick)
     if not b or not gates.attackAllowed(map,tick) then intel.finish(map,sq); return end
     if pending then relay(map,b,d,sq,w,tick) end
@@ -926,6 +1061,7 @@ function intel.step(map,sq,tick)
     end
     -- Without a waypoint, spread the remaining budget over a long march.
     w.scanAfter=tick+(approach and 90 or (not dest and not w.woken) and min(2400,240*2^w.scans) or 240)
+        *((busy and not approach) and 2 or 1)
     look(map,b,sq,w,tick)
 end
 
@@ -933,6 +1069,8 @@ function intel.finish(map,sq)
     local w=sq.watch
     local b=w and life.board(map)
     if b and b.id==w.board and w.packet then life.count(b,'intercepted') end
+    if b and b.id==w.board and w.operation and not w.mixed and not sq.merged and not sq.interrupted
+        and sq.startSize and (sq.losses or 0)>=sq.startSize then strategy.lost(b,w,game.tick) end
     if w and map.campaign and map.campaign.id==w.board and map.campaign.carriers then
         map.campaign.carriers[sq.groupNumber]=nil
     end
@@ -1033,7 +1171,7 @@ function intel.authorised(map,sq,g,tick)
     end
     if g.recon then
         local p=b.plan
-        return g.board==b.id and p and p.id==g.recon and p.seat==d.id and p.phase=='recon'
+        return g.board==b.id and p and p.id==g.recon and strategy.kin(p,d) and p.phase=='recon'
             and not sq.retreated and sq.watch.courier and g.approachSite==life.at(map,g.x,g.y)
             and g.approachSite.passRevision==g.approachRevision
     end

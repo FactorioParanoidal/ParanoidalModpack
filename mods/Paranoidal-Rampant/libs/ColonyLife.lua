@@ -81,6 +81,22 @@ function life.resolve(map, id, seat)
     if d and d.id == seat then return d end
 end
 
+-- The rested seat of the district nearest to the target takes over from a
+-- fallen one. Scans the bases once per lost leader, never in a rotation.
+function life.heir(map, p, tick)
+    local best, top
+    for _, base in pairs(map.universe.bases) do
+        local d = active(map,base)
+        if d and d.id ~= p.seat and d.recovery <= tick then
+            local x, y = d.site.x, d.site.y
+            local far = (x+16-p.x)^2+(y+16-p.y)^2
+            if far >= 80^2 and far <= 640^2 and (not p.homeX or (x-p.homeX)^2+(y-p.homeY)^2 <= 256^2)
+                and (not top or far < top or (far == top and d.id < best.id)) then best,top = d,far end
+        end
+    end
+    return best
+end
+
 function life.source(map, c)
     if not c then return end
     local base = owner(map,c)

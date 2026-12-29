@@ -91,21 +91,116 @@ end
 -- One paid arm at a guarded site is wasted without the second. While that
 -- place is open, a random wave must not spend the points it needs. Ends
 -- with the one invitation, the arrival of a leader or 600 ticks before muster.
-function ops.holding(map,tick)
+function ops.holding(map,tick,quiet)
     local b=map.campaign and life.board(map)
     if not b then return false end
     for _,op in ipairs(b.operations) do
-        if op.main.report.cover>=3 and not (op.asked or op.closed or op.second or op.release or op.link)
+        if op.main.report.cover>=3 and not (team.answering(map,op) or (op.asks or 0)>=4 or op.closed or op.second or op.release or op.link)
             and tick+600<min(op.ends,op.muster) and not roles.leader(map,b,op.main.report) and valid(map,op,tick) then
-            count(b,'held')
+            -- One operation is one case, however many attempts it stopped.
+            if not quiet and not op.held then op.held=true; count(b,'held') end
             return true
         end
     end
     return false
 end
 
-function ops.prioritySource(map,chunk,pool,tick,held,patrolSlot)
-    return team.origin(map,chunk,pool,tick,held,valid,patrolSlot)
+function ops.prioritySource(map,chunk,pool,tick,held,patrolSlot,wingOnly)
+    return team.origin(map,chunk,pool,tick,held,valid,patrolSlot,wingOnly)
+end
+
+-- A paid squad large enough is called up for this operation. That is not an
+-- admission yet: flyers leave and units die before it has gathered.
+function ops.invited(map,op,sq,cost,paused,tick)
+    local b=life.board(map)
+    if not b then return end
+    op.asked,b.bidAfter=sq.groupNumber,tick+900
+    sq.invitation={op=op.id,paused=paused or nil,size=sq.startSize or 1,cost=cost or 0}
+end
+
+-- The called squad has gathered. Asked twice: before its flyers leave and
+-- (offered) after ops.offer. False: the squad is dismissed. One recruited in
+-- the pause between waves serves its operation or goes home: the units stay,
+-- the points for the living return, the invitation is open again.
+function ops.gathered(map,sq,tick,offered)
+    local call=sq.invitation
+    if not call then return true end
+    if offered and sq.campaignAssigned then sq.invitation=nil; return true end
+    local b,op=life.board(map),nil
+    for _,o in ipairs(b and b.operations or {}) do
+        if o.asked==sq.groupNumber then op=o end
+    end
+    local bound=call.paused and not gates.canAttack(map,tick)
+    if not offered then
+        if not bound then return true end
+        local bodies,_,force=roles.muster(sq,sq.group.members,true)
+        if op and bodies>=6 and force>=2*op.main.report.cover then return true end
+    end
+    sq.invitation=nil
+    if op then op.asked,b.bidAfter=nil,min(b.bidAfter or 0,tick+120) end
+    if not bound then return true end -- the pause is over: an ordinary squad
+    local packs,alive=map.universe.compressedUnits or {},0
+    for _,unit in pairs(sq.group.members) do
+        if unit.valid then
+            local pack=packs[unit.unit_number]
+            alive=alive+(pack and pack.count or 1)
+        end
+    end
+    local refund=floor(call.cost*min(1,alive/max(1,call.size)))
+    map.points=map.points+refund
+    if refund>0 and map.universe.aiPointsPrintGainsToChat then
+        game.print(map.surface.name..': Очки: +'..refund..'. [Роспуск подкрепления] Всего: '..string.format('%.2f',map.points))
+    end
+    sq.disbandTick=tick-1
+    return false
+end
+
+-- The ground force that really gathered, not the number once called up.
+local function strength(sq)
+    return sq.watch and sq.watch.force or max(0,(sq.startSize or 0)-(sq.losses or 0))
+end
+
+-- An admitted operation or a fresh breakthrough: no time to change course.
+function ops.underway(map,tick)
+    local b=life.board(map)
+    if not b then return false end
+    for _,op in ipairs(b.operations) do
+        if valid(map,op,tick) then return true end
+    end
+    local p=b.plan
+    return p~=nil and p.phase=='exploit' and p.saveUntil~=nil and tick<p.saveUntil
+end
+
+-- A paid settler party may found its nest on the way to the front. One party
+-- in two minutes, so the ore still gets its settlers.
+function ops.frontier(map,chunk,tick)
+    local b=life.board(map)
+    local p=b and b.plan
+    if not p or tick>=p.expires or tick<(b.outpostAfter or 0) then return end
+    local distance=(chunk.x+16-p.x)^2+(chunk.y+16-p.y)^2
+    if distance<256^2 or distance>960^2 then return end
+    b.outpostAfter=tick+7200
+    count(b,'outposts')
+    return {x=p.x,y=p.y}
+end
+
+-- The reported site of a campaign that needs force now, not eyes. Only a
+-- building still standing: ruins of the last assault call nobody.
+function ops.front(map,tick)
+    local b=life.board(map)
+    local p=b and b.plan
+    if not p or tick>=p.expires or (p.phase~='prepare' and p.phase~='attack' and p.phase~='exploit') then return end
+    -- Champions know what the leading seat knows: a report dies with its nest.
+    local d=life.resolve(map,p.base,p.seat)
+    if not d then return end
+    local best,top
+    for _,r in ipairs(b.reports) do
+        if r.force==p.force and r.number~=p.lastHit and near(r,p,144) and intel.current(map,r,tick) and intel.access(map,d,r) then
+            local v=roles.priority(r.kind)+(r.number==p.number and 4 or 0)
+            if not top or v>top or (v==top and r.number<best.number) then best,top=r,v end
+        end
+    end
+    if best then return {x=best.x,y=best.y} end
 end
 
 -- A refreshed receipt can be a new table for the same installation. Compare
@@ -141,15 +236,17 @@ local function selectReport(map,b,d,sq,profile,tick,diversion)
             and not intel.blocked(map,b,d,r,tick) then
             local dist = sqrt((origin.x-r.x)^2+(origin.y-r.y)^2)
             local leader = roles.leader(map,b,r)
-            local bias = intel.bias(map,b,d,r,false,sq.startSize,tick,profile)
+            local bias = intel.bias(map,b,d,r,false,strength(sq),tick,profile)
             local value = roles.value(profile,r,dist,leader) + bias - floor((tick-r.seen)/3600)
             -- Air can report an object but never certify a land corridor.
             if r.air then value = value-3 end
             local preference=strategy.score(b,d,r,tick)
             -- A campaign may take on a wall no single arm would choose. A
             -- token force cannot open a siege; repulses still veto it.
-            local siege=not apart and (sq.startSize or 0)>=max(12,4*r.cover) and strategy.siege(b,r)
-            local viable=(value>0 or siege) and bias> -12 and preference and (not reserve or preference>0)
+            -- However good the score, a guarded gun line needs the full force.
+            local staffed=apart or not (r.turret and r.cover>=3) or strength(sq)>=max(12,4*r.cover)
+            local siege=not apart and staffed and strategy.siege(b,r)
+            local viable=staffed and (value>0 or siege) and bias> -12 and preference and (not reserve or preference>0)
             if viable and not apart then value=value+preference end
             if viable and (not highest or value > highest
                 or (value == highest and r.number < best.number)) then
@@ -211,7 +308,7 @@ local function enlist(b,op,sq,r,profile,role,goal,travel,tick)
     setStage(b,op,a,sq,goal,travel)
     local w=sq.watch
     w.role,w.operation,w.site,w.assigned=role,op.id,r,tick
-    w.size,w.profile=sq.startSize,profile
+    w.size,w.profile=max(1,strength(sq)),profile
     w.basis=goal.bypass and 'bypass' or role~='main' and role or goal.preferred and 'plan'
         or op.leader and 'leader' or r.rebuilt and 'rebuilt' or 'rank'
     w.initialLosses=(sq.losses or 0)-(sq.otherLosses or 0)
@@ -237,9 +334,9 @@ local function offerWing(map,b,d,sq,profile,tick)
     for _,op in ipairs(b.operations) do
         local r=op.main.report
         if joining(map,b,op,sq.watch,tick)
-            and intel.access(map,d,r) and d.stock >= 1 and (sq.startSize or 0)>=2*r.cover and near(sq.group.position,r,640)
+            and intel.access(map,d,r) and d.stock >= 1 and strength(sq)>=2*r.cover and near(sq.group.position,r,640)
             and not intel.blocked(map,b,d,r,tick)
-            and intel.bias(map,b,d,r,false,sq.startSize,tick,profile)>-12 then
+            and intel.bias(map,b,d,r,false,strength(sq),tick,profile)>-12 then
             -- A bastion needs two attacking arms. A reserve that waits for
             -- contact cannot also be the arm required to permit that contact.
             local role,goal,travel='wing'
@@ -292,9 +389,9 @@ function ops.offer(map,sq,tick)
     w.free=nil
     local b,d=intel.owner(map,sq,tick)
     if not b or not gates.attackAllowed(map,tick) then return end
-    local bodies,profile
+    local bodies,profile,force
     if d.alarmUntil and tick<d.alarmUntil and tick>=(b.guardUntil or 0) and d.answered~=d.alarmUntil then
-        bodies,profile=roles.muster(sq,sq.group.members)
+        bodies,profile,force=roles.muster(sq,sq.group.members,true)
         if bodies<6 or relief(b,d,sq,tick) then return end
     end
     local call=b.distress
@@ -302,7 +399,7 @@ function ops.offer(map,sq,tick)
         and d.recovery<=tick then
         local hurt=life.resolve(map,call.base,call.seat)
         if hurt and hurt.alarmUntil==call.expires and life.link(map,d,hurt) then
-            if not bodies then bodies,profile=roles.muster(sq,sq.group.members) end
+            if not bodies then bodies,profile,force=roles.muster(sq,sq.group.members,true) end
             if bodies<6 then return end
             if relief(b,hurt,sq,tick,hurt.base) then count(b,'allied'); return end
         end
@@ -310,11 +407,15 @@ function ops.offer(map,sq,tick)
     if life.engaged(map) or #b.reports==0 then return end
     if d.recovery > tick or d.stock < 1 then count(b,'saving'); return end
     ops.clean(map,tick,true)
-    if not bodies then bodies,profile=roles.muster(sq,sq.group.members) end
+    if not bodies then bodies,profile,force=roles.muster(sq,sq.group.members,true) end
     if bodies<6 then return end
+    w.force=force
     count(b,'offers')
-    if not sq.goal and opportunity(map,sq,tick)=='local' then count(b,'keptLocal'); return end
+    local call=sq.invitation
+    if not call and not sq.goal and opportunity(map,sq,tick)=='local' then count(b,'keptLocal'); return end
     if not life.saving(b,d,tick,1) and offerWing(map,b,d,sq,profile,tick) then return end
+    -- an arm recruited in the pause does not open an attack of its own
+    if call and call.paused and not gates.canAttack(map,tick) then return end
     if #b.operations>=2 or (d.ready and d.ready>tick) then return end
     if d.stock<3 then count(b,'saving'); return end
     local r,leader,goal,travel=selectReport(map,b,d,sq,profile,tick)
@@ -884,7 +985,7 @@ local function site(kind)
     if roles.priority(kind)>=3 then return label('site-'..kind) end
     return label('site-turret')
 end
-local function guns(n) return type(n)=='number' and n>=16 and '16+' or n end
+local function guns(n) return type(n)=='number' and n>=24 and '24+' or n end
 
 function ops.report(map,lines,tick)
     local s=ops.snapshot(map,tick)
@@ -905,6 +1006,10 @@ function ops.report(map,lines,tick)
     if s.linked or s.allied or s.counters then
         lines[#lines+1]={'rampant-colony.fronts',s.linked or 0,s.timed or 0,s.pressure or 0,
             s.openings or 0,s.withheld or 0,s.allied or 0,s.counters or 0}
+    end
+    if s.held or s.sieges or s.elected or s.silent or s.handovers or s.outposts then
+        lines[#lines+1]={'rampant-colony.effort',s.sieges or 0,s.elected or 0,s.held or 0,s.silent or 0,
+            s.handovers or 0,s.outposts or 0}
     end
     local hit,stop=map.campaign.lastTaken,map.campaign.lastRefusal
     if hit then

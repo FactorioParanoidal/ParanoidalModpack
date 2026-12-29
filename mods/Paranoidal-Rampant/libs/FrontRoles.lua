@@ -10,11 +10,22 @@ local profiles = {
     laser='screen', electric='power', ['energy-thief']='power',
     suicide='breach', nuclear='breach', arachnids='web', wasp='screen', spawner='screen'
 }
-local byPrototype = {}
+local factionOf = {}
 for _, faction in pairs(require('Constants').FACTION_SET) do
     for _, unit in pairs(faction.units or {}) do
-        byPrototype[faction.type..'-'..unit.name] = profiles[faction.type]
+        factionOf[faction.type..'-'..unit.name] = faction.type
     end
+end
+
+-- The faction of a unit by its prototype name; nil for vanilla and foreign units.
+function roles.faction(name)
+    local body = name:match('^(.*)%-v%d+%-t%d+%-rampant$')
+    return body and factionOf[body]
+end
+
+local function roleOf(name)
+    local faction = roles.faction(name)
+    return faction and profiles[faction] or 'line'
 end
 
 function roles.member(squad, unit, air)
@@ -30,22 +41,50 @@ end
 
 -- Only at admission; a bounded sample, not the strength of the whole army.
 -- Counts of eligible ground bodies are lower bounds, never pack estimates.
-function roles.muster(squad, members)
-    local count, best, profile, votes = 0, 0, 'line', {}
-    for i=1,math.min(24,#members) do
+-- full: look at every member. The third result is then the ground force that
+-- has really gathered, with packs and spiders, without flyers and casualties.
+function roles.muster(squad, members, full)
+    local count, sampled, best, profile, votes = 0, 0, 0, 'line', {}
+    local packs = full and (squad.map.universe.compressedUnits or {})
+    local force = full and 0 or nil
+    for i=1,full and #members or math.min(24,#members) do
         local unit = members[i]
-        if unit.valid and foreign(unit.name) then return 0 end
+        if unit.valid and foreign(unit.name) then return 0,profile,force and 0 end
         if roles.member(squad,unit,false) then
             count = count+1
-            local name = unit.name:match('^(.*)%-v%d+%-t%d+%-rampant$')
-            local kind = byPrototype[name] or 'line'
-            votes[kind] = (votes[kind] or 0)+1
-            if votes[kind] > best then best,profile = votes[kind],kind end
+            if full then
+                local pack = packs[unit.unit_number]
+                force = force+(pack and pack.count or 1)
+            end
+            if i <= 24 then
+                sampled = sampled+1
+                local kind = roleOf(unit.name)
+                votes[kind] = (votes[kind] or 0)+1
+                if votes[kind] > best then best,profile = votes[kind],kind end
+            end
+        elseif full and unit.valid and unit.type == 'spider-unit' then
+            force = force+1
         end
     end
     -- Even a minority of summoners benefits from a line in front of it.
-    if votes.screen and votes.screen*4 >= count then profile='screen' end
-    return count,profile
+    if votes.screen and votes.screen*4 >= sampled then profile='screen' end
+    return count,profile,force
+end
+
+function roles.profile(faction) return profiles[faction] or 'line' end
+
+-- The character of a flight: a vote of its actual flyers.
+function roles.wing(units)
+    local votes, most, role = {}, 0, 'line'
+    for i=1,math.min(24,#units) do
+        local unit = units[i]
+        if unit.valid then
+            local kind = roleOf(unit.name)
+            votes[kind] = (votes[kind] or 0)+1
+            if votes[kind] > most then most,role = votes[kind],kind end
+        end
+    end
+    return role
 end
 
 function roles.power(kind)
@@ -64,7 +103,7 @@ end
 -- it must neither cancel an assault nor reopen a beaten one.
 function roles.guard(n)
     if n < 5 then return n end
-    return n < 8 and 5 or n < 12 and 6 or 7
+    return n < 8 and 5 or n < 12 and 6 or n < 18 and 7 or 8
 end
 
 -- An observation is not permission to override an invalid target. Scores

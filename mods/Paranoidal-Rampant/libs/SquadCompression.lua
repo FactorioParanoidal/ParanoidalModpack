@@ -637,7 +637,8 @@ local function squadSmoothCompress(map, squad, compressedSize, snapshot)
 	end	
 	
     local members = snapshot or group.members
-	if #members < (compressedSize + 5) then
+	-- A fully packed squad can be a single carrier: it unfolds up to compressedSize units here.
+	if not squad.compressed and #members < (compressedSize + 5) then
 		return
 	end
 	
@@ -687,7 +688,7 @@ local function squadSmoothCompress(map, squad, compressedSize, snapshot)
 				local newEntity = surface.create_entity({
 									name = unitSample.name,
 									quality = qualityName(unitSample),
-									position = unitSample.position, 
+									position = surface.find_non_colliding_position(unitSample.name, unitSample.position, 12, 0.5) or unitSample.position,
 									direction = unitSample.direction,
 									force = unitSample.force,
 									})

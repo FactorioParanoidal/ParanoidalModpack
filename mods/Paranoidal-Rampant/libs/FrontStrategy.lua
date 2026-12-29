@@ -6,10 +6,19 @@ local life = require('ColonyLife')
 local roles = require('FrontRoles')
 local C = require('Constants')
 local count, min, max, floor, sqrt = life.count, math.min, math.max, math.floor, math.sqrt
-local HORIZON, IDLE, SECTOR = 43200, 10800, 144
+local HORIZON, IDLE, SECTOR, NETWORK = 43200, 10800, 144, 256
 
 local function inside(p,r)
     return p.force==r.force and (p.x-r.x)^2+(p.y-r.y)^2<=SECTOR^2
+end
+
+-- The district of a campaign: its leading seat and the seats around it.
+function strategy.kin(p,d)
+    return p.seat==d.id or (p.homeX~=nil and (d.site.x-p.homeX)^2+(d.site.y-p.homeY)^2<=NETWORK^2)
+end
+
+local function lead(p,d)
+    p.base,p.seat,p.homeX,p.homeY=d.base,d.id,d.site.x,d.site.y
 end
 
 -- A witnessed gun position under three or more guns is worth a campaign of
@@ -36,7 +45,8 @@ end
 
 local function resting(b,r,tick)
     local last=b.lastPlan
-    return last and last.seat==r.seat and tick<last.rest and inside(last,r) and not (last.reason=='disengaged'
+    -- The site rests for the whole district, not only for the beaten seat.
+    return last and tick<last.rest and inside(last,r) and not (last.reason=='disengaged'
         and not r.air and r.seen>last.at and roles.guard(r.cover)<roles.guard(last.cover))
 end
 
@@ -54,8 +64,8 @@ local function state(map,p,tick)
     return p.phase
 end
 
-local function answers(p,r)
-    return p.seat==r.seat and r.seen>p.question and inside(p,r) and worth(r)
+local function answers(p,r,relay)
+    return (relay or p.seat==r.seat) and r.seen>(p.question or 0) and inside(p,r) and worth(r)
         and (not p.resisted or roles.guard(r.cover)<roles.guard(p.resisted) or (r.number~=p.stoppedAt and r.cover<=1))
 end
 
@@ -84,12 +94,30 @@ local function reconcile(map,b,p,tick,intel)
     end
 end
 
+-- The death of the leading seat does not end the war of the district. The
+-- heir knows the place and the price paid, but the reports died with the
+-- old seat: it has to scout again unless it saw the site itself.
+local function inherit(map,b,p,tick)
+    local hostile=map.universe.activePlayerForceSet
+    if tick>=p.expires or (not p.active and tick-p.progress>=IDLE) or not hostile or not hostile[p.force]
+        or life.resolve(map,p.base,p.seat) then return end
+    local d=life.heir(map,p,tick)
+    if not d then return end
+    local since=p.fought or p.seen or tick
+    lead(p,d)
+    p.active,p.round,p.fought,p.result,p.opening,p.contested,p.saveUntil,p.scoutedUntil=nil
+    p.phase,p.progress,p.question,p.settle,p.review='recon',tick,since,tick,true
+    count(b,'handovers')
+    return true
+end
+
 -- No timer of its own. Run on a delivery, an admission or the existing
 -- operations sweep. Silence asks a question; it never scores a defeat.
 function strategy.update(map,b,tick,intel,admission)
     local p=b.plan
     if not p then return intel and admission and strategy.elect(map,b,tick,intel) or nil end
     local phase=state(map,p,tick)
+    if phase=='lapsed' and inherit(map,b,p,tick) then phase=state(map,p,tick) end
     if phase=='lapsed' or phase=='completed' or phase=='disengaged' then
         close(b,p,tick,phase)
         return
@@ -114,7 +142,7 @@ local function start(b,d,r,tick)
     local p={id=b.stats.plans,base=d.base,seat=d.id,x=r.x,y=r.y,force=r.force,
         number=r.number,rank=roles.priority(r.kind),cover=r.cover,seen=r.seen,
         fromX=r.fromX,fromY=r.fromY,phase='prepare',progress=tick,expires=tick+HORIZON,
-        rounds=0,wins=0,setbacks=0}
+        rounds=0,wins=0,setbacks=0,homeX=d.site.x,homeY=d.site.y}
     b.plan=p
     return p
 end
@@ -125,7 +153,8 @@ end
 local function merit(map,b,d,r,tick)
     local fought=0
     for _,n in ipairs(b.lessons) do
-        if not n.air and n.force==r.force and tick<n.untilTick and (n.x-r.x)^2+(n.y-r.y)^2<=96^2 then
+        if not n.air and n.force==r.force and tick<n.untilTick and (n.x-r.x)^2+(n.y-r.y)^2<=96^2
+            and strategy.access(map,d,n) then -- set by FrontIntel: only lessons this seat has received
             fought=fought+n.value
         end
     end
@@ -153,7 +182,7 @@ function strategy.elect(map,b,tick,intel)
     local best,seat,top
     for _,r in ipairs(b.reports) do
         if not r.air and not r.dangerSide and r.fromTile and r.tile and r.expires-tick>=3600 and not resting(b,r,tick)
-            and not (last and last.reason=='lapsed' and last.seat==r.seat and inside(last,r) and r.seen<=last.at)
+            and not (last and last.reason=='lapsed' and inside(last,r) and r.seen<=last.at)
             and intel.current(map,r,tick) then
             local d=life.resolve(map,r.base,r.seat)
             if d and d.recovery<=tick and suitable(map,d,r) and not intel.blocked(map,b,d,r,tick) then
@@ -179,6 +208,13 @@ function strategy.observe(map,b,d,r,tick,blocked)
     local p=strategy.update(map,b,tick)
     if resting(b,r,tick) then return end
     local rank=roles.priority(r.kind)
+    -- A neighbour that brought the answer takes the lead: the assault will
+    -- rely on its report and its own approach.
+    if p and p.seat~=d.id and not p.active and p.phase=='recon' and tick>=(p.settle or 0) and not blocked
+        and strategy.kin(p,d) and answers(p,r,true) and suitable(map,d,r) then
+        lead(p,d)
+        count(b,'handovers')
+    end
     if p and p.seat==d.id and inside(p,r) then
         if p.number==r.number and r.seen>p.seen then
             p.seen,p.cover,p.fromX,p.fromY=r.seen,r.cover,r.fromX,r.fromY
@@ -341,13 +377,39 @@ function strategy.result(b,w,m,tick)
     p.progress,p.question,p.settle=tick,m.hitTick or m.tick,tick+900
 end
 
+-- An assault wiped out to the last unit is a defeat even without a
+-- messenger. The other arm can still turn it into a costly gain.
+function strategy.lost(b,w,tick)
+    local p=b.plan
+    if not p or not w.issued or not w.site or w.role=='diversion' or tick>=p.expires then return end
+    if w.supports then
+        -- a wing beaten to the last unit vetoes the pivot, as a reported defeat does
+        if w.supports==p.round then p.contested,p.opening=true,nil end
+        return
+    end
+    if not p.fought or p.round~=w.operation or (p.result and p.result~='gain') then return end
+    -- The order of the two events does not matter: a gain already reported
+    -- becomes the same costly one as when the arm is lost first.
+    local gained=p.result=='gain'
+    if gained then
+        p.wins=p.wins-1
+        count(b,'advances',-1)
+    end
+    p.result,p.setbacks=gained and 'costly' or 'loss',p.setbacks+1
+    p.phase,p.resisted,p.stoppedAt='recon',not gained and w.site.cover or nil,w.site.number
+    p.saveUntil,p.review=nil,true
+    p.progress,p.question,p.settle=tick,tick,tick+900
+    count(b,'silent')
+end
+
 -- A question can steer a normal paid patrol back to its own last actual
 -- vantage point, never to a replacement building or to another seat's map.
 function strategy.inquiry(map,b,d,tick)
     local p=b and b.plan
-    if not p or not d or p.seat~=d.id or p.phase~='recon' or p.active or d.recovery>tick
+    if not p or not d or not strategy.kin(p,d) or p.phase~='recon' or p.active or d.recovery>tick
         or tick>=p.expires or tick-p.progress>=IDLE or tick<(p.scoutedUntil or 0) or tick<p.settle
         or p.setbacks>=2 or p.rounds>=4 or life.engaged(map) then return end
+    if p.seat~=d.id and (d.site.x+16-p.fromX)^2+(d.site.y+16-p.fromY)^2>640^2 then return end
     local c=life.at(map,p.fromX,p.fromY)
     if c and c.terrainPass and c.terrainPass~=C.CHUNK_IMPASSABLE then return p,c end
 end

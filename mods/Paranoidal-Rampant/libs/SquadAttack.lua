@@ -162,9 +162,24 @@ local function settleHere(map, group, squad, dontDistract)
 end
 
 local function goToLastvalidSettlerLocation(universe, group, squad)
+	local map, site, seen = squad.map, squad.lastValidChunk, squad.lastValidPosition
+	-- Where the squad itself stood, else the middle of the chunk. The corner of a
+	-- valid chunk can lie in water or belong to the next chunk.
+	local position = seen and findMovementPosition(map.surface, seen)
+	if not position or mapUtils.getChunkByPosition(map, position) ~= site then
+		position = findMovementPosition(map.surface, {x = site.x + 16, y = site.y + 16}) or position
+	end
+	squad.lastValidPosition = nil
+	if not position then
+		squad.lastValidChunk = nil
+		settleHere(map, group, squad, true)
+		return
+	end
 	local cmd = universe.compoundMoveCommand
-	cmd.commands[2].destination.x = squad.lastValidChunk.x
-	cmd.commands[2].destination.y = squad.lastValidChunk.y
+	cmd.commands[2].destination.x = position.x
+	cmd.commands[2].destination.y = position.y
+	-- the template is shared: do not inherit the distraction of another squad
+	cmd.commands[2].distraction = squad.kamikaze and DEFINES_DISTRACTION_NONE or DEFINES_DISTRACTION_BY_DAMAGE
     if not task.issue(squad.map, squad, group, cmd) then return end
 
 	squad.settleFirstChance	= true
@@ -200,6 +215,15 @@ local function settleMove(map, squad)
         scoreFunction = scoreResourceLocationKamikaze
     end
 	
+    -- A party sent by a campaign walks towards the front, not towards ore.
+    local front = squad.frontier
+    if front then
+        scoreFunction = function(m, c)
+            local dx, dy = c.x + 16 - front.x, c.y + 16 - front.y
+            return scoreResourceLocation(m, c) - c[constants.RESOURCE_PHEROMONE] - 8 * mSqrt(dx * dx + dy * dy)
+        end
+    end
+
     -- The group may finish on unregistered ground. Keep the paid mission
     -- and its real position, but never borrow a replacement at the old x/y.
     if not chunkQueue.isLive(map, squad.prevChunk) then squad.prevChunk = -1 end
@@ -214,6 +238,7 @@ local function settleMove(map, squad)
     if chunk ~= squad.prevChunk then
 		if validFunction(map, chunk) then
 			squad.lastValidChunk = chunk
+			squad.lastValidPosition = {x = groupPosition.x, y = groupPosition.y}
 		end	
 		addMovementPenalty(squad, chunk)
 	end
@@ -236,7 +261,10 @@ local function settleMove(map, squad)
 			squad.settleFirstChance	= true						--------------------------------------------------------------
 			squad.maxDistance = squad.maxDistance + 1
 		end
-	elseif (getResourceGenerator(map, chunk) ~= 0) and (getNestCount(map, chunk) == 0) then
+	elseif front and (chunk ~= -1) and (getNestCount(map, chunk) == 0) and validFunction(map, chunk)
+        and ((groupPosition.x - front.x)^2 + (groupPosition.y - front.y)^2 <= 176^2) then
+		settleHere(map, group, squad)
+	elseif (not front) and (getResourceGenerator(map, chunk) ~= 0) and (getNestCount(map, chunk) == 0) then
 		settleHere(map, group, squad)
     else
         local attackChunk,
@@ -261,19 +289,29 @@ local function settleMove(map, squad)
 				settleHere(map, group, squad, true)
 			end
 		else
-			if (attackChunk == -1) then
+            -- An outpost stops short of the player's buildings instead of attacking.
+			if (attackChunk == -1) or (front and ((getPlayerBaseGenerator(map, attackChunk) ~= 0)
+                or ((nextAttackChunk ~= -1) and (getPlayerBaseGenerator(map, nextAttackChunk) ~= 0)))) then
 				settleHere(map, group, squad, true)
 			elseif (attackDirection ~= 0) then
 				local attackPlayerThreshold = universe.attackPlayerThreshold
 
+				positionFromDirectionAndFlat(attackDirection, groupPosition, targetPosition)
 				if (nextAttackChunk ~= -1) then
-					attackChunk = nextAttackChunk
-					positionFromDirectionAndFlat(attackDirection, groupPosition, targetPosition)
 					positionFromDirectionAndFlat(nextAttackDirection, targetPosition, targetPosition2)
 					position = findMovementPosition(surface, targetPosition2)
-				else
-					positionFromDirectionAndFlat(attackDirection, groupPosition, targetPosition)
-					position = findMovementPosition(surface, targetPosition)
+					if position then
+						attackChunk = nextAttackChunk
+					else
+						nextAttackChunk = -1	-- no landing two chunks ahead: one chunk only
+					end
+				end
+				position = position or findMovementPosition(surface, targetPosition)
+				if not position then
+					-- nowhere to go, as with no route at all
+					settleHere(map, group, squad, true)
+					squad.prevChunk = chunk
+					return
 				end
 
 				if position then
@@ -520,6 +558,7 @@ local function abandon(map,sq,g,tick,reason)
     if sq.learn and not sq.support and not g.issued and not sq.firstFight then
         local assault=aiBrain.TACTICS.assault
         sq.tactic,sq.noise,sq.retreatAt='assault',assault.noise,assault.retreatAt
+        if sq.profile then aiBrain.temper(map,sq,true) end
     end
 end
 
@@ -645,8 +684,19 @@ local function goalMove(map, squad, group, chunk, groupPosition)
             squad.nextCommandTick=tick+60
             return true
         end
-        if not aiBrain.recheckRaid(map, goal) then
+        if not aiBrain.recheckRaid(map, goal, squad) then
             abandon(map,squad,goal,tick,'recheck')
+            -- Few guns, but too strong for this squad: one other weak spot nearby.
+            if goal.outgunned and squad.learn and not squad.weighed and not squad.goal and task.owns(map,squad,group) then
+                local entry = aiBrain.pickWeakTarget(map, groupPosition.x, groupPosition.y, 16 * 32)
+                if entry and entry.chunk ~= goal.targetChunk then
+                    squad.weighed = true
+                    squad.goal = {kind = 'strike', x = entry.chunk.x+16, y = entry.chunk.y+16, reach = 40,
+                        weakSite = entry.chunk, epoch = universe.frontRevision, untilTick = tick+10800}
+                    field.commitTarget(squad,entry.chunk)
+                    return squadAttack.goalMove(map, squad, group, chunk, groupPosition)
+                end
+            end
             return false
         end
         if kind == "objective" then
@@ -864,6 +914,7 @@ function squadAttack.retreatSquad(map, squad, beatenRaid, threat)
 	squad.retreated = (squad.retreated or 0) + 1
 	squad.status = SQUAD_RETREATING
 	squad.regroup = true
+	squad.follows = nil	-- a beaten second echelon rests before it regroups
 	squad.frenzy = false
     -- Only now has the ordinary retreat found an exit. A failed attempt
     -- must leave the still-fighting exact raid open, including for a win.
@@ -1020,16 +1071,13 @@ local function attackMove(map, squad)
 	end
 		
 	if (chunk ~= -1) and (chunk[PLAYER_PHEROMONE] == 0) and (chunk[BASE_DETECTION_PHEROMONE] == 0) then
-        if brainOn and squad.learn then
-            -- A finished group is dispatched before the stuck-order timeout.
-            -- Let a lost trail reappear, but don't occupy an assault slot for
-            -- forty minutes waiting for a command that was never issued.
-            squad.idleUntil=squad.idleUntil or game.tick+600
-            if game.tick>=squad.idleUntil then squad.disbandTick=game.tick
-            else squad.nextCommandTick=math.min(squad.idleUntil,game.tick+60) end
-        elseif not squad.checkTick or game.tick+600<squad.checkTick then
-            squad.checkTick=game.tick+600
-        end
+        -- A finished group is dispatched before the stuck-order timeout.
+        -- Let a lost trail reappear, but don't occupy an assault slot for
+        -- forty minutes waiting for a command that was never issued. This
+        -- holds for every squad: revenge, second echelon and classic mode too.
+        squad.idleUntil=squad.idleUntil or game.tick+600
+        if game.tick>=squad.idleUntil then squad.disbandTick=game.tick
+        else squad.nextCommandTick=math.min(squad.idleUntil,game.tick+60) end
         return
 	end
 		
@@ -1067,8 +1115,10 @@ local function attackMove(map, squad)
                                                                        brainOn and squad.noise,
                                                                        squad.prevAttackChunk,
                                                                        brainOn and squad, game.tick)
-	if (attackChunk ~= -1) and (attackChunk[BASE_DETECTION_PHEROMONE] == 0) then
-		if (nextAttackChunk == -1) or (nextAttackChunk[BASE_DETECTION_PHEROMONE] == 0) then
+	-- The trail ends only without both scents: hunters follow the player far from any base.
+	if (attackChunk ~= -1) and (attackChunk[BASE_DETECTION_PHEROMONE] == 0) and (attackChunk[PLAYER_PHEROMONE] == 0) then
+		if (nextAttackChunk == -1) or ((nextAttackChunk[BASE_DETECTION_PHEROMONE] == 0)
+			and (nextAttackChunk[PLAYER_PHEROMONE] == 0)) then
 			squad.disbandTick = game.tick
 		end	
 	end
@@ -1130,6 +1180,8 @@ local function attackMove(map, squad)
     else
 		cmd_type = "move"
     end
+    if cmd_type == "attack" and brainOn
+        and squadAttack.reconsider(map, squad, group, chunk, groupPosition, targetPosition) then return end
 	
 	if cmd_type == "attack" then
 		cmd = universe.compoundAttackCommand
@@ -1206,6 +1258,83 @@ local function buildMove(map, squad)
  	-- squad.checkTick = game.tick + 18000	-- some groups get stuck 	
 end
 
+-- the living first echelon of a following squad
+function squadAttack.leadOf(map, squad)
+    local lead = map.universe.groupNumberToSquad[squad.follows]
+    if lead and lead.map==map and not lead.merged and task.owns(map,lead,lead.group) then return lead end
+end
+
+-- The first echelon fights, retreats or is gone: do not finish the old walk.
+function squadAttack.leadChanged(map, squad)
+    local lead = squadAttack.leadOf(map, squad)
+    return not lead or lead.retreated or lead.engageX
+end
+
+-- The second echelon (libs/SquadRanks.lua) walks some twenty tiles behind the
+-- first and joins it at the first contact. True if this dispatch is used up.
+function squadAttack.follow(map, squad)
+    local tick, group = game.tick, squad.group
+    if not task.owns(map,squad,group) then return true end
+    if not field.modeCurrent(map,squad) or (squad.orderEpoch or 0)~=(map.orderEpoch or 0)
+        or not attackAllowed(map,tick) then
+        squad.follows=nil
+        return false
+    end
+    local lead = squadAttack.leadOf(map, squad)
+    if lead and lead.retreated then
+        squad.follows=nil
+        if squadAttack.retreatSquad(map,squad) or squad.interrupted or squad.status==SQUAD_RETREATING
+            or not task.owns(map,squad,group) then return true end
+        -- No way back: wait here as long as a retreat takes, then regroup.
+        -- Never go on alone against the guns that beat the first echelon.
+        squad.retreated = (squad.retreated or 0)+1
+        squad.status, squad.regroup = SQUAD_RETREATING, true
+        task.issue(map,squad,group,{type=defines.command.stop,ticks_to_wait=900+mRandom(900),
+            distraction=DEFINES_DISTRACTION_BY_ENEMY},tick)
+        return true
+    end
+    local front = lead and lead.group.position
+    if front then squad.front={x=front.x,y=front.y} end
+    local contact = (squad.engageX and {x=squad.engageX,y=squad.engageY})
+        or (lead and lead.engageX and {x=lead.engageX,y=lead.engageY})
+    if contact or not lead then
+        -- the first echelon fights, or is gone: strike there
+        squad.follows=nil
+        local p = contact or squad.front
+        if p then squad.goal={kind='strike',x=p.x,y=p.y,reach=24,untilTick=tick+10800} end
+        return false
+    end
+    local p = group.position
+    local x, y = positionToChunkXY(p)
+    local chunk = getChunkByXY(map, x, y)
+    processCompression(map, squad, chunk, true)
+    if not group.valid then return true end
+    if chunk~=-1 then
+        addSquadToChunk(map, chunk, squad)
+        if chunk[BASE_DETECTION_PHEROMONE] < MAX_BASE_DETECTION_PHEROMONES_IN_CHUNK*0.1
+            and chunk[PLAYER_PHEROMONE] < PLAYER_PHEROMONE_GENERATOR_AMOUNT*0.02 then
+            applySpeedBuffToGroup(map,squad,group)
+        end
+    end
+    local dx, dy = front.x-p.x, front.y-p.y
+    local distance = mSqrt(dx*dx+dy*dy)
+    local spot
+    if distance>32 then
+        local k = (distance-20)/distance
+        spot = findMovementPosition(map.surface, {x=p.x+dx*k,y=p.y+dy*k})
+    end
+    local cmd
+    if spot then
+        cmd = {type=defines.command.go_to_location,destination={x=spot.x,y=spot.y},radius=8,
+            distraction=DEFINES_DISTRACTION_BY_DAMAGE}
+    else
+        cmd = {type=defines.command.stop,ticks_to_wait=90,distraction=DEFINES_DISTRACTION_BY_ENEMY}
+    end
+    local attempt = task.issue(map,squad,group,cmd,tick)
+    if spot then task.start(map,squad,group,attempt) end
+    return true
+end
+
 -- DEBUG
 local function clearDebugLines(squad)
 	if not squad.debugPath then
@@ -1256,8 +1385,11 @@ local function disbandSquad(universe, squads, groupId)
 	compactedSquads = nil
 end
 
--- A squad back from a retreat joins a nearby attack squad, or comes again from another side.
-local function regroupSquad(map, squad)
+squadAttack.goalMove = goalMove
+
+-- Hands the units over to a nearby attack squad; true if this squad is gone.
+-- keep: the squad stays as it is if nobody could be handed over.
+function squadAttack.joinPartner(map, squad, keep)
 	local universe = map.universe
 	local group = squad.group
 	local partner = findRegroupPartner(map, squad)
@@ -1283,18 +1415,28 @@ local function regroupSquad(map, squad)
             if partner.watch then partner.watch.mixed=true; partner.watch.outcome=nil end
         end
         if moved>0 and partner.startSize then partner.startSize=partner.startSize+moved end
+        -- the second echelon is back in the first: do not count these units twice
+        if moved>0 and partner.rearSize and squad.rearOf==partner.groupNumber then
+            partner.rearSize=math.max(0,partner.rearSize-moved)
+        end
+        if moved==0 and keep then return false end
         -- Disband unlinks any untransferred carriers, queuing their packs.
         -- No replacement group, second charge or fictitious reinforcement.
         if moved>0 then aiBrain.debugPrint(map, tostring(squad.tactic) .. " squad joins a " .. tostring(partner.tactic) .. " squad (" .. moved .. " units)") end
 		disbandSquad(universe, universe.groupNumberToSquad, squad.groupNumber)
 		return true
 	end
+	return false
+end
+
+-- An approach from another side of the home nest than the guns at x, y.
+function squadAttack.anotherSide(map, squad, x, y)
 	if squad.originX then
 		local originChunk = getChunkByXY(map, math.floor(squad.originX / 32) * 32, math.floor(squad.originY / 32) * 32)
 		if originChunk ~= -1 then
 			local excludeSector
-			if squad.engageX then
-				excludeSector = aiBrain.sectorOf(squad.engageX - squad.originX, squad.engageY - squad.originY)
+			if x then
+				excludeSector = aiBrain.sectorOf(x - squad.originX, y - squad.originY)
 			end
 			local goal, sector = aiBrain.pickApproach(map, originChunk, "best", nil, excludeSector)
 			if goal then
@@ -1304,9 +1446,44 @@ local function regroupSquad(map, squad)
 				squad.goal = goal
 				squad.goalSector = sector
 				aiBrain.debugPrint(map, tostring(squad.tactic) .. " squad tries another side [gps=" .. math.floor(goal.x) .. "," .. math.floor(goal.y) .. "," .. map.surface.name .. "]")
+				return true
 			end
 		end
 	end
+	return false
+end
+
+-- An ordinary assault at the edge of the base, before the first contact: guns
+-- too strong for the squad make it join another one or try another side. Once
+-- per squad, then it attacks anyway. True if this dispatch is used up.
+function squadAttack.reconsider(map, squad, group, chunk, from, target)
+    if squad.weighed or squad.goal or squad.engageX or squad.retreated or squad.support or squad.rearOf
+        or squad.hasSpiders or squad.undergoundAttack or squad.colonySlot or squad.colonyMission
+        or squad.campaignAssigned or squad.waveId or chunk == -1
+        or not (squad.learn or squad.vengence) then return false end
+    -- the target is a shared table: goalMove can overwrite it
+    local x, y = target.x, target.y
+    local cover = intel.cover(map, target)
+    if cover == 0 then return false end
+    aiBrain.noteCover(mapUtils.getChunkByPosition(map, target), cover, game.tick)
+    if not aiBrain.outgunned(squad, cover, 2) then return false end
+    squad.weighed = true
+    -- a squad with a second echelon does not leave it behind
+    if not squad.rearSize and squadAttack.joinPartner(map, squad, true) then return true end
+    if squadAttack.anotherSide(map, squad, x, y) then
+        squad.frenzy = false
+        local goal = squad.goal
+        if goalMove(map, squad, group, chunk, from) or not task.owns(map, squad, group) then return true end
+        if squad.goal == goal then squad.goal = nil end
+    end
+    target.x, target.y = x, y
+    return false
+end
+
+-- A squad back from a retreat joins a nearby attack squad, or comes again from another side.
+local function regroupSquad(map, squad)
+	if squadAttack.joinPartner(map, squad) then return true end
+	squadAttack.anotherSide(map, squad, squad.engageX, squad.engageY)
 	squad.status = SQUAD_RAIDING
 	attackMove(map, squad)
 	return true
@@ -1372,6 +1549,8 @@ function squadAttack.processSquads(universe)
             squadAttack.gather{group = group, tick = game.tick}
         elseif (group.state == defines.group_state.finished) then
             squadAttack.squadDispatch(map, squad)
+		elseif squad.follows and squadAttack.leadChanged(map, squad) then
+            squadAttack.squadDispatch(map, squad)
 		elseif squad.flight and squad.strikeUntil and (squad.strikeUntil < game.tick) then
 			-- hit and run: flights do not stay long on a target
 			if aiBrain.flyers then
@@ -1422,6 +1601,7 @@ function squadAttack.squadDispatch(map, squad)
 			squad.disbandTick = game.tick
 			return
 		end
+        if squad.follows and squadAttack.follow(map, squad) then return end
         local status = squad.status
         if (status == SQUAD_RAIDING) then
             attackMove(map, squad)
