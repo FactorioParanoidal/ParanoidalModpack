@@ -8,6 +8,7 @@ Date: 01. 06. 2026
     - Separate the muzzle flash from pellet repetition. Target direct and area damage by kind, including alternate ammo forms and optional friendly-fire rules.
     - Share spidertron leg geometry, armour and fuel rules across chassis. Retain the actual weapon lists across AAI generation and append available tank conversions without replacing other research effects.
   Locale:
+    - Correct the standalone claim in the description: this edition uses the full modpack's graphics.
     - Removed unused impact shell, retired weapon upgrade and obsolete ammo category labels. Kept the bonuses for active turrets and laser rifles.
     - Explain the Paranoidal idle-drain override for the base laser turret and Bob's laser turrets in English and Russian.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.

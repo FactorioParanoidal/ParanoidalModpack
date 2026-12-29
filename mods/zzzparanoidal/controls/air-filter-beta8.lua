@@ -1,6 +1,6 @@
 -- Extended Angels 0.6.9 на configuration change привязывает фильтр IV к химии IV.
 -- ПР-029: согласуем общее состояние force с открытием Beta 8, не правим чужой handler.
--- Существующая optional dependency extendedangels ставит наш обработчик после его.
+-- Обязательная зависимость extendedangels в info.json ставит наш обработчик после его.
 return function()
 	if not script.active_mods["extendedangels"] then return end
 	for _, force in pairs(game.forces) do

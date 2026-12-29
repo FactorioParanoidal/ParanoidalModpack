@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.1
 Date: 2025.9.23
+  Changes:
+    - Check each lab input name only once, including missing packs. Try items and tools first and skip technologies without effects.
   Bugfixes:
     - Put the lab's audible distance modifier on the sound itself as required by Factorio 2.1.
     - Keep all registered science pack item types, including base Factorio 2.1 packs, when merging lab inputs.
