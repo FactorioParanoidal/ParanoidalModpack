@@ -1,28 +1,8 @@
+if not (mods["FactorioExtended-Plus-Transport"] or mods["FactorioExtended-Plus-Transport2"]) then return end
 local api = require("prototypes.api")
-local sprite_utils = { colors = require("__reskins-sprite-utils__.colors") }
+local masked = require("__prismatic-belts__.prototypes.masked-belt")
 
-if not (mods["FactorioExtended-Plus-Transport"] or mods["FactorioExtended-Plus-Transport2"]) then
-	return
-end
-
----@type PrismaticBelts.TransportBeltInputsMapping
-local transport_belt_inputs_map = {
-	["rapid-transport-belt-mk1"] = {
-		logistics_technology = {
-			name = "logistics-4",
-		},
-		belt_animation_set = {
-			mask_tint = sprite_utils.colors.from_argb("D12CD529"),
-		},
-	},
-	["rapid-transport-belt-mk2"] = {
-		logistics_technology = {
-			name = "logistics-5",
-		},
-		belt_animation_set = {
-			mask_tint = sprite_utils.colors.from_argb("D19A2CC9"),
-		},
-	},
-}
-
-api.transform_belts_and_related_connectables(transport_belt_inputs_map)
+api.transform_belts_and_related_connectables({
+	["rapid-transport-belt-mk1"] = masked("D12CD529", "logistics-4"),
+	["rapid-transport-belt-mk2"] = masked("D19A2CC9", "logistics-5"),
+})

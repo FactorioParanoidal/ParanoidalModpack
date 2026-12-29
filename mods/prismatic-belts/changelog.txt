@@ -3,6 +3,8 @@ Version: 3.0.4
 Date: 2026-06-26
   Changes:
     - Assign prepared belt icons directly. Avoid copying the AAI insert and More Belts badge just to compose them again; preserve independent layers for ground art and related prototypes.
+    - Match live connectable sheets while building the speed index. Keep one-off API calls independent of that index and compare tint channels without temporary color tables.
+    - Share mask and research palette construction across belt adapters. Skip unused Base preset artwork and normalize only the new AAI insert before updating Reskins-owned ground sprites.
     - Build the connectable index on demand and collect only the requested speed outside the pass. Remove the unused baked logistics technology layers.
     - Index connectables by speed during data-updates and compare live sheet layouts, tints and blending without rounded string keys.
     - Build presets on demand and share tier handling between Base, Bob and Omnienergy. Keep both basic belt frame rates and the turbo ice patch.

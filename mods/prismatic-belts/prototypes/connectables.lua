@@ -13,8 +13,9 @@ end
 local function same_color(a, b)
 	if a == b then return true end
 	if not a or not b then return false end
-	local x, y = sheets.normalize(a), sheets.normalize(b)
-	return x.r == y.r and x.g == y.g and x.b == y.b and x.a == y.a
+	local ar, ag, ab, aa = sheets.rgba(a)
+	local br, bg, bb, ba = sheets.rgba(b)
+	return ar == br and ag == bg and ab == bb and aa == ba
 end
 
 local function origin(layer)
@@ -55,20 +56,33 @@ local function same_animation(a, b)
 		and (a.tint_as_overlay or false) == (b.tint_as_overlay or false) and same_color(a.tint, b.tint)
 end
 
--- A one-off external call only needs one speed. Do not retain its snapshot.
-local function index(only_speed)
-	local buckets = {}
+local function consider(entity, source, replacement, icon_inputs)
+	local current = entity.belt_animation_set
+	if current and same_animation(source, current.animation_set) then
+		entity.belt_animation_set = replacement
+		if icon_inputs then art.patch_loader(entity, icon_inputs) end
+	end
+end
+
+-- Only the updates pass needs buckets. Service its first belt while building
+-- them; a one-off API call walks the live groups without storing a snapshot.
+-- Neither the replacement nor the AAI insert adds entities or changes speed.
+local function scan(speed, source, replacement, icon_inputs)
+	if by_speed == false then by_speed = {} end
 	for _, kind in ipairs(kinds) do
-		for _, entity in pairs(data.raw[kind] or {}) do
-			local speed = entity.speed or false
-			if only_speed == nil or speed == only_speed then
-				local list = buckets[speed]
-				if not list then list = {}; buckets[speed] = list end
-				list[#list + 1] = entity
+		local group = data.raw[kind]
+		if group then
+			for _, entity in pairs(group) do
+				local key = entity.speed or false
+				if by_speed then
+					local bucket = by_speed[key]
+					if not bucket then bucket = {}; by_speed[key] = bucket end
+					bucket[#bucket + 1] = entity
+				end
+				if key == speed then consider(entity, source, replacement, icon_inputs) end
 			end
 		end
 	end
-	return buckets
 end
 
 -- false: pass started but no belt has requested the index yet.
@@ -81,16 +95,12 @@ function M.apply(belt, replacement, icon_inputs)
 		error("Не удалось определить идентификатор набора анимации конвейера для конвейера '" .. belt.name .. "'.")
 	end
 	belt.belt_animation_set = replacement
-	if by_speed == false then by_speed = index() end
 	local speed = belt.speed or false
-	local candidates = (by_speed or index(speed))[speed]
+	if not by_speed then return scan(speed, old.animation_set, replacement, icon_inputs) end
+	local candidates = by_speed[speed]
 	if not candidates then return end
 	for _, entity in ipairs(candidates) do
-		local current = entity.belt_animation_set
-		if current and same_animation(old.animation_set, current.animation_set) then
-			entity.belt_animation_set = replacement
-			if icon_inputs then art.patch_loader(entity, icon_inputs) end
-		end
+		consider(entity, old.animation_set, replacement, icon_inputs)
 	end
 end
 

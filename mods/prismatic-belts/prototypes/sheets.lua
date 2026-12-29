@@ -9,12 +9,18 @@ local standard = root .. "entity/standard/"
 local frame_counts = { [speeds.standard] = 16, [speeds.fast] = 32, [speeds.turbo] = 64 }
 local sheets = {}
 
--- Do not divide a missing alpha by 255 when converting a byte colour.
-function sheets.normalize(tint)
+-- Compare channels without allocating a temporary Color for each candidate.
+-- An explicit alpha participates in byte detection, a missing one stays opaque.
+function sheets.rgba(tint)
 	local r, g, b = tint.r or tint[1] or 0, tint.g or tint[2] or 0, tint.b or tint[3] or 0
 	local a = tint.a or tint[4]
 	local divisor = math.max(r, g, b, a or 0) > 1 and 255 or 1
-	return { r = r / divisor, g = g / divisor, b = b / divisor, a = a and a / divisor or 1 }
+	return r / divisor, g / divisor, b / divisor, a and a / divisor or 1
+end
+
+function sheets.normalize(tint)
+	local r, g, b, a = sheets.rgba(tint)
+	return { r = r, g = g, b = b, a = a }
 end
 
 function sheets.opaque(tint)
@@ -92,20 +98,26 @@ local palette = {
 	[presets.turbo] = { "turbo-transport-belt", "turbo-transport-belt", speeds.turbo, "ff94cc33" },
 }
 
-function sheets.preset(id)
+-- Public presets are complete. The Base adapter can decline art for a
+-- missing target without constructing two remnant variations just to drop them.
+function sheets.preset(id, with_remnants, with_technology)
 	local row = palette[id]
 	if not row then return nil end
 	local name, technology, speed, tint = table.unpack(row)
 	local group = id == presets.turbo and "space-age/" or "base/"
 	local folder = root .. "entity/" .. group .. name .. "/"
 	local sprite = moving(folder .. name .. ".png", speed)
-	return {
-		belt_animation_set = complete(speed, sprite, speed == speeds.turbo or nil),
-		remnants_animation = make_rotated_animation_variations_from_sheet(2, wreck(folder .. "remnants/" .. name .. "-remnants.png")),
-		icon = { icon = root .. "icons/" .. group .. name .. ".png", icon_size = 64 },
-		technology_icon = { icon = root .. "technology/" .. group .. technology .. ".png", icon_size = 256 },
-		tint = colors.from_argb(tint),
-	}
+	local preset = { belt_animation_set = complete(speed, sprite, speed == speeds.turbo or nil) }
+	if with_remnants ~= false then
+		local remains = wreck(folder .. "remnants/" .. name .. "-remnants.png")
+		preset.remnants_animation = make_rotated_animation_variations_from_sheet(2, remains)
+	end
+	preset.icon = { icon = root .. "icons/" .. group .. name .. ".png", icon_size = 64 }
+	if with_technology ~= false then
+		preset.technology_icon = { icon = root .. "technology/" .. group .. technology .. ".png", icon_size = 256 }
+	end
+	preset.tint = colors.from_argb(tint)
+	return preset
 end
 
 function sheets.assign_remains(name, animation)

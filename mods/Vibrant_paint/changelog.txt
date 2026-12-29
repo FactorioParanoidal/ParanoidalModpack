@@ -2,6 +2,7 @@
 Version: 1.1.3
 Date: 2024-10-28
   Optimizations:
+    - Queue each shared layer list only once per paint intensity, while retaining the original path count and applying masks after each scan.
     - Share the directional scan across seven turret animation states. Check the fifth nesting level itself and skip missing optional prototypes.
     - Reuse the animation scan list and log one summary instead of a line per source. Keep mask diagnostics separate.
   Graphics:

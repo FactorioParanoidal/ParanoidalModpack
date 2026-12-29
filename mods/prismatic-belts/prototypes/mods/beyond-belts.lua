@@ -1,30 +1,9 @@
+if not mods["beyond-belts"] then return end
 local api = require("prototypes.api")
-local sprite_utils = { colors = require("__reskins-sprite-utils__.colors") }
+local masked = require("__prismatic-belts__.prototypes.masked-belt")
 
-if not mods["beyond-belts"] then
-	return
-end
-
----@type PrismaticBelts.TransportBeltInputsMapping
-local transport_belt_inputs_map = {
-	["bb-hyper-belt"] = {
-		logistics_technology = { name = "bb-hyper-logistics" },
-		belt_animation_set = {
-			mask_tint = sprite_utils.colors.from_argb("FF2EE5D0"),
-		},
-	},
-	["bb-extreme-belt"] = {
-		logistics_technology = { name = "bb-extreme-logistics" },
-		belt_animation_set = {
-			mask_tint = sprite_utils.colors.from_argb("FFFF7040"),
-		},
-	},
-	["bb-ultimate-belt"] = {
-		logistics_technology = { name = "bb-ultimate-logistics" },
-		belt_animation_set = {
-			mask_tint = sprite_utils.colors.from_argb("FFF04DFF"),
-		},
-	},
-}
-
-api.transform_belts_and_related_connectables(transport_belt_inputs_map)
+api.transform_belts_and_related_connectables({
+	["bb-hyper-belt"] = masked("FF2EE5D0", "bb-hyper-logistics"),
+	["bb-extreme-belt"] = masked("FFFF7040", "bb-extreme-logistics"),
+	["bb-ultimate-belt"] = masked("FFF04DFF", "bb-ultimate-logistics"),
+})

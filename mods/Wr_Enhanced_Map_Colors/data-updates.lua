@@ -1,7 +1,7 @@
 local raw = data.raw
 local function option(name) return settings.startup["Use-Mod-Color-for-" .. name].value end
-local function friendly(kind, name, rgb, brightness)
-  local entity = raw[kind] and raw[kind][name]
+local function friendly(group, name, rgb, brightness)
+  local entity = group and group[name]
   if entity then
     entity.friendly_map_color = {r = rgb[1] * brightness, g = rgb[2] * brightness, b = rgb[3] * brightness}
   end
@@ -9,17 +9,18 @@ end
 
 -- Only paint known families. The belt is the colour reference, not the
 -- entity prototype: a mod can supply a splitter without installing a belt.
+local belts, splitters = raw["transport-belt"], raw.splitter
+local lanes, tunnels = raw["lane-splitter"], raw["underground-belt"]
+local loaders, compact_loaders = raw.loader, raw["loader-1x1"]
 local function family(prefix, rgb, suffix)
-  local function paint(kind, factor)
-    friendly(kind, prefix .. kind .. (suffix or ""), rgb, factor)
-  end
-  paint("transport-belt", 1)
-  paint("splitter", 0.8)
-  paint("lane-splitter", 0.8)
-  paint("underground-belt", 0.7)
-  local loader = prefix .. "loader" .. (suffix or "")
-  friendly("loader", loader, rgb, 0.9)
-  friendly("loader-1x1", loader, rgb, 0.9)
+  suffix = suffix or ""
+  friendly(belts, prefix .. "transport-belt" .. suffix, rgb, 1)
+  friendly(splitters, prefix .. "splitter" .. suffix, rgb, 0.8)
+  friendly(lanes, prefix .. "lane-splitter" .. suffix, rgb, 0.8)
+  friendly(tunnels, prefix .. "underground-belt" .. suffix, rgb, 0.7)
+  local loader = prefix .. "loader" .. suffix
+  friendly(loaders, loader, rgb, 0.9)
+  friendly(compact_loaders, loader, rgb, 0.9)
 end
 local base, fast, express = {0.98, 0.73, 0}, {0.98, 0.27, 0.06}, {0.15, 0.67, 0.71}
 local basic, ultimate, purple = {0.46, 0.47, 0.47}, {0.07, 1, 0.62}, {0.97, 0.07, 1}
@@ -44,12 +45,13 @@ family("plutonium-", {0, 1, 0.91})
 -- 5Dim: the first three tiers use the base belt and prefixed long tunnels.
 local dim = {base, fast, express, {1, 0.63, 0.97}, {0.18, 0.75, 0.16}, {0.42, 0.28, 0.18},
   {0.45, 0.24, 0.61}, {0.87, 0.87, 0.87}, {0.98, 0.49, 0.06}, {0.44, 0.45, 1}}
+local lengths = {30, 50}
 for i, rgb in ipairs(dim) do
   local suffix = string.format("-%02d", i)
   if i >= 4 then family("5d-", rgb, suffix) end
   local prefix = i == 2 and "fast-" or i == 3 and "express-" or ""
-  for _, length in ipairs({30, 50}) do
-    friendly("underground-belt", "5d-" .. prefix .. "underground-belt-" .. length .. suffix, rgb, 0.7)
+  for _, length in ipairs(lengths) do
+    friendly(tunnels, "5d-" .. prefix .. "underground-belt-" .. length .. suffix, rgb, 0.7)
   end
 end
 

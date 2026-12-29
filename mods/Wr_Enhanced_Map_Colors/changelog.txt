@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.5.10
+  Optimizations:
+    - Resolve the belt, splitter, tunnel and loader prototype groups once for all colour families. Keep standalone variants independent of the corresponding belt.
   Bugfixes:
     - Remove duplicate width declarations from legend buttons, keeping their effective width of 38.
     - Turning off steam colours no longer skips radar, roboport and enemy colouring. Use one palette per belt family, including Bob's current tier names and nuclear splitters and tunnels.

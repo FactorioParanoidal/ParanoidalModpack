@@ -12,14 +12,14 @@ end
 
 local function colored(stem, size, patch_size, input)
 	local base = sheets.opaque(input.base_tint)
-	local mask = input.mask_tint and sheets.normalize(input.mask_tint) or { r = 1, g = 1, b = 1, a = 1 }
+	local r, g, b, a = 1, 1, 1, 1
+	if input.mask_tint then r, g, b, a = sheets.rgba(input.mask_tint) end
 	-- The baked base has already been attenuated by an opaque mask. A separate
 	-- neutral patch maintains depth for tinted bases and translucent masks.
-	if (not base or (base.r == 1 and base.g == 1 and base.b == 1)) and mask.a == 1 then
-		mask.a = 0
+	if (not base or (base.r == 1 and base.g == 1 and base.b == 1)) and a == 1 then
 		return {
 			{ icon = stem .. "-base-baked.png", icon_size = size },
-			{ icon = stem .. "-mask.png", icon_size = size, tint = mask },
+			{ icon = stem .. "-mask.png", icon_size = size, tint = { r = r, g = g, b = b, a = 0 } },
 		}
 	end
 	return {
@@ -89,8 +89,16 @@ local function insert_patch(target, input, is_tech)
 	local owned = not is_tech and reskins and reskins.compatibility and reskins.compatibility.loader_pictures
 	local item = owned and data.raw.item[target.name]
 	if item and item.pictures and owned[target.name] == item.pictures then
-		-- This optional consumer needs normalized layers before assignment.
-		layers = icons.add_missing_icons_defaults(layers, "default")
+		-- The donor layers already have dimensions. Only the new insert needs
+		-- them before the ground sprite is built. Never modify a shared tint.
+		if icons.layer_dimensions then
+			for _, layer in ipairs(patch) do
+				layer.icon_size, layer.scale = icons.layer_dimensions(layer, "default")
+			end
+		else
+			-- Older Sprite Utils versions expose only the copying API.
+			layers = icons.add_missing_icons_defaults(layers, "default")
+		end
 		local art = reskins.lib.tiers.remove_tier_labels_from_icons(layers)
 		M.assign(target, layers, reskins.lib.sprites.create_sprite_from_icons(art))
 		owned[target.name] = item.pictures
@@ -102,7 +110,10 @@ end
 
 function M.patch_loader(entity, input)
 	local name = entity.name
-	if not (name == "aai-loader" or name:find("^aai%-.+%-loader$") or name:find("^aai%-.+%-lane%-filtering$") or name:find("^aai%-.+%-stacking$")) then return end
+	if name ~= "aai-loader" then
+		if not name:find("^aai%-") then return end
+		if not (name:find("^aai%-.+%-loader$") or name:find("^aai%-.+%-lane%-filtering$") or name:find("^aai%-.+%-stacking$")) then return end
+	end
 	if insert_patch(entity, input, false) then
 		local recipe = data.raw.recipe[name]
 		if recipe and not recipe.main_product then

@@ -7,68 +7,64 @@ local directions = {"north", "east", "south", "west", "north_east", "south_east"
 local scans, layer_lists = 0, 0
 local pending, processed = {}, {[1] = {}, [2] = {}, [4] = {}}
 
-local function queue(animation)
-    if type(animation) == "table" and type(animation.layers) == "table" then
-        pending[#pending + 1] = animation.layers
-    end
-end
-
--- Stop at the first layer list on each path. The depth limit also bounds cyclic tables.
-local function collect(animation, depth)
+-- Stop at the first layer list on each path, including aliases. Count all
+-- paths for diagnostics, but queue only the first at each paint intensity.
+local function collect(animation, depth, seen)
     if type(animation) ~= "table" then return end
-    if type(animation.layers) == "table" then
-        queue(animation)
+    local layers = animation.layers
+    if type(layers) == "table" then
+        layer_lists = layer_lists + 1
+        if not seen[layers] then
+            seen[layers] = true
+            pending[#pending + 1] = layers
+        end
     elseif depth > 1 then
         for _, child in pairs(animation) do
-            if type(child) == "table" then collect(child, depth - 1) end
+            if type(child) == "table" then collect(child, depth - 1, seen) end
         end
     end
 end
 
 local function paint(prototype, copies)
     if not prototype then return end
+    local seen = processed[copies]
     local animation = prototype.top_animations or prototype.graphics_set
     if not animation then
         local variants = prototype.animations
         if type(variants) == "table" then
             -- Directional train stops and non-directional character/car animations.
             animation = variants.north and prototype or variants
-            queue(variants.north)
-            queue(variants.south)
-            queue(variants.east)
-            queue(variants.west)
+            collect(variants.north, 1, seen)
+            collect(variants.south, 1, seen)
+            collect(variants.east, 1, seen)
+            collect(variants.west, 1, seen)
         else
             animation = prototype.capture_animations or prototype.animation or prototype
         end
     end
-    queue(prototype.turret_animation)
+    collect(prototype.turret_animation, 1, seen)
     if paint_actives then
         for _, field in ipairs(turret_animations) do
             local part = prototype[field]
             if type(part) == "table" then
-                queue(part)
-                for _, direction in ipairs(directions) do queue(part[direction]) end
+                collect(part, 1, seen)
+                for _, direction in ipairs(directions) do collect(part[direction], 1, seen) end
             end
         end
         local base = prototype.graphics_set and prototype.graphics_set.base_visualisation
-        if type(base) == "table" then queue(base.animation) end
+        if type(base) == "table" then collect(base.animation, 1, seen) end
     end
-    collect(animation, 5)
+    collect(animation, 5, seen)
 
-    -- Finish the scan before inserting masks. Shared layer lists are painted once per intensity.
+    -- Finish the scan before mutating any shared layer lists.
     scans = scans + 1
-    layer_lists = layer_lists + #pending
-    local seen = processed[copies]
     for i = 1, #pending do
         local layers = pending[i]
         pending[i] = nil
-        if not seen[layers] then
-            seen[layers] = true
-            for index = #layers, 1, -1 do
-                local layer = layers[index]
-                if type(layer) == "table" and layer.apply_runtime_tint == true then
-                    for _ = 1, copies do table.insert(layers, index + 1, layer) end
-                end
+        for index = #layers, 1, -1 do
+            local layer = layers[index]
+            if type(layer) == "table" and layer.apply_runtime_tint == true then
+                for _ = 1, copies do table.insert(layers, index + 1, layer) end
             end
         end
     end

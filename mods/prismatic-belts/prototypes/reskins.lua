@@ -29,8 +29,9 @@ return function(name, tier, technology_name, speed, options)
 	if not belt then return end
 	local technology = data.raw.technology[technology_name]
 	if options.preset and not custom then
-		local preset = sheets.preset(options.preset)
-		if data.raw.corpse[name .. "-remnants"] then sheets.assign_remains(name, preset.remnants_animation) end
+		local has_remnants = data.raw.corpse[name .. "-remnants"] ~= nil
+		local preset = sheets.preset(options.preset, has_remnants, technology ~= nil)
+		if has_remnants then sheets.assign_remains(name, preset.remnants_animation) end
 		assign_belt(belt, tier, { preset.icon })
 		related.apply(belt, preset.belt_animation_set, { mask_tint = preset.tint })
 		if technology then icons.assign(technology, { preset.technology_icon }) end
