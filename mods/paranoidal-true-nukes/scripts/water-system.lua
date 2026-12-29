@@ -158,6 +158,35 @@ local function raise_water(column, y, height)
   if not previous or previous < height then column[y] = height end
 end
 
+-- A fast cell spans 8 tiles. Only the centre chunk and its four axial
+-- neighbours can feed it. Keep negative coordinates floored, skip aliases
+-- even when a chunk is absent, and never cache across cells or ticks.
+local function water_heights(surface, x, y, tiles)
+  local cx, cy = math.floor(x / 4), math.floor(y / 4)
+  local generated = {}
+  local function probe(a, b)
+    local column = generated[a]
+    if not column then column = {}; generated[a] = column end
+    if column[b] == nil then column[b] = surface.is_chunk_generated({a, b}) end
+  end
+  probe(cx, cy)
+  probe(cx, math.floor((y + 1) / 4))
+  probe(cx, math.floor((y - 1) / 4))
+  probe(math.floor((x - 1) / 4), cy)
+  probe(math.floor((x + 1) / 4), cy)
+
+  local heights = {}
+  for _, tile in pairs(tiles) do
+    local p = tile.position
+    if generated[math.floor(p.x / 32)][math.floor(p.y / 32)] then
+      local column = heights[p.x]
+      if not column then column = {}; heights[p.x] = column end
+      column[p.y] = waterInCraterGoingOutDepths[tile.name]
+    end
+  end
+  return heights
+end
+
 local function fastFill(event)
   -- fast crater filling
   if(storage.cratersFast==nil) then
@@ -174,7 +203,8 @@ local function fastFill(event)
     storage.cratersFastItterationCount = 1
   end
   for surface,chunks in pairs(storage.cratersFast) do
-    if(not game.surfaces[surface]) then
+    local world = game.surfaces[surface]
+    if not world then
       storage.cratersFast[surface] = nil
       storage.cratersFastData[surface] = nil
     else
@@ -197,71 +227,31 @@ local function fastFill(event)
         storage.cratersFastData[surface].xCountSoFar = storage.cratersFastData[surface].xCountSoFar + 1
         local new_rows = {}
         for y,foundChunkH in pairs(xchunks) do
-          local tileChanges = {}
-          local ghostChanges = {}
-
-          local targetTiles
           local chunkH = foundChunkH
-
-          if(chunkH >= 0 and storage.cratersFastData[surface].synch==1) then
-            targetTiles = game.surfaces[surface].find_tiles_filtered{area={{x*8, y*8}, {x*8+8, y*8+8}}, name=craterTypes0}
-          elseif(chunkH >= -1 and (storage.cratersFastData[surface].synch == 3 or storage.cratersFastData[surface].synch == 1)) then
-            targetTiles = game.surfaces[surface].find_tiles_filtered{area={{x*8, y*8}, {x*8+8, y*8+8}}, name=craterTypes1}
-          else
-            targetTiles = game.surfaces[surface].find_tiles_filtered{area={{x*8, y*8}, {x*8+8, y*8+8}}, name=craterTypes2}
+          local synch = storage.cratersFastData[surface].synch
+          local types = craterTypes2
+          if chunkH >= 0 and synch == 1 then
+            types = craterTypes0
+          elseif chunkH >= -1 and (synch == 3 or synch == 1) then
+            types = craterTypes1
           end
-          if(#targetTiles>0) then
-            local relevantTiles = game.surfaces[surface].find_tiles_filtered{area={{x*8-1, y*8-1}, {x*8+9, y*8+9}}, name=waterTypes}
-
-            local tileH = {}
-            local existsChunks = {};
-            if(existsChunks[math.floor(x/4)] == nil) then
-              existsChunks[math.floor(x/4)] = {}
-            end
-            existsChunks[math.floor(x/4)][math.floor(y/4)] = game.surfaces[surface].is_chunk_generated({math.floor(x/4), math.floor(y/4)});
-            existsChunks[math.floor(x/4)][math.floor((y+1)/4)] = game.surfaces[surface].is_chunk_generated({math.floor(x/4), math.floor((y+1)/4)});
-            existsChunks[math.floor(x/4)][math.floor((y-1)/4)] = game.surfaces[surface].is_chunk_generated({math.floor(x/4), math.floor((y-1)/4)});
-
-            if(existsChunks[math.floor((x-1)/4)] == nil) then
-              existsChunks[math.floor((x-1)/4)] = {}
-            end
-            existsChunks[math.floor((x-1)/4)][math.floor(y/4)] = game.surfaces[surface].is_chunk_generated({math.floor((x-1)/4), math.floor(y/4)});
-
-            if(existsChunks[math.floor((x+1)/4)] == nil) then
-              existsChunks[math.floor((x+1)/4)] = {}
-            end
-            existsChunks[math.floor((x+1)/4)][math.floor(y/4)] = game.surfaces[surface].is_chunk_generated({math.floor((x+1)/4), math.floor(y/4)});
-
-
-
-            for _,t in pairs(relevantTiles) do
-              if(tileH[t.position.x] == nil) then
-                tileH[t.position.x] = {}
-              end
-              if(existsChunks[math.floor(t.position.x/32)][math.floor(t.position.y/32)]) then
-                tileH[t.position.x][t.position.y] = waterInCraterGoingOutDepths[t.name];
-              end
-            end
-            local hasHeightDiff = false;
+          local left, top = x * 8, y * 8
+          local targetTiles = world.find_tiles_filtered{area={{left, top}, {left+8, top+8}}, name=types}
+          if #targetTiles > 0 then
+            local tileChanges, ghostChanges = {}, {}
+            local relevantTiles = world.find_tiles_filtered{area={{left-1, top-1}, {left+9, top+9}}, name=waterTypes}
+            local tileH = water_heights(world, x, y, relevantTiles)
+            local hasHeightDiff = false
             for _,t in pairs(targetTiles) do
-              local heightDiff = 0;
-              local currentH = waterInCraterGoingInDepths[t.name];
+              local p, name = t.position, t.name
+              local heightDiff = 0
+              local currentH = waterInCraterGoingInDepths[name]
               chunkH = math.max(chunkH, currentH)
-              local h1
-              local h2
-              if(tileH[t.position.x] ~=nil) then
-                h1 = tileH[t.position.x][t.position.y+1];
-                h2 = tileH[t.position.x][t.position.y-1];
-              end
-
-              local h3
-              if(tileH[t.position.x+1] ~=nil) then
-                h3 = tileH[t.position.x+1][t.position.y];
-              end
-              local h4
-              if(tileH[t.position.x-1] ~=nil) then
-                h4 = tileH[t.position.x-1][t.position.y];
-              end
+              local column, east, west = tileH[p.x], tileH[p.x+1], tileH[p.x-1]
+              local h1 = column and column[p.y+1]
+              local h2 = column and column[p.y-1]
+              local h3 = east and east[p.y]
+              local h4 = west and west[p.y]
 
               if((not (h1 == nil)) and h1>currentH)then
                 heightDiff = heightDiff+h1-currentH;
@@ -283,17 +273,17 @@ local function fastFill(event)
                 hasHeightDiff = true;
               end
               if(heightDiff>0 and (heightDiff>=3 or math.random()*3<heightDiff))then
-                if(currentH == waterDepths[t.name]) then
-                  for _,f in pairs(game.surfaces[surface].find_entities_filtered{area={{t.position.x, t.position.y}, {t.position.x+1, t.position.y+1}}, type="fire"}) do
-                    f.destroy();
+                if currentH == waterDepths[name] then
+                  for _,f in pairs(world.find_entities_filtered{area={{p.x, p.y}, {p.x+1, p.y+1}}, type="fire"}) do
+                    f.destroy()
                   end
                 end
                 chunkH = math.max(chunkH, currentH+1)
-                table.insert(tileChanges, {name=depthsForCraterWater[waterDepths[t.name]][currentH+1], position = t.position})
-                for _,tileGhost in pairs(game.surfaces[surface].find_entities_filtered{position = {t.position.x+0.5, t.position.y+0.5}, name = "tile-ghost"}) do
-                  table.insert(ghostChanges, {ghost_name = tileGhost.ghost_name, force = tileGhost.force, pos = {t.position.x+0.5, t.position.y+0.5}})
+                table.insert(tileChanges, {name=depthsForCraterWater[waterDepths[name]][currentH+1], position=p})
+                for _,tileGhost in pairs(world.find_entities_filtered{position={p.x+0.5, p.y+0.5}, name="tile-ghost"}) do
+                  table.insert(ghostChanges, {ghost_name=tileGhost.ghost_name, force=tileGhost.force, pos={p.x+0.5, p.y+0.5}})
                 end
-                local nx = t.position.x == x*8 and x-1 or t.position.x == x*8+7 and x+1
+                local nx = p.x == left and x-1 or p.x == left+7 and x+1
                 if nx then
                   local column = chunks[nx] or new_columns[nx]
                   if not column then
@@ -303,15 +293,15 @@ local function fastFill(event)
                   end
                   raise_water(column, y, currentH+1)
                 end
-                local ny = t.position.y == y*8 and y-1 or t.position.y == y*8+7 and y+1
+                local ny = p.y == top and y-1 or p.y == top+7 and y+1
                 if ny then
                   raise_water(xchunks[ny] and xchunks or new_rows, ny, currentH+1)
                 end
               end
             end
-            game.surfaces[surface].set_tiles(tileChanges)
+            world.set_tiles(tileChanges)
             for _,ghost in pairs(ghostChanges) do
-              game.surfaces[surface].create_entity{name="tile-ghost",position=ghost.pos,inner_name=ghost.ghost_name,force=ghost.force}
+              world.create_entity{name="tile-ghost",position=ghost.pos,inner_name=ghost.ghost_name,force=ghost.force}
             end
             xchunks[y] = chunkH; -- just to set the height back to being correct, in case it has changed (e.g. a new, higher water level has been found)
             if storage.cratersFastData[surface].synch == 1 and not hasHeightDiff then
@@ -336,118 +326,103 @@ local function fastFill(event)
     end
   end
 end
+
+-- New craters seed a cell from terrain. Slow fill only raises an existing
+-- level. Both need the same column accounting for the fast sweep.
+local function fast_column(surface, x)
+  local columns = storage.cratersFast[surface]
+  if not columns then
+    columns = {}
+    storage.cratersFast[surface] = columns
+    storage.cratersFastData[surface] = {synch=0, xCount=0, xCountSoFar=0, xDone={}}
+  end
+  if not columns[x] then
+    columns[x] = {}
+    local data = storage.cratersFastData[surface]
+    data.xCount = data.xCount + 1
+  end
+  return columns[x]
+end
+
+local function contains(surface, area, names)
+  return surface.count_tiles_filtered{area=area, name=names, limit=1} ~= 0
+end
+
+local function seed_fast(surface_index, surface, x, y)
+  local area = {{x*8, y*8}, {x*8+8, y*8+8}}
+  if not contains(surface, area, waterTypes) or not contains(surface, area, craterTypes0) then return end
+  local height = contains(surface, area, waterInCraterGoingOutDepth0Only) and 0 or -2
+  fast_column(surface_index, x)[y] = height
+end
+
+-- First matching depth wins. The two water bonuses differ by depth;
+-- the third always halves the random upper bound.
+local slow_profiles = {
+  {tiles=craterTypes2, base=128,  at_zero=8,  at_one=4},
+  {tiles=craterTypes1, base=512,  at_zero=32, at_one=16},
+  {tiles=craterTypes0, base=2048, at_zero=32, at_one=4},
+}
+
+local function slow_target(surface, chunk)
+  local x, y = chunk.x*32, chunk.y*32
+  local area = {{x, y}, {x+32, y+32}}
+  for _, profile in ipairs(slow_profiles) do
+    if contains(surface, area, profile.tiles) then
+      local prob = profile.base
+      if contains(surface, area, waterInCraterGoingOutDepth0Only) then
+        prob = prob / profile.at_zero
+      elseif contains(surface, area, waterInCraterGoingOutDepth1Only) then
+        prob = prob / profile.at_one
+      elseif contains(surface, area, waterInCraterGoingOutDepth2Only) then
+        prob = prob / 2
+      end
+      prob = prob - math.floor((chunk.t-30)/3)
+      if math.random(1, math.max(prob, 2)) ~= 1 then return nil, true end
+      local targets = surface.find_tiles_filtered{area=area, name=profile.tiles}
+      return targets[math.random(1, #targets)], true
+    end
+  end
+  return nil, false
+end
+
 local function slowFill(event)
   local slow = slow_queue()
   for index,chunk in pairs(slow) do
-    chunk.t = chunk.t+1;
-    if(chunk.t>30) then
-      local target = nil
-      if not game.surfaces[chunk.surface] then
-        slow[index] = nil
-      elseif (not (game.surfaces[chunk.surface].count_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = craterTypes2, limit = 1} == 0)) then
-        local prob = 128;
-        if(not (game.surfaces[chunk.surface].count_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = waterInCraterGoingOutDepth0Only, limit = 1} == 0)) then
-          prob = prob/8
-        elseif(not (game.surfaces[chunk.surface].count_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = waterInCraterGoingOutDepth1Only, limit = 1} == 0)) then
-          prob = prob/4
-        elseif(not (game.surfaces[chunk.surface].count_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = waterInCraterGoingOutDepth2Only, limit = 1} == 0)) then
-          prob = prob/2
-        end
-        prob = prob - math.floor((chunk.t-30)/3)
-        if(math.random(1, math.max(prob,2)) == 1) then
-          local targets = game.surfaces[chunk.surface].find_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = craterTypes2}
-          target = targets[math.random(1, #targets)]
-        end
-      elseif (not (game.surfaces[chunk.surface].count_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = craterTypes1, limit = 1} == 0)) then
-        local prob = 512;
-        if(not (game.surfaces[chunk.surface].count_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = waterInCraterGoingOutDepth0Only, limit = 1} == 0)) then
-          prob = prob/32
-        elseif(not (game.surfaces[chunk.surface].count_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = waterInCraterGoingOutDepth1Only, limit = 1} == 0)) then
-          prob = prob/16
-        elseif(not (game.surfaces[chunk.surface].count_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = waterInCraterGoingOutDepth2Only, limit = 1} == 0)) then
-          prob = prob/2
-        end
-        prob = prob - math.floor((chunk.t-30)/3)
-        if(math.random(1, math.max(prob,2)) == 1) then
-          local targets = game.surfaces[chunk.surface].find_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = craterTypes1}
-          target = targets[math.random(1, #targets)]
-        end
-      elseif (not (game.surfaces[chunk.surface].count_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = craterTypes0, limit = 1} == 0)) then
-        local prob = 2048;
-        if(not (game.surfaces[chunk.surface].count_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = waterInCraterGoingOutDepth0Only, limit = 1} == 0)) then
-          prob = prob/32
-        elseif(not (game.surfaces[chunk.surface].count_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = waterInCraterGoingOutDepth1Only, limit = 1} == 0)) then
-          prob = prob/4
-        elseif(not (game.surfaces[chunk.surface].count_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = waterInCraterGoingOutDepth2Only, limit = 1} == 0)) then
-          prob = prob/2
-        end
-        prob = prob - math.floor((chunk.t-30)/3)
-        if math.random(1, math.max(prob,2)) == 1 then
-          local targets = game.surfaces[chunk.surface].find_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = craterTypes0}
-          target = targets[math.random(1, #targets)]
-        end
-      else
-        slow[index] = nil
-      end
-      if not (target==nil) then
+    chunk.t = chunk.t+1
+    if chunk.t > 30 then
+      local surface = game.surfaces[chunk.surface]
+      local target, keep
+      if surface then target, keep = slow_target(surface, chunk) end
+      if not keep then slow[index] = nil end
+      if target then
         local h = waterInCraterGoingInDepths[target.name]+1
         local pos = target.position;
 
         -- ensure we preserve ghosts, e.g. landfill
         local tileGhosts = {}
-        for _,t in pairs(game.surfaces[chunk.surface].find_entities_filtered{position = {pos.x+0.5, pos.y+0.5}, name = "tile-ghost"}) do
+        for _,t in pairs(surface.find_entities_filtered{position = {pos.x+0.5, pos.y+0.5}, name = "tile-ghost"}) do
           table.insert(tileGhosts, {ghost_name = t.ghost_name, force = t.force})
         end
-        game.surfaces[chunk.surface].set_tiles({{name = depthsForCraterWater[waterDepths[target.name]][h], position = pos}});
+        surface.set_tiles({{name = depthsForCraterWater[waterDepths[target.name]][h], position = pos}})
         for _,t in pairs(tileGhosts) do
-          game.surfaces[chunk.surface].create_entity{name="tile-ghost",position={pos.x+0.5, pos.y+0.5},inner_name=t.ghost_name,force=t.force}
+          surface.create_entity{name="tile-ghost",position={pos.x+0.5, pos.y+0.5},inner_name=t.ghost_name,force=t.force}
         end
-
-        if(storage.cratersFast[chunk.surface]==nil)then
-          storage.cratersFast[chunk.surface] = {}
-          storage.cratersFastData[chunk.surface] = {synch = 0, xCount = 0, xCountSoFar = 0, xDone = {}}
-        end
-        local xChunkPos = math.floor(pos.x/8)
-        if(storage.cratersFast[chunk.surface][xChunkPos]==nil)then
-          storage.cratersFast[chunk.surface][xChunkPos] = {}
-          storage.cratersFastData[chunk.surface].xCount = storage.cratersFastData[chunk.surface].xCount + 1
-        end
-        if(storage.cratersFast[chunk.surface][xChunkPos][math.floor((pos.y)/8)] == nil) then
-          storage.cratersFast[chunk.surface][xChunkPos][math.floor((pos.y)/8)] = h
-        else
-          storage.cratersFast[chunk.surface][xChunkPos][math.floor((pos.y)/8)] = math.max(storage.cratersFast[chunk.surface][xChunkPos][math.floor((pos.y)/8)], h)
-        end
+        raise_water(fast_column(chunk.surface, math.floor(pos.x/8)), math.floor(pos.y/8), h)
       end
     end
   end
 end
 
-local function check_fill(surface_index, chunkPosAndArea, x, y)
-  if (not (game.surfaces[surface_index].count_tiles_filtered{
-    area={{x=chunkPosAndArea.area.left_top.x+1, y=chunkPosAndArea.area.left_top.y+1},{x=chunkPosAndArea.area.right_bottom.x-1, y=chunkPosAndArea.area.right_bottom.y-1}}, name = craterTypes0, limit = 1
-  } == 0)) then
-    queue_slow(surface_index, chunkPosAndArea.x, chunkPosAndArea.y)
-    for xChunkPos = 0,3 do -- the four 8-tile blocks of the chunk (0,4 reached into the next chunk)
-      for yChunkPos = 0,3 do
-        if (not (game.surfaces[surface_index].count_tiles_filtered{area={{x+xChunkPos*8, y+yChunkPos*8}, {x+xChunkPos*8+8, y+yChunkPos*8+8}}, name = waterTypes, limit = 1} == 0)) and
-          (not (game.surfaces[surface_index].count_tiles_filtered{area={{x+xChunkPos*8, y+yChunkPos*8}, {x+xChunkPos*8+8, y+yChunkPos*8+8}}, name = craterTypes0, limit = 1} == 0)) then
-          local height = -2;
-          if (not (game.surfaces[surface_index].count_tiles_filtered{area={{x+xChunkPos*8, y+yChunkPos*8}, {x+xChunkPos*8+8, y+yChunkPos*8+8}}, name = waterInCraterGoingOutDepth0Only, limit = 1} == 0)) then
-            height = 0;
-          end
-          -- have both water and crater
-          if(storage.cratersFast[surface_index]==nil)then
-            storage.cratersFast[surface_index] = {}
-            storage.cratersFastData[surface_index] = {synch = 0, xCount = 0, xCountSoFar = 0, xDone = {}}
-          end
-          if(storage.cratersFast[surface_index][chunkPosAndArea.x*4+xChunkPos]==nil)then
-            storage.cratersFast[surface_index][chunkPosAndArea.x*4+xChunkPos] = {}
-            storage.cratersFastData[surface_index].xCount = storage.cratersFastData[surface_index].xCount + 1
-          end
-          storage.cratersFast[surface_index][chunkPosAndArea.x*4+xChunkPos][chunkPosAndArea.y*4+yChunkPos] = height
-        end
-      end
-    end
+local function check_fill(surface_index, chunkPosAndArea)
+  local surface = game.surfaces[surface_index]
+  local area = chunkPosAndArea.area
+  local interior = {{x=area.left_top.x+1, y=area.left_top.y+1}, {x=area.right_bottom.x-1, y=area.right_bottom.y-1}}
+  if not contains(surface, interior, craterTypes0) then return end
+  queue_slow(surface_index, chunkPosAndArea.x, chunkPosAndArea.y)
+  -- Four 8-tile cells per axis; the next chunk may not be generated yet.
+  local x0, y0 = chunkPosAndArea.x*4, chunkPosAndArea.y*4
+  for x = x0, x0+3 do
+    for y = y0, y0+3 do seed_fast(surface_index, surface, x, y) end
   end
 end
 return {
@@ -468,6 +443,7 @@ return {
   slowFill = slowFill,
   queue_slow = queue_slow,
   slow_queue = slow_queue,
+  seed_fast = seed_fast,
   check_fill = check_fill,
   retire_surface = retire_surface,
   retire_chunks = retire_chunks

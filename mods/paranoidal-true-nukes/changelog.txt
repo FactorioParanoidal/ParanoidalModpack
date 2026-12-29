@@ -19,6 +19,7 @@ Date: 2026-11-15
     - The large thermobaric charge replaces Bob's fire artillery shell: Bob's alien fire in the recipe, unlocked by Bob's fire artillery shells research.
     - Russian translation of every string.
   Optimizations:
+    - Reuse tile positions, crater boundaries and water mappings when shaping craters. Check each neighbouring chunk only once per fast-fill cell. Share cell registration and slow-fill depth rules without changing the order of tile writes, water rolls or ghost restoration.
     - Check variant names instead of copying entire layer stacks for each weapon appearance fallback. Keep each donor's icons, pictures and lights together.
     - Skip the flash updater on ticks with no active lights. When flashes overlap, the remaining lights still update every tick even if earlier entries have expired.
     - Only the light update is skipped. Blast waves, heat damage, delayed detonations, terrain work and cleanup keep their existing schedules.

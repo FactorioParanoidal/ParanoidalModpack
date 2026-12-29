@@ -321,19 +321,15 @@ optimisedChunkLoadHandler = function(chunkPosAndArea, chunkLoaderStruct, killPla
         ang4 = ang4+6.283185307
       end
     end
-    local crater_system_to_use = crater_system
-    if(settings.global["actually-generate-crater"].value) then
-      -- crater
-      if((minR<chunkLoaderStruct.fireball_r*1.1+4) and (maxR>chunkLoaderStruct.crater_external_r-4) ) then
-        crater = crater_system_to_use.chunk_loaded_outer(surface_index, chunkPosAndArea, chunkLoaderStruct, originPos, x, y, ang1, ang2, ang3, ang4, minR, maxR) or false
-      end
-
-      if(minR<chunkLoaderStruct.crater_external_r*1.1+4) then
-        crater_system_to_use.chunk_loaded(surface_index, chunkPosAndArea, chunkLoaderStruct, originPos, x, y, ang1, ang2, ang3, ang4, minR, maxR)
-        crater = true
-      end
+    -- The terrain gate above covers both passes. A chunk may need both.
+    if minR < chunkLoaderStruct.fireball_r*1.1+4 and maxR > chunkLoaderStruct.crater_external_r-4 then
+      crater = crater_system.chunk_loaded_outer(surface_index, chunkPosAndArea, chunkLoaderStruct, originPos, x, y, ang1, ang2, ang3, ang4, minR, maxR) or false
     end
-    if crater then water.check_fill(surface_index, chunkPosAndArea, x, y) end
+    if minR < chunkLoaderStruct.crater_external_r*1.1+4 then
+      crater_system.chunk_loaded(surface_index, chunkPosAndArea, chunkLoaderStruct, originPos, x, y, ang1, ang2, ang3, ang4, minR, maxR)
+      crater = true
+    end
+    if crater then water.check_fill(surface_index, chunkPosAndArea) end
   end
   return found, killed, crater
 end
