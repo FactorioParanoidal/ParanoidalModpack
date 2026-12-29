@@ -33,16 +33,11 @@ for name in pairs(YUOKI_PARANOIDAL.owned_recipes) do
 	end
 end
 
-local fluids = { "y-lightoil2uc", "y-heavyoil2uc", "y-lubricant2uc", "y-petroleum" }
 if settings.startup["yuoki-uc-from-fluids"].value then
-	for _, name in pairs(fluids) do
+	for _, name in ipairs({ "y-lightoil2uc", "y-heavyoil2uc", "y-lubricant2uc", "y-petroleum" }) do
 		for _, i in pairs(P.recipe(name).ingredients) do
 			i.amount = 500
 		end
-	end
-else
-	for _, name in pairs(fluids) do
-		data.raw.recipe[name] = nil
 	end
 end
 

@@ -109,89 +109,31 @@ data:extend({
 		auto_recycle = false,
 		allow_quality = false,
 	},
+})
 
+-- Keep the original inputs until fluid substitutions run. The final pass prices the converted inputs.
+if settings.startup["yuoki-uc-from-fluids"].value then
+	local function hand_in(name, fluid, amount, order)
+		return {
+			type = "recipe", name = name, order = order,
+			energy_required = 5, enabled = true,
+			ingredients = {{ type = "fluid", name = fluid, amount = amount }},
+			results = {{ type = "item", name = "y-unicomp-a2", amount = 1 }},
+			main_product = "y-unicomp-a2",
+			icons = yi.lib.recipe.atomics.fluid_down(fluid),
+			subgroup = "j-y-atomics-7", categories = {"yuoki-atomics"},
+			auto_recycle = false, allow_quality = false,
+		}
+	end
+	data:extend({
+		hand_in("y-lightoil2uc", "light-oil", 100, "b"),
+		hand_in("y-heavyoil2uc", "heavy-oil", 100, "c"),
+		hand_in("y-lubricant2uc", "lubricant", 95, "e"),
+		hand_in("y-petroleum", "petroleum-gas", 100, "d"),
+	})
+end
 
-	-- fluid transition
-	{
-		type = "recipe",
-		name = "y-lightoil2uc",
-		energy_required = 5,
-		ingredients = {
-			{ type = "fluid", name = "light-oil", amount = 100 },
-		},
-		results = {
-			{ type = "item", name = "y-unicomp-a2", amount = 1 },
-		},
-		main_product = "y-unicomp-a2",
-		enabled = true,
-		icons = yi.lib.recipe.atomics.fluid_down("light-oil"),
-		order = "b",
-		subgroup = "j-y-atomics-7",
-		categories = {"yuoki-atomics"},
-		auto_recycle = false,
-		allow_quality = false,
-	},
-
-	{
-		type = "recipe",
-		name = "y-heavyoil2uc",
-		energy_required = 5,
-		ingredients = {
-			{ type = "fluid", name = "heavy-oil", amount = 100 },
-		},
-		results = {
-			{ type = "item", name = "y-unicomp-a2", amount = 1 },
-		},
-		main_product = "y-unicomp-a2",
-		enabled = true,
-		icons = yi.lib.recipe.atomics.fluid_down("heavy-oil"),
-		order = "c",
-		subgroup = "j-y-atomics-7",
-		categories = {"yuoki-atomics"},
-		auto_recycle = false,
-		allow_quality = false,
-	},
-
-	{
-		type = "recipe",
-		name = "y-lubricant2uc",
-		energy_required = 5,
-		ingredients = {
-			{ type = "fluid", name = "lubricant", amount = 95 },
-		},
-		results = {
-			{ type = "item", name = "y-unicomp-a2", amount = 1 },
-		},
-		main_product = "y-unicomp-a2",
-		enabled = true,
-		icons = yi.lib.recipe.atomics.fluid_down("lubricant"),
-		order = "e",
-		subgroup = "j-y-atomics-7",
-		categories = {"yuoki-atomics"},
-		auto_recycle = false,
-		allow_quality = false,
-	},
-
-	{
-		type = "recipe",
-		name = "y-petroleum",
-		energy_required = 5,
-		ingredients = {
-			{ type = "fluid", name = "petroleum-gas", amount = 100 },
-		},
-		results = {
-			{ type = "item", name = "y-unicomp-a2", amount = 1 },
-		},
-		main_product = "y-unicomp-a2",
-		enabled = true,
-		icons = yi.lib.recipe.atomics.fluid_down("petroleum-gas"),
-		order = "d",
-		subgroup = "j-y-atomics-7",
-		categories = {"yuoki-atomics"},
-		auto_recycle = false,
-		allow_quality = false,
-	},
-
+data:extend({
 	-- only reverse to crude-oil
 	{
 		type = "recipe",
