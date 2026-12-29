@@ -1,65 +1,8 @@
-data:extend({
-  {
-    type = "recipe",
-    name = "bob-logistic-robot-2",
-    enabled = false,
-    ingredients = {},
-    results = { { type = "item", name = "bob-logistic-robot-2", amount = 1 } },
-  },
-
-  {
-    type = "recipe",
-    name = "bob-logistic-robot-3",
-    enabled = false,
-    ingredients = {},
-    results = { { type = "item", name = "bob-logistic-robot-3", amount = 1 } },
-  },
-
-  {
-    type = "recipe",
-    name = "bob-logistic-robot-4",
-    enabled = false,
-    ingredients = {},
-    results = { { type = "item", name = "bob-logistic-robot-4", amount = 1 } },
-  },
-
-  {
-    type = "recipe",
-    name = "bob-logistic-robot-5",
-    enabled = false,
-    ingredients = {},
-    results = { { type = "item", name = "bob-logistic-robot-5", amount = 1 } },
-  },
-
-  {
-    type = "recipe",
-    name = "bob-construction-robot-2",
-    enabled = false,
-    ingredients = {},
-    results = { { type = "item", name = "bob-construction-robot-2", amount = 1 } },
-  },
-
-  {
-    type = "recipe",
-    name = "bob-construction-robot-3",
-    enabled = false,
-    ingredients = {},
-    results = { { type = "item", name = "bob-construction-robot-3", amount = 1 } },
-  },
-
-  {
-    type = "recipe",
-    name = "bob-construction-robot-4",
-    enabled = false,
-    ingredients = {},
-    results = { { type = "item", name = "bob-construction-robot-4", amount = 1 } },
-  },
-
-  {
-    type = "recipe",
-    name = "bob-construction-robot-5",
-    enabled = false,
-    ingredients = {},
-    results = { { type = "item", name = "bob-construction-robot-5", amount = 1 } },
-  },
-})
+local R = require("prototypes.robot-series")
+local recipes = {}
+-- Parts, frames and power sources are selected from the full provider set
+-- in data-updates. Keep an independent empty bill for every robot until then.
+for _, kind in ipairs(R.kinds) do
+  for tier = 2, 5 do recipes[#recipes + 1] = R.recipe(R.robot(kind, tier), {}) end
+end
+data:extend(recipes)

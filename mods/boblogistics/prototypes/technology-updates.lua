@@ -1,7 +1,11 @@
-bobmods.lib.tech.add_recipe_unlock("fluid-handling", "bob-storage-tank-all-corners")
-bobmods.lib.tech.add_recipe_unlock("fluid-handling", "bob-valve")
-bobmods.lib.tech.add_recipe_unlock("fluid-handling", "bob-overflow-valve")
-bobmods.lib.tech.add_recipe_unlock("fluid-handling", "bob-topup-valve")
+local tech = bobmods.lib.tech
+-- Commit a complete family once. On an incomplete family strict mode leaves
+-- effects untouched; replay the original single calls including diagnostics.
+local function unlock(owner, names)
+  if tech.add_recipe_unlocks and tech.add_recipe_unlocks(owner, names, true) then return end
+  for _, name in ipairs(names) do tech.add_recipe_unlock(owner, name) end
+end
+unlock("fluid-handling", { "bob-storage-tank-all-corners", "bob-valve", "bob-overflow-valve", "bob-topup-valve" })
 
 -- 0.17.60 balancing
 bobmods.lib.tech.add_recipe_unlock("oil-processing", "bob-oil-processing")
@@ -25,9 +29,7 @@ bobmods.lib.tech.remove_science_pack("electric-engine", "chemical-science-pack")
 bobmods.lib.tech.remove_recipe_unlock("oil-processing", "solid-fuel-from-petroleum-gas")
 bobmods.lib.tech.remove_recipe_unlock("advanced-oil-processing", "solid-fuel-from-light-oil")
 bobmods.lib.tech.remove_recipe_unlock("advanced-oil-processing", "solid-fuel-from-heavy-oil")
-bobmods.lib.tech.add_recipe_unlock("flammables", "solid-fuel-from-petroleum-gas")
-bobmods.lib.tech.add_recipe_unlock("flammables", "solid-fuel-from-light-oil")
-bobmods.lib.tech.add_recipe_unlock("flammables", "solid-fuel-from-heavy-oil")
+unlock("flammables", { "solid-fuel-from-petroleum-gas", "solid-fuel-from-light-oil", "solid-fuel-from-heavy-oil" })
 
 if bobmods.tech and bobmods.tech.advanced_logistic_science then
   bobmods.lib.tech.replace_science_pack("logistics-4", "production-science-pack", "bob-advanced-logistic-science-pack")
@@ -236,123 +238,56 @@ if settings.startup["bobmods-logistics-beltoverhaul"].value == true then
   bobmods.lib.tech.add_prerequisite("logistic-science-pack", "logistics")
 end
 
-if data.raw.technology["bob-robotics-2"] then
-  bobmods.lib.tech.add_prerequisite("bob-robots-1", "bob-robotics-2")
-  if data.raw.technology["bob-aluminium-processing"] then
-    bobmods.lib.tech.add_prerequisite("bob-robotics-2", "bob-aluminium-processing")
-  end
-else
-  if data.raw.technology["bob-aluminium-processing"] then
-    bobmods.lib.tech.add_prerequisite("bob-robots-1", "bob-aluminium-processing")
-  end
+-- A frame, when present, owns the material gates of the corresponding
+-- robot tier. Resolve each independently: another provider may supply a subset.
+local function frame_owner(robot, frame)
+  if not data.raw.technology[frame] then return robot end
+  tech.add_prerequisite(robot, frame)
+  return frame
 end
+local second = frame_owner("bob-robots-1", "bob-robotics-2")
+if data.raw.technology["bob-aluminium-processing"] then tech.add_prerequisite(second, "bob-aluminium-processing") end
 
-if data.raw.technology["bob-robotics-3"] then
-  bobmods.lib.tech.add_prerequisite("bob-robots-2", "bob-robotics-3")
-  bobmods.lib.tech.add_prerequisite("bob-robotics-3", "processing-unit")
-  if data.raw.technology["bob-titanium-processing"] then
-    bobmods.lib.tech.add_prerequisite("bob-robotics-3", "bob-titanium-processing")
-  end
-else
-  bobmods.lib.tech.add_prerequisite("bob-robots-2", "processing-unit")
-  if data.raw.technology["bob-titanium-processing"] then
-    bobmods.lib.tech.add_prerequisite("bob-robots-2", "bob-titanium-processing")
-  end
-end
+local third = frame_owner("bob-robots-2", "bob-robotics-3")
+tech.add_prerequisite(third, "processing-unit")
+if data.raw.technology["bob-titanium-processing"] then tech.add_prerequisite(third, "bob-titanium-processing") end
+tech.add_prerequisite("bob-robo-modular-3", "processing-unit")
+if data.raw.item["bob-battery-2"] and data.raw.technology["bob-battery-2"] then tech.add_prerequisite(third, "bob-battery-2") end
 
-bobmods.lib.tech.add_prerequisite("bob-robo-modular-3", "processing-unit")
-
-if data.raw.item["bob-battery-2"] and data.raw.technology["bob-battery-2"] then
-  if data.raw.technology["bob-robotics-3"] then
-    bobmods.lib.tech.add_prerequisite("bob-robotics-3", "bob-battery-2")
-  else
-    bobmods.lib.tech.add_prerequisite("bob-robots-2", "bob-battery-2")
-  end
-end
-
-if data.raw.technology["bob-robotics-4"] then
-  bobmods.lib.tech.add_prerequisite("bob-robots-3", "bob-robotics-4")
-  if data.raw.item["bob-advanced-processing-unit"] then
-    bobmods.lib.tech.add_prerequisite("bob-robotics-4", "bob-advanced-processing-unit")
-  end
-  if data.raw.item["bob-silicon-nitride"] then
-    bobmods.lib.tech.add_prerequisite("bob-robotics-4", "bob-ceramics")
-  end
-else
-  if data.raw.item["bob-advanced-processing-unit"] then
-    bobmods.lib.tech.add_prerequisite("bob-robots-3", "bob-advanced-processing-unit")
-  end
-  if data.raw.item["bob-silicon-nitride"] then
-    bobmods.lib.tech.add_prerequisite("bob-robots-3", "bob-ceramics")
-  end
-end
-
-if data.raw.item["bob-battery-3"] and data.raw.technology["bob-battery-3"] then
-  if data.raw.technology["bob-robotics-4"] then
-    bobmods.lib.tech.add_prerequisite("bob-robotics-4", "bob-battery-3")
-  else
-    bobmods.lib.tech.add_prerequisite("bob-robots-3", "bob-battery-3")
-  end
-end
+local fourth = frame_owner("bob-robots-3", "bob-robotics-4")
+if data.raw.item["bob-advanced-processing-unit"] then tech.add_prerequisite(fourth, "bob-advanced-processing-unit") end
+if data.raw.item["bob-silicon-nitride"] then tech.add_prerequisite(fourth, "bob-ceramics") end
+if data.raw.item["bob-battery-3"] and data.raw.technology["bob-battery-3"] then tech.add_prerequisite(fourth, "bob-battery-3") end
 
 bobmods.lib.tech.remove_recipe_unlock("construction-robotics", "roboport")
 bobmods.lib.tech.remove_recipe_unlock("logistic-robotics", "roboport")
 
 if settings.startup["bobmods-logistics-robotparts"].value == true then
-  bobmods.lib.tech.add_recipe_unlock("robotics", "bob-robot-brain")
-  bobmods.lib.tech.add_recipe_unlock("construction-robotics", "bob-robot-tool-construction")
-  bobmods.lib.tech.add_recipe_unlock("logistic-robotics", "bob-robot-tool-logistic")
-
-  bobmods.lib.tech.add_recipe_unlock("bob-robots-1", "bob-robot-brain-2")
-  bobmods.lib.tech.add_recipe_unlock("bob-robots-1", "bob-robot-tool-construction-2")
-  bobmods.lib.tech.add_recipe_unlock("bob-robots-1", "bob-robot-tool-logistic-2")
-
-  bobmods.lib.tech.add_recipe_unlock("bob-robots-2", "bob-robot-brain-3")
-  bobmods.lib.tech.add_recipe_unlock("bob-robots-2", "bob-robot-tool-construction-3")
-  bobmods.lib.tech.add_recipe_unlock("bob-robots-2", "bob-robot-tool-logistic-3")
-
-  bobmods.lib.tech.add_recipe_unlock("bob-robots-3", "bob-robot-brain-4")
-  bobmods.lib.tech.add_recipe_unlock("bob-robots-3", "bob-robot-tool-construction-4")
-  bobmods.lib.tech.add_recipe_unlock("bob-robots-3", "bob-robot-tool-logistic-4")
+  local R = require("prototypes.robot-series")
+  tech.add_recipe_unlock("robotics", R.brain(1))
+  tech.add_recipe_unlock("construction-robotics", R.tool("construction", 1))
+  tech.add_recipe_unlock("logistic-robotics", R.tool("logistic", 1))
+  for tier = 2, 4 do
+    unlock("bob-robots-" .. (tier - 1), { R.brain(tier), R.tool("construction", tier), R.tool("logistic", tier) })
+  end
 end
 
-bobmods.lib.tech.add_recipe_unlock("steam-power", "bob-copper-pipe")
-bobmods.lib.tech.add_recipe_unlock("steam-power", "bob-copper-pipe-to-ground")
-
-bobmods.lib.tech.add_recipe_unlock("steel-processing", "bob-steel-pipe")
-bobmods.lib.tech.add_recipe_unlock("steel-processing", "bob-steel-pipe-to-ground")
-
-bobmods.lib.tech.add_recipe_unlock("plastics", "bob-plastic-pipe")
-bobmods.lib.tech.add_recipe_unlock("plastics", "bob-plastic-pipe-to-ground")
-
-if data.raw.technology["bob-alloy-processing"] then
-  bobmods.lib.tech.add_recipe_unlock("bob-alloy-processing", "bob-bronze-pipe")
-  bobmods.lib.tech.add_recipe_unlock("bob-alloy-processing", "bob-bronze-pipe-to-ground")
+local function pipes(owner, metal, ...)
+  local name = "bob-" .. metal .. "-pipe"
+  unlock(owner, { name, name .. "-to-ground", ... })
 end
-
-if data.raw.technology["bob-aluminium-processing"] then
-  bobmods.lib.tech.add_recipe_unlock("bob-aluminium-processing", "bob-aluminium-pipe")
-  bobmods.lib.tech.add_recipe_unlock("bob-aluminium-processing", "bob-aluminium-pipe-to-ground")
-end
-
-if data.raw.technology["bob-brass-processing"] then
-  bobmods.lib.tech.add_recipe_unlock("bob-brass-processing", "bob-brass-pipe")
-  bobmods.lib.tech.add_recipe_unlock("bob-brass-processing", "bob-brass-pipe-to-ground")
-  bobmods.lib.tech.add_recipe_unlock("bob-brass-processing", "bob-brass-chest")
-end
-
+pipes("steam-power", "copper")
+pipes("steel-processing", "steel")
+pipes("plastics", "plastic")
+if data.raw.technology["bob-alloy-processing"] then pipes("bob-alloy-processing", "bronze") end
+if data.raw.technology["bob-aluminium-processing"] then pipes("bob-aluminium-processing", "aluminium") end
+if data.raw.technology["bob-brass-processing"] then pipes("bob-brass-processing", "brass", "bob-brass-chest") end
 if data.raw.technology["bob-titanium-processing"] then
-  bobmods.lib.tech.add_recipe_unlock("bob-titanium-processing", "bob-titanium-pipe")
-  bobmods.lib.tech.add_recipe_unlock("bob-titanium-processing", "bob-titanium-pipe-to-ground")
-  bobmods.lib.tech.add_recipe_unlock("bob-titanium-processing", "bob-titanium-chest")
-  bobmods.lib.tech.add_prerequisite("logistic-system-3", "bob-titanium-processing")
+  pipes("bob-titanium-processing", "titanium", "bob-titanium-chest")
+  tech.add_prerequisite("logistic-system-3", "bob-titanium-processing")
 end
-
 if data.raw.technology["bob-tungsten-processing"] then
-  bobmods.lib.tech.add_recipe_unlock("bob-tungsten-processing", "bob-tungsten-pipe")
-  bobmods.lib.tech.add_recipe_unlock("bob-tungsten-processing", "bob-tungsten-pipe-to-ground")
-  bobmods.lib.tech.add_recipe_unlock("bob-tungsten-processing", "bob-copper-tungsten-pipe")
-  bobmods.lib.tech.add_recipe_unlock("bob-tungsten-processing", "bob-copper-tungsten-pipe-to-ground")
+  pipes("bob-tungsten-processing", "tungsten", "bob-copper-tungsten-pipe", "bob-copper-tungsten-pipe-to-ground")
 end
 
 local function remove_inserter_stack_size_bonus(technology)
@@ -394,6 +329,5 @@ if mods["aai-industry"] then
   bobmods.lib.tech.remove_recipe_unlock("steam-power", "bob-copper-pipe")
   bobmods.lib.tech.remove_recipe_unlock("steam-power", "bob-copper-pipe-to-ground")
 
-  bobmods.lib.tech.add_recipe_unlock("electricity", "bob-copper-pipe")
-  bobmods.lib.tech.add_recipe_unlock("electricity", "bob-copper-pipe-to-ground")
+  pipes("electricity", "copper")
 end

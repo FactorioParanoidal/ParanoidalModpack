@@ -1,45 +1,22 @@
-bobmods.lib.tech.add_recipe_unlock("robotics", "bob-robot-drone-frame")
-bobmods.lib.tech.add_recipe_unlock("robotics", "bob-robot-drone-frame-large")
-
-if data.raw.item["bob-robot-brain-combat"] then
-  bobmods.lib.recipe.add_ingredient(
-    "bob-robot-gun-drone",
-    { type = "item", name = "bob-robot-brain-combat", amount = 1 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-robot-laser-drone",
-    { type = "item", name = "bob-robot-brain-combat", amount = 1 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-robot-flamethrower-drone",
-    { type = "item", name = "bob-robot-brain-combat", amount = 1 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-robot-plasma-drone",
-    { type = "item", name = "bob-robot-brain-combat", amount = 1 }
-  )
+local api, tech = bobmods.lib.recipe, bobmods.lib.tech
+local items, recipes = data.raw.item, data.raw.recipe
+local frames = {"bob-robot-drone-frame", "bob-robot-drone-frame-large"}
+if tech.add_recipe_unlocks and data.raw.technology.robotics and recipes[frames[1]] and recipes[frames[2]] then
+  tech.add_recipe_unlocks("robotics", frames)
 else
-  bobmods.lib.recipe.add_ingredient("bob-robot-gun-drone", { type = "item", name = "electronic-circuit", amount = 3 })
-  bobmods.lib.recipe.add_ingredient("bob-robot-laser-drone", { type = "item", name = "electronic-circuit", amount = 3 })
-  bobmods.lib.recipe.add_ingredient(
-    "bob-robot-flamethrower-drone",
-    { type = "item", name = "electronic-circuit", amount = 3 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-robot-plasma-drone",
-    { type = "item", name = "electronic-circuit", amount = 3 }
-  )
+  for _, name in ipairs(frames) do tech.add_recipe_unlock("robotics", name) end
 end
 
-if data.raw.item["bob-steel-gear-wheel"] then
-  bobmods.lib.recipe.replace_ingredient("bob-robot-drone-frame", "iron-gear-wheel", "bob-steel-gear-wheel")
-  bobmods.lib.recipe.replace_ingredient("bob-robot-drone-frame-large", "iron-gear-wheel", "bob-steel-gear-wheel")
+-- Drones use the first combat brain if its item is available, even when
+-- another provider supplied it without the Warfare robot recipes.
+local brain = items["bob-robot-brain-combat"]
+local component = brain and "bob-robot-brain-combat" or "electronic-circuit"
+for _, kind in ipairs({"gun", "laser", "flamethrower", "plasma"}) do
+  api.add_ingredient("bob-robot-" .. kind .. "-drone", {type = "item", name = component, amount = brain and 1 or 3})
 end
-
-if data.raw.item["bob-steel-bearing"] then
-  bobmods.lib.recipe.add_ingredient("bob-robot-drone-frame", { type = "item", name = "bob-steel-bearing", amount = 10 })
-  bobmods.lib.recipe.add_ingredient(
-    "bob-robot-drone-frame-large",
-    { type = "item", name = "bob-steel-bearing", amount = 10 }
-  )
+if items["bob-steel-gear-wheel"] then
+  for _, name in ipairs(frames) do api.replace_ingredient(name, "iron-gear-wheel", "bob-steel-gear-wheel") end
+end
+if items["bob-steel-bearing"] then
+  for _, name in ipairs(frames) do api.add_ingredient(name, {type = "item", name = "bob-steel-bearing", amount = 10}) end
 end

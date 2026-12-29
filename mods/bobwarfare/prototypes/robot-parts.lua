@@ -1,224 +1,40 @@
-if settings.startup["bobmods-warfare-robotupdate"].value == true and bobmods.warfare.RobotParts == true then
-  local electronicdropsound = {
-    filename = "__base__/sound/item/electric-small-inventory-move.ogg",
-    volume = 1,
-  }
-  local electronicpicksound = {
-    filename = "__base__/sound/item/electric-small-inventory-pickup.ogg",
-    volume = 0.7,
-  }
-  local tooldropsound = {
-    filename = "__base__/sound/item/inserter-inventory-move.ogg",
-    volume = 0.8,
-  }
-  local toolpicksound = {
-    filename = "__base__/sound/item/inserter-inventory-pickup.ogg",
-    volume = 0.8,
-  }
+if settings.startup["bobmods-warfare-robotupdate"].value ~= true or bobmods.warfare.RobotParts ~= true then return end
 
-  data:extend({
-    {
-      type = "item",
-      name = "bob-robot-brain-combat",
-      icon = "__bobwarfare__/graphics/icons/robot-brain-combat.png",
-      icon_size = 32,
-      subgroup = "bob-robot-parts",
-      order = "r[robot-brain-combat-1]",
-      stack_size = 100,
-      drop_sound = electronicdropsound,
-      inventory_move_sound = electronicdropsound,
-      pick_sound = electronicpicksound,
-      weight = 5000,
-    },
-
-    {
-      type = "item",
-      name = "bob-robot-brain-combat-2",
-      icon = "__bobwarfare__/graphics/icons/robot-brain-combat-2.png",
-      icon_size = 32,
-      subgroup = "bob-robot-parts",
-      order = "r[robot-brain-combat-2]",
-      stack_size = 100,
-      drop_sound = electronicdropsound,
-      inventory_move_sound = electronicdropsound,
-      pick_sound = electronicpicksound,
-      weight = 5000,
-    },
-
-    {
-      type = "item",
-      name = "bob-robot-brain-combat-3",
-      icon = "__bobwarfare__/graphics/icons/robot-brain-combat-3.png",
-      icon_size = 32,
-      subgroup = "bob-robot-parts",
-      order = "r[robot-brain-combat-3]",
-      stack_size = 100,
-      drop_sound = electronicdropsound,
-      inventory_move_sound = electronicdropsound,
-      pick_sound = electronicpicksound,
-      weight = 5000,
-    },
-
-    {
-      type = "item",
-      name = "bob-robot-brain-combat-4",
-      icon = "__bobwarfare__/graphics/icons/robot-brain-combat-4.png",
-      icon_size = 32,
-      subgroup = "bob-robot-parts",
-      order = "r[robot-brain-combat-4]",
-      stack_size = 100,
-      drop_sound = electronicdropsound,
-      inventory_move_sound = electronicdropsound,
-      pick_sound = electronicpicksound,
-      weight = 5000,
-    },
-
-    {
-      type = "item",
-      name = "bob-robot-tool-combat",
-      icon = "__bobwarfare__/graphics/icons/robot-tool-combat.png",
-      icon_size = 32,
-      subgroup = "bob-robot-parts",
-      order = "r[robot-tool-combat-1]",
-      stack_size = 100,
-      drop_sound = tooldropsound,
-      inventory_move_sound = tooldropsound,
-      pick_sound = toolpicksound,
-      weight = 10000,
-    },
-
-    {
-      type = "item",
-      name = "bob-robot-tool-combat-2",
-      icon = "__bobwarfare__/graphics/icons/robot-tool-combat.png",
-      icon_size = 32,
-      subgroup = "bob-robot-parts",
-      order = "r[robot-tool-combat-2]",
-      stack_size = 100,
-      drop_sound = tooldropsound,
-      inventory_move_sound = tooldropsound,
-      pick_sound = toolpicksound,
-      weight = 10000,
-    },
-
-    {
-      type = "item",
-      name = "bob-robot-tool-combat-3",
-      icon = "__bobwarfare__/graphics/icons/robot-tool-combat.png",
-      icon_size = 32,
-      subgroup = "bob-robot-parts",
-      order = "r[robot-tool-combat-3]",
-      stack_size = 100,
-      drop_sound = tooldropsound,
-      inventory_move_sound = tooldropsound,
-      pick_sound = toolpicksound,
-      weight = 10000,
-    },
-
-    {
-      type = "item",
-      name = "bob-robot-tool-combat-4",
-      icon = "__bobwarfare__/graphics/icons/robot-tool-combat.png",
-      icon_size = 32,
-      subgroup = "bob-robot-parts",
-      order = "r[robot-tool-combat-4]",
-      stack_size = 100,
-      drop_sound = tooldropsound,
-      inventory_move_sound = tooldropsound,
-      pick_sound = toolpicksound,
-      weight = 10000,
-    },
-  })
-
-  data:extend({
-    {
-      type = "recipe",
-      name = "bob-robot-brain-combat",
-      energy_required = 5,
-      enabled = false,
-      ingredients = {
-        { type = "item", name = "electronic-circuit", amount = 2 },
-      },
-      results = { { type = "item", name = "bob-robot-brain-combat", amount = 1 } },
-      allow_productivity = true,
-    },
-
-    {
-      type = "recipe",
-      name = "bob-robot-brain-combat-2",
-      energy_required = 10,
-      enabled = false,
-      ingredients = {
-        { type = "item", name = "electronic-circuit", amount = 1 },
-        { type = "item", name = "advanced-circuit", amount = 1 },
-      },
-      results = { { type = "item", name = "bob-robot-brain-combat-2", amount = 1 } },
-      allow_productivity = true,
-    },
-
-    {
-      type = "recipe",
-      name = "bob-robot-brain-combat-3",
-      energy_required = 15,
-      enabled = false,
-      ingredients = {
-        { type = "item", name = "advanced-circuit", amount = 1 },
-        { type = "item", name = "processing-unit", amount = 1 },
-      },
-      results = { { type = "item", name = "bob-robot-brain-combat-3", amount = 1 } },
-      allow_productivity = true,
-    },
-
-    {
-      type = "recipe",
-      name = "bob-robot-brain-combat-4",
-      energy_required = 20,
-      enabled = false,
-      ingredients = {
-        { type = "item", name = "processing-unit", amount = 2 },
-      },
-      results = { { type = "item", name = "bob-robot-brain-combat-4", amount = 1 } },
-      allow_productivity = true,
-    },
-
-    {
-      type = "recipe",
-      name = "bob-robot-tool-combat",
-      energy_required = 1,
-      enabled = false,
-      ingredients = {},
-      results = { { type = "item", name = "bob-robot-tool-combat", amount = 1 } },
-      allow_productivity = true,
-    },
-
-    {
-      type = "recipe",
-      name = "bob-robot-tool-combat-2",
-      energy_required = 2,
-      enabled = false,
-      ingredients = {},
-      results = { { type = "item", name = "bob-robot-tool-combat-2", amount = 1 } },
-      allow_productivity = true,
-    },
-
-    {
-      type = "recipe",
-      name = "bob-robot-tool-combat-3",
-      energy_required = 3,
-      enabled = false,
-      ingredients = {},
-      results = { { type = "item", name = "bob-robot-tool-combat-3", amount = 1 } },
-      allow_productivity = true,
-    },
-
-    {
-      type = "recipe",
-      name = "bob-robot-tool-combat-4",
-      energy_required = 4,
-      enabled = false,
-      ingredients = {},
-      results = { { type = "item", name = "bob-robot-tool-combat-4", amount = 1 } },
-      allow_productivity = true,
-    },
-  })
+local robots = require("prototypes.combat-robots")
+local function sound(id, volume)
+  return {filename = "__base__/sound/item/" .. id .. ".ogg", volume = volume}
 end
+local electronic_move = sound("electric-small-inventory-move", 1)
+local electronic_pick = sound("electric-small-inventory-pickup", 0.7)
+local tool_move = sound("inserter-inventory-move", 0.8)
+local tool_pick = sound("inserter-inventory-pickup", 0.8)
+local function item(name, amount) return {type = "item", name = name, amount = amount} end
+local function brain_inputs(tier)
+  if tier == 1 then return {item("electronic-circuit", 2)} end
+  if tier == 2 then return {item("electronic-circuit", 1), item("advanced-circuit", 1)} end
+  if tier == 3 then return {item("advanced-circuit", 1), item("processing-unit", 1)} end
+  return {item("processing-unit", 2)}
+end
+
+local items, recipes = {}, {}
+local function part(name, sprite, order, weight, move, pick, time, inputs)
+  items[#items + 1] = {
+    type = "item", name = name, icon = "__bobwarfare__/graphics/icons/" .. sprite .. ".png", icon_size = 32,
+    subgroup = "bob-robot-parts", order = "r[" .. order .. "]", stack_size = 100, weight = weight,
+    drop_sound = move, inventory_move_sound = move, pick_sound = pick,
+  }
+  recipes[#recipes + 1] = {
+    type = "recipe", name = name, enabled = false, energy_required = time, allow_productivity = true,
+    ingredients = inputs, results = {item(name, 1)},
+  }
+end
+for tier, robot in ipairs(robots) do
+  part(robot.brain, robot.brain_sprite, "robot-brain-combat-" .. tier, 5000,
+    electronic_move, electronic_pick, tier * 5, brain_inputs(tier))
+end
+-- All tools use the same icon, but the four empty bills must be independent.
+for tier, robot in ipairs(robots) do
+  part(robot.tool, "robot-tool-combat", "robot-tool-combat-" .. tier, 10000, tool_move, tool_pick, tier, {})
+end
+data:extend(items)
+data:extend(recipes)
