@@ -43,6 +43,7 @@ Version: 2.0.4
   Features:
     - Paranoidal: add native circuit connectors to electrowinning cells and both thermal water extractors without changing pipe layouts.
   Locale:
+    - Removed the unused English text for the old map settings welcome screen.
     - Clarified that the Shown automatic barreling mode does not guarantee visible recipes.
     - Ore sorting tips insert the effective tin, quartz, lead and nickel item IDs instead of hidden aliases.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.

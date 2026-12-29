@@ -30,6 +30,8 @@ Version: 9.0.7
     - Return the reserved item when a construction ghost is gone or cannot be revived, including the part that does not fit in the player's inventory.
     - Place landfill on a paver impact in cheat mode even when there is no payment stack.
   Locale:
+    - Removed unused captions for five chip toggles from the retired PickerInventoryTools integration.
+    - Removed the old radius dialog and disabled equipment labels. Saved ranges and equipment behaviour are unchanged.
     - Removed labels for obsolete queue, polling, inactivity and emitter selection options. Current speed and roboport controls are unchanged.
     - Internal event, pending-action, queue and inventory errors are logged and shown in chat only with paranoidal-debug-chat enabled. Action results and existing DEBUG traces are unchanged.
     - Russian hardcoded player-facing text: 104 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.

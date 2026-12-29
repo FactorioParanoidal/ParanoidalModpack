@@ -13,6 +13,7 @@ Version: 1.0.38
     - Hand off a replaced ranked ghost to the team preset owner. Do not return a turret moved or reassigned by an upgrade or deconstruction listener.
     - Reject partial magazine extraction before committing. Keep physical stacks, prefer other compatible slots to dropping ammunition and report failed wire connections or fluid rollback.
   Locale:
+    - Removed translations of the retired wiki pages. Turret rank names and bonuses are unchanged.
     - Russian hardcoded player-facing text: 2 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 03/11/2026
   Changes:
