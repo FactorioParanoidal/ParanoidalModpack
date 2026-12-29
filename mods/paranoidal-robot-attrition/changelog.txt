@@ -9,6 +9,8 @@ Date: 2026-10-30
     - Use both wreck slots for bulky cargo, defer ground deconstruction orders until transfers finish and stop crash processing after an ownership change. Refresh per-player panels on a bulk settings change. Retain undelivered repairs in the tips scene.
     - Pick placing items across all item types in stable order. Ignore recycling and impossible products for repair unlocks and preserve offsets inside repair pack icons.
   Optimizations:
+    - Identify speed tooltips and repair unlocks in one technology pass, appending tooltips after the repair unlocks. Skip redundant recipe signal writes and empty cargo fuel scans.
+    - Build charging queue lookup tables only on the first queue draw. Skip duplicate tracking for a single victim without changing random draws or retries.
     - Apply the pack's recipe signal rule during the producer scan and when making the repair recipes.
     - Reuse cumulative charging queue lengths within a multi-robot draw on large networks, with the same queue weights, random draws and retries.
     - Index producers and research unlocks only for the selected logistic robot items when building wreck repair recipes.

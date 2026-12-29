@@ -55,30 +55,32 @@ local function name_of(item, robot_name)
 end
 
 local item_types = defines.prototypes.item
+local empty = {}
 local placing = {}
 local function rank(item, robot)
   if item.name == robot then return 1 end
   return item.type == "item" and 2 or 3
 end
+local function preferred(item, old, robot)
+  if not old then return true end
+  local candidate, previous = rank(item, robot), rank(old, robot)
+  return candidate < previous or (candidate == previous and item.name < old.name)
+end
 for kind in pairs(item_types) do
-  for _, item in pairs(data.raw[kind] or {}) do
+  for _, item in pairs(data.raw[kind] or empty) do
     local robot = item.place_result
-    if robot and data.raw["logistic-robot"][robot] then
-      local old = placing[robot]
-      if not old or rank(item, robot) < rank(old, robot)
-        or (rank(item, robot) == rank(old, robot) and item.name < old.name) then
-        placing[robot] = item
-      end
+    if robot and data.raw["logistic-robot"][robot] and preferred(item, placing[robot], robot) then
+      placing[robot] = item
     end
   end
 end
 
 -- Only the chosen placing items need producer and unlock indexes.
-local makers, robot_recipes = {}, {}
+local makers, unlocked_by = {}, {}
 for _, item in pairs(placing) do makers[item.name] = {} end
 local function recycling(recipe)
   if recipe.category == "recycling" then return true end
-  for _, category in ipairs(recipe.categories or {}) do
+  for _, category in ipairs(recipe.categories or empty) do
     if category == "recycling" then return true end
   end
   return false
@@ -86,7 +88,7 @@ end
 local signals = settings.startup["paranoidal-recipe-signals-visible"]
 local hide_signals = signals and not signals.value
 for recipe_name, recipe in pairs(data.raw.recipe) do
-  if hide_signals then recipe.hide_from_signal_gui = true end
+  if hide_signals and recipe.hide_from_signal_gui ~= true then recipe.hide_from_signal_gui = true end
   if type(recipe.results) == "table" and not recycling(recipe) then
     for _, product in pairs(recipe.results) do
       local sources = makers[product.name]
@@ -96,18 +98,31 @@ for recipe_name, recipe in pairs(data.raw.recipe) do
         and (not shared_probability or shared_probability.max > shared_probability.min)
         and ((product.amount or product.amount_max or 1) > 0 or (product.extra_count_fraction or 0) > 0) then
         sources[recipe_name] = recipe
-        robot_recipes[recipe_name] = true
+        unlocked_by[recipe_name] = unlocked_by[recipe_name] or {}
       end
     end
   end
 end
-local unlocked_by = {}
+-- Collect speed notes during the unlock pass, but append them only after the
+-- repairs. Two technologies can share an effects table: add just one note.
+local speed_effects, recorded = {}, {}
 for tech_name, technology in pairs(data.raw.technology) do
-  for _, effect in pairs(technology.effects or {}) do
-    if effect.type == "unlock-recipe" and robot_recipes[effect.recipe] then
-      unlocked_by[effect.recipe] = unlocked_by[effect.recipe] or {}
-      table.insert(unlocked_by[effect.recipe], tech_name)
+  local effects = technology.effects
+  local speed, noted = false, false
+  for _, effect in pairs(effects or empty) do
+    if effect.type == "unlock-recipe" then
+      local owners = unlocked_by[effect.recipe]
+      if owners then owners[#owners + 1] = tech_name end
+    elseif effect.type == "worker-robot-speed" then
+      speed = true
+    elseif effect.type == "nothing" and type(effect.effect_description) == "table"
+      and effect.effect_description[1] == "modifier-description.pra-speed-risk" then
+      noted = true
     end
+  end
+  if speed and not noted and not recorded[effects] then
+    recorded[effects] = true
+    speed_effects[#speed_effects + 1] = effects
   end
 end
 
@@ -150,7 +165,7 @@ for _, robot_name in ipairs(robot_names) do
   local enabled, technologies = false, {}
   for recipe_name, recipe in pairs(makers[item.name]) do
     if recipe.enabled ~= false and not recipe.hidden then enabled = true end
-    for _, tech_name in ipairs(unlocked_by[recipe_name] or {}) do technologies[tech_name] = true end
+    for _, tech_name in ipairs(unlocked_by[recipe_name]) do technologies[tech_name] = true end
   end
   local recipe_name = shared.repair_recipe_prefix .. robot_name
   new[#new + 1] = {
@@ -186,7 +201,7 @@ end
 if #new > 0 then data:extend(new) end
 
 ---------------------------------------------------------------------------------------------------
--- Dangerous cargo classes for the control stage.
+-- Classify after creating wrecks: generated items also participate in the name rules.
 
 local function explosive_category(category)
   if type(category) ~= "string" then return false end
@@ -197,7 +212,7 @@ end
 local explosive, flammable = {}, {}
 local counts = {explosive = 0, flammable = 0}
 for item_type in pairs(item_types) do
-  for name, item in pairs(data.raw[item_type] or {}) do
+  for name, item in pairs(data.raw[item_type] or empty) do
     local category = item.ammo_category or (type(item.ammo_type) == "table" and item.ammo_type.category)
     local place = item.place_result
     -- Buildings (except land mines) and guns are never dangerous cargo; seed bombs only plant trees.
@@ -207,7 +222,11 @@ for item_type in pairs(item_types) do
       or name:find("atomic", 1, true) or (item_type == "ammo" and explosive_category(category)))
     -- Factorio 2.1: fuel_categories (list) instead of fuel_category
     local chemical = false
-    for _, c in pairs(item.fuel_categories or {}) do if c == "chemical" then chemical = true end end
+    if cargo and item.fuel_value and item.fuel_categories then
+      for _, c in pairs(item.fuel_categories) do
+        if c == "chemical" then chemical = true; break end
+      end
+    end
     local is_flammable = cargo and ((chemical and item.fuel_value
         and util.parse_energy(item.fuel_value) >= shared.flammable_fuel_value)
       or (item_type == "ammo" and category == "flamethrower")
@@ -228,15 +247,7 @@ log(("paranoidal-robot-attrition: wreck items %d, explosive cargo %d, flammable 
 ---------------------------------------------------------------------------------------------------
 -- Robot speed research also raises the crash risk: say so in its tooltip.
 
-for _, technology in pairs(data.raw.technology) do
-  local speed, noted = false, false
-  for _, effect in pairs(technology.effects or {}) do
-    if effect.type == "worker-robot-speed" then speed = true end
-    if effect.type == "nothing" and type(effect.effect_description) == "table"
-      and effect.effect_description[1] == "modifier-description.pra-speed-risk" then noted = true end
-  end
-  if speed and not noted then
-    table.insert(technology.effects, {type = "nothing", icon = robot_icon,
-      effect_description = {"modifier-description.pra-speed-risk"}})
-  end
+for _, effects in ipairs(speed_effects) do
+  table.insert(effects, {type = "nothing", icon = robot_icon,
+    effect_description = {"modifier-description.pra-speed-risk"}})
 end

@@ -2,6 +2,21 @@
 local M = {}
 local writes = {}
 
+-- Keep an existing request object: the sorted view refers to that same row.
+-- Only live selections need a separate contribution for later subtraction.
+function M.add_count(requests, name, quality, count, contributions)
+    local key = name .. "+" .. quality
+    local request = requests[key]
+    if request then
+        request.count = request.count + count
+    else
+        requests[key] = {name=name, quality=quality, count=count, inventory=0, requested=0}
+    end
+    if contributions then
+        contributions[#contributions + 1] = {name=name, quality=quality, count=count}
+    end
+end
+
 local function point_of(data)
     local character = data.luaplayer.character
     if character and character.valid then return character.get_requester_point() end

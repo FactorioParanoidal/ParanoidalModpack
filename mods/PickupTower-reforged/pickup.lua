@@ -54,11 +54,11 @@ local function split(todo, l, t, h, k)
   todo[#todo+1] = {mx,t,h,my}; todo[#todo+1] = {l,t,mx,my}
 end
 
-local function in_range(ent, pass)
-  if not ent.valid or ent.surface ~= pass.surface then return false end
-  local box, x, y, r = ent.bounding_box, pass.x, pass.y, pass.r
-  return box.right_bottom.x >= x-r and box.left_top.x <= x+r
-     and box.right_bottom.y >= y-r and box.left_top.y <= y+r
+local function in_range(ent, surface, left, top, right, bottom)
+  if not ent.valid or ent.surface ~= surface then return false end
+  local box = ent.bounding_box
+  return box.right_bottom.x >= left and box.left_top.x <= right
+     and box.right_bottom.y >= top and box.left_top.y <= bottom
 end
 
 local function next_page(pass, sweep)
@@ -86,23 +86,25 @@ end
 -- while we measure the actual debit even if a slot accepted only part of it.
 local function take_limited(inv, bar, stack, name, quality, count, limit)
   if not inv.can_insert(stack) then return 0 end
-  local keep = count - limit
+  local keep, remaining = count - limit, count
   local _, first = inv.find_item_stack(stack)
   for i = first or bar, bar - 1 do
     local slot = inv[i]
     if slot.valid_for_read and slot.name == name and slot.quality.name == quality then
-      slot.transfer_stack(stack, stack.count - keep)
-      if stack.count <= keep then return count - stack.count end
+      slot.transfer_stack(stack, remaining - keep)
+      remaining = stack.count
+      if remaining <= keep then return count - remaining end
     end
   end
-  while stack.count > keep do
+  while remaining > keep do
     local slot, i = inv.find_empty_stack(stack)
     if not slot or i >= bar then break end
-    local before = stack.count
+    local before = remaining
     slot.transfer_stack(stack, before - keep)
-    if stack.count == before then break end
+    remaining = stack.count
+    if remaining == before then break end
   end
-  return count - stack.count
+  return count - remaining
 end
 
 local function take(pass, stack, name, quality, count, want)
@@ -138,11 +140,18 @@ end
 local function consume(pass, items, first, cached)
   local allow, exact = pass.allow, pass.exact
   local cursor, last = first, math.min(first + pass.remaining - 1, #items)
+  -- Fresh results are already bounded. Only a resumed page needs a live
+  -- overlap check, using the same square for every remaining handle.
+  local left, top, right, bottom
+  if cached then
+    local x, y, r = pass.x, pass.y, pass.r
+    left, top, right, bottom = x-r, y-r, x+r, y+r
+  end
   local retired = 0
   while cursor <= last do
     local ent = items[cursor]
     cursor = cursor + 1
-    if cached and not in_range(ent, pass) then goto skip end
+    if cached and not in_range(ent, pass.surface, left, top, right, bottom) then goto skip end
     local stack = ent.stack
     if not stack.valid_for_read then goto skip end
     local name = stack.name

@@ -57,11 +57,11 @@ local function cliff_cost(player)
     if conventional and conventional.researched then return CLIFF_COST end
 end
 
-local function can_repair(entity, damaged)
+local function can_repair(entity, kind, damaged)
     if not damaged and (entity.get_health_ratio() or 1) >= 1 then return false end
-    if entity.has_flag('not-repairable') or entity.type:find('robot', 1, true) then return false end
-    if rail[entity.type] and not entity.minable then return false end
-    if mobile[entity.type] and entity.speed ~= 0 then return false end
+    if entity.has_flag('not-repairable') or kind:find('robot', 1, true) then return false end
+    if rail[kind] and not entity.minable then return false end
+    if mobile[kind] and entity.speed ~= 0 then return false end
     return next(entity.prototype.collision_mask.layers) ~= nil
 end
 
@@ -90,21 +90,22 @@ function M.get_constructor_target_type(entity, player, known_damaged)
     end
     if entity.force_index ~= player.force_index then return end
     if entity.to_be_upgraded() then return 'upgrade' end
-    if entity.type == 'entity-ghost' then return obstructed(entity) and 'clear_ground' or 'build' end
-    if entity.type == 'tile-ghost' then
+    local kind = entity.type
+    if kind == 'entity-ghost' then return obstructed(entity) and 'clear_ground' or 'build' end
+    if kind == 'tile-ghost' then
         if not settings.get_player_settings(player)['nanobots-nano-build-tiles'].value then return end
         local old = entity.surface.get_tile(entity.position).prototype
         if old.mineable_properties.minable and old.is_foundation == entity.ghost_prototype.is_foundation then return 'upgrade_tile' end
         return 'build_tile'
     end
-    if entity.type == 'item-request-proxy' then
+    if kind == 'item-request-proxy' then
         for _, plan in ipairs(entity.removal_plan) do
             if plan.items.in_inventory and plan.items.in_inventory[1] then return 'removal_request' end
         end
         if entity.insert_plan[1] then return 'insert_request' end
         return
     end
-    if can_repair(entity, known_damaged) then return 'repair' end
+    if can_repair(entity, kind, known_damaged) then return 'repair' end
 end
 
 function M.get_leveler_target_type(entity, player)
@@ -113,9 +114,12 @@ function M.get_leveler_target_type(entity, player)
         if entity.collides_with('water_tile') and settings.get_player_settings(player)['nanobots-levelers-place-landfill'].value then
             return 'fill_water'
         end
-    elseif entity.type == 'tree' then return 'destroy_tree'
-    elseif entity.type == 'simple-entity' and entity.prototype.count_as_rock_for_filtered_deconstruction then return 'destroy_rock'
-    elseif entity.type == 'cliff' and (not settings.get_player_settings(player)['nanobots-levelers-only-targeted-cliffs'].value
+        return
+    end
+    local kind = entity.type
+    if kind == 'tree' then return 'destroy_tree'
+    elseif kind == 'simple-entity' and entity.prototype.count_as_rock_for_filtered_deconstruction then return 'destroy_rock'
+    elseif kind == 'cliff' and (not settings.get_player_settings(player)['nanobots-levelers-only-targeted-cliffs'].value
         or impacts.marked(entity, player)) then return 'explode_cliff' end
 end
 

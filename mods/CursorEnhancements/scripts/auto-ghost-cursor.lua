@@ -18,15 +18,18 @@ local function on_built_entity(e)
     storage.built_item[e.player_index] = nil
     return
   end
-  if not e.entity.valid or e.entity.type == "entity-ghost" or e.entity.type == "tile-ghost" then return end
-  if built_item.surface and built_item.surface ~= e.entity.surface then return end
+  local entity = e.entity
+  if not entity.valid then return end
+  local kind = entity.type
+  if kind == "entity-ghost" or kind == "tile-ghost" then return end
+  if built_item.surface and built_item.surface ~= entity.surface then return end
   local item = util.resolve_cursor_item(built_item.item)
   if not item then return end
   -- An unrelated build in the same tick must not consume this attempt.
   -- Free builds can have an empty consumed-items inventory.
   if e.consumed_items.get_item_count(item) == 0 then
     local placed = item.name.place_result
-    if not placed or placed.name ~= e.entity.name or item.quality ~= e.entity.quality then return end
+    if not placed or placed.name ~= entity.name or item.quality ~= entity.quality then return end
   end
   storage.built_item[e.player_index] = nil
 
@@ -39,14 +42,14 @@ local function on_built_entity(e)
     return
   end
 
-  if script.active_mods["folk-justgo"] and vehicles[e.entity.type] then
+  if script.active_mods["folk-justgo"] and vehicles[kind] then
     return
   end
 
   -- Don't do anything if the cursor stack is not empty
   local cursor_stack = player.cursor_stack
   if not cursor_stack or cursor_stack.valid_for_read or player.cursor_record or player.cursor_ghost then return end
-  util.set_cursor(player, item)
+  util.set_resolved_cursor(player, item)
 end
 
 --- @param e EventData.on_pre_build
@@ -84,8 +87,9 @@ local function on_player_main_inventory_changed(e)
   end
 
   local cursor_ghost = player.cursor_ghost
+  if not cursor_ghost then return end
   local stack = player.cursor_stack
-  if not cursor_ghost or not stack or stack.valid_for_read or player.cursor_record
+  if not stack or stack.valid_for_read or player.cursor_record
     or player.controller_type == defines.controllers.remote then return end
 
   local main_inventory = player.get_main_inventory()

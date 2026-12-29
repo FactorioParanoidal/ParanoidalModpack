@@ -15,6 +15,7 @@ Date: 2026-02-20
     - Added option to not show fuel items unless in inputs, for mods with many fuel items
     - Added option to not show result item qualities beyond unlocked qualities
   Optimizations:
+    - Reuse exact item and quality identities across repeated suggestions, select the slot matcher once per action and avoid reading stacks that cannot affect a bulk edit.
     - Avoid copying every item row for spoilage previews. Check the fuel setting once per burner and skip category enumeration when disabled.
     - Reuse the filter updater while opening the panel and the circuit behavior during collection. Avoid reading button tags outside a filter session and release the closed button table.
     - Paranoidal: on_tick is registered only while a player has a filterable entity open (inserter with filters, splitter, filtered or requester/buffer container, ...); before, it ran every tick, and with any other machine window open it looked up a filter updater every tick.

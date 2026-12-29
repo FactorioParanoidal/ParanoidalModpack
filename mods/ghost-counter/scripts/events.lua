@@ -141,24 +141,17 @@ local function on_upgrade_order_changed(event)
         entity.type == "tile-ghost" or entity.type == "item-request-proxy" then return end
     local unit = entity.unit_number
     if not watched[unit] then return end
+    local item, quality
+    if event.name == defines.events.on_marked_for_upgrade and event.target and event.quality then
+        local placers = event.target.items_to_place_this
+        item, quality = placers and placers[1], event.quality.name
+    end
     for player_index, playerdata in pairs(storage.playerdata) do
         local job = playerdata.job
         if (playerdata.is_active or next(playerdata.logistic_requests)) and job.ghosts[unit] then
             subtract_items(job, job.ghosts[unit])
             local items = {}
-            if event.name == defines.events.on_marked_for_upgrade then
-                local prototype, quality = event.target, event.quality
-                if prototype and quality then
-                    local item = prototype.items_to_place_this and prototype.items_to_place_this[1]
-                    if item then
-                        local key = item.name .. "+" .. quality.name
-                        local request = job.requests[key] or make_empty_request(item.name, quality.name)
-                        request.count = request.count + item.count
-                        job.requests[key] = request
-                        items[1] = {name=item.name, quality=quality.name, count=item.count}
-                    end
-                end
-            end
+            if item then Requests.add_count(job.requests, item.name, quality, item.count, items) end
             job.ghosts[unit] = items -- remember the selected entity if it is marked again
             job.needs_sort = true
             register_update(player_index, event.tick)

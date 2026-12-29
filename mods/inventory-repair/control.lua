@@ -61,7 +61,7 @@ local function usable(pack)
     return (proto.speed or 0) > 0 and (proto.infinite or (pack.durability or 0) > 0)
 end
 
-local function find_pack(inventory)
+local function best_rank(inventory)
     local scores = ranks()
     local best
     -- Keep the common case native: only enumerate individual slots on a miss.
@@ -73,9 +73,13 @@ local function find_pack(inventory)
             if best == 1 then break end
         end
     end
-    if not best then return end
+    return best
+end
+
+local function find_pack(inventory, best)
     local pack, slot = inventory.find_item_stack(storage.repair_tools[best])
     if usable(pack) then return pack, slot end
+    local scores = ranks()
     local selected, selected_slot
     best = math.huge
     for i = 1, #inventory do
@@ -93,19 +97,29 @@ end
 local function repair(player, ticks)
     local inventory = player.get_main_inventory()
     if not (inventory and inventory.valid) then return false end
-    local pack, slot = find_pack(inventory)
-    if not pack then return false end
+    local best = best_rank(inventory)
+    if not best then return false end
+    local pack, slot
     for i = 1, #inventory do
         local item = inventory[i]
-        if i ~= slot and item.valid_for_read and item.health < 1 then
+        local health = i ~= slot and item.valid_for_read and item.health
+        if health and health < 1 then
             local entity = item.prototype.place_result
             local multiplier = entity and entity.repair_speed_modifier
             if multiplier and multiplier > 0 then
-                local maximum = entity.get_max_health(item.quality)
+                -- Do not fetch a pack (or scan for a usable alternative) on
+                -- the final pass over an already repaired inventory.
+                if not pack then
+                    pack, slot = find_pack(inventory, best)
+                    if not pack then return false end
+                    if i == slot then goto continue end
+                end
+                local quality, count = item.quality, item.count
+                local maximum = entity.get_max_health(quality)
                 local tool = pack.prototype
-                local speed = tool.speed * multiplier / item.count
+                local speed = tool.speed * multiplier / count
                 if maximum > 0 and speed > 0 then
-                    local health, name, quality, count = item.health, item.name, item.quality, item.count
+                    local name = item.name
                     local cost = math.min(ticks, math.ceil((1-health) * maximum / speed))
                     if not tool.infinite then
                         cost = math.min(cost, pack.durability)
@@ -123,6 +137,7 @@ local function repair(player, ticks)
                 end
             end
         end
+        ::continue::
     end
     return false
 end

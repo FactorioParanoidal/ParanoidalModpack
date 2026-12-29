@@ -173,19 +173,20 @@ local function prepare_weapons(src, dst)
   end
 end
 
+-- A snapshot must fit; when restoring from a larger backup the unused tail
+-- stays with the dummy. Migrations additionally require every write to succeed.
+local snapshot_options = {check_overflow = true}
 local function copy_inventories(src, dst, flags, mirroring)
-  local strict = flags.dummy_migration and {require_all = true}
+  local options = not flags.backup_to_player and snapshot_options or nil
+  if flags.dummy_migration then
+    options = {require_all = true, check_overflow = not flags.backup_to_player}
+  end
   prepare_weapons(src, dst)
   for _, name in ipairs(minime.inventory_list) do
     local kind = inventory["character_"..name]
     local from, to = src.get_inventory(kind), dst.get_inventory(kind)
     if from and to then
-      if not flags.backup_to_player and #from > #to then
-        for i = #to + 1, #from do
-          if from[i].valid_for_read or (from.supports_filters() and from.get_filter(i)) then return false end
-        end
-      end
-      local _, complete = minime_inventories.transfer_inventory(from, to, strict)
+      local _, complete = minime_inventories.transfer_inventory(from, to, options)
       if complete == false then return false end
     elseif from and not flags.backup_to_player and
         (not from.is_empty() or (from.supports_filters() and from.is_filtered())) then

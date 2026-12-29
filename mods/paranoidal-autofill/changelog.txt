@@ -11,6 +11,7 @@ Date: 2026-10-25
     - Update researched choices after research and force changes. Keep unrelated rows and count fields during item edits.
   Optimizations:
     - Index rules by building, skip prototype indexing for players without rules and build recipe exclusions only for relevant products.
+    - Share fuel and ammo choices within a category and reuse picker filters during one refresh. Previously selected items remain local to each row.
   Locale:
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Features:

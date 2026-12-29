@@ -99,7 +99,11 @@ end
 --- @param number uint64? Only recall this physical item; do not manufacture a blank copy.
 --- @return boolean success
 function util.set_cursor(player, item, number)
-  item = util.resolve_cursor_item(item)
+  return util.set_resolved_cursor(player, util.resolve_cursor_item(item), number)
+end
+
+-- Only for a pair resolved in this handler, never for a saved prototype.
+function util.set_resolved_cursor(player, item, number)
   local cursor = player.cursor_stack
   if not item or not cursor or player.cursor_record then return false end
   if cursor.valid_for_read and cursor.name == item.name.name and cursor.quality == item.quality

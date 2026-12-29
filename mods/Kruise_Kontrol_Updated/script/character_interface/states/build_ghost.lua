@@ -40,12 +40,12 @@ function Build_ghost:clear_obstacles()
         local extended = { { box.left_top.x - 1, box.left_top.y - 1 }, { box.right_bottom.x + 1, box.right_bottom.y + 1 } }
         entities = target.surface.find_entities_filtered { area = extended, collision_mask = mask, to_be_deconstructed = true }
     end
+    local in_the_way = false
     for _, entity in ipairs(entities) do
         if entity.type == "cliff" then return false end
+        if entity == character.entity then in_the_way = true end
     end
-    for _, entity in ipairs(entities) do
-        if entity == character.entity then return self:step_aside(box) end
-    end
+    if in_the_way then return self:step_aside(box) end
     self.cleared_obstacles = true
     local found = false
     for _, entity in ipairs(entities) do

@@ -40,12 +40,13 @@ function get_logistic_section_name(player_index)
     return "Ghost Counter Requests [" .. player_index .. "]"
 end
 
----Returns an empty request table for the given item.
----@param name string Item name
----@param quality string Quality name of item
----@return Request request
-function make_empty_request(name, quality)
-    return {name=name, quality=quality, count=0, inventory=0, requested=0}
+local add_count = Requests.add_count
+
+local function count_items(requests, items, contributions)
+    if not items then return end
+    for _, item in pairs(items) do
+        add_count(requests, item.name, item.quality, item.count, contributions)
+    end
 end
 
 ---Sorts a table of `Request` objects by count, in descending order.
@@ -92,7 +93,6 @@ function get_selection_counts(entities, ignore_tiles)
     local cache, tile_cache = {}, {}
 
     -- Iterate over entities and filter out anything that's not a ghost
-    local insert = table.insert
     for _, entity in pairs(entities) do
         if not entity.valid then goto continue end
         local entity_type = entity.type
@@ -109,28 +109,9 @@ function get_selection_counts(entities, ignore_tiles)
                 item = placer(cache, prototypes.entity, ghost_name)
             end
 
-            if item then
-                ---@cast item ItemStackDefinition
-                local name_and_quality = item.name .. "+" .. quality
-
-                requests[name_and_quality] = requests[name_and_quality] or make_empty_request(item.name, quality)
-                requests[name_and_quality].count = requests[name_and_quality].count + item.count
-                insert(ghosts[unit_number], {name=item.name, quality=quality, count=item.count})
-            end
-
-            -- If entity has module requests, increment request for each module type
-            local item_requests = entity_type == "entity-ghost" and entity.item_requests or nil
-            if item_requests and next(item_requests) then
-                for _, item_request in pairs(item_requests) do
-                    local item_request_quality = item_request.quality --[[@as string]]
-                    local name_and_quality = item_request.name .. "+" .. item_request_quality
-
-                    requests[name_and_quality] =
-                        requests[name_and_quality] or make_empty_request(item_request.name, item_request_quality)
-                    requests[name_and_quality].count = requests[name_and_quality].count + item_request.count
-
-                    insert(ghosts[unit_number], {name=item_request.name, quality=item_request_quality, count=item_request.count})
-                end
+            if item then add_count(requests, item.name, quality, item.count, ghosts[unit_number]) end
+            if entity_type == "entity-ghost" then
+                count_items(requests, entity.item_requests, ghosts[unit_number])
             end
 
         elseif entity_type == "item-request-proxy" then
@@ -138,16 +119,7 @@ function get_selection_counts(entities, ignore_tiles)
             if ghosts[unit_number] then goto continue end
             ghosts[unit_number] = {}
 
-            for _, item_request in pairs(entity.item_requests or {}) do
-                local item_request_quality = item_request.quality --[[@as string]]
-                local name_and_quality = item_request.name .. "+" .. item_request_quality
-
-                requests[name_and_quality] =
-                    requests[name_and_quality] or make_empty_request(item_request.name, item_request_quality)
-                requests[name_and_quality].count = requests[name_and_quality].count + item_request.count
-
-                insert(ghosts[unit_number], {name=item_request.name, quality=item_request_quality, count=item_request.count})
-            end
+            count_items(requests, entity.item_requests, ghosts[unit_number])
         elseif entity_type ~= "tile-ghost" and entity.to_be_upgraded() then
             local prototype, target_quality = entity.get_upgrade_target()
             if not (prototype and target_quality) then goto continue end
@@ -156,14 +128,7 @@ function get_selection_counts(entities, ignore_tiles)
             local quality = target_quality.name
             ghosts[unit_number] = {}
             local item = placer(cache, prototypes.entity, prototype.name)
-            if item then
-                local name_and_quality = item.name .. "+" .. quality
-
-                requests[name_and_quality] = requests[name_and_quality] or make_empty_request(item.name, quality)
-                requests[name_and_quality].count = requests[name_and_quality].count + item.count
-
-                insert(ghosts[unit_number], {name=item.name, quality=quality, count= item.count})
-            end
+            if item then add_count(requests, item.name, quality, item.count, ghosts[unit_number]) end
         end
         ::continue::
     end
@@ -206,20 +171,14 @@ function get_blueprint_counts(entities, tiles)
             local entity_quality = entity.quality or base_quality
 
             local item = placer(cache, prototypes.entity, entity_name)
-            if item then
-                local name_and_quality = item.name .. "+" .. entity_quality
-
-                requests[name_and_quality] = requests[name_and_quality] or make_empty_request(item.name, entity_quality)
-                requests[name_and_quality].count = requests[name_and_quality].count + item.count
-            end
+            if item then add_count(requests, item.name, entity_quality, item.count) end
 
             -- If entity has module requests, increment request for each module type
             local item_requests = entity.items
-            if item_requests and next(item_requests) then
+            if item_requests then
                 for _, item_request in pairs(item_requests) do
                     local name = item_request.id.name --[[@as string]]
                     local quality = item_request.id.quality or base_quality--[[@as string]]
-                    local name_and_quality = name .. "+" .. quality
 
                     local positions = item_request.items
                     local amount = positions.grid_count or 0
@@ -227,9 +186,7 @@ function get_blueprint_counts(entities, tiles)
                         amount = amount + (stack.count or 1)
                     end
                     if amount > 0 and prototypes.item[name] and prototypes.quality[quality] then
-                        local request = requests[name_and_quality] or make_empty_request(name, quality)
-                        request.count = request.count + amount
-                        requests[name_and_quality] = request
+                        add_count(requests, name, quality, amount)
                     end
                 end
             end
@@ -239,12 +196,7 @@ function get_blueprint_counts(entities, tiles)
     -- Iterate over blueprint tiles
     for _, tile in pairs(tiles or {}) do
         local item = placer(tile_cache, prototypes.tile, tile.name)
-        if item then
-            local name_and_quality = item.name .. "+" .. base_quality
-
-            requests[name_and_quality] = requests[name_and_quality] or make_empty_request(item.name, base_quality)
-            requests[name_and_quality].count = requests[name_and_quality].count + item.count
-        end
+        if item then add_count(requests, item.name, base_quality, item.count) end
     end
 
     return requests

@@ -22,19 +22,26 @@ function inventories.transfer_inventory(src, dst, flags)
   local strict = flags and flags.require_all
   local filters = not (flags and flags.ignore_slot_filters)
   local from_filtered = filters and src.supports_filters() and src.is_filtered()
-  local to_filtered = filters and dst.supports_filters() and dst.is_filtered()
-  local limit = math.min(#src, #dst)
-  local count, complete = 0, true
-  if strict then
-    for i = limit + 1, #src do
-      assert(not src[i].valid_for_read and not (from_filtered and src.get_filter(i)), "Replacement inventory is too small")
+  local size = #src
+  local limit = math.min(size, #dst)
+  local check_overflow = flags and flags.check_overflow
+  local empty = src.is_empty()
+  if (check_overflow or strict) and (not empty or from_filtered) then
+    -- Validate before touching any shared slot. A snapshot refusal is handled
+    -- by its caller; a standalone strict transfer reports its own error.
+    for i = limit + 1, size do
+      if (not empty and src[i].valid_for_read) or (from_filtered and src.get_filter(i)) then
+        if check_overflow then return 0, false end
+        error("Replacement inventory is too small")
+      end
     end
   end
+  local to_filtered = filters and dst.supports_filters() and dst.is_filtered()
+  local count, complete = 0, true
   local function failed(message, i)
     if strict then error(message..i) end
     complete = false
   end
-  local empty = src.is_empty()
   if empty and (not clear or dst.is_empty()) and not from_filtered and not to_filtered then return 0, true end
   for i = 1, limit do
     local source, target = src[i], dst[i]
@@ -102,8 +109,9 @@ function inventories.align_main(body, dummy, data, requested_delta)
     previous = math.max(0, size - change)
   end
   local delta = size - previous
-  local last, filtered = #inv, inv.supports_filters() and inv.is_filtered()
+  local last, filtered
   if delta ~= 0 then
+    last, filtered = #inv, inv.supports_filters() and inv.is_filtered()
     while last > previous and not inv[last].valid_for_read and not (filtered and inv.get_filter(last)) do
       last = last - 1
     end

@@ -17,7 +17,7 @@ local function on_recall_last_item(e)
     storage.last_item[e.player_index] = nil
     return
   end
-  util.set_cursor(player, current, last_item.number)
+  util.set_resolved_cursor(player, current, last_item.number)
 end
 
 --- @param e EventData.on_player_cursor_stack_changed

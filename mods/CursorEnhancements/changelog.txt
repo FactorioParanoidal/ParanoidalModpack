@@ -6,6 +6,7 @@ Date: 2024-12-17
     - Recall numbered inventory items by identity. Never create an empty replacement for a missing numbered item.
     - Try alternative placement items for quick craft, including tile selections.
   Optimizations:
+    - Reuse the resolved item and quality during recall and auto-ghost placement. Skip stack checks without a ghost on inventory change and read quick-craft products only once per candidate.
     - Discard obsolete auto-ghost build attempts on the next attempt or player removal. Ignore unmatched builds before looking up the player.
     - Build and index each subgroup on first scroll, with the same item order, flags and quality handling; skip unused subgroups on load.
     - Reuse quick-craft recipe candidates per item without caching the player's recipe eligibility or craftable count.

@@ -41,11 +41,14 @@ local function on_quick_craft(e)
     if not recipe or not recipe.valid then return end
     local craftable_count = player.cheat_mode and math.huge or player.get_craftable_count(recipe.name)
     if craftable_count > 0 then
-      local main = recipe.main_product or recipe.products[1]
-      local name = selected_item or (main and main.name)
-      local kind = selected_item and "item" or (main and main.type)
+      local products = recipe.products
+      local name, kind = selected_item, "item"
+      if not selected_item then
+        local main = recipe.main_product or products[1]
+        name, kind = main and main.name, main and main.type
+      end
       local possible_yield = 0
-      for _, product in pairs(recipe.products) do
+      for _, product in pairs(products) do
         local shared = product.shared_probability
         if product.name == name and product.type == kind and
             (product.independent_probability or 1) > 0 and (not shared or shared.max > shared.min) then

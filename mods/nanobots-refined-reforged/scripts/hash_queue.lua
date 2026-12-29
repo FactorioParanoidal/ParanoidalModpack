@@ -2,10 +2,11 @@
 local Queue = {}
 local KEY_VERSION = 2
 
-function Queue.key(target)
+function Queue.key(target, pos)
     local kind = target.object_name
-    if kind == 'LuaEntity' and target.unit_number then return target.unit_number end
-    local pos = target.position
+    local unit = kind == 'LuaEntity' and target.unit_number
+    if unit then return unit end
+    pos = pos or target.position
     return kind .. ':' .. target.surface.index .. ':' .. target.name .. ':' .. pos.x .. ':' .. pos.y
 end
 

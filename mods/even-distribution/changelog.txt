@@ -1,5 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.2
+  Optimizations:
+    - Read insertion limits only when applying a drag, not for each preview. Avoid copying all targets when none exceed the balanced share.
+    - Skip empty ground-stack accounting and accumulate charge only for matching stacks during ammo and tool transfers.
   Changes:
     - Удалён неиспользуемый расчёт урона боеприпасов. Вспомогательный метод и порядок замены боеприпасов по-прежнему используют общую оценку из кэша прототипов.
     - Удалены пять невостребованных внутренних функций работы со строками, таблицами и периодическими вызовами. Регистрация событий не изменена.

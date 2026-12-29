@@ -19,14 +19,9 @@ local function call_items_hook(hook_name, entity, items)
     return true
 end
 
-local function contains(table, val)
-    for i = 1, #table do
-        if table[i] == val then
-            return true
-        end
-    end
-    return false
-end
+local crafters = { ["assembling-machine"] = true, ["rocket-silo"] = true, furnace = true }
+local chests = { container = true, ["logistic-container"] = true, ["linked-container"] = true,
+    ["infinity-container"] = true }
 
 local function add_inventory_items(table, inventory)
     if inventory and inventory.valid then
@@ -69,14 +64,17 @@ local function spoil_closure(items)
         for _, item in pairs(items) do
             local item_prototype = prototypes.item[item.name]
             local spoil_result = item_prototype and item_prototype.spoil_result
-            if spoil_result and not result[fh_util.make_item_id(spoil_result.name, item.quality)] then
-                if result == items then
-                    result = {}
-                    for key, row in pairs(items) do result[key] = row end
+            local id = spoil_result and fh_util.make_item_id(spoil_result.name, item.quality)
+            if id and not result[id] then
+                local product = fh_util.canonize_item(spoil_result, item.quality)
+                if product then
+                    if result == items then
+                        result = {}
+                        for key, row in pairs(items) do result[key] = row end
+                    end
+                    new_items = new_items or {}
+                    new_items[id], result[id] = product, product
                 end
-                new_items = new_items or {}
-                fh_util.add_item_to_table(new_items, spoil_result, item.quality)
-                fh_util.add_item_to_table(result, spoil_result, item.quality)
             end
         end
         items = new_items
@@ -266,8 +264,7 @@ local belt_types = {
 --- Factorio 2.1: LuaEntity::neighbours was removed; the other end of an underground belt (or of its ghost)
 --- is underground_belt_neighbour, which errors on any other entity.
 local function underground_neighbour(entity)
-    local kind = entity.type == "entity-ghost" and entity.ghost_type or entity.type
-    if kind ~= "underground-belt" then return nil end
+    if fh_util.get_effective_type(entity) ~= "underground-belt" then return nil end
     return entity.underground_belt_neighbour
 end
 
@@ -357,8 +354,7 @@ end
 ---@param items table<string, ItemWithQuality>
 ---Adds to the filter item list based on an assembling machine being taken from
 function FilterHelper.add_items_assembling_machine_output(target, items)
-    local kind = fh_util.get_effective_type(target)
-    if kind == "assembling-machine" or kind == "furnace" or kind == "rocket-silo" then
+    if crafters[fh_util.get_effective_type(target)] then
         local recipe, quality = target.get_recipe()
         if not recipe then return end
         quality = quality or prototypes.quality.normal
@@ -427,7 +423,7 @@ function FilterHelper.add_items_drop_target_entity(target, items)
         return
     end
 
-    if contains({ "assembling-machine", "rocket-silo", "furnace" }, fh_util.get_effective_type(target)) then
+    if crafters[fh_util.get_effective_type(target)] then
         local recipe, quality = target.get_recipe()
         if recipe then
             for _, ingredient in pairs(recipe.ingredients) do
@@ -490,10 +486,6 @@ local function splitter_defaults()
 end
 
 function FilterHelper.add_items_splitter(entity, items)
-    if not contains({ "splitter", "lane-splitter" }, fh_util.get_effective_type(entity)) then
-        return
-    end
-
     for _, name in ipairs(splitter_defaults()) do fh_util.add_item_to_table(items, name) end
 
     FilterHelper.add_items_transport_belt_connectable(entity, items)
@@ -503,10 +495,6 @@ end
 ---@param items table<string, ItemWithQuality>
 ---Adds to the filter item list for a loader
 function FilterHelper.add_items_loader(entity, items)
-    if not contains({ "loader", "loader-1x1" }, fh_util.get_effective_type(entity)) then
-        return
-    end
-
     FilterHelper.add_items_transport_belt_connectable(entity, items)
 
     if entity.type ~= "entity-ghost" and entity.loader_container and entity.loader_container.valid then
@@ -542,7 +530,7 @@ end
 ---@param entity LuaEntity
 ---@param items table <string, ItemWithQuality>
 function FilterHelper.add_items_chest(entity, items)
-    if contains({ "container", "logistic-container", "linked-container", "infinity-container" }, fh_util.get_effective_type(entity)) then
+    if chests[fh_util.get_effective_type(entity)] then
         -- contents
         add_inventory_items(items, entity.get_output_inventory())
 
@@ -602,10 +590,13 @@ function FilterHelper.add_items(entity, items)
         for name in pairs(prototypes.asteroid_chunk) do fh_util.add_item_to_table(items, name) end
         return items
     end
-    FilterHelper.add_items_inserter(entity, items)
-    if not entity.valid then return items end
-    FilterHelper.add_items_splitter(entity, items)
-    FilterHelper.add_items_loader(entity, items)
+    if kind == "inserter" then
+        FilterHelper.add_items_inserter(entity, items)
+    elseif kind == "splitter" or kind == "lane-splitter" then
+        FilterHelper.add_items_splitter(entity, items)
+    elseif kind == "loader" or kind == "loader-1x1" then
+        FilterHelper.add_items_loader(entity, items)
+    end
     if not entity.valid then return items end
     FilterHelper.add_items_circuit(entity, items)
     FilterHelper.add_items_chest(entity, items)

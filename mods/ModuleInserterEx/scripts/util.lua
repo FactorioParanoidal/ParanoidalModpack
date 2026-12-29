@@ -65,11 +65,9 @@ end
 --- @param entity LuaEntity
 --- @return string
 function util.get_entity_type(entity)
-    if entity.type == "entity-ghost" then
-        return entity.ghost_type
-    else
-        return entity.type
-    end
+    local kind = entity.type
+    if kind == "entity-ghost" then return entity.ghost_type end
+    return kind
 end
 
 --- @param pair RecipeIDAndQualityIDPair?
@@ -109,30 +107,32 @@ function util.recipe_pair_from_entity(entity)
     return nil
 end
 
+-- Entity and recipe limits both test effects before categories. Read each
+-- allowance table once and leave the caller-specific diagnostic to the caller.
+local function first_restriction(prototype, config)
+    local effects = prototype.allowed_effects
+    if effects then
+        for effect, module in pairs(config.effects) do
+            if not effects[effect] then return effect, module end
+        end
+    end
+    local categories = prototype.allowed_module_categories
+    if categories then
+        for category, module in pairs(config.categories) do
+            if not categories[category] then return category, module end
+        end
+    end
+end
+
 --- @param entity string
 --- @param module_config ModuleConfig
---- @return boolean, LocalisedString True if valid, else false and a localised error message
+--- @return boolean, LocalisedString? True if valid, else false and a localised error message
 function util.entity_valid_for_modules(entity, module_config)
     local entity_proto = prototypes.entity[entity]
-    if entity_proto.allowed_effects then
-        for effect, module_name in pairs(module_config.effects) do
-            if not entity_proto.allowed_effects[effect] then
-                return false,
-                    { "inventory-restriction.cant-insert-module", prototypes.item[module_name].localised_name,
-                        entity_proto.localised_name }
-            end
-        end
-    end
-    if entity_proto.allowed_module_categories then
-        for category, module_name in pairs(module_config.categories) do
-            if not entity_proto.allowed_module_categories[category] then
-                return false,
-                    { "inventory-restriction.cant-insert-module", prototypes.item[module_name].localised_name,
-                        entity_proto.localised_name }
-            end
-        end
-    end
-    return true
+    local restriction, module = first_restriction(entity_proto, module_config)
+    if not restriction then return true end
+    return false, { "inventory-restriction.cant-insert-module", prototypes.item[module].localised_name,
+                    entity_proto.localised_name }
 end
 
 --- @param entity string
@@ -156,18 +156,17 @@ function util.module_valid_for_config(module, target_config, quality)
     local itemEffects = proto.get_module_effects(quality or "normal")
     for _, entity in pairs(target_config.entities) do
         local entity_proto = prototypes.entity[entity]
-        if entity_proto.allowed_module_categories and not entity_proto.allowed_module_categories[proto.category] then
+        local categories = entity_proto.allowed_module_categories
+        if categories and not categories[proto.category] then
             return false,
                 { "inventory-restriction.cant-insert-module", proto.localised_name, entity_proto.localised_name }
         end
-        if itemEffects then
+        local effects = itemEffects and entity_proto.allowed_effects
+        if effects then
             for name, effect in pairs(itemEffects) do
-                if effect > 0 then
-                    if entity_proto.allowed_effects and not entity_proto.allowed_effects[name] then
-                        return false,
-                            { "inventory-restriction.cant-insert-module", proto.localised_name, entity_proto
-                                .localised_name }
-                    end
+                if effect > 0 and not effects[name] then
+                    return false, { "inventory-restriction.cant-insert-module", proto.localised_name,
+                                    entity_proto.localised_name }
                 end
             end
         end
@@ -593,20 +592,8 @@ end
 --- @param modules ModuleConfig
 --- @return true|false, LocalisedString
 function util.modules_allowed(recipe, modules)
-    if recipe.allowed_effects then
-        for effect, _ in pairs(modules.effects) do
-            if not recipe.allowed_effects[effect] then
-                return false, { "item-limitation." .. effect .. "-effect" }
-            end
-        end
-    end
-    if recipe.allowed_module_categories then
-        for category, _ in pairs(modules.categories) do
-            if not recipe.allowed_module_categories[category] then
-                return false, { "item-limitation." .. category .. "-effect" }
-            end
-        end
-    end
+    local restriction = first_restriction(recipe, modules)
+    if restriction then return false, { "item-limitation." .. restriction .. "-effect" } end
     return true
 end
 
@@ -681,20 +668,19 @@ end
 --- @param module_config_set ModuleConfigSet
 --- @return ModuleConfig|false, {[LocalisedString]: LocalisedString}? Module config to use for this entity, or false if none, with table of error messages
 function util.choose_module_config_from_set(name, recipe, module_config_set, slots)
-    --- @type ModuleConfig?
-    local config_to_use = nil
-    local messages = {}
+    local messages
     for _, configured in ipairs(module_config_set.configs) do
         local module_config = configured
         if slots then
             -- Ignore prohibited effects in slots the target does not have.
             -- Never truncate the shared preset; cache the prefix per capacity.
             local used = 0
-            for _, run in ipairs(configured.module_list) do
+            for last, run in ipairs(configured.module_list) do
                 used = used + run.count
                 if used > slots then
                     module_config = types.make_module_config()
-                    for i, entry in ipairs(configured.module_list) do
+                    for i = 1, last do
+                        local entry = configured.module_list[i]
                         module_config.module_list[i] = {module = entry.module, count = entry.count}
                     end
                     util.normalize_module_config(slots, module_config)
@@ -703,28 +689,14 @@ function util.choose_module_config_from_set(name, recipe, module_config_set, slo
             end
         end
         local valid, message = util.entity_valid_for_modules(name, module_config)
-        if valid then
-            if recipe then
-                valid, message = util.modules_allowed(prototypes.recipe[recipe.name], module_config)
-                if valid then
-                    config_to_use = module_config
-                    break
-                else
-                    messages[message] = message ---@diagnostic disable-line: need-check-nil
-                end
-            else
-                config_to_use = module_config
-                break
-            end
-        else
-            messages[message] = message ---@diagnostic disable-line: need-check-nil
+        if valid and recipe then
+            valid, message = util.modules_allowed(prototypes.recipe[recipe.name], module_config)
         end
+        if valid then return module_config end
+        messages = messages or {}
+        messages[message] = message ---@diagnostic disable-line: need-check-nil
     end
-    if config_to_use then
-        return config_to_use
-    else
-        return false, messages
-    end
+    return false, messages or {}
 end
 
 return util

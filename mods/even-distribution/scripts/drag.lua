@@ -144,11 +144,16 @@ function this.handleTick(event)
     nextDue = earliest
 end
 
-local function options(player, cache)
+local function available(player, cache)
     local useInv, useCar = player:setting("takeFromInventory"), player:setting("takeFromCar")
     local count = player:itemcount(cache.item, useInv, useCar, cache.quality)
+    return cache.half and math.ceil(count / 2) or count, useInv, useCar
+end
+
+local function options(player, cache)
+    local total, useInv, useCar = available(player, cache)
     return {inv=useInv, car=useCar, fuel=player:setting("dragUseFuelLimit"), ammo=player:setting("dragUseAmmoLimit"),
-        replace=player:setting("replaceItems"), total=cache.half and math.ceil(count / 2) or count}
+        replace=player:setting("replaceItems"), total=total}
 end
 
 local function insert(entity, player, cache, opt, amount)
@@ -317,7 +322,7 @@ function this.on_player_fast_transferred(event)
     local bucket = storage.distrEvents[tick] or {}
     bucket[index], storage.distrEvents[tick] = cache, bucket
     this.updateRegistration()
-    local count = options(player, cache).total
+    local count = available(player, cache)
     if player:setting("distributionMode") == "balance" then
         for target in util.epairs(cache.entities) do
             if target.valid then count = count + target:distributionStock(item, quality, DRAG_SLOTS, false) end

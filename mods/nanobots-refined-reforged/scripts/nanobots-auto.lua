@@ -423,8 +423,9 @@ refill = function(player, pdata, state)
             local ratio = target.get_health_ratio()
             if not ratio or ratio >= 1 then return end
         end
-        if not within_radius(target.position, state) then return end
-        local key_at = Queue.key(target)
+        local position = target.position
+        if not within_radius(position, state) then return end
+        local key_at = Queue.key(target, position)
         if queue and queue._hash[key_at] then return end
         local target_type = target_finder(target, player, repair_group)
         if target_type == nil then

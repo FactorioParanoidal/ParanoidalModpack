@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.7
   Changes:
+    - Define the five roboport signals together and remove two commented-out prototypes. Keep the existing names, icons and sort order.
     - Retire a marked flight's stale reservation through the normal refund path when its target is gone, moved or cancelled. Keep unmarked native effects and later bookings independent.
     - Separate flight reservations, item receipts, impact handling and request transfers. Match marked targets to the ordering force and the launched task; keep undelivered receipts across administrative resets.
     - Use physical inventory slots for tower emptying and insertion/removal plans. Re-evaluate the owner's body, quality, tile and recipe cost before settling a flight. Move magazine replacements instead of copying and clearing them.
@@ -10,6 +11,7 @@ Version: 9.0.7
   Graphics:
     - Use the byte-identical shared cloud animation in zzzparanoidal and remove the local copy. Standalone Nanobots use the base game's smoke animation.
   Optimizations:
+    - Reuse the range-check position when keying targets without a unit number. Read the unit number and the target type once per respective lookup.
     - Removed the unused nano-sound-build-tiles grass-step sound prototype. Tile upgrades use the placed tile's own sound; projectile and notification sounds are unchanged.
     - Reuse eligible cell owners across commands in a single roboport scan and create the tick iterator only for new jobs.
     - Check the selected emitter and nano ammunition before a construction-network query. Cache the connected roster and only service players with outstanding work each tick.

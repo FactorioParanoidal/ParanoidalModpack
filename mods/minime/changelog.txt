@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.19
+  Optimizations:
+    - Check excess slots and filters once before copying a character inventory. Skip empty unfiltered tails and avoid inspecting overflow filters when the mirrored size is unchanged.
   Bugfixes:
     - Retire old external event IDs on reconfiguration. Skip failed, invalid and conflicting optional event getters without losing unrelated handlers.
     - Ignore malformed optional Bob Classes responses and keep valid character records in mixed lists.

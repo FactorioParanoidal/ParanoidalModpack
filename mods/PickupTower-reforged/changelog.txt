@@ -11,6 +11,7 @@ Date: 2026-10-30
     - Recover silently displaced towers without waiting for power at the old location. Start a fresh scan after relocation and keep the charge of unchanged radar pairs during configuration changes.
     - Advance the retry cursor past successful repairs, register unnoticed towers on inspection and limit hover ranges to the player's force.
   Optimizations:
+    - Reuse the pickup square on resumed pages and read the remaining stack size once after each circuit-limited transfer.
     - Skip empty and subdivide saturated areas using native counts, sharing one inspection budget between boxes. Restrict coincident-item snapshots to at most one tile per side.
     - Skip unnecessary slot searches, inventory checks and pickup notifications. Check a bounded slice of the tower registry and refresh only inspected statuses; no periodic handler without towers.
   Changes:

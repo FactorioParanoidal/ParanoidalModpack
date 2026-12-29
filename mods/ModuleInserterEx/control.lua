@@ -74,6 +74,14 @@ local function update_on_tick_listener()
     end
 end
 
+-- A true result skips the target; false reports rejected alternatives. Only
+-- the queued caller owns a snapshot, result messages and a per-job cache.
+local function resolve_modules(name, recipe, preset, slots)
+    local set = util.find_module_set_to_use_for_entity(name, recipe, preset, slots)
+    if set == true then return true end
+    return util.choose_module_config_from_set(name, recipe, set, slots)
+end
+
 local function service_target(work, entity, key)
     if not entity.valid or entity.type == "tile-ghost" then return end
     if work.force and (not work.force.valid or entity.force ~= work.force) then return end
@@ -89,9 +97,7 @@ local function service_target(work, entity, key)
     local config = work.entity_recipe_to_config_cache[key]
     local messages
     if config == nil then
-        local set = util.find_module_set_to_use_for_entity(name, recipe, work.preset, slots)
-        if set == true then config = true -- don't change this entity type
-        else config, messages = util.choose_module_config_from_set(name, recipe, set, slots) end
+        config, messages = resolve_modules(name, recipe, work.preset, slots)
         work.entity_recipe_to_config_cache[key] = config
     end
     if config == true then return end
@@ -597,10 +603,8 @@ remote.add_interface("ModuleInserterEx", {
             module_count = util.entity_slots(entity)
             if module_count == 0 then return end
         end
-        local set_to_use = util.find_module_set_to_use_for_entity(ent_name, recipe, pdata.active_config, module_count)
-        if set_to_use == true then return end -- Don't set anything on this entity type
-        local module_config = util.choose_module_config_from_set(ent_name, recipe, set_to_use, module_count)
-        if not module_config then return end
+        local module_config = resolve_modules(ent_name, recipe, pdata.active_config, module_count)
+        if not module_config or module_config == true then return end
 
         local result = {}
         local module_at = util.modules_by_slot(module_config)

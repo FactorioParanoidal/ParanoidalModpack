@@ -5,6 +5,7 @@ Date: 2025-11-25
     - Replace nine tutorial pictures with animated examples, including a working belt and a reset demonstration.
     - Paranoidal: replay supported home-force alerts during full isolation. The base-alert journal can leave the sandbox and open a known location after restoring the player's normal state.
   Optimizations:
+    - Read positions for discovery clipping only on subdivided area queries. Reuse entity properties during admission and avoid repeated cursor and recipe reads on craft.
     - Clear an empty inventory snapshot in one operation; nonempty inventories still copy the actual stacks.
   Compatibility:
     - Tell True Nukes when full isolation temporarily enabled cheat mode. Resolve lab actions inside nested Factorissimo rooms by position.

@@ -300,28 +300,17 @@ end
 ---@param event EventData.on_player_crafted_item
 function God.OnPlayerCraftedItem(event)
     local player = game.players[event.player_index]
-    if Sandbox.IsPlayerInsideSandbox(player)
-            and Controllers.IsGod(player)
-            and Isolation.IsFull()
-            and player.cursor_stack
-            and player.cursor_stack.valid
-            and player.is_cursor_empty()
-            and event.item_stack.valid
-            and event.item_stack.valid_for_read
-            and event.recipe.valid
-            and (
-            #event.recipe.products == 1
-                    or (
-                    event.recipe.prototype.main_product
-                            and event.recipe.prototype.main_product.name == event.item_stack.name
-            )
-    )
-            and player.mod_settings[Settings.craftToCursor].value
-    then
-        local stack_size = event.item_stack.prototype.stack_size
-        if player.cursor_stack.transfer_stack(event.item_stack) then
-            player.cursor_stack.count = stack_size
-        end
+    if not (Sandbox.IsPlayerInsideSandbox(player) and Controllers.IsGod(player) and Isolation.IsFull()) then return end
+    local cursor, item, recipe = player.cursor_stack, event.item_stack, event.recipe
+    if not (cursor and cursor.valid and player.is_cursor_empty() and item.valid and item.valid_for_read
+            and recipe.valid and player.mod_settings[Settings.craftToCursor].value) then return end
+    if #recipe.products ~= 1 then
+        local main = recipe.prototype.main_product
+        if not main or main.name ~= item.name then return end
+    end
+    local stack_size = item.prototype.stack_size
+    if cursor.transfer_stack(item) then
+        player.cursor_stack.count = stack_size
     end
 end
 
@@ -339,9 +328,11 @@ function God.ShouldHandleEntity(entity, expected)
     local owner = inLab(entity)
     if not owner or (expected and expected ~= owner) then return false end
 
-    local isEntityGhost = entity.type == "entity-ghost"
-    if God.preventEntitiesByType[entity.type] or (isEntityGhost and God.preventEntitiesByType[entity.ghost_type])
-            or God.preventEntitiesByName[entity.name] or (isEntityGhost and God.preventEntitiesByName[entity.ghost_name]) then
+    local kind, name = entity.type, entity.name
+    local isEntityGhost = kind == "entity-ghost"
+    local targetName = isEntityGhost and entity.ghost_name or name
+    if God.preventEntitiesByType[kind] or (isEntityGhost and God.preventEntitiesByType[entity.ghost_type])
+            or God.preventEntitiesByName[name] or (isEntityGhost and God.preventEntitiesByName[targetName]) then
         local player = entity.last_user --[[@as LuaPlayer | nil]]
         if player then
             player.create_local_flying_text({
@@ -357,10 +348,7 @@ function God.ShouldHandleEntity(entity, expected)
         return false
     end
 
-    local name = entity.name
-    if isEntityGhost then name = entity.ghost_name end
-
-    if God.skipHandlingEntities[name] then
+    if God.skipHandlingEntities[targetName] then
         return false
     end
 
@@ -387,7 +375,8 @@ function God.OnBuiltEntity(event)
     local entity = event.destination or event.entity
     local owner = God.ShouldHandleEntity(entity)
     if not owner then return end
-    if entity.type == "entity-ghost" or entity.type == "tile-ghost" or entity.type == "item-request-proxy" then
+    local kind = entity.type
+    if kind == "entity-ghost" or kind == "tile-ghost" or kind == "item-request-proxy" then
         God.AsyncWrapper(Settings.godAsyncCreateRequestsPerTick, storage.asyncCreateQueue, God.Create, entity, owner)
     end
 end
@@ -432,7 +421,9 @@ local function discover(player, session, kind, setting, queue, handler)
     for _, entity in ipairs(results) do
         if not player.valid or not surface.valid or not force.valid or player.surface ~= surface or player.force ~= force then return end
         if entity.valid and entity.force == force and entity.surface == surface then
-            local pos = entity.position
+            -- The initial query already has a radius, even if a full page
+            -- just scheduled subwindows. Only area queries need clipping.
+            local pos = filter.area and entity.position
             if (not filter.area or ((pos.x - p.x)^2 + (pos.y - p.y)^2 <= radius^2
                     and pos.x >= window.x and pos.x < window.x + window.size
                     and pos.y >= window.y and pos.y < window.y + window.size)) then

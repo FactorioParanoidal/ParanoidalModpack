@@ -3,6 +3,8 @@ Version: 0.3.0
   Locale:
     - Russian hardcoded player-facing text: 41 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-07-23
+  Optimizations:
+    - Check placement affordability without building a stack list until payment. Check for cliffs and the character in one obstacle pass before clearing a ghost site.
   Graphics:
     - Added thumbnail.png (144x144): the picture of the mod in the mod list, made from the mod and base game graphics.
   Changes:

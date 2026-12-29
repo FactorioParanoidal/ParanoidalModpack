@@ -3,6 +3,7 @@ Version: 1.2.7
 Date: 26.08.2025
   Optimizations:
     - Group landfills by their next service second without changing slot order, period scaling or the existing one-second cadence.
+    - Compute the next deadline once per serviced group and walk inventory slots without a modulo per probe.
   Compatibility:
     - Register platform builds and skip pollution emissions on surfaces without a pollutant.
   Graphics:

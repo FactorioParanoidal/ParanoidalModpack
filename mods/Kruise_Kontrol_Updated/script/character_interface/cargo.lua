@@ -150,32 +150,39 @@ local function usable(stack, job, count)
     return stack.health == 1 or (count == 1 and job.target.valid and job.target.type ~= "tile-ghost")
 end
 
-local function select_payment(inventory, job, name, quality, count)
-    if count < 1 then return end
+-- Probes while approaching a target only need a verdict. The payment
+-- itself must select fresh sources from the current inventory.
+local function select_payment(inventory, job, name, quality, count, sources)
+    if count < 1 then return false end
     local first = inventory.find_item_stack{name = name, quality = quality}
-    if not first then return end
-    if first.count >= count and usable(first, job, count) then return {first} end
-    local selected, total = {}, 0
+    if not first then return false end
+    if first.count >= count and usable(first, job, count) then
+        if sources then sources[1] = first end
+        return true
+    end
+    local total = 0
     for i = 1, #inventory do
         local stack = inventory[i]
         if stack.valid_for_read and stack.name == name and stack.quality.name == quality and usable(stack, job, count) then
-            selected[#selected + 1] = stack
+            if sources then sources[#sources + 1] = stack end
             total = total + stack.count
-            if total >= count then return selected end
+            if total >= count then return true end
         end
     end
+    return false
 end
 
 function Cargo.can_pay(inventory, job, item, quality)
-    return select_payment(inventory, job, item.name, quality, item.count) ~= nil
+    return select_payment(inventory, job, item.name, quality, item.count)
 end
 
 function Cargo.pay(character, item, action)
     local body, job = character.entity, character.state_stack[1]
     if not job or not character:owns_body() then return end
     local inventory = body.get_main_inventory()
-    local sources = inventory and select_payment(inventory, job, item.name, item.quality, item.count)
-    if not sources then return end
+    if not inventory then return end
+    local sources = {}
+    if not select_payment(inventory, job, item.name, item.quality, item.count, sources) then return end
     local surface, position, force, player = body.surface, body.position, body.force, body.player
     local held = game.create_inventory(#sources)
     local remaining = item.count

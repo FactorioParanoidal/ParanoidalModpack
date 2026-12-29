@@ -123,6 +123,39 @@ local function build()
 		end
 	end
 
+	-- The category's list is unique to its kind (fuel or ammo). Share only
+	-- read-only choices, never the building's actual inventory descriptors.
+	local single = {}
+	local function choices_for(compartments)
+		local first = compartments[1]
+		local key
+		if not compartments[2] then
+			local cat = next(first.cats)
+			if not next(first.cats, cat) then
+				key = (first.kind == "fuel" and fuel_items or ammo_items)[cat]
+				if not key then return end
+				local cached = single[key]
+				if cached then return cached.items, cached.item_set end
+			end
+		end
+		local items, item_set = {}, {}
+		for _, comp in ipairs(compartments) do
+			local by_cat = comp.kind == "fuel" and fuel_items or ammo_items
+			for cat in pairs(comp.cats) do
+				for _, item in ipairs(by_cat[cat] or {}) do
+					if not item_set[item] then
+						item_set[item] = true
+						items[#items + 1] = item
+					end
+				end
+			end
+		end
+		if not items[1] then return end
+		table.sort(items)
+		if key then single[key] = { items = items, item_set = item_set } end
+		return items, item_set
+	end
+
 	-- Every building that takes something, variants included.
 	local entities = {}
 	local twins = {}
@@ -135,20 +168,8 @@ local function build()
 		else
 			local compartments = compartments_of(proto)
 			if #compartments > 0 then
-				local items, item_set = {}, {}
-				for _, comp in ipairs(compartments) do
-					local by_cat = comp.kind == "fuel" and fuel_items or ammo_items
-					for cat in pairs(comp.cats) do
-						for _, item in ipairs(by_cat[cat] or {}) do
-							if not item_set[item] then
-								item_set[item] = true
-								items[#items + 1] = item
-							end
-						end
-					end
-				end
-				if #items > 0 then
-					table.sort(items)
+				local items, item_set = choices_for(compartments)
+				if items then
 					entities[name] = { compartments = compartments, items = items, item_set = item_set }
 				end
 			end

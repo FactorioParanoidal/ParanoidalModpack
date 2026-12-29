@@ -50,9 +50,16 @@ local filtered_inventory_updater = {
             local all = modifiers.control and modifiers.shift
             local refused, eligible = 0, 0
             for i = 1, #inventory do
-                local stack = inventory[i]
-                local match = stack.valid_for_read and fh_util.is_same_item(stack, clicked_item)
-                if all or (not inventory.get_filter(i) and (match or (modifiers.control and not stack.valid_for_read))) then
+                local apply = all
+                if not apply and not inventory.get_filter(i) then
+                    local stack = inventory[i]
+                    if stack.valid_for_read then
+                        apply = fh_util.is_same_item(stack, clicked_item)
+                    else
+                        apply = modifiers.control
+                    end
+                end
+                if apply then
                     eligible = eligible + 1
                     if not inventory.set_filter(i, clicked_item) then refused = refused + 1 end
                 end
@@ -64,8 +71,9 @@ local filtered_inventory_updater = {
         local found_index
         for i = 1, #inventory do
             if not inventory.get_filter(i) then
-                if inventory[i].valid_for_read then
-                    if fh_util.is_same_item(inventory[i], clicked_item) then
+                local stack = inventory[i]
+                if stack.valid_for_read then
+                    if fh_util.is_same_item(stack, clicked_item) then
                         found_index = i
                         break
                     end
@@ -230,11 +238,8 @@ local function is_non_item_slot(entity)
     return kind == "mining-drill" or kind == "asteroid-collector"
 end
 
-local function matches_slot(entity, filter, item)
-    if is_non_item_slot(entity) then
-        return fh_util.is_same_item(filter, item)
-    end
-    return fh_util.is_exact_item_filter(filter, item)
+local function slot_matcher(entity)
+    return is_non_item_slot(entity) and fh_util.is_same_item or fh_util.is_exact_item_filter
 end
 
 local one_filter_updater = {
@@ -256,7 +261,8 @@ local one_filter_updater = {
         update_filter_slot(entity, 1, clicked_item)
     end,
     remove = function(entity, clicked_item)
-        if matches_slot(entity, entity.get_filter(1), clicked_item) then
+        local matches = slot_matcher(entity)
+        if matches(entity.get_filter(1), clicked_item) then
             entity.set_filter(1, nil)
             return
         end
@@ -271,18 +277,20 @@ local many_filters_updater = {
     button_description = { "fh.tooltip-filters" },
     get_active_items = function(entity)
         local active_items = {}
+        local non_item = is_non_item_slot(entity)
         for i = 1, entity.filter_slot_count do
             local filter = entity.get_filter(i)
-            if is_non_item_slot(entity) or fh_util.is_exact_item_filter(filter) then fh_util.add_item_to_table(active_items, filter) end
+            if non_item or fh_util.is_exact_item_filter(filter) then fh_util.add_item_to_table(active_items, filter) end
         end
         return active_items
     end,
     add = function(entity, clicked_item)
         local found_slot
+        local matches = slot_matcher(entity)
         for i = 1, entity.filter_slot_count do
             local found_filter = entity.get_filter(i)
             if found_filter then
-                if matches_slot(entity, found_filter, clicked_item) then
+                if matches(found_filter, clicked_item) then
                     return
                 end
             elseif not found_slot then
@@ -296,9 +304,10 @@ local many_filters_updater = {
         return { "fh.filters-full" }
     end,
     remove = function(entity, clicked_item)
+        local matches = slot_matcher(entity)
         for i = 1, entity.filter_slot_count do
             local filter = entity.get_filter(i)
-            if matches_slot(entity, filter, clicked_item) then
+            if matches(filter, clicked_item) then
                 entity.set_filter(i, nil)
                 return
             end
@@ -349,11 +358,13 @@ local splitter_filter_updater = {
     end,
 }
 
+-- A logistic chest's primary control takes precedence over filterable slots.
+local updaters = { logistic_chest_updater, splitter_filter_updater, many_filters_updater,
+    one_filter_updater, filtered_inventory_updater }
+
 return function(entity)
     if not (entity and entity.valid) then return end
-    -- Storage chests have an entity-level logistic filter as well as (in
-    -- some mod packs) filterable slots. Keep their primary control reachable.
-    for _, updater in ipairs { logistic_chest_updater, splitter_filter_updater, many_filters_updater, one_filter_updater, filtered_inventory_updater } do
+    for _, updater in ipairs(updaters) do
         if updater.condition(entity) then
             return {
                 get_active_items = function()

@@ -116,19 +116,21 @@ end
 
 local function total(item, quality, field, unit, inventories, stacks)
 	local sum, lowest = 0, unit
-	local function add(stack)
-		if not matches(stack, item, quality) then return end
+	local function addMatching(stack)
 		local head = stack[field]
 		sum = sum + (stack.count - 1) * unit + head
 		if head > 0 and head < lowest then lowest = head end
 	end
 	for __, inventory in ipairs(inventories) do
 		if inventory.valid then
-			for slot = 1, #inventory do add(inventory[slot]) end
+			for slot = 1, #inventory do
+				local stack = inventory[slot]
+				if matches(stack, item, quality) then addMatching(stack) end
+			end
 		end
 	end
 	for __, stack in ipairs(stacks) do
-		if stack.valid then add(stack) end
+		if stack.valid and matches(stack, item, quality) then addMatching(stack) end
 	end
 	return sum, lowest
 end
@@ -202,17 +204,22 @@ end
 function this.finish(transfer, drainOrder, spills)
 	if not transfer then return end
 	local inventories, stacks = collect(transfer.controls)
-	local ground = {}
-	for __, entity in ipairs(spills or {}) do
-		if entity.valid then ground[#ground + 1] = entity.stack end
+	local ground
+	if spills then
+		for __, entity in ipairs(spills) do
+			if entity.valid then
+				ground = ground or {}
+				ground[#ground + 1] = entity.stack
+			end
+		end
 	end
 	local after = total(transfer.item, transfer.quality, transfer.field, transfer.unit, inventories, stacks)
-		+ total(transfer.item, transfer.quality, transfer.field, transfer.unit, {}, ground)
+	if ground then after = after + total(transfer.item, transfer.quality, transfer.field, transfer.unit, {}, ground) end
 	local gain = after - transfer.before
 	if transfer.field == "ammo" then gain = math.floor(gain + EPSILON) end
 	if gain <= EPSILON then return end
 	local function reconcile(reserve)
-		gain = drain(transfer.item, transfer.quality, transfer.field, transfer.unit, gain, {}, ground, reserve)
+		if ground then gain = drain(transfer.item, transfer.quality, transfer.field, transfer.unit, gain, {}, ground, reserve) end
 		for __, control in ipairs(drainOrder) do
 			if gain <= EPSILON then return end
 			local targetInventories, targetStacks

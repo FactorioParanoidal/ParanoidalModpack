@@ -55,21 +55,32 @@ local function from_queue(ctx, lists, ends)
 end
 
 function M.pick(ctx, count)
-  local picked, seen, lists, flying = {}, {}, {}, nil
-  local ends = count > 1 and ctx.queued >= 16 and {} or nil
+  local picked, seen = {}, count > 1 and {} or nil
+  local lists, ends, flying
   local queue_share = ctx.load > 0 and ctx.waiting * queue_weight / ctx.load or 0
   for _ = 1, count do
     for _ = 1, 4 do -- a few attempts to find a robot not picked yet
       local robot
-      if ctx.waiting > 0 and random() < queue_share then robot = from_queue(ctx, lists, ends) end
+      if ctx.waiting > 0 and random() < queue_share then
+        if not lists then
+          lists = {}
+          if count > 1 and ctx.queued >= 16 then ends = {} end
+        end
+        robot = from_queue(ctx, lists, ends)
+      end
       if not robot then
         flying = flying or ctx.network.logistic_robots
         if #flying > 0 then robot = flying[random(#flying)] end
       end
-      if robot and robot.valid and not seen[robot.unit_number] then
-        seen[robot.unit_number] = true
-        picked[#picked + 1] = robot
-        break
+      if robot and robot.valid then
+        -- A single draw has no earlier pick to check, even on a retry.
+        if not seen then picked[1] = robot; return picked end
+        local id = robot.unit_number
+        if not seen[id] then
+          seen[id] = true
+          picked[#picked + 1] = robot
+          break
+        end
       end
     end
   end

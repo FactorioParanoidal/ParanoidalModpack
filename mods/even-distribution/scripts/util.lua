@@ -81,15 +81,19 @@ end
 function util.allocate(targets, pool, insert)
 	local active = targets
 	while pool > 0 and #active > 0 do
-		local total = pool
-		for _, row in ipairs(active) do total = total + row.assigned end
+		local total, highest = pool, 0
+		for _, row in ipairs(active) do
+			total = total + row.assigned
+			if row.assigned > highest then highest = row.assigned end
+		end
 		local share, extra = math.floor(total / #active), total % #active
 		local nextActive = {}
-		for _, row in ipairs(active) do
-			if row.assigned <= share then nextActive[#nextActive+1] = row end
-		end
-		if #nextActive == #active then
-			nextActive = {}
+		-- Only build a filtered list if a locked balance exceeds this share.
+		if highest > share then
+			for _, row in ipairs(active) do
+				if row.assigned <= share then nextActive[#nextActive+1] = row end
+			end
+		else
 			for i, row in ipairs(active) do
 				local wanted = share + (i <= extra and 1 or 0) - row.assigned
 				local put = wanted > 0 and insert(row, wanted) or 0

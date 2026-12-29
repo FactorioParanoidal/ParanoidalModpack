@@ -37,13 +37,20 @@ end
 
 -- Timers in storage remain authoritative. Bucket deadlines by the existing
 -- one-second scan boundaries; never round the timer used by a setting change.
-local function schedule(unit, data, earliest)
-  local due = math.max(earliest, data.next_tick or earliest)
-  local tick = math.ceil(due / CHECK_INTERVAL) * CHECK_INTERVAL
+local function scan_tick(deadline, earliest)
+  local due = math.max(earliest, deadline or earliest)
+  return math.ceil(due / CHECK_INTERVAL) * CHECK_INTERVAL
+end
+
+local function enqueue(unit, data, tick)
   local agenda = storage.landfill_agenda
-  local bucket = agenda[tick] or {}
+  local bucket = agenda[tick]
+  if not bucket then
+    bucket = {}
+    agenda[tick] = bucket
+  end
   bucket[unit] = true
-  agenda[tick], data.scan_tick = bucket, tick
+  data.scan_tick = tick
 end
 
 local function forget(unit)
@@ -62,7 +69,7 @@ local function rebuild_agenda(tick)
   storage.landfill_next_check = nil
   storage.landfill_agenda = {}
   for unit, data in pairs(storage.landfills) do
-    if data.entity and data.entity.valid then schedule(unit, data, tick)
+    if data.entity and data.entity.valid then enqueue(unit, data, scan_tick(data.next_tick, tick))
     else storage.landfills[unit] = nil end
   end
 end
@@ -79,20 +86,20 @@ local function register_landfill(entity)
     data.entity = entity
   else
     local now = game.tick
-    storage.landfills[unit] = {
+    data = {
       entity = entity,
       slot_index = 1,
       start_tick = now,
       next_tick = now + cfg().consume_period_ticks,
     }
-    if storage.landfill_agenda then schedule(unit, storage.landfills[unit], now) end
+    storage.landfills[unit] = data
+    if storage.landfill_agenda then enqueue(unit, data, scan_tick(data.next_tick, now)) end
   end
   -- Covers removal without events (destroy() without raise_destroy).
   script.register_on_object_destroyed(entity)
 end
 
 local function repopulate_from_world()
-  storage.landfills = storage.landfills or {}
   for _, surface in pairs(game.surfaces) do
     for _, entity in pairs(surface.find_entities_filtered{name = ENTITY_NAME}) do
       register_landfill(entity)
@@ -164,10 +171,12 @@ end)
 
 -- Returns the first non-empty slot starting at `start`, wrapping around once.
 local function find_filled_slot(inv, size, start)
-  for offset = 0, size - 1 do
-    local i = (start + offset - 1) % size + 1
+  local i = start
+  for _ = 1, size do
     local stack = inv[i]
     if stack.valid_for_read then return i, stack end
+    i = i + 1
+    if i > size then i = 1 end
   end
   return nil
 end
@@ -186,8 +195,9 @@ local function consume(ent, data, c)
   if c.cap > 0 and total > c.cap then total = c.cap end
 
   stack.clear()
-  if total > 0 and ent.surface.pollutant_type then
-    ent.surface.pollute(ent.position, total, ENTITY_NAME)
+  if total > 0 then
+    local surface = ent.surface
+    if surface.pollutant_type then surface.pollute(ent.position, total, ENTITY_NAME) end
   end
   data.slot_index = index % size + 1
 end
@@ -200,16 +210,19 @@ script.on_nth_tick(CHECK_INTERVAL, function()
   local bucket = storage.landfill_agenda[tick]
   if not bucket then return end
   storage.landfill_agenda[tick] = nil
+  -- Every serviced record starts a full cycle at this tick, even if its chest was empty.
   local c = cfg()
+  local deadline = tick + c.consume_period_ticks
+  local next_scan = scan_tick(deadline, tick)
   for unit in pairs(bucket) do
     local data = landfills[unit]
     if data and data.scan_tick == tick then
       local ent = data.entity
       if ent and ent.valid then
         if data.next_tick then consume(ent, data, c) end
-        data.start_tick, data.next_tick = tick, tick + c.consume_period_ticks
+        data.start_tick, data.next_tick = tick, deadline
         data.cycle_period, data.remaining_at_start = nil, nil
-        schedule(unit, data, tick)
+        enqueue(unit, data, next_scan)
       else
         landfills[unit] = nil
       end

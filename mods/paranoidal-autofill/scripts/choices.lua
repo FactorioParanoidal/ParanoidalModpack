@@ -7,24 +7,27 @@ local function filter(names)
     if names[1] then return {{filter = 'name', name = names}} end
 end
 
-local function include(base, names, seen, extra)
-    local extended
-    for _, name in ipairs(extra) do
-        if not seen[name] then
+-- A previously selected item belongs only to its row, not to the shared
+-- filter or to the empty slot used for adding another item.
+local function include(options, items)
+    local extended, added
+    for _, item in ipairs(items) do
+        local name = item.name
+        if not options.seen[name] and not (added and added[name]) then
             if not extended then
-                extended = {}
-                for i, value in ipairs(names) do extended[i] = value end
+                extended, added = {}, {}
+                for i, value in ipairs(options.names) do extended[i] = value end
             end
             extended[#extended + 1] = name
-            seen[name] = true
+            added[name] = true
         end
     end
     if extended then return filter(extended) end
-    return base
+    return options.base
 end
 
 function M.new(force, learned)
-    local cache = {}
+    local cache, filters = {}, {}
     local names, known, entity_filter
     local function entities(current)
         if not names then
@@ -47,18 +50,23 @@ function M.new(force, learned)
     local function items(rule)
         local info = compat.entity(rule.entity)
         if not info then return end
-        local shown, seen = {}, {}
-        for _, name in ipairs(info.items) do
-            if cache[name] == nil then cache[name] = not learned or compat.item_learned(force, name) end
-            if cache[name] then
-                shown[#shown + 1] = name
-                seen[name] = true
+        local options = filters[info.items]
+        if not options then
+            local shown, seen = info.items, info.item_set
+            if learned then
+                shown, seen = {}, {}
+                for _, name in ipairs(info.items) do
+                    if cache[name] == nil then cache[name] = compat.item_learned(force, name) end
+                    if cache[name] then
+                        shown[#shown + 1] = name
+                        seen[name] = true
+                    end
+                end
             end
+            options = {names = shown, seen = seen, base = filter(shown)}
+            filters[info.items] = options
         end
-        local base = filter(shown)
-        local selected = {}
-        for i, item in ipairs(rule.items) do selected[i] = item.name end
-        return include(base, shown, seen, selected), base
+        return include(options, rule.items), options.base
     end
     return {entities = entities, items = items}
 end
