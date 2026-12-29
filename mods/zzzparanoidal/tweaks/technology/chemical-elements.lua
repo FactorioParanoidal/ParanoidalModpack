@@ -4,7 +4,7 @@ local registry = require("tweaks.technology.chemical-elements-data")
 local mark = require("tweaks.technology.icon-markers")
 local root = "__zzzparanoidal__/graphics/technology/chemical-elements/"
 local marker_root = "__zzzparanoidal__/graphics/technology/icon-markers/"
-local rules, count = {}, 0
+local count = 0
 
 for name, entry in pairs(registry) do
     local technology = assert(data.raw.technology[name],
@@ -17,12 +17,12 @@ for name, entry in pairs(registry) do
     technology.icon = root .. entry.element .. ".png"
     technology.icon_size = 256
     technology.icons, technology.icon_mipmaps = nil, nil
-    rules[name] = {level = entry.level, badge = entry.badge, badge_type = entry.badge_type}
     count = count + 1
 end
 
 -- Пересоздаём маркеры относительно новой основы, а не старых слоёв 32/128/256 px.
-mark(rules)
+-- Реестр уже содержит поля правил; mark только читает их и не использует element.
+mark(registry)
 for name, entry in pairs(registry) do
     local technology = data.raw.technology[name]
     local layers = technology.icons

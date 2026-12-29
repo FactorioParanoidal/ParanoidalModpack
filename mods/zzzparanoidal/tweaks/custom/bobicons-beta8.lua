@@ -12,21 +12,29 @@ for i = #entries, 1, -1 do
 end
 
 local function current_icon(prototype)
-    if prototype.icons and next(prototype.icons) then
-        local layers = table.deepcopy(prototype.icons)
-        for _, layer in ipairs(layers) do
-            layer.icon_size = layer.icon_size or prototype.icon_size or 64
-            layer.icon_mipmaps = nil
+    local layers = prototype.icons
+    if layers and next(layers) then
+        -- Comparison is read-only. Copy the whole graph only when normalising it,
+        -- so aliases within the stack survive without touching a retained icon.
+        local normalized
+        for i, layer in ipairs(layers) do
+            if not layer.icon_size or layer.icon_mipmaps ~= nil then
+                normalized = normalized or table.deepcopy(layers)
+                local copy = normalized[i]
+                copy.icon_size = copy.icon_size or prototype.icon_size or 64
+                copy.icon_mipmaps = nil
+            end
         end
         if prototype.type == "technology" and prototype.name == "bob-advanced-logistic-science-pack" then
             -- Reskins' baked mask stores the same tint as a positional RGBA array.
-            local mask = layers[2]
+            normalized = normalized or table.deepcopy(layers)
+            local mask = normalized[2]
             local tint = mask and mask.tint
             if tint and #tint == 4 and table_size(tint) == 4 then
                 mask.tint = {r = tint[1], g = tint[2], b = tint[3], a = tint[4]}
             end
         end
-        return {icons = layers}
+        return {icons = normalized or layers}
     end
     if prototype.icon then
         return {icon = prototype.icon, icon_size = prototype.icon_size or 64}

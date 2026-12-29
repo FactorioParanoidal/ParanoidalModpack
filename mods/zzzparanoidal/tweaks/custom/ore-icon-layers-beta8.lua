@@ -37,10 +37,8 @@ for _, entry in ipairs(entries) do
 end
 for file, name in pairs(menu_snapshots) do sources[file] = name end
 
-local function target_for(file)
-    local name = file and sources[file]
-    return name and targets[name]
-end
+-- Resolve only after the snapshot overrides, once per source rather than per layer.
+for file, name in pairs(sources) do sources[file] = targets[name] end
 
 local remapped = 0
 for _, prototypes in pairs(data.raw) do
@@ -48,7 +46,7 @@ for _, prototypes in pairs(data.raw) do
         if type(prototype) == "table" then
             if type(prototype.icons) == "table" then
                 for _, layer in ipairs(prototype.icons) do
-                    local target = type(layer) == "table" and target_for(layer.icon)
+                    local target = type(layer) == "table" and sources[layer.icon]
                     if target then
                         local old_size = layer.icon_size or 64
                         layer.icon = target.icon
@@ -59,12 +57,14 @@ for _, prototypes in pairs(data.raw) do
                         remapped = remapped + 1
                     end
                 end
-            elseif target_for(prototype.icon) then
-                local target = target_for(prototype.icon)
-                prototype.icon = target.icon
-                prototype.icon_size = target.icon_size
-                prototype.icon_mipmaps = nil
-                remapped = remapped + 1
+            else
+                local target = sources[prototype.icon]
+                if target then
+                    prototype.icon = target.icon
+                    prototype.icon_size = target.icon_size
+                    prototype.icon_mipmaps = nil
+                    remapped = remapped + 1
+                end
             end
         end
     end

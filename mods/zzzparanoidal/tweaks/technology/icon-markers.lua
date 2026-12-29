@@ -25,13 +25,15 @@ local function layers_of(prototype, expected)
     return {{ icon = prototype.icon, icon_size = prototype.icon_size or expected }}
 end
 
+local origin = {0, 0} -- Только для чтения; каждый итоговый сдвиг создаётся отдельно.
+
 local function geometry(layers, expected)
     local left, top, right, bottom
     for _, layer in ipairs(layers) do
         if not layer.floating then
             local size = layer.icon_size or 64
             local width = size * (layer.scale or (expected / 2) / size)
-            local shift = layer.shift or {0, 0}
+            local shift = layer.shift or origin
             local x, y = shift[1] or shift.x or 0, shift[2] or shift.y or 0
             left = math.min(left or math.huge, x - width / 2)
             right = math.max(right or -math.huge, x + width / 2)
@@ -56,28 +58,26 @@ local function equal(a, b)
 end
 
 -- Размеры технологии и предмета различаются; сравниваем относительное расположение слоёв.
-local function same_icon(base, badge)
+local function same_icon(base, badge, ax, ay, aw)
     if #base ~= #badge then return false end
-    local ax, ay, aw = geometry(base, 256)
     local bx, by, bw = geometry(badge, 64)
-    if not ax or not bx or aw == 0 or bw == 0 then return false end
+    if not bx or aw == 0 or bw == 0 then return false end
     for i, a in ipairs(base) do
         local b = badge[i]
         if a.icon ~= b.icon or not equal(a.tint, b.tint) then return false end
         local as, bs = a.icon_size or 64, b.icon_size or 64
-        local ash, bsh = a.shift or {0, 0}, b.shift or {0, 0}
-        local av = {as * (a.scale or 128 / as) / aw,
-            ((ash[1] or ash.x or 0) - ax) / aw, ((ash[2] or ash.y or 0) - ay) / aw}
-        local bv = {bs * (b.scale or 32 / bs) / bw,
-            ((bsh[1] or bsh.x or 0) - bx) / bw, ((bsh[2] or bsh.y or 0) - by) / bw}
-        for j = 1, 3 do
-            if math.abs(av[j] - bv[j]) > 0.000001 then return false end
-        end
+        local ash, bsh = a.shift or origin, b.shift or origin
+        local size_a, x_a, y_a = as * (a.scale or 128 / as) / aw,
+            ((ash[1] or ash.x or 0) - ax) / aw, ((ash[2] or ash.y or 0) - ay) / aw
+        local size_b, x_b, y_b = bs * (b.scale or 32 / bs) / bw,
+            ((bsh[1] or bsh.x or 0) - bx) / bw, ((bsh[2] or bsh.y or 0) - by) / bw
+        if math.abs(size_a - size_b) > 0.000001 or math.abs(x_a - x_b) > 0.000001
+            or math.abs(y_a - y_b) > 0.000001 then return false end
     end
     return true
 end
 
-local function next_badge(technology, base)
+local function next_badge(technology, base, cx, cy, width)
     -- Сначала ищем другой продукт; если продукты одинаковые, пробуем собственные иконки рецептов.
     for pass = 1, 2 do
         for _, effect in ipairs(technology.effects or {}) do
@@ -88,7 +88,7 @@ local function next_badge(technology, base)
                     local name, kind = candidate.name or candidate[1], candidate.type or "item"
                     local prototype = name and find_badge(name, kind)
                     local layers = prototype and layers_of(prototype, 64)
-                    if layers and not same_icon(base, layers) then return layers end
+                    if layers and not same_icon(base, layers, cx, cy, width) then return layers end
                 end
             end
         end
@@ -113,8 +113,8 @@ for name, rule in pairs(rule_table) do
         end
         local item = rule.badge and find_badge(rule.badge, rule.badge_type)
         local badge = item and layers_of(item, 64)
-        if rule.badge_from_unlocks or (badge and same_icon(layers, badge)) then
-            badge = next_badge(technology, layers)
+        if rule.badge_from_unlocks or (badge and same_icon(layers, badge, cx, cy, width)) then
+            badge = next_badge(technology, layers, cx, cy, width)
         end
         if rule.level ~= nil then
             -- corner = "left": справа сверху у иконки уже есть свой знак (танки Schall).
@@ -127,7 +127,7 @@ for name, rule in pairs(rule_table) do
             local factor = width * 0.225 * marker_scale / bw
             for _, layer in ipairs(badge) do
                 local size = layer.icon_size or 64
-                local shift = layer.shift or {0, 0}
+                local shift = layer.shift or origin
                 layer.scale = (layer.scale or 32 / size) * factor
                 layer.shift = {
                     cx - inset - width * 0.328125 * marker_scale + ((shift[1] or shift.x or 0) - bx) * factor,
