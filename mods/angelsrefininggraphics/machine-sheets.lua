@@ -7,8 +7,8 @@ sheets.refining = {
   ["__angelsrefininggraphics__/graphics/entity/ore-sorting-facility/ore-sorting-facility-base.png"] = {449, 458, 40, 10, 62, 0, 340, 381},
   ["__angelsrefininggraphics__/graphics/entity/salination-plant/salination-plant-base.png"] = {484, 540, 36, 6, 77, 22, 375, 408},
 }
-sheets.flotation = {
-  ["__angelsrefininggraphics__/graphics/entity/ore-floatation-cell/ore-flotation-cell-animation-idle.png"] = {166, 117, 32, 8, 4, 6, 158, 110},
+sheets.thermal = {
+  ["__angelsrefininggraphics__/graphics/entity/thermal-extractor/thermal-extractor-animation.png"] = {288, 288, 16, 4, 21, 0, 248, 78},
 }
 sheets.smelting = {
   ["__angelssmeltinggraphics__/graphics/entity/pellet-press/pellet-press-base.png"] = {200, 199, 60, 10, 14, 28, 173, 157},

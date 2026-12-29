@@ -23,4 +23,10 @@ require("prototypes.mods.angels-smelting-extended.angels-smelting-extended-items
 -- Spaceblock matter furnace is setup in data-final-fixes
 require("prototypes.mods.spaceblock")
 
-if not mods["zzzparanoidal"] then require("__reskins-compatibility__/gfx-c1") end
+if not mods["zzzparanoidal"] then
+	require("__reskins-compatibility__/gfx-c1")
+	-- Mini Machines derives its paths from the original Bob folders. Resolve
+	-- the remaining aliases only after it and the other copy passes have run.
+	local resolve = reskins.bobs and reskins.bobs.resolve_standalone_artwork
+	if resolve then resolve() end
+end

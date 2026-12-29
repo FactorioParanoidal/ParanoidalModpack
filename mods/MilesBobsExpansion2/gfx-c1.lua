@@ -1,16 +1,13 @@
--- Frame width, height, count, columns; motion x, y, width, height.
-local sheets = {
-    ["__MilesBobsExpansion2__/graphics/assembling-machine/assembling-machine-8.png"] = {192, 256, 60, 10, 10, 55, 173, 178},
-    ["__MilesBobsExpansion2__/graphics/assembling-machine/assembling-machine-9.png"] = {192, 256, 60, 10, 11, 46, 170, 180},
-}
+local sheets = require("__MilesBobsExpansion2__/machine-sheets")
 -- Outside Paranoidal only. Preserve copied variants and still previews.
 local seen = {}
 local function split(t)
-    if type(t) ~= "table" or seen[t] then return end
     seen[t] = true
     local spec = sheets[t.filename]
     if not spec then
-        for _, child in pairs(t) do if type(child) == "table" then split(child) end end
+        for _, child in pairs(t) do
+            if type(child) == "table" and not seen[child] then split(child) end
+        end
         return
     end
     local w, h, count, columns, x, y, cw, ch = table.unpack(spec)
@@ -26,4 +23,7 @@ local function split(t)
     for key in pairs(t) do t[key] = nil end
     t.layers = {base, motion}
 end
-for _, kind in ipairs({"assembling-machine", "generator", "furnace", "sprite", "spider-unit"}) do split(data.raw[kind]) end
+for _, kind in ipairs({"assembling-machine", "generator", "furnace", "sprite", "spider-unit"}) do
+    local group = data.raw[kind]
+    if type(group) == "table" and not seen[group] then split(group) end
+end

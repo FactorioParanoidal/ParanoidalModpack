@@ -27,10 +27,11 @@ for _, spec in ipairs({
         -- 2.0 has no hr_version: use the original HR layers directly.
         entity.graphics_set.animation = { layers = {
             {
-                filename = root .. "hr-assembling-machine-2.png",
-                priority = "high", width = 214, height = 218,
+                -- Already reduced 2:1, with no padding. Do not reduce Bob's full-size sheet globally.
+                filename = "__zzzparanoidal__/graphics/atlas-sprites/zzzparanoidal/entity/beta8-visuals/hr-assembling-machine-2.png",
+                priority = "high", width = 107, height = 109,
                 frame_count = 32, line_length = 8,
-                shift = { 0, (4 * 2 / 3) / 32 }, scale = 1 / 3,
+                shift = { 0, (4 * 2 / 3) / 32 }, scale = 2 / 3,
             },
             {
                 filename = root .. "assembling-machine-mask.png",

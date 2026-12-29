@@ -1,8 +1,6 @@
 -- Frame width, height, count, columns; motion x, y, width, height.
 local sheets = {
     ["__Bio_Industries_2__/graphics/entities/bio_cokery/cokery_anim.png"] = {256, 256, 16, 8, 49, 26, 148, 158},
-    ["__MilesBobsExpansion2__/graphics/assembling-machine/assembling-machine-8.png"] = {192, 256, 60, 10, 10, 55, 173, 178},
-    ["__MilesBobsExpansion2__/graphics/assembling-machine/assembling-machine-9.png"] = {192, 256, 60, 10, 11, 46, 170, 180},
     ["__Yuoki__/engines/graphics/entity/cage/cage_v14.png"] = {192, 192, 36, 9, 37, 62, 98, 78},
     ["__Yuoki__/engines/graphics/entity/can-s.png"] = {128, 128, 16, 4, 24, 29, 68, 97},
     ["__Yuoki__/engines/graphics/entity/emotor-m_ns.png"] = {256, 256, 4, 2, 69, 93, 10, 22},
@@ -36,24 +34,15 @@ local sheets = {
     ["__carbon-capture2__/graphics/entity/air-filter-machine-1.png"] = {99, 112, 8, 4, 23, 8, 55, 39},
     ["__carbon-capture2__/graphics/entity/air-filter-machine-2.png"] = {99, 112, 8, 4, 23, 8, 55, 39},
     ["__paranoidal-clowns__/graphics/entity/sluicer.png"] = {160, 160, 30, 6, 39, 67, 50, 35},
-    ["__reskins-angels__/graphics/entity/bioprocessing/algae-farm/algae-farm-baked.png"] = {288, 288, 36, 6, 45, 22, 206, 225},
-    ["__reskins-angels__/graphics/entity/petrochem/advanced-chemical-plant/advanced-chemical-plant-baked.png"] = {224, 224, 16, 4, 102, 75, 10, 42},
-    ["__reskins-angels__/graphics/entity/refining/electrowinning-cell/electro-whinning-cell-baked.png"] = {224, 224, 36, 6, 58, 38, 110, 110},
-    ["__reskins-angels__/graphics/entity/refining/ore-powderizer/ore-powderizer-baked.png"] = {256, 256, 36, 6, 69, 25, 118, 145},
-    ["__reskins-angels__/graphics/entity/refining/washing-plant/washing-plant.png"] = {224, 224, 25, 5, 41, 122, 142, 52},
+    -- This sheet is specific to the pack; standalone Reskins uses another casting animation.
     ["__reskins-angels__/graphics/entity/smelting/casting-machine/casting-machine-animation-baked.png"] = {206, 244, 49, 7, 34, 1, 150, 177},
-    ["__reskins-angels__/graphics/entity/smelting/ore-processing-machine/ore-processing-machine-baked.png"] = {196, 206, 25, 5, 37, 49, 122, 84},
-    ["__reskins-angels__/graphics/entity/smelting/powder-mixer/powder-mixer-baked.png"] = {138, 170, 4, 4, 12, 55, 112, 99},
-    ["__reskins-bobs__/graphics/entity/power/steam-engine/steam-engine-V-baked.png"] = {225, 391, 32, 8, 2, 1, 182, 265},
-    ["__reskins-compatibility__/graphics/entity/extendedangels/nutrient-extractor/nutrient-extractor-baked.png"] = {160, 160, 25, 5, 36, 34, 89, 86},
-    ["__reskins-compatibility__/graphics/entity/extendedangels/press/press-baked.png"] = {160, 160, 25, 5, 54, 61, 51, 15},
-    ["__reskins-compatibility__/graphics/entity/extendedangels/seed-extractor/seed-extractor-baked.png"] = {160, 160, 25, 5, 35, 6, 118, 76},
     ["__zzzparanoidal-start-bnl__/graphics/entity/crash-site-assembling-machine/hr-crash-site-assembling-machine-1-repaired.png"] = {282, 182, 20, 5, 140, 0, 134, 75},
     ["__zzzparanoidal__/graphics/entity/dew-point-aggregator/dpa.png"] = {207, 199, 8, 4, 33, 5, 121, 89},
     ["__zzzparanoidal__/graphics/train/electric/av2_sheet.png"] = {256, 256, 36, 6, 28, 42, 138, 169},
 }
 local angel = require("__angelsrefininggraphics__/machine-sheets")
-for _, group in ipairs({angel.bioprocessing, angel.flotation}) do
+local miles = require("__MilesBobsExpansion2__/machine-sheets")
+for _, group in ipairs({angel.bioprocessing, angel.thermal, miles}) do
     for filename, spec in pairs(group) do sheets[filename] = spec end
 end
 return sheets

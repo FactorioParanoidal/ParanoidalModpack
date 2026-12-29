@@ -3,6 +3,7 @@
 
 local lib = reskins.lib
 local composite = require("__reskins-compatibility__.prototypes.functions.bio-composites")
+local sheets = require("__reskins-library__.internal.machine-sheets").compatibility
 local root = "__reskins-compatibility__/graphics/entity/extendedangels/"
 local M = { trees = "__angelsbioprocessinggraphics__/graphics/entity/trees/" }
 
@@ -50,7 +51,7 @@ function M.family(spec, paint)
 		local name = spec.name .. ((level > 1 or spec.numbered) and "-" .. level or "")
 		local entity = prototypes[name]
 		if entity then
-			local tier = lib.tiers.get_tier({ tier = level, prog_tier = level + (spec.offset or 0) })
+			local tier = lib.tiers.get_tier(level, level + (spec.offset or 0))
 			local inputs = {
 				type = kind, icon_name = spec.icon, icon_base = spec.icon_base, base_entity_name = "assembling-machine-1",
 				mod = "compatibility", group = "extendedangels", make_remnants = false,
@@ -72,11 +73,14 @@ end
 
 function M.extractor(name, icon, offset, animated_mask)
 	local stem = M.stem(icon)
+	local width, height, count, columns = table.unpack(sheets[stem .. "-baked.png"], 1, 4)
 	M.family({ name = name, icon = icon, offset = offset }, function(g, tint)
-		-- Keep the full baked descriptor for the final C1 pass and still previews.
-		local body = M.animated(M.sprite(stem .. "-baked", 160, 160, 0, "extra-high"), 0.5)
-		local mask = M.mask(stem, tint, 160)
-		if animated_mask then M.animated(mask, 0.5) else mask.repeat_count, mask.animation_speed = 25, 0.5 end
+		-- Use the same full frame as the standalone and pack C1 passes.
+		local body = M.sprite(stem .. "-baked", width, height, 0, "extra-high")
+		body.frame_count, body.line_length, body.animation_speed = count, columns, 0.5
+		local mask = M.mask(stem, tint, width, height)
+		mask.animation_speed = body.animation_speed
+		if animated_mask then mask.frame_count, mask.line_length = count, columns else mask.repeat_count = count end
 		g.animation = { layers = { body, mask } }
 	end)
 end

@@ -1,3 +1,5 @@
--- Standalone mode also needs the compact idle sheet in copied machines and previews.
+-- Standalone: both thermal drills use the same animation sheet.
 local sheets = require("__angelsrefininggraphics__/machine-sheets")
-sheets.split_copies(data.raw, sheets.flotation)
+local split = sheets.walker(sheets.thermal, true)
+split(data.raw["mining-drill"])
+split(data.raw.sprite)

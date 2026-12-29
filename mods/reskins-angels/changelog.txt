@@ -2,6 +2,7 @@
 Version: 2.3.5
 Date: 2026-06-01
   Compatibility:
+    - Share machine sheet dimensions with the standalone and late Paranoidal converters. Preserve separate masks, shadows, tier mappings and preview images.
     - Compose slag icons from distinct typed products only when all fit. Retain mandatory recipe art and skip absent ore and powder families.
     - Use the shared metal picture and animation helpers, including modern ingot IDs and the standalone split pellet press. Respect Beta 8 pipe tiers with Angel's material colors.
     - Apply the smelting material override to complete pipe pairs through the shared library, retaining the Bob version and tier rules.

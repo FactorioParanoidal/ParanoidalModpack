@@ -13,6 +13,10 @@ function M.begin_index(raw)
     return index
 end
 
+local function check(filename, condition, reason)
+    if not condition then error("graphics-static-animation: " .. filename .. ": " .. reason) end
+end
+
 local function dimensions(node)
     local size = node.size
     local width, height = node.width, node.height
@@ -27,44 +31,43 @@ end
 function M.apply(raw, logger)
     local seen, counts = {}, {}
     local function walk(node)
-        if type(node) ~= "table" or seen[node] then return end
         seen[node] = true
-        local source = sources[node.filename]
+        local filename = node.filename
+        local source = sources[filename]
         if source then
             local width, height = dimensions(node)
-            local filename = node.filename
-            local function check(condition, reason)
-                assert(condition, "graphics-static-animation: " .. filename .. ": " .. reason)
-            end
-            check(not node.layers and not node.stripes and not node.filenames, "expected a single sheet")
-            check(width == source.width and height == source.height, "frame dimensions changed")
-            check((node.x or 0) == 0 and (node.y or 0) == 0 and not node.position, "unexpected sheet offset")
-            check((node.direction_count or 1) == 1, "multi-direction sheet is not supported")
+            check(filename, not node.layers and not node.stripes and not node.filenames, "expected a single sheet")
+            check(filename, width == source.width and height == source.height, "frame dimensions changed")
+            check(filename, (node.x or 0) == 0 and (node.y or 0) == 0 and not node.position, "unexpected sheet offset")
+            check(filename, (node.direction_count or 1) == 1, "multi-direction sheet is not supported")
             local frames = node.frame_count or 1
-            local count = counts[filename] or {animations = 0, pictures = 0}
-            counts[filename] = count
+            local count = counts[filename]
+            if not count then
+                count = {animations = 0, pictures = 0}
+                counts[filename] = count
+            end
             if frames == 1 then
                 -- IC defect silhouettes use the intact reference frame, not a holed base by itself.
-                check(not node.frame_sequence, "unexpected sequence on a single picture")
+                check(filename, not node.frame_sequence, "unexpected sequence on a single picture")
                 node.filename = source.reference
                 count.pictures = count.pictures + 1
             else
-                check(frames == source.frames and node.line_length == source.columns, "frame layout changed")
-                check(not node.run_mode or node.run_mode == "forward", "unsupported playback mode")
-                check(not node.allow_reducing_frames, "frame reduction would desynchronise layers")
+                check(filename, frames == source.frames and node.line_length == source.columns, "frame layout changed")
+                check(filename, not node.run_mode or node.run_mode == "forward", "unsupported playback mode")
+                check(filename, not node.allow_reducing_frames, "frame reduction would desynchronise layers")
                 local cycle = frames
                 if node.frame_sequence then
                     cycle = #node.frame_sequence
-                    check(cycle > 0, "empty sequence")
+                    check(filename, cycle > 0, "empty sequence")
                     for _, frame in ipairs(node.frame_sequence) do
-                        check(frame >= 1 and frame <= frames and frame == math.floor(frame), "sequence frame out of range")
+                        check(filename, frame >= 1 and frame <= frames and frame == math.floor(frame), "sequence frame out of range")
                     end
                 end
                 local repeats = cycle * (node.repeat_count or 1)
-                check(repeats >= 1 and repeats <= 255 and repeats == math.floor(repeats), "static repeat_count exceeds uint8")
+                check(filename, repeats >= 1 and repeats <= 255 and repeats == math.floor(repeats), "static repeat_count exceeds uint8")
                 if source.crop then
                     local x, y, w, h = table.unpack(source.crop)
-                    check(x >= 0 and y >= 0 and x+w <= width and y+h <= height, "crop outside frame")
+                    check(filename, x >= 0 and y >= 0 and x+w <= width and y+h <= height, "crop outside frame")
                 end
                 -- The parent WorkingVisualisation still controls both layers.
                 sheets.replace(node, source, repeats)
@@ -74,7 +77,7 @@ function M.apply(raw, logger)
             return
         end
         for _, child in pairs(node) do
-            if type(child) == "table" then walk(child) end
+            if type(child) == "table" and not seen[child] then walk(child) end
         end
     end
     local index = paralib and paralib.pending_animation_index
@@ -82,7 +85,9 @@ function M.apply(raw, logger)
         paralib.pending_animation_index = nil
         -- No transformations before IC has made its copies. The atlas already
         -- located each shared sheet once. Check its current filename again.
-        for _, node in ipairs(index.sheets) do walk(node) end
+        for _, node in ipairs(index.sheets) do
+            if type(node) == "table" and not seen[node] then walk(node) end
+        end
     else
         index = nil -- standalone use, or a different catalogue
     end
@@ -92,7 +97,9 @@ function M.apply(raw, logger)
     for kind, prototypes in pairs(raw) do
         local roots = index and not live[kind] and index.roots
         for _, prototype in pairs(prototypes) do
-            if not roots or not roots[prototype] then walk(prototype) end
+            if (not roots or not roots[prototype]) and type(prototype) == "table" and not seen[prototype] then
+                walk(prototype)
+            end
         end
     end
     if raw["assembling-machine"] then

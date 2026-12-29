@@ -1,12 +1,15 @@
 ---------------------------------------------------------------------------------------------------
 Version: 8.1.32
   Changes:
+    - Apply the shared C1 sheet to both Angel thermal drills and leave the cleaned flotation idle animation intact.
     - Clarify that the grow lights checkbox does not control greenhouse or bio farm lighting in this version. The setting and its saved value are unchanged.
     - Keep the Paranoidal-Nuclear guide to reactor controls, signals and example circuits in Tips and tricks.
     - Automatic-Cursed-FMD: select any supported ore for the self-supplied Deep Drill, including infinite deposits. Retain player filters.
     - Document which chemistry, metallurgy and graphics inputs the full 2.1.24 build uses despite optional manifest entries.
     - Read mixer IDs and pollution from Remelting. Copy furnace icons only for their final targets, keeping the pack's own colours and late upgrade checks.
     - Define the six Bio Industries upgrades once for machines, items and recipes. Share family layouts while retaining independent ports, sounds and animation layers.
+    - Share machine sheet layouts with MilesBobsExpansion2 and Reskins, and read Bob's artwork aliases from the Reskins library. Keep the pack-specific casting animation, legacy centrifuge sheets and late artwork resolution.
+    - Skip compound icon lookups for unrelated files and repeated visits to shared graphics. Build sheet diagnostics only on validation failure; keep the late split after IC previews.
     - Merge each Miles assembler's original, electronics and Bob Mk 6 crafting categories into one private list in their original order.
     - Resolve MFerrari infantry corpse labels from the character corpse list instead of scanning all units.
     - Resolve induction furnace body frames from the shared port layout and only copy retained shadows for standard views.

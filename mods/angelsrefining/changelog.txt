@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.4
   Changes:
+    - Use compact thermal drill animations and a single cleaned flotation idle sheet in standalone mode.
     - Skip four overview tips discarded by Paranoidal. Keep the four ore workshops, their triggers and simulations, and the full guide outside the pack.
     - Build gas and liquid icons from shared dimensions and filenames with private layers. Skip redundant copies for numerals and barrels, compaction of dense lists and rebuilding the Bob ore map per output.
     - Support small icons, sound distance, optional ports and tier-specific burners and connectors in the shared machine builder. Expose its connector vector for non-tiered families.

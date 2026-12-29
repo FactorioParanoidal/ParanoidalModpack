@@ -1,620 +1,201 @@
--- Copyright (c) 2024 Kirazy
--- Part of Artisanal Reskins: Compatibility
---
--- See LICENSE in the project directory for license information.
+-- Copyright (c) 2024 Kirazy. See LICENSE in the project directory.
+if not mods["mini-machines"] then return end
 
--- Check for mini-machines
-if not mods["mini-machines"] then
-	return
+local triggers = reskins.compatibility.triggers.minimachines
+local lib = reskins.lib
+local new_techs, linked_techs = {}, {}
+local sources, profiles = {}, {}
+
+-- Keep the original target order, but share one path transformation per
+-- family. Technology tiers do not necessarily follow the machine tiers.
+local function family(prefix, kind, folder, ...)
+	local profile = {
+		kind = kind, scale = prefix == "mini-refinery-" and 3 / 5 or 2 / 3,
+		pattern = "/" .. folder:gsub("%-", "%%-") .. "/", replacement = "/" .. folder .. "/mini-",
+	}
+	for tier = 1, select("#", ...) do
+		local name = prefix .. tier
+		sources[name] = select(tier, ...)
+		profiles[name] = profile
+	end
+	return profile
 end
 
--- Setup technologies table
-local technology_source_mapping = {}
-
----@type CreateIconsFromListTable
-local technology_icons_to_create = {}
-
----Maps a standard-sized prototype to a miniature-sized prototype.
----@class MiniMachineParameters
----@field source string # The name of the source standard-sized prototype.
----@field scale double # The ratio of bounding box side length in tiles of the source and target prototypes.
----@field type_name string # The type name of the source and target prototypes.
----@field pattern? string # The pattern to search for within each filename. If omitted, searches for `type_name`.
----@field replacement? string # The string to substitute within each filename to point to the miniature version. If omitted, uses `type_name`.
-
----@type { [string]: MiniMachineParameters }
-local mini_machine_maps = {}
-
--- Chemical plants
-if reskins.compatibility.triggers.minimachines.chemplants.angels then
-	-- Use Angel's chemical plants.
-	mini_machine_maps["mini-chemplant-1"] = {
-		source = "angels-chemical-plant",
-		type_name = "assembling-machine",
-		scale = 2 / 3,
-		pattern = "chemical%-plant",
-		replacement = "chemical-plant",
-	}
-	mini_machine_maps["mini-chemplant-2"] = {
-		source = "angels-chemical-plant-2",
-		type_name = "assembling-machine",
-		scale = 2 / 3,
-		pattern = "chemical%-plant",
-		replacement = "chemical-plant",
-	}
-	mini_machine_maps["mini-chemplant-3"] = {
-		source = "angels-chemical-plant-3",
-		type_name = "assembling-machine",
-		scale = 2 / 3,
-		pattern = "chemical%-plant",
-		replacement = "chemical-plant",
-	}
-	mini_machine_maps["mini-chemplant-4"] = {
-		source = "angels-chemical-plant-4",
-		type_name = "assembling-machine",
-		scale = 2 / 3,
-		pattern = "chemical%-plant",
-		replacement = "chemical-plant",
-	}
-
-	-- Technologies
-	-- TODO: Add icons for Angel's chem plants.
-	-- originated_technologies["mini-chemplant-1"] = {mod = "bobs", group = "assembly", tier = 1, prog_tier = 2, icon_name = "chemical-plant"}
-	-- linked_technologies["mini-chemplant-2"] = "chemical-plant-2"
-	-- linked_technologies["mini-chemplant-3"] = "chemical-plant-3"
-	-- linked_technologies["mini-chemplant-4"] = "chemical-plant-4"
-elseif reskins.compatibility.triggers.minimachines.chemplants.bobs then
-	-- Use Bob's chemical plants.
-	mini_machine_maps["mini-chemplant-1"] = {
-		source = "chemical-plant",
-		type_name = "assembling-machine",
-		scale = 2 / 3,
-		pattern = "chemical%-plant",
-		replacement = "chemical-plant",
-	}
-	mini_machine_maps["mini-chemplant-2"] = {
-		source = "bob-chemical-plant-2",
-		type_name = "assembling-machine",
-		scale = 2 / 3,
-		pattern = "chemical%-plant",
-		replacement = "chemical-plant",
-	}
-	mini_machine_maps["mini-chemplant-3"] = {
-		source = "bob-chemical-plant-3",
-		type_name = "assembling-machine",
-		scale = 2 / 3,
-		pattern = "chemical%-plant",
-		replacement = "chemical-plant",
-	}
-	mini_machine_maps["mini-chemplant-4"] = {
-		source = "bob-chemical-plant-4",
-		type_name = "assembling-machine",
-		scale = 2 / 3,
-		pattern = "chemical%-plant",
-		replacement = "chemical-plant",
-	}
-
-	technology_icons_to_create["mini-chemplant-1"] = {
-		mod = "bobs",
-		group = "assembly",
-		tier = 1,
-		prog_tier = 2,
-		icon_name = "chemical-plant",
-	}
-
-	technology_source_mapping["mini-chemplant-2"] = "bob-chemical-plant-2"
-	technology_source_mapping["mini-chemplant-3"] = "bob-chemical-plant-3"
-	technology_source_mapping["mini-chemplant-4"] = "bob-chemical-plant-4"
+local function link(prefix, technology, first, last)
+	for tier = first, last do linked_techs[prefix .. tier] = technology .. (tier == 1 and "" or "-" .. tier) end
 end
 
--- Electrolysers
-if reskins.compatibility.triggers.minimachines.electrolysers then
-	mini_machine_maps["mini-electro-1"] = {
-		source = "bob-electrolyser",
-		type_name = "assembling-machine",
-		scale = 2 / 3,
-		pattern = "electrolyser",
-		replacement = "electrolyser",
-	}
-	mini_machine_maps["mini-electro-2"] = {
-		source = "bob-electrolyser-2",
-		type_name = "assembling-machine",
-		scale = 2 / 3,
-		pattern = "electrolyser",
-		replacement = "electrolyser",
-	}
-	mini_machine_maps["mini-electro-3"] = {
-		source = "bob-electrolyser-3",
-		type_name = "assembling-machine",
-		scale = 2 / 3,
-		pattern = "electrolyser",
-		replacement = "electrolyser",
-	}
-	mini_machine_maps["mini-electro-4"] = {
-		source = "bob-electrolyser-4",
-		type_name = "assembling-machine",
-		scale = 2 / 3,
-		pattern = "electrolyser",
-		replacement = "electrolyser",
-	}
-	mini_machine_maps["mini-electro-5"] = {
-		source = "bob-electrolyser-5",
-		type_name = "assembling-machine",
-		scale = 2 / 3,
-		pattern = "electrolyser",
-		replacement = "electrolyser",
-	}
-
-	technology_icons_to_create["mini-electro-1"] = {
-		mod = "bobs",
-		group = "assembly",
-		tier = 1,
-		technology_icon_size = 256,
-		icon_name = "electrolyser",
-		icon_base = "electrolyser-1",
-		icon_mask = "electrolyser-1",
-		icon_highlights = "electrolyser-1",
-	}
-
-	technology_source_mapping["mini-electro-2"] = "bob-electrolyser-2"
-	technology_source_mapping["mini-electro-3"] = "bob-electrolyser-3"
-	technology_source_mapping["mini-electro-4"] = "bob-electrolyser-4"
-	technology_source_mapping["mini-electro-5"] = "bob-electrolyser-5"
+-- These two Bob bases were baked from external Base icons. The library's
+-- highlight-bake-v5-data registers the two miniature triples separately:
+-- the full bake drops '-icon-base', but the miniature bake retains it.
+local function bob_bake(profile, group, name)
+	local root = "__reskins-bobs__/graphics/icons/" .. group .. "/" .. name .. "/"
+	profile.baked = root .. name .. "-baked.png"
+	profile.mini_baked = root .. "mini-" .. name .. "-icon-base-baked.png"
 end
 
--- Assembling machines
-if reskins.compatibility.triggers.minimachines.assemblers then
-	mini_machine_maps["mini-assembler-1"] = {
-		source = "assembling-machine-1",
-		type_name = "assembling-machine",
-		scale = 2 / 3,
-		pattern = "assembling%-machine",
-	}
-	mini_machine_maps["mini-assembler-2"] = {
-		source = "assembling-machine-2",
-		type_name = "assembling-machine",
-		scale = 2 / 3,
-		pattern = "assembling%-machine",
-	}
-	mini_machine_maps["mini-assembler-3"] = {
-		source = "assembling-machine-3",
-		type_name = "assembling-machine",
-		scale = 2 / 3,
-		pattern = "assembling%-machine",
-	}
-	mini_machine_maps["mini-assembler-4"] = {
-		source = "bob-assembling-machine-4",
-		type_name = "assembling-machine",
-		scale = 2 / 3,
-		pattern = "assembling%-machine",
-	}
-	mini_machine_maps["mini-assembler-5"] = {
-		source = "bob-assembling-machine-5",
-		type_name = "assembling-machine",
-		scale = 2 / 3,
-		pattern = "assembling%-machine",
-	}
-	mini_machine_maps["mini-assembler-6"] = {
-		source = "bob-assembling-machine-6",
-		type_name = "assembling-machine",
-		scale = 2 / 3,
-		pattern = "assembling%-machine",
-	}
-
-	-- Technologies
-	technology_source_mapping["mini-assembler-1"] = "automation"
-	technology_source_mapping["mini-assembler-2"] = "automation-2"
-	technology_source_mapping["mini-assembler-3"] = "automation-3"
-	technology_source_mapping["mini-assembler-4"] = "automation-4"
-	technology_source_mapping["mini-assembler-5"] = "automation-5"
-	technology_source_mapping["mini-assembler-6"] = "automation-6"
+local assembler = "assembling-machine"
+if triggers.chemplants.angels then
+	-- Angel's has no corresponding technology reskin here.
+	family("mini-chemplant-", assembler, "chemical-plant", "angels-chemical-plant",
+		"angels-chemical-plant-2", "angels-chemical-plant-3", "angels-chemical-plant-4")
+elseif triggers.chemplants.bobs then
+	family("mini-chemplant-", assembler, "chemical-plant", "chemical-plant",
+		"bob-chemical-plant-2", "bob-chemical-plant-3", "bob-chemical-plant-4")
+	new_techs["mini-chemplant-1"] = { mod = "bobs", group = "assembly", tier = 1, prog_tier = 2, icon_name = "chemical-plant" }
+	link("mini-chemplant-", "bob-chemical-plant", 2, 4)
 end
 
--- Mining drills
-if reskins.compatibility.triggers.minimachines.miners then
-	mini_machine_maps["mini-miner-1"] = {
-		source = "electric-mining-drill",
-		type_name = "mining-drill",
-		scale = 2 / 3,
-		pattern = "electric%-mining%-drill",
-		replacement = "electric-mining-drill",
+if triggers.electrolysers then
+	family("mini-electro-", assembler, "electrolyser", "bob-electrolyser", "bob-electrolyser-2",
+		"bob-electrolyser-3", "bob-electrolyser-4", "bob-electrolyser-5")
+	new_techs["mini-electro-1"] = {
+		mod = "bobs", group = "assembly", tier = 1, technology_icon_size = 256, icon_name = "electrolyser",
+		icon_base = "electrolyser-1", icon_mask = "electrolyser-1", icon_highlights = "electrolyser-1",
 	}
-	mini_machine_maps["mini-miner-2"] = {
-		source = "bob-mining-drill-1",
-		type_name = "mining-drill",
-		scale = 2 / 3,
-		pattern = "electric%-mining%-drill",
-		replacement = "electric-mining-drill",
-	}
-	mini_machine_maps["mini-miner-3"] = {
-		source = "bob-mining-drill-2",
-		type_name = "mining-drill",
-		scale = 2 / 3,
-		pattern = "electric%-mining%-drill",
-		replacement = "electric-mining-drill",
-	}
-	mini_machine_maps["mini-miner-4"] = {
-		source = "bob-mining-drill-3",
-		type_name = "mining-drill",
-		scale = 2 / 3,
-		pattern = "electric%-mining%-drill",
-		replacement = "electric-mining-drill",
-	}
-	mini_machine_maps["mini-miner-5"] = {
-		source = "bob-mining-drill-4",
-		type_name = "mining-drill",
-		scale = 2 / 3,
-		pattern = "electric%-mining%-drill",
-		replacement = "electric-mining-drill",
-	}
-
-	technology_icons_to_create["mini-miner-1"] = { mod = "bobs", group = "mining", tier = 1, icon_name = "mining-drill" }
-
-	technology_source_mapping["mini-miner-2"] = "bob-drills-2"
-	technology_source_mapping["mini-miner-3"] = "bob-drills-3"
-	technology_source_mapping["mini-miner-4"] = "bob-drills-4"
-	technology_source_mapping["mini-miner-5"] = "bob-drills-5"
+	link("mini-electro-", "bob-electrolyser", 2, 5)
 end
 
--- Radars
-if reskins.compatibility.triggers.minimachines.radar then
-	mini_machine_maps["mini-radar-1"] = {
-		source = "radar",
-		type_name = "radar",
-		scale = 2 / 3,
-	}
-	mini_machine_maps["mini-radar-2"] = {
-		source = "bob-radar-2",
-		type_name = "radar",
-		scale = 2 / 3,
-	}
-	mini_machine_maps["mini-radar-3"] = {
-		source = "bob-radar-3",
-		type_name = "radar",
-		scale = 2 / 3,
-	}
-	mini_machine_maps["mini-radar-4"] = {
-		source = "bob-radar-4",
-		type_name = "radar",
-		scale = 2 / 3,
-	}
-	mini_machine_maps["mini-radar-5"] = {
-		source = "bob-radar-5",
-		type_name = "radar",
-		scale = 2 / 3,
-	}
-
-	technology_icons_to_create["mini-radar-1"] = { mod = "bobs", group = "warfare", tier = 1, icon_name = "radar" }
-
-	technology_source_mapping["mini-radar-2"] = "bob-radar-2"
-	technology_source_mapping["mini-radar-3"] = "bob-radar-3"
-	technology_source_mapping["mini-radar-4"] = "bob-radar-4"
-	technology_source_mapping["mini-radar-5"] = "bob-radar-5"
+if triggers.assemblers then
+	family("mini-assembler-", assembler, assembler, "assembling-machine-1", "assembling-machine-2", "assembling-machine-3",
+		"bob-assembling-machine-4", "bob-assembling-machine-5", "bob-assembling-machine-6")
+	link("mini-assembler-", "automation", 1, 6)
 end
 
-if reskins.compatibility.triggers.minimachines.refineries then
-	mini_machine_maps["mini-refinery-1"] = {
-		source = "oil-refinery",
-		type_name = "assembling-machine",
-		scale = 3 / 5,
-		pattern = "oil%-refinery",
-		replacement = "oil-refinery",
-	}
-	mini_machine_maps["mini-refinery-2"] = {
-		source = "bob-oil-refinery-2",
-		type_name = "assembling-machine",
-		scale = 3 / 5,
-		pattern = "oil%-refinery",
-		replacement = "oil-refinery",
-	}
-	mini_machine_maps["mini-refinery-3"] = {
-		source = "bob-oil-refinery-3",
-		type_name = "assembling-machine",
-		scale = 3 / 5,
-		pattern = "oil%-refinery",
-		replacement = "oil-refinery",
-	}
-	mini_machine_maps["mini-refinery-4"] = {
-		source = "bob-oil-refinery-4",
-		type_name = "assembling-machine",
-		scale = 3 / 5,
-		pattern = "oil%-refinery",
-		replacement = "oil-refinery",
-	}
-
-	technology_icons_to_create["mini-refinery-1"] = { mod = "bobs", group = "assembly", tier = 1, prog_tier = 2, icon_name = "oil-refinery" }
-
-	technology_source_mapping["mini-refinery-2"] = "oil-processing-2"
-	technology_source_mapping["mini-refinery-3"] = "oil-processing-3"
-	technology_source_mapping["mini-refinery-4"] = "oil-processing-4"
+if triggers.miners then
+	family("mini-miner-", "mining-drill", "electric-mining-drill", "electric-mining-drill",
+		"bob-mining-drill-1", "bob-mining-drill-2", "bob-mining-drill-3", "bob-mining-drill-4")
+	new_techs["mini-miner-1"] = { mod = "bobs", group = "mining", tier = 1, icon_name = "mining-drill" }
+	link("mini-miner-", "bob-drills", 2, 5)
 end
 
-if reskins.compatibility.triggers.minimachines.centrifuges then
-	mini_machine_maps["mini-centrifuge-1"] = { source = "centrifuge", type_name = "assembling-machine", scale = 2 / 3, pattern = "centrifuge", replacement = "centrifuge" }
-	mini_machine_maps["mini-centrifuge-2"] = { source = "bob-centrifuge-2", type_name = "assembling-machine", scale = 2 / 3, pattern = "centrifuge", replacement = "centrifuge" }
-	mini_machine_maps["mini-centrifuge-3"] = { source = "bob-centrifuge-3", type_name = "assembling-machine", scale = 2 / 3, pattern = "centrifuge", replacement = "centrifuge" }
-
-	technology_source_mapping["mini-centrifuge-2"] = "bob-centrifuge-2"
-	technology_source_mapping["mini-centrifuge-3"] = "bob-centrifuge-3"
+if triggers.radar then
+	local radar = family("mini-radar-", "radar", "radar", "radar", "bob-radar-2", "bob-radar-3", "bob-radar-4", "bob-radar-5")
+	if reskins.bobs then bob_bake(radar, "warfare", "radar") end
+	new_techs["mini-radar-1"] = { mod = "bobs", group = "warfare", tier = 1, icon_name = "radar" }
+	link("mini-radar-", "bob-radar", 2, 5)
 end
 
-if reskins.compatibility.triggers.minimachines.storagetanks then
-	mini_machine_maps["mini-tank-1"] = {
-		source = "storage-tank",
-		type_name = "storage-tank",
-		scale = 2 / 3,
-		pattern = "storage%-tank",
-		replacement = "storage-tank",
-	}
-	mini_machine_maps["mini-tank-2"] = {
-		source = "bob-storage-tank-2",
-		type_name = "storage-tank",
-		scale = 2 / 3,
-		pattern = "storage%-tank",
-		replacement = "storage-tank",
-	}
-	mini_machine_maps["mini-tank-3"] = {
-		source = "bob-storage-tank-3",
-		type_name = "storage-tank",
-		scale = 2 / 3,
-		pattern = "storage%-tank",
-		replacement = "storage-tank",
-	}
-	mini_machine_maps["mini-tank-4"] = {
-		source = "bob-storage-tank-4",
-		type_name = "storage-tank",
-		scale = 2 / 3,
-		pattern = "storage%-tank",
-		replacement = "storage-tank",
-	}
-
-	technology_icons_to_create["mini-tank-1"] = { group = "mini-machine", tier = 1, prog_tier = 2, icon_name = "storage-tank" }
-	technology_icons_to_create["mini-tank-2"] = { group = "mini-machine", tier = 2, prog_tier = 3, icon_name = "storage-tank" }
-	technology_icons_to_create["mini-tank-3"] = { group = "mini-machine", tier = 3, prog_tier = 4, icon_name = "storage-tank" }
-	technology_icons_to_create["mini-tank-4"] = { group = "mini-machine", tier = 4, prog_tier = 5, icon_name = "storage-tank" }
+if triggers.refineries then
+	family("mini-refinery-", assembler, "oil-refinery", "oil-refinery", "bob-oil-refinery-2", "bob-oil-refinery-3", "bob-oil-refinery-4")
+	new_techs["mini-refinery-1"] = { mod = "bobs", group = "assembly", tier = 1, prog_tier = 2, icon_name = "oil-refinery" }
+	link("mini-refinery-", "oil-processing", 2, 4)
 end
 
-if reskins.compatibility.triggers.minimachines.beacons then
-	mini_machine_maps["mini-beacon-1"] = {
-		source = "beacon",
-		type_name = "beacon",
-		scale = 2 / 3,
-	}
-	mini_machine_maps["mini-beacon-2"] = {
-		source = "bob-beacon-2",
-		type_name = "beacon",
-		scale = 2 / 3,
-	}
-	mini_machine_maps["mini-beacon-3"] = {
-		source = "bob-beacon-3",
-		type_name = "beacon",
-		scale = 2 / 3,
-	}
-	technology_source_mapping["mini-beacon-1"] = "effect-transmission"
-	technology_source_mapping["mini-beacon-2"] = "effect-transmission-2"
-	technology_source_mapping["mini-beacon-3"] = "effect-transmission-3"
+if triggers.centrifuges then
+	family("mini-centrifuge-", assembler, "centrifuge", "centrifuge", "bob-centrifuge-2", "bob-centrifuge-3")
+	link("mini-centrifuge-", "bob-centrifuge", 2, 3)
 end
 
-if reskins.compatibility.triggers.minimachines.furnaces then
-	mini_machine_maps["mini-furnace-1"] = {
-		source = "electric-furnace",
-		type_name = "furnace",
-		scale = 2 / 3,
-		pattern = "electric%-furnace",
-		replacement = "electric-furnace",
-	}
-	mini_machine_maps["mini-furnace-2"] = {
-		source = "bob-electric-furnace-2",
-		type_name = "furnace",
-		scale = 2 / 3,
-		pattern = "electric%-furnace",
-		replacement = "electric-furnace",
-	}
-	mini_machine_maps["mini-furnace-3"] = {
-		source = "bob-electric-furnace-3",
-		type_name = "furnace",
-		scale = 2 / 3,
-		pattern = "electric%-furnace",
-		replacement = "electric-furnace",
-	}
-	mini_machine_maps["mini-bobchem-1"] = {
-		source = "bob-electric-chemical-furnace",
-		type_name = "assembling-machine",
-		scale = 2 / 3,
-		pattern = "electric%-chemical%-furnace",
-		replacement = "electric-chemical-furnace",
-	}
-	mini_machine_maps["mini-bobmetal-1"] = {
-		source = "bob-electric-mixing-furnace",
-		type_name = "assembling-machine",
-		scale = 2 / 3,
-		pattern = "electric%-mixing%-furnace",
-		replacement = "electric-mixing-furnace",
-	}
-	mini_machine_maps["mini-bobmulti-1"] = {
-		source = "bob-electric-chemical-mixing-furnace",
-		type_name = "assembling-machine",
-		scale = 2 / 3,
-		pattern = "electric%-chemical%-mixing%-furnace",
-		replacement = "electric-chemical-mixing-furnace",
-	}
-	mini_machine_maps["mini-bobmulti-2"] = {
-		source = "bob-electric-chemical-mixing-furnace-2",
-		type_name = "assembling-machine",
-		scale = 2 / 3,
-		pattern = "electric%-chemical%-mixing%-furnace",
-		replacement = "electric-chemical-mixing-furnace",
-	}
-
-	technology_source_mapping["mini-furnace-1"] = "advanced-material-processing-2"
-	technology_source_mapping["mini-furnace-2"] = "advanced-material-processing-3"
-	technology_source_mapping["mini-furnace-3"] = "advanced-material-processing-4"
-	technology_source_mapping["mini-bobmetal-1"] = "bob-electric-mixing-furnace"
-	technology_source_mapping["mini-bobchem-1"] = "bob-electric-chemical-furnace"
-	technology_source_mapping["mini-bobmulti-1"] = "bob-multi-purpose-furnace-1"
-	technology_source_mapping["mini-bobmulti-2"] = "bob-multi-purpose-furnace-2"
-
-	-- Handle fluid boxes for the assembly furnaces
-	local assembly_furnaces = {
-		"mini-bobchem-1",
-		"mini-bobmetal-1",
-		"mini-bobmulti-1",
-		"mini-bobmulti-2",
-	}
-
-	for _, name in pairs(assembly_furnaces) do
-		local entity = data.raw["assembling-machine"][name]
-		if not entity then
-			goto continue
-		end
-
-		if entity.fluid_boxes then
-			-- Fetch tint
-			local tint = entity.fluid_boxes[1].pipe_picture.east.layers[2].tint
-
-			-- Set to standard pipe pictures for now; TODO: Custom pipe pictures
-			entity.fluid_boxes[1].pipe_picture = reskins.bobs.assembly_pipe_pictures(tint)
-		end
-
-		::continue::
+if triggers.storagetanks then
+	family("mini-tank-", "storage-tank", "storage-tank", "storage-tank", "bob-storage-tank-2", "bob-storage-tank-3", "bob-storage-tank-4")
+	for tier = 1, 4 do
+		new_techs["mini-tank-" .. tier] = { group = "mini-machine", tier = tier, prog_tier = tier + 1, icon_name = "storage-tank" }
 	end
 end
 
----@type data.IconData
-local mini_machine_icon_overlay = {
-	icon = "__reskins-library__/graphics/icons/mini-machine-overlay.png",
-	icon_size = 64,
-	scale = 0.5,
-}
-
-local mini_recycler = data.raw["furnace"]["mini-recycler-1"]
-if mini_recycler then
-	---@type DeferrableIconData
-	local deferrable_icon = {
-		name = "mini-recycler-1",
-		type_name = "furnace",
-		icon_data = {
-			{
-				icon = "__reskins-compatibility__/graphics/icons/mini-machines/mini-recycler.png",
-				icon_size = 64,
-				scale = 0.5,
-			},
-			mini_machine_icon_overlay,
-		},
-	}
-
-	reskins.lib.icons.assign_deferrable_icon(deferrable_icon)
-
-	technology_source_mapping["mini-recycler-1"] = "recycling"
+if triggers.beacons then
+	local beacon = family("mini-beacon-", "beacon", "beacon", "beacon", "bob-beacon-2", "bob-beacon-3")
+	if reskins.bobs and not mods["classic-beacon"] then bob_bake(beacon, "modules", "beacon") end
+	link("mini-beacon-", "effect-transmission", 1, 3)
 end
 
----
----Copies the standard-sized technology icon from the source technology, rescales it to 80% of its
----original size, adds the mini-machine overlay, and sets it on the target technology.
----
----### Parameters
----@param target_name string # The name of the target item to receive the miniature-sized technology.
----@param source_name string # The name of the source item with the standard-sized technology.
-local function set_rescaled_version_of_source_technology_on_target(target_name, source_name)
-	-- Setup source and destination locals
-	local source = data.raw["technology"][source_name]
-	local target = data.raw["technology"][target_name]
-
-	if not target or not source then
-		return
-	end
-
-	---@type data.IconData
-	local base_layer = {
-		icon = "__reskins-library__/graphics/technology/mini-machine-underlay.png",
-		icon_size = 256,
-		scale = 1,
-	}
-
-	---@type data.IconData
-	local overlay_layer = {
-		icon = "__reskins-library__/graphics/technology/mini-machine-overlay.png",
-		icon_size = 256,
-		scale = 1,
-	}
-
-	local sourced_icon_data = reskins.lib.icons.get_icon_from_prototype_by_reference(source)
-	local scaled_icon_data = reskins.lib.icons.scale_icon(sourced_icon_data, 0.8)
-	local combined_icon_data = reskins.lib.icons.combine_icons(true, base_layer, scaled_icon_data, overlay_layer)
-
-	reskins.lib.icons.clear_icon_from_prototype_by_reference(target)
-	target.icons = combined_icon_data
-end
-
--- Create new technology icons.
-reskins.internal.create_icons_from_list(technology_icons_to_create, { mod = "compatibility", type = "technology" })
-
--- Miniaturize the new technology icons.
-for name, _ in pairs(technology_icons_to_create) do
-	set_rescaled_version_of_source_technology_on_target(name, name)
-end
-
--- Miniaturize the linked techs
-for name, source in pairs(technology_source_mapping) do
-	set_rescaled_version_of_source_technology_on_target(name, source)
-end
-
----
----Copies the standard-sized icons from the source item, switches them to the miniature version, and
----sets them on the target prototype.
----
----### Parameters
----@param target_name string # The name of the target item to receive the miniature-sized icons.
----@param source_name string # The name of the source item with the standard-sized icons.
----@param pattern string # The pattern to search for within each filename.
----@param replacement string # The string to substitute within each filename to point to the miniature version.
-local function set_mini_version_of_source_icon_on_target(target_name, source_name, pattern, replacement)
-	local source = data.raw["item"][source_name]
-	local icons = reskins.lib.icons.get_icon_from_prototype_by_reference(source)
-	if not icons then
-		return
-	end
-
-	if not reskins.lib.icons.is_icons_using_reskins_images(icons) then
-		return
-	end
-
-	-- Switch to mini image set.
-	for n = 1, #icons do
-		icons[n].icon = string.gsub(icons[n].icon, "/" .. pattern .. "/", "/" .. replacement .. "/mini-")
-	end
-
-	table.insert(icons, mini_machine_icon_overlay)
-
-	local function miniaturize(sprite)
-		if sprite.filename then
-			sprite.filename = string.gsub(sprite.filename, "/" .. pattern .. "/", "/" .. replacement .. "/mini-")
-		elseif sprite.sheet then
-			miniaturize(sprite.sheet)
-		else
-			for _, child in ipairs(sprite.layers or sprite.sheets or sprite) do miniaturize(child) end
+if triggers.furnaces then
+	family("mini-furnace-", "furnace", "electric-furnace", "electric-furnace", "bob-electric-furnace-2", "bob-electric-furnace-3")
+	-- Bob prefixes the filename with bob-mini-, not the folder with mini-.
+	-- Match the actual layers: Angel's filtering furnaces also use the mixing art.
+	local root = "__reskins-bobs__/graphics/icons/assembly/"
+	local common = root .. "electric-furnace/"
+	local files = {}
+	for _, kind in ipairs({ "chemical", "mixing", "chemical-mixing" }) do
+		local name = "electric-" .. kind .. "-furnace"
+		local folder = root .. "bob-" .. name .. "/"
+		local full = folder .. "bob-" .. name .. "-icon-"
+		local mini = folder .. "bob-mini-" .. name .. "-icon-"
+		files[full .. "base.png"] = mini .. "base.png"
+		-- Only the full mixing bake lives in the shared furnace directory.
+		local baked = kind == "mixing" and common .. "bob-" .. name .. "-icon-" or full
+		files[baked .. "base-baked.png"] = mini .. "base-baked.png"
+		for _, suffix in ipairs({ "mask.png", "highlights.png" }) do
+			local target = kind == "mixing" and common .. "mini-electric-furnace-icon-" or mini
+			files[full .. suffix] = target .. suffix
+			if kind == "mixing" then files[common .. "electric-furnace-icon-" .. suffix] = target .. suffix end
 		end
 	end
+	family("mini-bobchem-", assembler, "electric-chemical-furnace", "bob-electric-chemical-furnace").files = files
+	family("mini-bobmetal-", assembler, "electric-mixing-furnace", "bob-electric-mixing-furnace").files = files
+	family("mini-bobmulti-", assembler, "electric-chemical-mixing-furnace", "bob-electric-chemical-mixing-furnace", "bob-electric-chemical-mixing-furnace-2").files = files
+	for tier = 1, 3 do linked_techs["mini-furnace-" .. tier] = "advanced-material-processing-" .. (tier + 1) end
+	linked_techs["mini-bobmetal-1"] = "bob-electric-mixing-furnace"
+	linked_techs["mini-bobchem-1"] = "bob-electric-chemical-furnace"
+	linked_techs["mini-bobmulti-1"] = "bob-multi-purpose-furnace-1"
+	linked_techs["mini-bobmulti-2"] = "bob-multi-purpose-furnace-2"
+
+	for _, name in ipairs({ "mini-bobchem-1", "mini-bobmetal-1", "mini-bobmulti-1", "mini-bobmulti-2" }) do
+		local entity = data.raw[assembler][name]
+		if entity and entity.fluid_boxes then
+			local box = entity.fluid_boxes[1]
+			box.pipe_picture = reskins.bobs.assembly_pipe_pictures(box.pipe_picture.east.layers[2].tint)
+		end
+	end
+end
+
+local overlay = { icon = "__reskins-library__/graphics/icons/mini-machine-overlay.png", icon_size = 64, scale = 0.5 }
+if data.raw.furnace["mini-recycler-1"] then
+	lib.icons.assign_deferrable_icon({
+		name = "mini-recycler-1", type_name = "furnace",
+		icon_data = { { icon = "__reskins-compatibility__/graphics/icons/mini-machines/mini-recycler.png", icon_size = 64, scale = 0.5 }, overlay },
+	})
+	linked_techs["mini-recycler-1"] = "recycling"
+end
+
+local function technology(name, source_name)
+	local source, target = data.raw.technology[source_name], data.raw.technology[name]
+	if not (source and target) then return end
+	-- Read before clearing: newly created technologies are their own donor.
+	local layers = lib.icons.add_icons_from_prototype_to_icon_by_reference({
+		icon = "__reskins-library__/graphics/technology/mini-machine-underlay.png", icon_size = 256, scale = 1,
+	}, source, 0.8)
+	layers[#layers + 1] = { icon = "__reskins-library__/graphics/technology/mini-machine-overlay.png", icon_size = 256, scale = 1 }
+	lib.icons.clear_icon_from_prototype_by_reference(target)
+	target.icons = layers
+end
+
+reskins.internal.create_icons_from_list(new_techs, { mod = "compatibility", type = "technology" })
+for name in pairs(new_techs) do technology(name, name) end
+for name, source in pairs(linked_techs) do technology(name, source) end
+
+local function miniature(file, profile)
+	if profile.files and profile.files[file] then return profile.files[file] end
+	if profile.baked and file == profile.baked then return profile.mini_baked end
+	return (file:gsub(profile.pattern, profile.replacement))
+end
+
+local function miniaturize(sprite, profile)
+	if sprite.filename then
+		sprite.filename = miniature(sprite.filename, profile)
+	elseif sprite.sheet then
+		miniaturize(sprite.sheet, profile)
+	else
+		for _, child in ipairs(sprite.layers or sprite.sheets or sprite) do miniaturize(child, profile) end
+	end
+end
+
+local function apply_item(name, source, profile)
+	local icons = lib.icons.get_icon_from_prototype_by_reference(source)
+	if not lib.icons.is_icons_using_reskins_images(icons) then return end
+	for _, layer in ipairs(icons) do layer.icon = miniature(layer.icon, profile) end
+	icons[#icons + 1] = overlay
 	local pictures = source.pictures and util.copy(source.pictures)
-	if pictures then miniaturize(pictures) end
-
-	---@type DeferrableIconData
-	local deferrable_icon = {
-		name = target_name,
-		type_name = "item",
-		icon_data = icons,
-		pictures = pictures,
-	}
-
-	reskins.lib.icons.assign_deferrable_icon(deferrable_icon)
+	if pictures then miniaturize(pictures, profile) end
+	lib.icons.assign_deferrable_icon({ name = name, type_name = "item", icon_data = icons, pictures = pictures })
 end
 
-for name, map in pairs(mini_machine_maps) do
-	local source_prototype = data.raw[map.type_name][map.source]
-	local target_prototype = data.raw[map.type_name][name]
-
-	if source_prototype and target_prototype then
-		reskins.lib.prototypes.rescale_remnants_of_prototype(target_prototype, map.scale)
-		set_mini_version_of_source_icon_on_target(name, map.source, map.pattern or map.type_name, map.replacement or map.type_name)
+for name, source in pairs(sources) do
+	local profile = profiles[name]
+	local entities = data.raw[profile.kind]
+	if entities[source] and entities[name] then
+		lib.prototypes.rescale_remnants_of_prototype(entities[name], profile.scale)
+		apply_item(name, data.raw.item[source], profile)
 	end
 end

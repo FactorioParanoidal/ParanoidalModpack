@@ -2,11 +2,14 @@
 Version: 2.3.10
 Date: 2026-01-31
   Bugfixes:
+    - Use miniature bases, masks and highlights for Bob's chemical, mixing and filtering furnaces in Mini Machines. Match the actual icon and ground layers, including shared baked artwork and translucent tints.
+    - Use the registered baked miniatures for opaque Bob radar and beacon icons and ground pictures. Outside Paranoidal, resolve other Bob artwork aliases after Mini Machines, Deadlock and Spaceblock have made their copies.
     - Do not apply pre-overhaul Bio Industries graphics while the 2.x fork supplies its own icons and shared boiler remnants.
     - Isolate Extended Angels warehouse tier overlays and keep Bio Industries recipes with incomplete composite sources unchanged.
     - Use current Bob beacon and belt IDs; keep loader animations without a source belt. Respect separate entity and technology settings for crating, beltboxes and miniloaders.
     - Isolate classic drill tip speeds, preserve boiler fire layers, pass crate pictures, support single and layered mini sprites, and use current Base underwater pump paths. Optional artwork is still required.
   Graphics:
+    - Share Extended Angels frame layouts with the standalone and Paranoidal splitters. Skip disabled bioprocessing families independently of storage.
     - Share the library's metal variations and standalone animation splitter. Mark AAI ground pictures for matching Prismatic inserts without replacing other mods' variations.
     - Remove unused Mad Clown's artwork, retired machine patches and disconnected adapters. Declare the active powder variants directly.
     - Share Extended Angels machine, field and warehouse graphics builders. Use the original swamp and desert tree layers instead of the temperate tree in every generator.

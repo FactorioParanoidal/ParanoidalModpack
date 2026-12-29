@@ -3,6 +3,7 @@ Version: 9.6.1
   Changes:
     - Load the assembler factory only for available families and keep the science pack order specific to each series.
   Graphics:
+    - Expose one C1 sheet layout for both conversion paths and skip repeated visits to shared tables in the standalone pass.
     - Paranoidal: use compact C1 animations for assembling machines 8 and 9.
   Features:
     - Paranoidal: connect electronics machines 4 and 5 and the electric steel furnace to the circuit network.

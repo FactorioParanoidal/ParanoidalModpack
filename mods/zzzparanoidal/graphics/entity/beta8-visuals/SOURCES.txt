@@ -5,7 +5,8 @@ hr-titanium-chest-shadow.png
   Source: KaoExtended/graphics/chest/ (Beta 8)
   Prototype: KaoExtended/prototypes/chest-gfx.lua
 
-hr-assembling-machine-2.png
+hr-assembling-machine-2.png (original pixels: __bobassembly__/graphics/entity/assembling-machine/assembling-machine-2.png;
+  the 107 x 109 frame atlas derivative is used directly for electronics machines 4 and 5)
 hr-assembling-machine-2-shadow.png
 assembling-machine-mask.png
   Source: bobassembly/graphics/entity/assembling-machine/ (Beta 8)

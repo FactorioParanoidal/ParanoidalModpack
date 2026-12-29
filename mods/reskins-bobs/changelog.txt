@@ -11,7 +11,9 @@ Date: 2026-06-01
     - Generate complete pipe pairs through the library, including the legacy material tiers, and keep Prismatic's running sheet separate from the rest of the belt skin.
     - Share mining animation speed selection with pumpjacks and alternative drills. Separate dry and wet graphics and keep the two fluid tint channels independent.
     - Remove the unused hidden alien lab decoration setting and its translations. Lab sprites are unchanged.
+    - Use the library's five sheet profiles for standalone animations. Preserve the original centrifuge and steam engine sheets until the late pass in Paranoidal.
   Bugfixes:
+    - Resolve missing shared artwork outside Paranoidal, after Compatibility has built Mini Machines and Deadlock icons when installed.
     - Preserve native robot death and impact effects when changing the particle art. Redirect the inherited remnant by tier and keep custom laser robot expiry actions.
     - Separate battery item and research settings; align Mk3 equipment research, exoskeleton tiers and the ammonia layer with the current suppliers.
     - Give fluid generators independent 2.1 animations by direction and preserve the other picture fields when a skin is applied.

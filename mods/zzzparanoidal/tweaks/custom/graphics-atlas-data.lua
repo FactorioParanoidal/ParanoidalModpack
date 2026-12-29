@@ -142,45 +142,15 @@ D.file_remap = {
 	["__reskins-angels__/graphics/icons/industries/nuclear/curium-245.png"] = { "__angelspetrochemgraphics__/graphics/icons/curium-245.png", "angelspetrochemgraphics" },
 	["__reskins-angels__/graphics/icons/smelting/powders/tungsten/powder-tungsten.png"] = { "__angelssmeltinggraphics__/graphics/icons/powder-tungsten.png", "angelssmeltinggraphics" },
 	["__reskins-angels__/graphics/technology/refining/advanced-ore-refining/advanced-ore-refining-technology-base.png"] = { "__angelsrefininggraphics__/graphics/technology/ore-sorting.png", "angelsrefininggraphics" },
-	["__reskins-bobs__/graphics/empty.png"] = { "__core__/graphics/empty.png", "core" },
-	["__reskins-bobs__/graphics/entity/logistics/inserter/standard/burner-inserter/burner-inserter-arm.png"] = { "__reskins-bobs__/graphics/entity/logistics/inserter/arms/inserter-arm-base.png", "reskins-bobs" },
-	["__reskins-bobs__/graphics/entity/logistics/roboport/base/antennas/roboport-1-base-animation.png"] = { "__base__/graphics/entity/roboport/roboport-base-animation.png", "base" },
-	["__reskins-bobs__/graphics/entity/logistics/roboport/base/roboport-shadow.png"] = { "__base__/graphics/entity/roboport/roboport-shadow.png", "base" },
-	["__reskins-bobs__/graphics/entity/power/heat-exchanger/heat-pipes/gold-copper/heatex-E-idle.png"] = { "__reskins-bobs__/graphics/entity/power/heat-exchanger/heat-pipes/base/heatex-E-idle.png", "reskins-bobs" },
-	["__reskins-bobs__/graphics/entity/power/heat-exchanger/heat-pipes/gold-copper/heatex-N-idle.png"] = { "__reskins-bobs__/graphics/entity/power/heat-exchanger/heat-pipes/base/heatex-N-idle.png", "reskins-bobs" },
-	["__reskins-bobs__/graphics/entity/power/heat-exchanger/heat-pipes/gold-copper/heatex-S-idle.png"] = { "__reskins-bobs__/graphics/entity/power/heat-exchanger/heat-pipes/base/heatex-S-idle.png", "reskins-bobs" },
-	["__reskins-bobs__/graphics/entity/power/heat-exchanger/heat-pipes/gold-copper/heatex-W-idle.png"] = { "__reskins-bobs__/graphics/entity/power/heat-exchanger/heat-pipes/base/heatex-W-idle.png", "reskins-bobs" },
-	["__reskins-bobs__/graphics/entity/power/heat-exchanger/heat-pipes/gold-copper/heatex-endings.png"] = { "__reskins-bobs__/graphics/entity/power/heat-exchanger/heat-pipes/base/heatex-endings.png", "reskins-bobs" },
-	["__reskins-bobs__/graphics/entity/power/heat-exchanger/heat-pipes/gold-copper/heatex-remnants.png"] = { "__reskins-bobs__/graphics/entity/power/heat-exchanger/heat-pipes/base/heatex-remnants.png", "reskins-bobs" },
-	["__reskins-bobs__/graphics/entity/warfare/beam/base/laser-body-light.png"] = { "__base__/graphics/entity/laser-turret/laser-body-light.png", "base" },
-	["__reskins-bobs__/graphics/entity/warfare/beam/base/laser-end-light.png"] = { "__base__/graphics/entity/laser-turret/laser-end-light.png", "base" },
-	["__reskins-bobs__/graphics/entity/warfare/beam/base/laser-ground-light-body.png"] = { "__base__/graphics/entity/laser-turret/laser-ground-light-body.png", "base" },
-	["__reskins-bobs__/graphics/entity/warfare/beam/base/laser-ground-light-head.png"] = { "__base__/graphics/entity/laser-turret/laser-ground-light-head.png", "base" },
-	["__reskins-bobs__/graphics/entity/warfare/beam/base/laser-ground-light-tail.png"] = { "__base__/graphics/entity/laser-turret/laser-ground-light-tail.png", "base" },
-	["__reskins-bobs__/graphics/entity/warfare/reinforced-wall/shadows/reinforced-wall-corner-left-shadow.png"] = { "__base__/graphics/entity/wall/wall-corner-left-shadow.png", "base" },
-	["__reskins-bobs__/graphics/entity/warfare/reinforced-wall/shadows/reinforced-wall-corner-right-shadow.png"] = { "__base__/graphics/entity/wall/wall-corner-right-shadow.png", "base" },
-	["__reskins-bobs__/graphics/entity/warfare/reinforced-wall/shadows/reinforced-wall-ending-left-shadow.png"] = { "__base__/graphics/entity/wall/wall-ending-left-shadow.png", "base" },
-	["__reskins-bobs__/graphics/entity/warfare/reinforced-wall/shadows/reinforced-wall-ending-right-shadow.png"] = { "__base__/graphics/entity/wall/wall-ending-right-shadow.png", "base" },
-	["__reskins-bobs__/graphics/entity/warfare/reinforced-wall/shadows/reinforced-wall-gate-shadow.png"] = { "__base__/graphics/entity/wall/wall-gate-shadow.png", "base" },
-	["__reskins-bobs__/graphics/entity/warfare/reinforced-wall/shadows/reinforced-wall-horizontal-shadow.png"] = { "__base__/graphics/entity/wall/wall-horizontal-shadow.png", "base" },
-	["__reskins-bobs__/graphics/entity/warfare/reinforced-wall/shadows/reinforced-wall-patch-shadow.png"] = { "__base__/graphics/entity/wall/wall-patch-shadow.png", "base" },
-	["__reskins-bobs__/graphics/entity/warfare/reinforced-wall/shadows/reinforced-wall-single-shadow.png"] = { "__base__/graphics/entity/wall/wall-single-shadow.png", "base" },
-	["__reskins-bobs__/graphics/entity/warfare/reinforced-wall/shadows/reinforced-wall-t-shadow.png"] = { "__base__/graphics/entity/wall/wall-t-shadow.png", "base" },
-	["__reskins-bobs__/graphics/entity/warfare/reinforced-wall/shadows/reinforced-wall-vertical-shadow.png"] = { "__base__/graphics/entity/wall/wall-vertical-shadow.png", "base" },
-	["__reskins-bobs__/graphics/icons/assembly/bob-electric-mixing-furnace/bob-electric-mixing-furnace-icon-mask.png"] = { "__reskins-bobs__/graphics/icons/assembly/electric-furnace/electric-furnace-icon-mask.png", "reskins-bobs" },
-	["__reskins-bobs__/graphics/icons/logistics/cargo-wagon/cargo-wagon-icon-base.png"] = { "__base__/graphics/icons/cargo-wagon.png", "base" },
-	["__reskins-bobs__/graphics/icons/logistics/fluid-wagon/fluid-wagon-icon-base.png"] = { "__base__/graphics/icons/fluid-wagon.png", "base" },
-	["__reskins-bobs__/graphics/icons/mining/pumpjack/pumpjack-icon-base.png"] = { "__base__/graphics/icons/pumpjack.png", "base" },
-	["__reskins-bobs__/graphics/icons/modules/beacon/beacon-icon-base.png"] = { "__base__/graphics/icons/beacon.png", "base" },
-	["__reskins-bobs__/graphics/icons/power/medium-electric-pole/medium-electric-pole-icon-base.png"] = { "__base__/graphics/icons/medium-electric-pole.png", "base" },
-	["__reskins-bobs__/graphics/icons/power/solar-panel-small/solar-panel-small-icon-base.png"] = { "__base__/graphics/icons/solar-panel.png", "base" },
-	["__reskins-bobs__/graphics/icons/warfare/radar/radar-icon-base.png"] = { "__base__/graphics/icons/radar.png", "base" },
-	["__reskins-bobs__/graphics/technology/plates/advanced-material-processing/advanced-material-processing-technology-mask.png"] = { "__reskins-bobs__/graphics/technology/plates/electric-mixing-furnace/electric-mixing-furnace-technology-mask.png", "reskins-bobs" },
-	["__reskins-bobs__/graphics/technology/plates/processing-steps/bob-gem-processing-2.png"] = { "__reskins-bobs__/graphics/technology/plates/processing-steps/bob-gem-processing-1.png", "reskins-bobs" },
 	["__reskins-library__/graphics/entity/common/pipe-covers/shadows/pipe-cover-south-shadow.png"] = { "__base__/graphics/entity/pipe-covers/pipe-cover-south-shadow.png", "base" },
 	["__reskins-library__/graphics/entity/common/pipe-patches/vertical-pipe-shadow-patch.png"] = { "__angelsrefininggraphics__/graphics/entity/clarifier/vertical-pipe-shadow-patch.png", "angelsrefininggraphics" },
 	["__reskins-library__/graphics/icons/shared/items/glass.png"] = { "__bobplates__/graphics/icons/glass.png", "bobplates" },
 }
+
+-- Проверка относится к владельцу замены: пути Base/Core нужны и без reskins-bobs.
+for old, target in pairs(require("__reskins-library__.internal.bob-graphics-aliases")) do
+	D.file_remap[old] = target
+end
 
 -- Иконки крупнее, чем их показывает игра (2x ожидаемого размера): путь|размер -> копия.
 D.icons = {

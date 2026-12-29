@@ -22,7 +22,6 @@ return {
         ["__paranoidal-achievements__/graphics/spidertron-single.png"] = {file = "__zzzparanoidal__/graphics/atlas-icons/paranoidal-achievements/spidertron-single-128.png", size = 128},
     },
     sprites = {
-        ["__zzzparanoidal__/graphics/entity/beta8-visuals/hr-assembling-machine-2.png"] = {file = "__zzzparanoidal__/graphics/atlas-sprites/zzzparanoidal/entity/beta8-visuals/hr-assembling-machine-2.png", width = 214, height = 218, new_width = 107, new_height = 109, factor = 2},
         ["__zzzparanoidal__/graphics/entity/beta8-visuals/hr-assembling-machine-2-shadow.png"] = {file = "__zzzparanoidal__/graphics/atlas-sprites/zzzparanoidal/entity/beta8-visuals/hr-assembling-machine-2-shadow.png", width = 196, height = 163, new_width = 98, new_height = 82, factor = 2},
         ["__minime__/graphics/generic_corpse_variations.png"] = {file = "__zzzparanoidal__/graphics/atlas-sprites/minime/generic_corpse_variations.png", width = 256, height = 256, new_width = 128, new_height = 128, factor = 2},
         ["__minime__/graphics/generic_corpse_variations_mask.png"] = {file = "__zzzparanoidal__/graphics/atlas-sprites/minime/generic_corpse_variations_mask.png", width = 256, height = 256, new_width = 128, new_height = 128, factor = 2},

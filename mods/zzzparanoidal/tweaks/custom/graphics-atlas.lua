@@ -84,14 +84,16 @@ local function stub_node(node, seen)
 		stub_sprite(node)
 		return
 	end
-	local icon_keys = {}
+	local icon_keys
 	for key, value in pairs(node) do
-		if type(key) == "string" and is_image(value) and (key == "icon" or key:sub(-5) == "_icon") then
-			icon_keys[#icon_keys + 1] = key
-		elseif type(value) == "table" then
+		if type(value) == "table" then
 			stub_node(value, seen)
+		elseif (key == "icon" or (type(key) == "string" and key:sub(-5) == "_icon")) and is_image(value) then
+			icon_keys = icon_keys or {}
+			icon_keys[#icon_keys + 1] = key
 		end
 	end
+	if not icon_keys then return end
 	for _, key in ipairs(icon_keys) do
 		node[key] = EMPTY
 		node[key == "icon" and "icon_size" or key .. "_size"] = 64
@@ -181,9 +183,19 @@ for old, target in pairs(require("tweaks.custom.molten-tin-chrome-beta8")) do
 	remap[old] = remap[target] or target
 end
 
+-- Most layers are not downscale candidates. Keep the generated compound keys
+-- authoritative for the few source files with size-specific replacements.
+local scaled_files = {}
+for id in pairs(D.icons) do
+	local file = id:match("^(.+)|")
+	if file then scaled_files[file] = true end
+end
+
 local function fix_icon(t, key, size_key)
 	local size = t[size_key] or 64
-	local entry = D.icons[t[key] .. "|" .. size]
+	local file = t[key]
+	if not scaled_files[file] and type(file) == "string" and type(size) == "number" then return end
+	local entry = D.icons[file .. "|" .. size]
 	if not entry then return end
 	t[key] = entry[1]
 	t[size_key] = entry[2]
@@ -201,7 +213,6 @@ local index = animations.begin_index(data.raw)
 local sources = animations.sources
 local visited = {}
 local function walk(t)
-	if visited[t] then return end
 	visited[t] = true
 	local first_icon, more_icons
 	for key, value in pairs(t) do
@@ -210,7 +221,7 @@ local function walk(t)
 			local effect = pending[value]
 			if effect then
 				pending[value] = nil
-				walk(effect)
+				if not visited[effect] then walk(effect) end
 			end
 			local target = remap[value]
 			if target then
@@ -218,16 +229,17 @@ local function walk(t)
 				value = target
 				inc("files_remapped")
 			end
-			if (key == "icon" or (type(key) == "string" and key:sub(-5) == "_icon")) and is_image(value) then
+			if (key == "icon" or (type(key) == "string" and #key >= 5 and key:sub(-5) == "_icon")) and is_image(value) then
 				if not first_icon then first_icon = key
 				else
 					more_icons = more_icons or {}
 					more_icons[#more_icons + 1] = key
 				end
-			elseif artwork[value] then
-				t[key] = artwork[value]
+			else
+				local replacement = artwork[value]
+				if replacement then t[key] = replacement end
 			end
-		elseif kind == "table" then
+		elseif kind == "table" and not visited[value] then
 			walk(value)
 		end
 	end
@@ -237,7 +249,8 @@ local function walk(t)
 			local key = i == 0 and first_icon or more_icons[i]
 			local size_key = key == "icon" and "icon_size" or key .. "_size"
 			fix_icon(t, key, size_key)
-			if artwork[t[key]] then t[key] = artwork[t[key]] end
+			local replacement = artwork[t[key]]
+			if replacement then t[key] = replacement end
 			if reductions.icon(t, key, size_key) then inc("icons_reduced") end
 		end
 	end
@@ -250,7 +263,7 @@ end
 for _, prototypes in pairs(data.raw) do
 	for name, prototype in pairs(prototypes) do
 		if pending[name] ~= prototype then
-			walk(prototype)
+			if not visited[prototype] then walk(prototype) end
 			index.roots[prototype] = true
 		end
 	end
