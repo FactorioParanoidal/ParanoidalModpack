@@ -164,34 +164,4 @@ function inventories.main_inventory_resized(value)
   end
 end
 
--- Callers must retain the character if the corpse cannot accept the entire
--- inventory. A partial transfer leaves the remainder with its original owner.
-function inventories.move_char_to_corpse(value, corpse)
-  local player = minime.ascertain_player(value)
-  local char = player and player.character or value
-  if not (type(char) == "userdata" and char.valid and char.object_name == "LuaEntity" and char.type == "character"
-    and corpse and corpse.valid and corpse.type == "character-corpse") then return false end
-  local target = corpse.get_inventory(defines.inventory.character_corpse)
-  if not (target and target.valid) then return false end
-  local free = 1
-  for _, name in ipairs(minime.inventory_list_move_to_corpse) do
-    local inventory = char.get_inventory(defines.inventory["character_"..name])
-    if inventory and inventory.valid then
-      for i = 1, #inventory do
-        local source = inventory[i]
-        if source.valid_for_read then
-          while free <= #target and target[free].valid_for_read do free = free + 1 end
-          while source.valid_for_read do
-            if free > #target then return false end
-            if not target[free].valid_for_read then target[free].transfer_stack(source) end
-            free = free + 1
-          end
-        end
-      end
-    end
-  end
-  target.sort_and_merge()
-  return true
-end
-
 return inventories

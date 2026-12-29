@@ -29,7 +29,6 @@ SpaceExploration = require("scripts.space-exploration")
 SurfacePropsGUI = require("scripts.surface-props-gui")
 ToggleGUI = require("scripts.toggle-gui")
 
-require('scripts.remote-interface')
 local BaseAlerts = require("scripts.base-alerts")
 
 -- Initializations

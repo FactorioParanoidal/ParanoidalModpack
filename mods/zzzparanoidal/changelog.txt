@@ -3,6 +3,7 @@ Version: 8.1.32
   Changes:
     - Apply the shared C1 sheet to both Angel thermal drills and leave the cleaned flotation idle animation intact.
     - Clarify that the grow lights checkbox does not control greenhouse or bio farm lighting in this version. The setting and its saved value are unchanged.
+    - Drop the empty config file, an unused local copy of the Angel's tutorial formatting helpers and the disconnected tier 3–4 washer patch. The active fluid pass still handles all four washing plants.
     - Keep the Paranoidal-Nuclear guide to reactor controls, signals and example circuits in Tips and tricks.
     - Automatic-Cursed-FMD: select any supported ore for the self-supplied Deep Drill, including infinite deposits. Retain player filters.
     - Document which chemistry, metallurgy and graphics inputs the full 2.1.24 build uses despite optional manifest entries.

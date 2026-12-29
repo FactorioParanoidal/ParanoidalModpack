@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.1.3
   Changes:
+    - Drop the commented-out tungsten recipe file. The registered metals are unchanged.
     - Share the four mixer identities and pollution values with the late Paranoidal skin while keeping the standalone costs, sounds and optional Shiny graphics independent.
     - Use one research builder for mixer and separate remelting technologies. Preserve both unlock orders, the reserved branches above IV and the smaller remelting technology icons.
     - Use the same Angel metal list for recipe registration and smooth integration. Check fluid availability before constructing rows, including hidden fluids still needed by overrides.

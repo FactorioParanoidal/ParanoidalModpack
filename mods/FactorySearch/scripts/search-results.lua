@@ -225,15 +225,6 @@ end
 
 ---@param entity LuaEntity
 ---@param entity_groups EntityGroup[]
----@param signal_count number
-function SearchResults.add_entity_signal(entity, entity_groups, signal_count)
-  local group = add_entity(entity, entity_groups)
-  local group_signal_count = group.signal_count or 0
-  group.signal_count = group_signal_count + signal_count
-end
-
----@param entity LuaEntity
----@param entity_groups EntityGroup[]
 ---@return number
 function SearchResults.add_entity_resource(entity, entity_groups)
   local group = add_entity(entity, entity_groups)

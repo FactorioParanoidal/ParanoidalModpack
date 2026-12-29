@@ -249,12 +249,6 @@ function manager_gui.on_player_removed(e)
 	collector.release_if_unused()
 end
 
---script.on_event(defines.events.on_player_joined_game, function(e)
---end)
-
---script.on_event(defines.events.on_player_left_game, function(e)
---end)
-
 function manager_gui.on_runtime_mod_setting_changed(e)
 	if e.setting == "cybersyn-diagnostics" then
 		-- The Log tab shows only while diagnostics are on; with manager updates off nothing else would hide it.

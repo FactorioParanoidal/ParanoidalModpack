@@ -78,16 +78,6 @@ function Klient:on_player_action_command(event)
     end
 end
 
-function Klient:on_player_enqueue_action_command(event)
-    local character = self:get_or_make_character()
-    if not character then return end
-
-    local position = event.cursor_position
-    self.player.update_selected_entity(position)
-    local selected = self.player.selected
-    character:defer_job(position, selected)
-end
-
 local function should_brake(player_index)
     local player_settings = settings.get_player_settings(player_index)
     return player_settings[Constants.settings.brake_on_cancel].value

@@ -6,6 +6,7 @@ Version: 9.0.2
   Changes:
     - Удалён неиспользуемый расчёт урона боеприпасов. Вспомогательный метод и порядок замены боеприпасов по-прежнему используют общую оценку из кэша прототипов.
     - Удалены пять невостребованных внутренних функций работы со строками, таблицами и периодическими вызовами. Регистрация событий не изменена.
+    - Убран закомментированный выбор контейнера mod_gui. Окно по-прежнему использует контейнер, заданный в шаблоне.
     - Убраны графика прежнего маркера распределения и неиспользуемые локальные ссылки в обработчике очистки, настройках и вспомогательных скриптах.
     - Limit overflow returns to actual cursor debits before spilling. Do not start a new drag share after an incomplete reversal or replace a data-bearing fuel or ammunition stack by count.
     - Keep the drag marker and target after an unsuccessful mining attempt. Remove them on confirmed player, robot or platform mining.

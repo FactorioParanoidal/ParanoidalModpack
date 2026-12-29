@@ -110,12 +110,6 @@ local common = require("__Pi-C_lib__/common")(mod_data)
   -- Names of inventories (armor must be the first as it may affect inventory size)
   common.inventory_list = script and {"armor", "guns", "ammo", "main", "trash"}
 
-  ----------------------------------------------------------------------------------
-  -- Names of inventories for moving to corpse when player is leaving
-  -- (To prevent item spilling, main inventory must be cleared before armor!)
-  common.inventory_list_move_to_corpse = script and
-                                          {"main", "guns", "ammo", "trash", "armor"}
-
   -- Pi-C_lib already provides the reverse lookup common.gui_types at runtime.
 
   ----------------------------------------------------------------------------------

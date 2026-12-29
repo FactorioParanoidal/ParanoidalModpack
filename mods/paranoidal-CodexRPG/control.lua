@@ -615,17 +615,6 @@ if frame then close_char_panel(player) else stats_gui.open(player, "char") end
 end
 
 
-
--- Opens the RPG window (or rebuilds it) on the remembered tab. The window itself, its side menu
--- and all its pages, the character pages included, live in scripts/stats/gui.lua.
-function expand_char_gui(player)
-local old = player.gui.center["char-panel"]
-if old then old.destroy() end
-stats_gui.open(player)
-end
-
-
-
 local UpdatePlayerLvStats = attributes.restore
 
 

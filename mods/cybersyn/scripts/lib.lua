@@ -86,28 +86,6 @@ function irpairs(a)
 	return irnext, a, 0
 end
 
---- @generic K
---- @param t1 table<K, any>
---- @param t2 table<K, any>
---- @return fun(): K?
-function dual_pairs(t1, t2)
-	local state = true
-	local key = nil
-	return function()
-		if state then
-			key = next(t1, key)
-			if key ~= nil then
-				return key
-			end
-			state = false
-		end
-		repeat
-			key = next(t2, key)
-		until key == nil or t1[key] == nil
-		return key
-	end
-end
-
 --- @param count integer
 --- @return string
 function format_signal_count(count)

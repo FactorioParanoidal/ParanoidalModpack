@@ -144,12 +144,6 @@ function Character:push_state(state)
     if not self.state_stack[2] then stack_changed(self) end
 end
 
-function Character:emplace_state(state)
-    self:print("Вставлено состояние " .. state.type)
-    table.insert(self.state_stack, state)
-    if not self.state_stack[2] then stack_changed(self) end
-end
-
 function Character:clear_state()
     local previous = self.state_stack
     self.state_stack = {}
@@ -290,10 +284,6 @@ function Character:nearest_enemy(radius, position)
             max_distance = radius or 64,
             force = self.entity.force
         }
-end
-
-function Character:defer_job(position, entity)
-    self:emplace_state(States.deferred_job(self, position, entity))
 end
 
 function Character:is_idle()
@@ -468,58 +458,6 @@ function Character:find_entity(param)
     return entities[1]
 end
 
-function Character:is_entity_nearby(radius, param)
-    --Slightly optimised, will return true if there is any of the entity matching the params nearby.
-    local param = param or {}
-    param.position = self:get_position()
-    param.radius = radius or 64
-    param.limit = 1
-    return self.entity.surface.count_entities_filtered(param) > 0
-end
-
-function Character:get_forces(type)
-    if type == "any" then return nil end
-    if type == "enemy" then return self:get_enemy_forces() end
-    if type == "friend" then return self:get_friend_forces() end
-    if type == "neutral" then return self:get_neutral_forces() end
-end
-
-function Character:get_enemy_forces()
-    local forces = {}
-    local our_force = self.entity.force
-    for k, force in pairs(game.forces) do
-        if our_force.get_cease_fire(force) == false then
-            forces[k] = force.name
-        end
-    end
-    return forces
-end
-
-function Character:get_friend_forces()
-    local forces = {}
-    local our_force = self.entity.force
-    for k, force in pairs(game.forces) do
-        if our_force.get_friend(force) then
-            forces[k] = force.name
-        end
-    end
-    return forces
-end
-
-function Character:get_neutral_forces()
-    local forces =
-    {
-        [game.forces.neutral.index] = "neutral"
-    }
-    local our_force = self.entity.force
-    for k, force in pairs(game.forces) do
-        if our_force.get_cease_fire(force) and not our_force.get_friend(force) then
-            forces[k] = force.name
-        end
-    end
-    return forces
-end
-
 function Character:placement_item(job, alternatives, quality)
     local inventory = self.entity.get_main_inventory()
     if not inventory then return end
@@ -639,10 +577,6 @@ function Character:fuel_entity(target)
     self:push_state(States.fuel_entity(self, target))
 end
 
-function Character:fuel_entities(entities)
-    self:batch_job("fuel", entities)
-end
-
 local debug = false
 function Character:print(text)
     if not debug then return end
@@ -652,15 +586,6 @@ end
 
 function Character:say(text)
     self.entity.surface.create_entity { name = "tutorial-flying-text", text = text, position = { self.entity.position.x, self.entity.position.y - 1 } }
-end
-
-function Character:show_speech_bubble(text)
-    if self.speech_bubble and self.speech_bubble.valid then
-        self.speech_bubble.start_fading_out()
-        self.speech_bubble = nil
-    end
-    if not text then return end
-    self.speech_bubble = self.entity.surface.create_entity { name = "compi-speech-bubble", text = text, position = { self.entity.position.x, self.entity.position.y - 1 }, target = self.entity }
 end
 
 function Character:get_position()

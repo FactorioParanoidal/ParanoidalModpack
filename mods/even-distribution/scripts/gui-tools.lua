@@ -139,20 +139,8 @@ local function getParameters(template, name)
 	return parameters
 end
 
--- local function getDefaultRoot(template, player)
--- 	if template.type == "button" or template.type == "sprite-button" then
--- 		return mod_gui.get_button_flow(player)
--- 	end
-	
--- 	return mod_gui.get_frame_flow(player)
--- end
-
 local function getRoot(template, player)
-	-- if template.root then
-		return template.root(player) --, getDefaultRoot(template, player))
-	-- end
-	
-	-- return getDefaultRoot(template, player)
+	return template.root(player)
 end
 
 function gui.create(player, template, data, parent, ID) -- recursively builds a gui from a template

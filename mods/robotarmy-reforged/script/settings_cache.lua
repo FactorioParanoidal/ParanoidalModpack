@@ -16,7 +16,6 @@ function cache.refresh()
   cache.qrf_distance = global[S.qrf_distance].value
   cache.qrf_vehicles = global[S.qrf_vehicles].value
   cache.qrf_walls = global[S.qrf_walls].value
-  cache.qrf_alerts = global[S.qrf_alerts].value
   cache.targeting = TARGETING[global[S.targeting].value] or 1
   cache.squad_messages = global[S.squad_messages].value
   cache.teleport = global[S.teleport].value

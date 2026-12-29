@@ -1983,12 +1983,6 @@ function handlers.encoder_mask_changed(event)
   refresh_encoder(event.player_index, state, false)
 end
 
--- --- @param event EventData.on_gui_confirmed
--- function handlers.encoder_mask_confirmed(event)
---   local state = get_player_state(event.player_index)
---   if not state then return end
--- end
-
 --- @param event EventData.on_gui_click
 function handlers.encoder_bit_button_click(event)
   local state = get_player_state(event.player_index)
@@ -2106,7 +2100,6 @@ local function create_encoder(player_index, state)
                   lose_focus_on_confirm = true,
                   handler = {
                     [defines.events.on_gui_text_changed] = handlers.encoder_mask_changed
-                    -- [defines.events.on_gui_confirmed] = handlers.encoder_mask_confirmed
                   }
                 },
                 {

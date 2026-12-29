@@ -1064,13 +1064,4 @@ gui.add_handlers(SearchGui,
   end
 )
 
---[[event.on_gui_closed(  -- TODO covered by frame element handler?
-  function(event)
-    if event.element and event.element.name == "fs_frame" then
-      local player = game.get_player(event.player_index)
-      SearchGui.close(player, storage.players[event.player_index])
-    end
-  end
-)]]
-
 return SearchGui

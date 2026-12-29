@@ -84,16 +84,6 @@ function todo.on_edit_subtask_save_click(player, task_id, subtask_id)
     todo.update_main_task_list_for_everyone()
 end
 
-function todo.update_subtask(task_id, subtask_id, new_text)
-    local task = todo.get_task_by_id(task_id)
-    if not task then return false end
-    local subtask = todo.get_subtask_by_id(task, subtask_id)
-    if not subtask then return false end
-
-    subtask.task = new_text
-    return true
-end
-
 function todo.on_subtask_checkbox_click(task_id, subtask_id, checked)
     local task = todo.get_task_by_id(task_id)
     if not task then
