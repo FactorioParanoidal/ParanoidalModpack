@@ -12,8 +12,7 @@ local function is_blueprint(target)
   return target.type == "blueprint" and target.valid_for_write and target.is_blueprint_setup()
 end
 
-function M.remap(target)
-  if not is_blueprint(target) then return false end
+local function remap_ready(target)
   local entities = target.get_blueprint_entities()
   if not entities then return false end
   local changed = false
@@ -29,6 +28,10 @@ function M.remap(target)
   return changed
 end
 
+function M.remap(target)
+  return is_blueprint(target) and remap_ready(target) or false
+end
+
 local function selected_stack(player)
   local stack = player.cursor_stack
   while stack and stack.valid and stack.valid_for_read and stack.is_blueprint_book do
@@ -42,8 +45,8 @@ end
 function M.on_setup(event)
   -- An event with an explicit destination never authorizes editing an
   -- unrelated cursor blueprint when the library record isn't writable.
-  if is_blueprint(event.record) then return M.remap(event.record) end
-  if is_blueprint(event.stack) then return M.remap(event.stack) end
+  if is_blueprint(event.record) then return remap_ready(event.record) end
+  if is_blueprint(event.stack) then return remap_ready(event.stack) end
   if event.record or event.stack then return end
   local player = game.get_player(event.player_index)
   if not player then return end

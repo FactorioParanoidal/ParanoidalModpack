@@ -240,8 +240,9 @@ local function create_turrets(rec)
     storage.units[rec.t1], storage.units[rec.t2] = rec, rec
     rec.w1 = script.register_on_object_destroyed(a)
     rec.w2 = script.register_on_object_destroyed(b)
-    a.minable_flag, b.minable_flag = wagon.minable_flag, wagon.minable_flag
-    a.destructible, b.destructible = wagon.destructible, wagon.destructible
+    local minable, destructible = wagon.minable_flag, wagon.destructible
+    a.minable_flag, b.minable_flag = minable, minable
+    a.destructible, b.destructible = destructible, destructible
     restore_clone(rec)
     activate(rec)
     return true
@@ -265,13 +266,14 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Movement
 
-local function move(rec, wagon, speed)
+-- A parked service may have just populated PA/PB to check for displacement.
+local function move(rec, wagon, speed, orientation)
     local a, b = rec.a, rec.b
     if not (a and a.valid and b and b.valid) then
         defer_helpers(rec)
         return false
     end
-    local orientation = place(wagon, speed)
+    orientation = orientation or place(wagon, speed)
     local q = quadrant(orientation)
     local dq = (q - rec.q) % 4
     if dq ~= 0 then
@@ -288,7 +290,8 @@ local function move(rec, wagon, speed)
     end
     -- Turrets cannot teleport between surfaces. A partial failure must not
     -- leave a live gun firing at the previous location.
-    if a.surface ~= wagon.surface or b.surface ~= wagon.surface or not a.teleport(PA) or not b.teleport(PB) then
+    local surface = wagon.surface_index
+    if a.surface_index ~= surface or b.surface_index ~= surface or not a.teleport(PA) or not b.teleport(PB) then
         defer_helpers(rec)
         return false
     end
@@ -303,10 +306,10 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Fuel
 
-local function follow_owner(gun, wagon)
-    if gun.force ~= wagon.force then gun.force = wagon.force end
-    if gun.minable_flag ~= wagon.minable_flag then gun.minable_flag = wagon.minable_flag end
-    if gun.destructible ~= wagon.destructible then gun.destructible = wagon.destructible end
+local function follow_owner(gun, force, minable, destructible)
+    if gun.force ~= force then gun.force = force end
+    if gun.minable_flag ~= minable then gun.minable_flag = minable end
+    if gun.destructible ~= destructible then gun.destructible = destructible end
 end
 
 -- A silent teleport can displace a parked gun without moving its wagon.
@@ -324,18 +327,20 @@ local function service(rec)
         if game.tick < (rec.retry_tick or 0) or not create_turrets(rec) then return true end
         a, b = rec.a, rec.b
     end
-    if not (a and a.valid and b and b.valid) or a.surface ~= wagon.surface or b.surface ~= wagon.surface then
+    local surface = wagon.surface_index
+    if not (a and a.valid and b and b.valid) or a.surface_index ~= surface or b.surface_index ~= surface then
         defer_helpers(rec)
         return true
     end
-    follow_owner(a, wagon)
-    follow_owner(b, wagon)
+    local force, minable, destructible = wagon.force, wagon.minable_flag, wagon.destructible
+    follow_owner(a, force, minable, destructible)
+    follow_owner(b, force, minable, destructible)
     if wagon.speed ~= 0 then
         if not rec.mi then activate(rec) end
     else
         local orientation = place(wagon, 0)
         if (rec.rest_o ~= orientation or rec.rest_x ~= PA[1] or rec.rest_y ~= PA[2]
-            or displaced(a, PA) or displaced(b, PB)) and not move(rec, wagon, 0) then return true end
+            or displaced(a, PA) or displaced(b, PB)) and not move(rec, wagon, 0, orientation) then return true end
     end
     if not fuels then load_prototypes() end
     fuel.service(rec, fuels)
@@ -375,9 +380,13 @@ on_tick = function()
     local list = storage.list
     local n = #list
     if n == 0 then return end
-    local cursor = storage.cursor
     -- Carry fractional work forward rather than rounding up every tick.
     local credit = (storage.service_credit or SERVICE_PERIOD - 1) + n
+    if credit < SERVICE_PERIOD then
+        storage.service_credit = credit
+        return
+    end
+    local cursor = storage.cursor
     local count = floor(credit / SERVICE_PERIOD)
     storage.service_credit = credit % SERVICE_PERIOD
     for _ = 1, count do

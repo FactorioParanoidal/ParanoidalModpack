@@ -2,37 +2,48 @@ local station_pumps = {}
 local pump_name = "scrap-fluid-pump"
 local status_key = "junktrain-status.wagon-only"
 
--- A bounding-box intersection alone also sees wagons on a crossing or another
--- rail layer. Only the engine decides whether it can actually attach the pump.
-local function stopped_wagon(surface, rail, seen)
-  if not (rail and rail.valid) then return false end
-  local id = rail.unit_number
-  if seen and id and seen.rails[id] ~= nil then return seen.rails[id] end
-  if rail.trains_in_block == 0 then
-    if seen and id then seen.rails[id] = false end
+local function occupies(train, rail, id, seen)
+  -- A single pump or an unnumbered target cannot reuse a train index.
+  if not (seen and id) then
+    for _, track in pairs(train.get_rails()) do
+      if track.valid and (id and track.unit_number == id or not id and track == rail) then return true end
+    end
     return false
   end
-  for _, wagon in pairs(surface.find_entities_filtered({area = rail.bounding_box, type = "fluid-wagon"})) do
+
+  local trains = seen.trains
+  if not trains then trains = {}; seen.trains = trains end
+  local train_id = train.id
+  local occupied = trains[train_id]
+  if not occupied then
+    occupied = {}
+    for _, track in pairs(train.get_rails()) do
+      local number = track.valid and track.unit_number
+      if number then occupied[number] = true end
+    end
+    trains[train_id] = occupied
+  end
+  return occupied[id]
+end
+
+-- A bounding-box intersection alone also sees wagons on a crossing or another
+-- rail layer. Only the engine decides whether it can actually attach the pump.
+local function stopped_wagon(pump, rail, seen)
+  if not (rail and rail.valid) then return false end
+  local id = rail.unit_number
+  if seen and id then
+    -- Numeric keys cache both rail outcomes for this sweep; trains is lazy.
+    if seen[id] ~= nil then return seen[id] end
+    seen[id] = false
+  end
+  if rail.trains_in_block == 0 then return false end
+  for _, wagon in pairs(pump.surface.find_entities_filtered({area = rail.bounding_box, type = "fluid-wagon"})) do
     local train = wagon.train
-    if train and train.valid and train.speed == 0 then
-      local occupied = seen and seen.trains[train.id]
-      if not occupied or not id then
-        occupied = {}
-        for _, track in pairs(train.get_rails()) do
-          if track.valid then
-            local number = track.unit_number
-            if number then occupied[number] = true elseif track == rail then return true end
-          end
-        end
-        if seen and id then seen.trains[train.id] = occupied end
-      end
-      if id and occupied[id] then
-        if seen and id then seen.rails[id] = true end
-        return true
-      end
+    if train and train.valid and train.speed == 0 and occupies(train, rail, id, seen) then
+      if seen and id then seen[id] = true end
+      return true
     end
   end
-  if seen and id then seen.rails[id] = false end
   return false
 end
 
@@ -59,7 +70,7 @@ local function has_wagon_target(pump, seen)
   local targets = output_connected and pump.pump_input_rail_targets or pump.pump_output_rail_targets
   if not targets then return false end
   for _, rail in pairs(targets) do
-    if stopped_wagon(pump.surface, rail, seen) then return true end
+    if stopped_wagon(pump, rail, seen) then return true end
   end
   return false
 end
@@ -120,7 +131,7 @@ function station_pumps.on_built(event)
       name = pump_name,
       area = {{box.left_top.x - 2, box.left_top.y - 2}, {box.right_bottom.x + 2, box.right_bottom.y + 2}},
     })
-    local seen = #nearby > 1 and {rails = {}, trains = {}} or nil
+    local seen = #nearby > 1 and {} or nil
     for _, pump in pairs(nearby) do update(pump, seen) end
   end
 end
@@ -130,7 +141,7 @@ function station_pumps.rebuild()
   storage.station_pump_locks = {}
   storage.station_pumps = {}
   for _, surface in pairs(game.surfaces) do
-    local seen = {rails = {}, trains = {}}
+    local seen = {}
     for _, pump in pairs(surface.find_entities_filtered({name = pump_name})) do
       local id = pump.unit_number
       storage.station_pumps[id] = pump
@@ -145,7 +156,7 @@ function station_pumps.on_tick()
   local pumps = storage.station_pumps
   if not pumps then return station_pumps.rebuild() end
   local first = next(pumps)
-  local seen = first and next(pumps, first) and {rails = {}, trains = {}} -- this callback only
+  local seen = first and next(pumps, first) and {} -- this callback only
   for id, pump in pairs(pumps) do
     if pump.valid then
       update(pump, seen)

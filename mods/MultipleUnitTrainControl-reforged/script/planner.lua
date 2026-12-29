@@ -36,12 +36,13 @@ end
 -- do not advertise the bonus or link a fuel group on the strength of one twin.
 function M.has_pair(block)
   if #block < 2 then return false end
-  local seen = {}
+  local seen
   for _, locomotive in ipairs(block) do
     local std = catalog.std(locomotive.name)
     if std then
       local key = catalog.pair_key(std, locomotive)
       local front = locomotive.is_headed_to_trains_front
+      if not seen then seen = {} end
       if seen[key] == not front then return true end
       seen[key] = front
     end
@@ -49,8 +50,10 @@ function M.has_pair(block)
   return false
 end
 
+-- Empty sides use read-only lists until a locomotive actually joins them.
+local empty = {}
 local function side()
-  return {twins = {}, ordinary = {}}
+  return {twins = empty, ordinary = empty}
 end
 
 -- Returns {
@@ -60,8 +63,9 @@ end
 -- }
 function M.plan(train, mode, carriages)
   local replace, labels, linked = {}, {}, false
-  if mode == "off" then
-    for _, carriage in ipairs(carriages or train.carriages) do
+  carriages = carriages or train.carriages
+  if mode == "off" or #carriages < 2 then
+    for _, carriage in ipairs(carriages) do
       local std = carriage.type == "locomotive" and catalog.std(carriage.name)
       if std then replace[#replace + 1] = {entity = carriage, name = std} end
     end
@@ -72,7 +76,8 @@ function M.plan(train, mode, carriages)
   for _, block in ipairs(M.blocks(train, mode, carriages)) do
     local buckets, order = {}, {}
     for _, locomotive in ipairs(block) do
-      local std = catalog.base(locomotive.name)
+      local name = locomotive.name
+      local std = catalog.base(name)
       if std then
         local key = catalog.pair_key(std, locomotive)
         local bucket = buckets[key]
@@ -83,7 +88,9 @@ function M.plan(train, mode, carriages)
         end
         local front = locomotive.is_headed_to_trains_front
         local direction = front and bucket.front or bucket.back
-        local list = locomotive.name == std and direction.ordinary or direction.twins
+        local kind = name == std and "ordinary" or "twins"
+        local list = direction[kind]
+        if list == empty then list = {}; direction[kind] = list end
         list[#list + 1] = locomotive
         faces[front] = true
       end
@@ -97,11 +104,15 @@ function M.plan(train, mode, carriages)
       for _, front in ipairs(directions) do
         local direction = front and a or b
         local twins, ordinary = direction.twins, direction.ordinary
-        for index = 1, #twins + #ordinary do
-          local locomotive = twins[index] or ordinary[index - #twins]
+        local twin_count = #twins
+        for index = 1, twin_count + #ordinary do
+          local locomotive = twins[index] or ordinary[index - twin_count]
           local paired = index <= pairs_count
-          local name = paired and catalog.mu(bucket.std) or bucket.std
-          if locomotive.name ~= name then replace[#replace + 1] = {entity = locomotive, name = name} end
+          -- Membership in the first list already identifies the installed prototype.
+          if paired ~= (index <= twin_count) then
+            local name = paired and catalog.mu(bucket.std) or bucket.std
+            replace[#replace + 1] = {entity = locomotive, name = name}
+          end
           if index <= installed then
             labels[locomotive.unit_number] = pair_label
           elseif not paired then

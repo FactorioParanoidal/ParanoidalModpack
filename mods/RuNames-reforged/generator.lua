@@ -5,9 +5,10 @@ local types = {"train-stop", "locomotive", "lab", "radar", "roboport"}
 local supported, lists, eligible = {}, {}, {}
 for _, kind in ipairs(types) do supported[kind], lists[kind] = true, {} end
 
--- The city and station lists are large and unweighted. Retain the source
--- array as-is. Allocate cumulative weights only on the first weighted row.
-local function compile(rows, pools)
+-- The large uniform sets can use the array length directly. Other sets
+-- still discover weights independently for each entity type.
+local function compile(rows, pools, uniform)
+  if uniform then return {rows = rows, total = #rows, pools = pools} end
   local cumulative, total = nil, 0
   for i, entry in ipairs(rows) do
     local weight = type(entry) == "table" and entry[2] or 1
@@ -22,11 +23,12 @@ local function compile(rows, pools)
 end
 for _, set in ipairs(sets) do
   local source = set.module and require(set.module)
+  local setting = "runames-set-" .. set.id
   for _, kind in ipairs(types) do
     local rows = source and source[kind]
     if set.backer or (rows and #rows > 0) then
-      local list = set.backer and {backer = true} or compile(rows, source.pools)
-      list.setting = "runames-set-" .. set.id
+      local list = set.backer and {backer = true} or compile(rows, source.pools, set.uniform)
+      list.setting = setting
       local group = lists[kind]
       group[#group + 1] = list
     end

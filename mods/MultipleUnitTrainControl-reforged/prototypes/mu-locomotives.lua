@@ -57,7 +57,7 @@ for name, locomotive in pairs(locomotives) do
 end
 table.sort(sources, function(a, b) return a.name < b.name end)
 
-local catalog, created = {}, {}
+local catalog, created, additions = {}, {}, {}
 for _, source in ipairs(sources) do
   local base = locomotives[source.name]
   local twin = table.deepcopy(base)
@@ -70,7 +70,7 @@ for _, source in ipairs(sources) do
   twin.localised_name = {"mutc.mu-name", base.localised_name or {"entity-name." .. source.name}}
   local description = base.localised_description or {"entity-description." .. source.name}
   twin.localised_description = {"?", {"", description, "\n", {"mutc.mu-description"}}, {"mutc.mu-description"}}
-  data:extend({twin})
+  additions[#additions + 1] = twin
   catalog[source.name] = {
     mu = twin.name,
     bonus = math.floor((power / source.power - 1) * 100 + 0.5),
@@ -78,5 +78,6 @@ for _, source in ipairs(sources) do
   created[#created + 1] = twin.name
 end
 
-data:extend({{type = "mod-data", name = shared.catalog, data = catalog}})
+additions[#additions + 1] = {type = "mod-data", name = shared.catalog, data = catalog}
+data:extend(additions)
 log("MUTC: " .. #created .. " MU twins: " .. table.concat(created, ", "))

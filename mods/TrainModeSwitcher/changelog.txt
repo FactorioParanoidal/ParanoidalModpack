@@ -6,6 +6,7 @@ Date: 2024-11-15
     - Take the area selection before changing any mode. Skip rebuilt trains instead of toggling their replacement through another selected locomotive.
     - Notify Shortcuts-ick of a manual mode change with passengers on board. Leave a newly occupied cursor alone when supplying the area tool.
   Optimizations:
+    - Read the mode once for immediate toggles. Capture only the requested modes when collecting trains for an area action.
     - Skip empty selections and avoid tracking train IDs for a single selected locomotive.
   Changes:
     - Change default keybinding to ctrl-shift-x, away from default of redo

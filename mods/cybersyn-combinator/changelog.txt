@@ -10,6 +10,7 @@ Date: 2026-06-28
     - Resolve copied section roles on clones and retire cached roles after silent destruction. Limit remote editing to the player's force and global sorting to administrators in multiplayer.
     - Treat mask input as a 32-bit value. Ignore grouping spaces, not arbitrary characters; show the high bit as a signed decimal count in the encoder.
   Optimizations:
+    - Reuse the current controller and section while refreshing the editor, read only the matching default-output switch, and stop remote searches when both wire budgets are exhausted.
     - Removed nine unused internal slot, section and sorting helpers. The registered combinator metatable, editor actions and remote interface are unchanged.
     - Removed two unused GUI property reads from logistic group captions and confirmation.
     - Reuse the GUI tags for each slot click, group edit and window ownership check.

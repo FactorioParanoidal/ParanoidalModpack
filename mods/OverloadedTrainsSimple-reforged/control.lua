@@ -113,11 +113,13 @@ end
 
 -- Cargo as full-slot equivalents (quality does not change stack size) and total fluid amount.
 local function measure(train, weighted_only)
-  local slots = 0
+  local slots, cargo_capable = 0, false
   -- A zero weight removes the corresponding API walk from the simulation,
   -- not from the panel, command or remote interface's physical load report.
   if not weighted_only or slot_weight > 0 then
-    for _, wagon in pairs(train.cargo_wagons) do
+    local wagons = train.cargo_wagons
+    if weighted_only then cargo_capable = minimum_factor < 1 and #wagons > 0 end
+    for _, wagon in pairs(wagons) do
       local inventory = wagon.get_inventory(CARGO_INVENTORY)
       if inventory and not inventory.is_empty() then
         for _, stack in pairs(inventory.get_contents()) do
@@ -126,7 +128,7 @@ local function measure(train, weighted_only)
       end
     end
   end
-  return slots, weighted_only and fluid_weight == 0 and 0 or measure_fluid(train)
+  return slots, weighted_only and fluid_weight == 0 and 0 or measure_fluid(train), cargo_capable
 end
 
 -- Returns the applied factor, the unclamped factor and the cargo mass.
@@ -139,8 +141,9 @@ local function factor_for(weight, slots, fluid)
   return raw < minimum_factor and minimum_factor or raw, raw, mass
 end
 
--- Full braking deceleration (tiles/tick^2, without friction) and length of the train.
-local function train_physics(train)
+-- Only the length and base deceleration belong to the consist. The braking
+-- bonus belongs to the current force and is read when evaluating a curve.
+local function train_physics(train, weight)
   local brake, length = 0, 0
   local carriages = train.carriages
   for i = 1, #carriages do
@@ -148,11 +151,7 @@ local function train_physics(train)
     brake = brake + info.brake
     length = length + info.length
   end
-  local first = carriages[1]
-  local bonus = first and first.force.train_braking_force_bonus or 0
-  local weight = train.weight
-  local base = weight > 0 and brake / weight or 0
-  return base * (1 + bonus), length, base
+  return length, weight > 0 and brake / weight or 0
 end
 
 local function top_speed(train, speed)
@@ -298,10 +297,10 @@ local function track(state, train)
     forget(state, id)
     return nil
   end
-  local slots, fluid = measure(train, true)
-  local k, raw = factor_for(train.weight, slots, fluid)
+  local slots, fluid, cargo_capable = measure(train, true)
+  local weight = train.weight
+  local k, raw = factor_for(weight, slots, fluid)
   local fluid_capable = fluid_weight > 0 and #train.fluid_wagons > 0
-  local cargo_capable = slot_weight > 0 and minimum_factor < 1 and #train.cargo_wagons > 0
   if not manual and k >= 1 and not curves_on and not fluid_capable and not cargo_capable then
     forget(state, id)
     return raw
@@ -320,7 +319,12 @@ local function track(state, train)
   record.speed = train.speed
   record.tick = game.tick
   record.streak = 0
-  record.brake, record.len, record.brake_base = train_physics(train)
+  record.brake = nil
+  if curves_on then
+    record.len, record.brake_base = train_physics(train, weight)
+  else
+    record.len, record.brake_base = nil, nil
+  end
   reset_curves(record)
   schedule(state, record, game.tick + 1)
   return raw
@@ -559,7 +563,7 @@ end
 local function curve_limit(record, train, speed, abs, tick)
   local vmax = top_speed(train, speed)
   if record.brake_base == nil then
-    record.brake, record.len, record.brake_base = train_physics(train)
+    record.len, record.brake_base = train_physics(train, train.weight)
   end
   local stock = train.front_stock
   local brake = record.brake_base * (1 + (stock and stock.force.train_braking_force_bonus or 0))
@@ -665,9 +669,8 @@ local function wake(state, record, tick)
        or record.cargo_capable and tick >= (record.cargo_due or 0) then
       -- Mods can also change the cargo of a moving wagon. Sampling only on
       -- acceleration keeps coasting and parked trains off the inventory path.
-      local slots, fluid = measure(train, true)
-      record.slots = slots
-      record.cargo_capable = slot_weight > 0 and minimum_factor < 1 and #train.cargo_wagons > 0
+      local slots, fluid, cargo_capable = measure(train, true)
+      record.slots, record.cargo_capable = slots, cargo_capable
       record.cargo_due = tick + CARGO_PERIOD
       record.fluid_capable = fluid_weight > 0 and #train.fluid_wagons > 0
       record.k = factor_for(train.weight, slots, fluid)

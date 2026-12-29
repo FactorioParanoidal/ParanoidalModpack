@@ -332,13 +332,15 @@ local function update_totals(state)
   local item_request_stacks = 0
   local fluid_request_total = 0
 
-  if state.combinator:is_enabled() then
-    local control = state.combinator:get_control_behavior()
+  local combinator = state.combinator
+  local control = combinator:is_valid_entity() and combinator:get_control_behavior()
+  if control and control.enabled then
     for _, section in pairs(control.sections) do
       if section.valid and section.active then
+        local multiplier = section.multiplier
         for _, filter in pairs(section.filters) do
           local signal = filter.value
-          local requested = -(filter.min or 0) * section.multiplier
+          local requested = -(filter.min or 0) * multiplier
           if signal and requested > 0 then
             local signal_type = signal.type or "item"
             if signal_type == "item" then
@@ -423,6 +425,11 @@ local function selected_signal(state)
   end
 end
 
+local function signal_default(name)
+  local setting = settings.global[name]
+  return setting and setting.value or config.cs_signals[name].default
+end
+
 --- @param state UiState
 local function update_cs_signals(state)
   local section = bind_role(state, CybersynCombinator.CYBERSYN_SECTION_ID)
@@ -433,13 +440,10 @@ local function update_cs_signals(state)
     state.cs_signals_group_checkbox.tooltip = caption
   end
   state.cs_baseline = {}
-  for name, data in pairs(config.cs_signals) do
-    local value = state.combinator:get_cs_value(name)
+  for name in pairs(config.cs_signals) do
+    local value = state.combinator:get_cs_value(name, section)
     state.cs_baseline[name] = value
-    local default = data.default
-    if settings.global[name] and settings.global[name].value then
-      default = settings.global[name].value --[[@as number]]
-    end
+    local default = signal_default(name)
     local element = state[name]
     local reset = state[name .. "_reset"]
     if element then
@@ -545,10 +549,7 @@ local function set_cs_signal_value(element, player, update_element)
   end
   local stored = state.combinator:get_cs_value(signal_name)
   state.cs_baseline[signal_name] = stored
-  local default = config.cs_signals[signal_name].default
-  if settings.global[signal_name] and settings.global[signal_name].value then
-    default = settings.global[signal_name].value --[[@as number]]
-  end
+  local default = signal_default(signal_name)
   local reset = state[signal_name .. "_reset"]
   if reset then reset.enabled = stored ~= default end
   if update_element then element.text = tostring(stored) end
@@ -3197,10 +3198,7 @@ local function create_window(player, combinator)
   ---@diagnostic disable-next-line: missing-fields
   local state = {}
   for signal_name, data in pairs(config.cs_signals) do
-    local default = data.default
-    if settings.global[signal_name] and settings.global[signal_name].value then
-      default = settings.global[signal_name].value --[[@as number]]
-    end
+    local default = signal_default(signal_name)
     flib_gui.add(cs_signals_table, {
       type = "sprite",
       style = "cybersyn-combinator_cs-signal-sprite",

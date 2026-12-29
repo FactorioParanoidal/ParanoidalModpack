@@ -17,6 +17,8 @@ Date: 2026-10-29
     - Track the two neighbours and consist membership during a swap, retain burner filters and grid state, and avoid replaying the schedule onto an unrelated train. Warn if the consist changes.
     - Require an installed opposite-facing pair for the fuel pool. Try other donors after incompatible stacks, and keep entity positions when normalizing blueprint names.
   Optimizations:
+    - Register the sorted MU twins and their catalog together. Reuse the installed prototype classification when planning and allocate only occupied bucket lists.
+    - Keep per-inventory counts with each fuel or burnt-result item and rank only remainders. Reuse train IDs while updating queue cursors and validate explicit blueprint targets once.
     - Read the carriage list once per planning or fuel pass and refresh it after replacement. Skip sorting and transfer planning for already balanced fuel and burnt results.
     - Skip ranking locomotives for evenly divisible fuel and spent fuel totals. Reuse the burnt-result inventory within a pass.
     - Index the first opposing unpaired locomotive of each base type without changing pair order or reasons.

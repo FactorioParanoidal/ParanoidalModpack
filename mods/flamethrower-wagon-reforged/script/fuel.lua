@@ -112,9 +112,9 @@ local function reclaim(rec, turret, fluid, tank)
     if left > 0 then retain(rec, removed, left - give(turret, 1, removed, left)) end
 end
 
-local function need(turret, fluid, name)
+local function need(turret, fluid, name, room)
     if fluid and fluid.name ~= name then return 0 end
-    local room = turret.get_fluid_capacity(1) - (fluid and fluid.amount or 0)
+    room = room or turret.get_fluid_capacity(1) - (fluid and fluid.amount or 0)
     return room >= MIN_TRANSFER and room or 0
 end
 
@@ -123,11 +123,22 @@ function M.service(rec, fuels)
     local a, b, wagon = rec.a, rec.b, rec.wagon
     local fa, fb = a.get_fluid(1), b.get_fluid(1)
     local bad_a, bad_b = fa and not fuels[fa.name], fb and not fuels[fb.name]
-    if not bad_a and not bad_b and fa and fb and a.get_fluid_capacity(1) - fa.amount < MIN_TRANSFER
-        and b.get_fluid_capacity(1) - fb.amount < MIN_TRANSFER then return end
+    local room_a, room_b
+    if not bad_a and not bad_b and fa and fb then
+        room_a = a.get_fluid_capacity(1) - fa.amount
+        if room_a < MIN_TRANSFER then
+            room_b = b.get_fluid_capacity(1) - fb.amount
+            if room_b < MIN_TRANSFER then return end
+        end
+    end
     local tank = wagon.get_fluid(1)
     if bad_a then reclaim(rec, a, fa, tank) end
-    if bad_b then reclaim(rec, b, fb, wagon.get_fluid(1)) end
+    if bad_b then
+        -- Only a preceding reclaim could have changed the tank since the read.
+        local current = tank
+        if bad_a then current = wagon.get_fluid(1) end
+        reclaim(rec, b, fb, current)
+    end
     -- A parked return can be blocked by obsolete fuel in both guns. Let
     -- that fuel flow back to a compatible tank before suspending withdrawals;
     -- the next service can then settle into the newly vacated inputs.
@@ -135,7 +146,7 @@ function M.service(rec, fuels)
     -- Reclaim cannot alter a tank that already contains an eligible fuel.
     if not tank or not fuels[tank.name] then return end
     -- Keep even a fraction of a different valid fuel until the gun consumes it.
-    local na, nb = need(a, fa, tank.name), need(b, fb, tank.name)
+    local na, nb = need(a, fa, tank.name, room_a), need(b, fb, tank.name, room_b)
     local total = na + nb
     if total == 0 then return end
     local drawn = wagon.remove_fluid(1, min(total, tank.amount))

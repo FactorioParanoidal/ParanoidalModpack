@@ -6,6 +6,7 @@ Date: 2026-10-30
     - Reject foreign targets and stale controls, close invalid dialogs and retain the draft when the object was renamed elsewhere. Cancelling a random preview no longer marks the name as issued.
     - Respect disabled name sets for hotkeys and show the reason when none are available.
   Optimizations:
+    - Use the lengths of the uniform station and geography lists instead of scanning each entry for weights when loading scripts.
     - Cache eligible lists by entity type until a setting changes. Use original name arrays and build cumulative weights only for weighted lists.
     - Reuse the read-only backer list and skip settings for name sets that cannot supply the entity type. Keep random choices in order.
   Locale:

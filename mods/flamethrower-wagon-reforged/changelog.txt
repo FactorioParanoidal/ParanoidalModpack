@@ -23,6 +23,7 @@ Date: 2026-10-27
   Major Features:
     - Paranoidal fork of Flamethrower Wagon 2.1.0 (fgardt) for Factorio 2.0, renamed to flamethrower-wagon-reforged. Prototype names are unchanged; the original mod is marked incompatible.
   Optimizations:
+    - Reuse wagon and fuel readings within one update. Skip service arithmetic when no wagon is due and reuse the parked roof positions when correcting a displaced gun.
     - The control script is rewritten. Without flamethrower wagons only name-filtered build and clone events and on_train_created stay registered; on_tick, on_object_destroyed, on_train_changed_state, on_entity_died and on_player_rotated_entity are registered only while wagons exist (the same rule on load).
     - Wagons of trains waiting at a station or signal, or without a path or schedule, are not polled. A train state change wakes them up. A stopped manual train is polled for its speed only.
     - Moving wagons are teleported from reused position tables without new allocations; a stopped manual train costs two reads per tick (validity and speed).

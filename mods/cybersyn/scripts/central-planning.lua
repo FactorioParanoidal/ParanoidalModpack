@@ -4,7 +4,6 @@ local max = math.max
 local abs = math.abs
 local ceil = math.ceil
 local INF = math.huge
-local btest = bit32.btest
 local band = bit32.band
 local table_remove = table.remove
 local random = math.random
@@ -140,14 +139,6 @@ function unhash_signal(hash)
 	local name = string.sub(hash, 1, index - 1)
 	local quality = string.sub(hash, index + string.len(HASH_STRING), string.len(hash))
 	return name, quality
-end
-
----Generate a `Cybersyn.Economy.ItemNetworkName` value.
----@param network_name string Name of the virutal signal prototype identifying the station's network.
----@param item_hash string
----@return Cybersyn.Economy.ItemNetworkName
-function create_item_network_name(network_name, item_hash)
-	return network_name .. ":" .. item_hash
 end
 
 ---Extract the network name from an `Cybersyn.Economy.ItemNetworkName` value.
@@ -507,13 +498,14 @@ function create_manifest(map_data, r_stop, p_stop, train_id, primary_hash)
 		---@type string
 		local item_name = v.signal.name
 		local item_type = v.signal.type or "item"
-		local item_hash = item_name and hash_signal(v.signal)
-		local wanted = item_hash and item_name ~= network_name and (item_type == "item" or item_type == "fluid")
-			and (inventory or requested ~= nil and requested[item_hash] ~= nil)
 		local r_item_count = v.count
+		if not item_name or item_name == network_name or r_item_count >= 0
+			or (item_type ~= "item" and item_type ~= "fluid") then goto continue end
+		local item_hash = hash_signal(v.signal)
+		if not inventory and (not requested or requested[item_hash] == nil) then goto continue end
 		local r_reserved = r_station.deliveries[item_hash] or 0
 		local r_effective_item_count = r_item_count + (r_station.enable_manual_inventory and 0 or r_reserved)
-		if wanted and r_item_count < 0 and r_effective_item_count < 0 and r_reserved >= 0
+		if r_effective_item_count < 0 and r_reserved >= 0
 			and (p_station.deliveries[item_hash] or 0) <= 0 then
 			local r_threshold = get_item_threshold(map_data, r_station, item_hash, item_name, item_type,
 				r_stop.r_threshold, r_stop.r_fluid_threshold) --[[@as int]]
@@ -543,6 +535,7 @@ function create_manifest(map_data, r_stop, p_stop, train_id, primary_hash)
 				end
 			end
 		end
+		::continue::
 	end
 
 	local locked_slots = p_station.locked_slots or 0
@@ -680,8 +673,8 @@ end
 ---@param map_data MapData
 ---@param mod_settings CybersynModSettings
 local function tick_dispatch(map_data, mod_settings)
-	--we do not dispatch more than one train per tick
-	--psuedo-randomize what item (and what station) to check first so if trains available is low they choose orders psuedo-randomly
+	-- At most one delivery per call; tick can make up to update_rate calls.
+	-- Randomize the item order so scarce trains do not always serve the same requests.
 	--NOTE: this is an approximation algorithm for solving the assignment problem (bipartite graph weighted matching), the true solution would be to implement the simplex algorithm but I strongly believe most factorio players would prefer run-time efficiency over perfect train routing logic
 	--NOTE: the above isn't even the full story, we can only use one edge per item per tick, which might break the assumptions of the simplex algorithm causing it to give imperfect solutions.
 
@@ -967,10 +960,10 @@ local function tick_dispatch(map_data, mod_settings)
 					if not train.is_available or train.manifest or train.refueler_id or train.removing or train.dispatching
 						or (train.skip_path_checks_until and game.tick < train.skip_path_checks_until) then goto train_continue end
 					-- Check if train is on same Cybersyn network.
-					local train_flag = get_network_mask(train, network_name)
-					if not btest(netand, train_flag) or train.se_is_being_teleported then
+					local mask = band(netand, get_network_mask(train, network_name))
+					if mask == 0 or train.se_is_being_teleported then
 						if d then
-							if btest(netand, train_flag) then
+							if mask ~= 0 then
 								diag_rej[REJ_T_SURFACE] = diag_rej[REJ_T_SURFACE] + 1
 							else
 								diag_rej[REJ_T_MASK] = diag_rej[REJ_T_MASK] + 1
@@ -1006,19 +999,16 @@ local function tick_dispatch(map_data, mod_settings)
 					end
 
 					local routes = surface_connections
-					if p_surface_id ~= r_surface_id then
-						local mask = band(netand, train_flag)
-						if mask ~= netand then
-							connections_by_mask = connections_by_mask or {}
-							routes = connections_by_mask[mask]
-							if not routes then
-								routes = Surfaces.filter_by_network(surface_connections, network_name, mask)
-								connections_by_mask[mask] = routes
-							end
-							if not routes[1] then
-								if d then diag_rej[REJ_T_SURFACE] = diag_rej[REJ_T_SURFACE] + 1 end
-								goto train_continue
-							end
+					if p_surface_id ~= r_surface_id and mask ~= netand then
+						connections_by_mask = connections_by_mask or {}
+						routes = connections_by_mask[mask]
+						if not routes then
+							routes = Surfaces.filter_by_network(surface_connections, network_name, mask)
+							connections_by_mask[mask] = routes
+						end
+						if not routes[1] then
+							if d then diag_rej[REJ_T_SURFACE] = diag_rej[REJ_T_SURFACE] + 1 end
+							goto train_continue
 						end
 					end
 					if correctness < 2 then
@@ -1241,6 +1231,22 @@ local function read_settings(t, signals, is_each, primary)
 	end
 end
 
+-- Only the first requester of a key puts it in the dispatch queue. Providers
+-- use the same insertion order but never enqueue a request.
+local function list_stop(by_key, net, hash, stop, names, signal)
+	local key = net .. ":" .. hash
+	local stops = by_key[key]
+	if not stops then
+		stops = {}
+		by_key[key] = stops
+		if names then
+			names[#names + 1] = key
+			names[#names + 1] = signal
+		end
+	end
+	stops[#stops + 1] = stop
+end
+
 --- Registers a stop's items on its networks: requested when the count and the count after in-flight deliveries both
 --- reach the threshold, else provided when both are positive. tick_signals stays as read: create_manifest and the
 --- manager skip what the stop did not register.
@@ -1254,6 +1260,8 @@ local function register_items(map_data, station, stop)
 	local is_r, is_p = station.is_r, station.is_p
 	local deliveries = not station.enable_manual_inventory and station.deliveries or nil
 	local network_name, network_mask = stop.network_name, stop.network_mask
+	local is_each = network_name == NETWORK_EACH
+	local no_network = is_each and not next(network_mask --[[@as {[string]: int}]])
 	local base_item, base_fluid = stop.r_threshold, stop.r_fluid_threshold
 	local item_p_counts = stop.item_p_counts
 	---@type {[string]: int}?
@@ -1262,56 +1270,36 @@ local function register_items(map_data, station, stop)
 		local signal = v.signal
 		local item_name = signal.name
 		local item_type = signal.type or "item"
-		if item_name and item_name ~= network_name and (item_type == "item" or item_type == "fluid") then
-			local item_hash = hash_signal(signal)
-			local item_count = v.count
-			local effective_item_count = item_count + (deliveries and deliveries[item_hash] or 0)
-			-- Only a negative count can pass the threshold test, so a provided item skips the lookup.
-			local r_threshold = is_r and item_count < 0 and get_item_threshold(map_data, station, item_hash, item_name,
-				item_type, base_item, base_fluid)
-			if r_threshold and -effective_item_count >= r_threshold and -item_count >= r_threshold then
-				if not requested then requested = {} end
-				requested[item_hash] = r_threshold
-				track_request_start(station, item_hash)
-				local f, a
-				if network_name == NETWORK_EACH then
-					f, a = pairs(network_mask --[[@as {[string]: int}]])
-				else
-					f, a = once, network_name
-				end
-				for net, _ in f, a do
-					-- `item_hash` used here since matching algorithm should only match same quality.
-					local item_network_name = create_item_network_name(net, item_hash)
-					local stops = all_r_stops[item_network_name]
-					if stops == nil then
-						stops = {}
-						all_r_stops[item_network_name] = stops
-						all_names[#all_names + 1] = item_network_name
-						all_names[#all_names + 1] = signal
-					end
-					stops[#stops + 1] = stop
-				end
-			else
-				if is_p and effective_item_count > 0 and item_count > 0 then
-					local f, a
-					if network_name == NETWORK_EACH then
-						f, a = pairs(network_mask --[[@as {[string]: int}]])
-					else
-						f, a = once, network_name
-					end
-					for net, _ in f, a do
-						local item_network_name = create_item_network_name(net, item_hash)
-						local stops = all_p_stops[item_network_name]
-						if stops == nil then
-							stops = {}
-							all_p_stops[item_network_name] = stops
-						end
-						stops[#stops + 1] = stop
-						item_p_counts[item_hash] = effective_item_count
-					end
-				end
-			end
+		local item_count = v.count
+		if not item_name or item_name == network_name or (item_type ~= "item" and item_type ~= "fluid")
+			or not ((is_r and item_count < 0) or (is_p and item_count > 0)) then goto continue end
+
+		local item_hash = hash_signal(signal)
+		local effective = item_count + (deliveries and deliveries[item_hash] or 0)
+		local lists, names
+		if item_count < 0 then
+			local threshold = get_item_threshold(map_data, station, item_hash, item_name, item_type, base_item, base_fluid)
+			if not threshold or -effective < threshold or -item_count < threshold then goto continue end
+			if not requested then requested = {} end
+			requested[item_hash] = threshold
+			track_request_start(station, item_hash)
+			lists, names = all_r_stops, all_names
+		else
+			if effective <= 0 then goto continue end
+			lists = all_p_stops
 		end
+
+		-- With no networks a request still ages, but no stock was listed.
+		if no_network then goto continue end
+		if is_each then
+			for net in pairs(network_mask --[[@as {[string]: int}]]) do
+				list_stop(lists, net, item_hash, stop, names, signal)
+			end
+		else
+			list_stop(lists, network_name, item_hash, stop, names, signal)
+		end
+		if item_count > 0 then item_p_counts[item_hash] = effective end
+		::continue::
 	end
 	if requested then stop.requested = requested end
 	return requested
@@ -1394,28 +1382,17 @@ local function tick_poll_station(map_data, mod_settings)
 
 	-- The S clears when the whole station requests nothing; each inventory's I when that inventory does.
 	local is_requesting_nothing = true
-	---@type {[uint]: true}?
-	local inv_requesting = nil
 	if comb1_signals then
 		if comb2_signals then
 			station.item_thresholds = {}
-			for k, v in pairs(comb2_signals) do
-				local item_name = v.signal.name
-				local item_hash = hash_signal(v.signal)
-				local item_count = v.count
-				local item_type = v.signal.type or "item"
-				if item_name then
-					if item_type == "virtual" then
-						if item_name == SIGNAL_PRIORITY then
-							station.item_priority = item_count
-						end
-					else
-						station.item_thresholds[item_hash] = abs(item_count)
-					end
+			for _, v in pairs(comb2_signals) do
+				local signal = v.signal
+				if signal.type == "virtual" then
+					if signal.name == SIGNAL_PRIORITY then station.item_priority = v.count end
+				elseif signal.name then
+					station.item_thresholds[hash_signal(signal)] = abs(v.count)
 				end
 			end
-		else
-			station.item_thresholds = nil
 		end
 		read_settings(station, comb1_signals, is_each, true)
 
@@ -1445,8 +1422,6 @@ local function tick_poll_station(map_data, mod_settings)
 				local requested = register_items(map_data, station, stop)
 				if requested then
 					is_requesting_nothing = false
-					if not inv_requesting then inv_requesting = {} end
-					inv_requesting[unit_number] = true
 					if not inv_requested then inv_requested = {} end
 					for item_hash in pairs(requested) do inv_requested[item_hash] = true end
 				end
@@ -1473,8 +1448,10 @@ local function tick_poll_station(map_data, mod_settings)
 	end
 	local inv_failed = station.inv_failed
 	if inv_failed then
+		local inventories = station.inv_stops
 		for unit in pairs(inv_failed) do
-			if not (inv_requesting and inv_requesting[unit]) then
+			local stop = inventories and inventories[unit]
+			if not (stop and stop.requested) then
 				inv_failed[unit] = nil
 				update_inv_display(map_data, station, unit)
 			end
@@ -1518,7 +1495,7 @@ function tick_poll_entities(map_data, mod_settings)
 					return
 				end
 
-				if train.manifest and not train.se_is_being_teleported and train.last_manifest_tick + mod_settings.stuck_train_time * mod_settings.tps < map_data.total_ticks then
+				if train.manifest and train.last_manifest_tick + mod_settings.stuck_train_time * mod_settings.tps < map_data.total_ticks then
 					if mod_settings.stuck_train_alert_enabled then
 						send_alert_stuck_train(map_data, train.entity)
 					end

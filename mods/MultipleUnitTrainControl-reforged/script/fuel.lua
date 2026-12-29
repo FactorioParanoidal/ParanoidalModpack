@@ -39,42 +39,45 @@ local function move_fuel(from, to, item, limit)
   return moved
 end
 
+local no_extras = {}
 local function balance(inventories)
   local count = #inventories
   if count < 2 then return end
-  local held, items = {}, {}
+  -- First-seen order plus a lookup by name/quality. Each row stores its
+  -- counts by inventory index, so ranking and transfers need no string keys.
+  local items = {}
   for i, inventory in ipairs(inventories) do
-    held[i] = {}
     for _, item in pairs(inventory.get_contents()) do
       local key = #item.name .. ":" .. item.name .. item.quality
-      if not items[key] then
-        items[key] = {name = item.name, quality = item.quality, total = 0}
-        items[#items + 1] = key
+      local row = items[key]
+      if not row then
+        row = {name = item.name, quality = item.quality, total = 0}
+        items[key] = row
+        items[#items + 1] = row
       end
-      held[i][key] = (held[i][key] or 0) + item.count
-      items[key].total = items[key].total + item.count
+      row[i] = (row[i] or 0) + item.count
+      row.total = row.total + item.count
     end
   end
-  for _, key in ipairs(items) do
-    local item = items[key]
+  for _, item in ipairs(items) do
     local share = math.floor(item.total / count)
     -- If every inventory has floor(total/count) or one more, ranking would
     -- assign each remainder to its current owner: no transfer is possible.
     local settled = true
     for i = 1, count do
-      local have = held[i][key] or 0
+      local have = item[i] or 0
       if have < share or have > share + 1 then settled = false; break end
     end
     if settled then goto next_item end
     local extra = item.total - share * count
-    local want = {}
-    for i = 1, count do want[i] = share end
+    local want = no_extras
     if extra > 0 then
+      want = {}
       -- Only a remainder depends on the ranking. Preserve inventory order on ties.
       local order = {}
       for i = 1, count do order[i] = i end
       table.sort(order, function(a, b)
-        local held_a, held_b = held[a][key] or 0, held[b][key] or 0
+        local held_a, held_b = item[a] or 0, item[b] or 0
         if held_a ~= held_b then return held_a > held_b end
         return a < b
       end)
@@ -82,16 +85,16 @@ local function balance(inventories)
     end
     local first = 1
     for receiver = 1, count do
-      local need = want[receiver] - (held[receiver][key] or 0)
+      local need = (want[receiver] or share) - (item[receiver] or 0)
       if need > 0 then
         -- A filtered slot or a partially worn stack can reject one donor but not
         -- the next. Advance the shared prefix only past exhausted donors.
         for donor = first, count do
-          local spare = (held[donor][key] or 0) - want[donor]
+          local spare = (item[donor] or 0) - (want[donor] or share)
           if spare > 0 then
             local moved = move_fuel(inventories[donor], inventories[receiver], item, math.min(need, spare))
-            held[donor][key] = held[donor][key] - moved
-            held[receiver][key] = (held[receiver][key] or 0) + moved
+            item[donor] = item[donor] - moved
+            item[receiver] = (item[receiver] or 0) + moved
             need, spare = need - moved, spare - moved
           end
           if donor == first and spare <= 0 then first = first + 1 end
@@ -141,8 +144,9 @@ local function linked_count()
 end
 
 function M.link(train)
-  if not storage.linked[train.id] then storage.linked_count = linked_count() + 1 end
-  storage.linked[train.id] = train
+  local id = train.id
+  if not storage.linked[id] then storage.linked_count = linked_count() + 1 end
+  storage.linked[id] = train
 end
 
 function M.unlink(id)

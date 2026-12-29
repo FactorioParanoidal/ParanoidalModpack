@@ -24,8 +24,11 @@ local function provide_selectiontool(player)
     end
 end
 
+-- A nil target toggles immediately. Area batches pass an explicit snapshot.
 local function set_manual(train, manual)
-    if train.manual_mode == manual then return end
+    local current = train.manual_mode
+    if manual == nil then manual = not current
+    elseif current == manual then return end
     train.manual_mode = manual
     if not train.valid then return end
     local shortcuts = remote.interfaces["Shortcuts-ick"]
@@ -40,7 +43,7 @@ function M.toggle(event)
     local selected = player.selected
     if not selected then return provide_selectiontool(player) end
     local train = own_train(selected, player.force)
-    if train then set_manual(train, not train.manual_mode) end
+    if train then set_manual(train) end
 end
 
 local function select_area(event, alt)
@@ -52,7 +55,7 @@ local function select_area(event, alt)
     if #event.entities == 1 then
         local train = own_train(event.entities[1], force)
         if train and event.entities[1].surface == event.surface then
-            if set_mode then set_manual(train, alt) else set_manual(train, not train.manual_mode) end
+            if set_mode then set_manual(train, alt) else set_manual(train) end
         end
         return
     end
@@ -61,16 +64,21 @@ local function select_area(event, alt)
     local seen, selected = {}, {}
     for _, entity in ipairs(event.entities) do
         local train = own_train(entity, force)
-        if train and entity.surface == event.surface and not seen[train.id] then
-            seen[train.id] = true
-            selected[#selected + 1] = {train = train, anchor = entity, manual = train.manual_mode}
+        if train and entity.surface == event.surface then
+            local id = train.id
+            if not seen[id] then
+                seen[id] = true
+                local manual = alt
+                if not set_mode then manual = not train.manual_mode end
+                selected[#selected + 1] = {train = train, anchor = entity, manual = manual}
+            end
         end
     end
     for _, choice in ipairs(selected) do
         if not (may_switch(player, true) and force.valid and player.force == force and event.surface.valid) then return end
         local train = choice.train
         if train.valid and own_train(choice.anchor, force) == train and choice.anchor.surface == event.surface then
-            if set_mode then set_manual(train, alt) else set_manual(train, not choice.manual) end
+            set_manual(train, choice.manual)
         end
     end
 end

@@ -1,8 +1,10 @@
 -- Наборы имён: порядок здесь задаёт порядок галочек в настройках карты.
 -- module — файл со списками по типам сущностей; backer — встроенные имена спонсоров Factorio.
+-- uniform — только строки равного веса во всех списках набора.
+-- При добавлении взвешенных вариантов убрать этот флаг.
 return {
-  {id = "classic", module = "names.classic", default = true},
-  {id = "geo", module = "names.geo", default = true},
+  {id = "classic", module = "names.classic", default = true, uniform = true},
+  {id = "geo", module = "names.geo", default = true, uniform = true},
   {id = "science", module = "names.science", default = true},
   {id = "space", module = "names.space", default = true},
   {id = "rail", module = "names.rail", default = true},

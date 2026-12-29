@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.1.0
 Date: 2026-10-27
+  Optimizations:
+    - Reuse the cargo wagon list during load sampling. Skip the consist physics scan when curve limits are off and apply the current braking bonus only when needed.
   Changes:
     - Avoid cargo and fluid reads for zero-weight simulation channels without hiding actual loads in the panel. Keep the wheel armed across synchronous speed events and bind alerts to their destruction registration.
     - Follow the open train across an MU window handoff or reconnect and update only changed, rounded panel values.

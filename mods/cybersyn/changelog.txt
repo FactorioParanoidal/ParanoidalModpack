@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.2.2
 Date: 2026-10-29
+  Optimizations:
+    - List supply and demand through one network registration path. Skip irrelevant signal hashes, reuse secondary requests for display updates and intersect each train's mask once per candidate.
   Changes:
     - Keep each-network masks as tables and exclude controller signals. Refresh parked train masks, priority and depot flags on the existing combinator poll without changing active trips.
     - Release reservations after silent destruction of registered stops. A replacement stop can reclaim controllers attached to an invalid stop.

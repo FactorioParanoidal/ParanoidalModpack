@@ -17,8 +17,7 @@ local primitive_rails = {
 local damage_speed = 10 / 27
 local damage_budget = 64
 
-local function enqueue_rail(queue, rail, damage)
-  local id = rail.unit_number
+local function enqueue_rail(queue, rail, id, damage)
   local entry = queue.entries[id]
   if entry then
     entry.damage = entry.damage + damage
@@ -91,7 +90,10 @@ script.on_nth_tick(20, function()
   local count = #trains
   if budget ~= count then queue.probe_budget = count end
   local check_rails = count >= 4 and budget < 4
-  for _, train in pairs(trains) do
+  -- Last train index per rail, local to this sample. A second train on the
+  -- same segment still accrues damage, a second visit by this one does not.
+  local sampled
+  for index, train in pairs(trains) do
     local speed = math.abs(train.speed)
     if speed > damage_speed then
       if check_rails then
@@ -99,14 +101,14 @@ script.on_nth_tick(20, function()
         check_rails = false
       end
       local damage = (speed - damage_speed) * 216
-      local sampled
       for _, rail in pairs(train.get_rails()) do
-        if rail.valid and primitive_rails[rail.name] and not (sampled and sampled[rail.unit_number]) then
-          -- A long train can touch the same section again on a loop. The
-          -- charge is per train and sample, never per occurrence in get_rails.
+        if rail.valid and primitive_rails[rail.name] then
+          local id = rail.unit_number
           sampled = sampled or {}
-          sampled[rail.unit_number] = true
-          enqueue_rail(queue, rail, damage)
+          if sampled[id] ~= index then
+            sampled[id] = index
+            enqueue_rail(queue, rail, id, damage)
+          end
         end
       end
     end

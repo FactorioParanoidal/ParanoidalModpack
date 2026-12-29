@@ -9,10 +9,13 @@ local cc_remote = {}
 --- @return LuaEntity?
 local function find_combinator(entity, max_iterations)
   if entity.name == constants.ENTITY_NAME then return entity end
-  if not entity.unit_number then return nil end
-  local visited = { [entity.unit_number] = true }
+  local unit = entity.unit_number
+  if not unit then return nil end
+  local force = entity.force
+  local visited = { [unit] = true }
   local queue, first = { entity }, 1
-  local remaining = { [defines.wire_type.green] = max_iterations, [defines.wire_type.red] = max_iterations }
+  local green, red = defines.wire_type.green, defines.wire_type.red
+  local remaining = { [green] = max_iterations, [red] = max_iterations }
   while first <= #queue do
     local current = queue[first]
     first = first + 1
@@ -23,12 +26,15 @@ local function find_combinator(entity, max_iterations)
           local target = connection.target
           local child = target and target.valid and target.owner
           local id = child and child.valid and child.unit_number
-          if id and child.force == entity.force and not visited[id] then
+          if id and not visited[id] and child.force == force then
             if child.name == constants.ENTITY_NAME then return child end
             visited[id] = true
             queue[#queue + 1] = child
             remaining[color] = remaining[color] - 1
-            if remaining[color] == 0 then break end
+            if remaining[color] == 0 then
+              if remaining[green] == 0 and remaining[red] == 0 then return nil end
+              break
+            end
           end
         end
       end

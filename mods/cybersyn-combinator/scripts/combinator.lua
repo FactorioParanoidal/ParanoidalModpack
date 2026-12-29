@@ -23,27 +23,6 @@ local CC_meta = {
 
 script.register_metatable("CybersynCombinator_meta", CC_meta)
 
---- @param name string?
---- @return boolean
-local function should_emit_default(name)
-  local is_r = name == constants.SETTINGS.CS_REQUEST_THRESHOLD
-  local is_fr = name == constants.SETTINGS.CS_FLUID_REQUEST_THRESHOLD
-  local is_p = name == constants.SETTINGS.CS_PRIORITY
-  local is_l = name == constants.SETTINGS.CS_LOCKED_SLOTS
-  local is_f = name == constants.SETTINGS.CS_RESERVED_FLUID_CAPACITY
-  local e_r = settings.global[constants.SETTINGS.EMIT_DEFAULT_REQUEST_THRESHOLD].value
-  local e_fr = settings.global[constants.SETTINGS.EMIT_DEFAULT_FLUID_REQUEST_THRESHOLD].value
-  local e_p = settings.global[constants.SETTINGS.EMIT_DEFAULT_PRIORITY].value
-  local e_l = settings.global[constants.SETTINGS.EMIT_DEFAULT_LOCKED_SLOTS].value
-  local e_f = settings.global[constants.SETTINGS.EMIT_DEFAULT_RESERVED_FLUID_CAPACITY].value
-
-  return (is_r and e_r == true)
-      or (is_fr and e_fr == true)
-      or (is_p and e_p == true)
-      or (is_l and e_l == true)
-      or (is_f and e_f == true)
-end
-
 -- Event coverage alone misses silent script destruction and discarded ghosts. The global
 -- registration is shared by mods; only the number returned for this entity belongs to this cache.
 function CC.watch(entity)
@@ -170,9 +149,10 @@ local function is_cs_signal(signal)
     (signal.comparator or "=") == "=" and config.cs_signals[signal.name] ~= nil
 end
 
-function CC:owns_section(section)
+--- @param control LuaConstantCombinatorControlBehavior? Control just read from this entity.
+function CC:owns_section(section, control)
   if not (section and section.valid and self:is_valid_entity() and section.owner == self.entity) then return false end
-  local control = self:get_control_behavior()
+  control = control or self:get_control_behavior()
   return control and control.get_section(section.index) == section
 end
 
@@ -242,22 +222,24 @@ function CC:get_or_create_section(id)
   end
   local unit_number = self.entity.unit_number
   if not unit_number then return nil end
-  if not storage.combinator_sections[unit_number] then
-    storage.combinator_sections[unit_number] = {}
+  local roles = storage.combinator_sections[unit_number]
+  if not roles then
+    roles = {}
+    storage.combinator_sections[unit_number] = roles
   end
-  local section = storage.combinator_sections[unit_number][id]
-  if self:owns_section(section) and section.is_manual then return section end
+  local section = roles[id]
+  if self:owns_section(section, control) and section.is_manual then return section end
   if id == CYBERSYN_SECTION_ID then
-    section = try_get_section(control, storage.combinator_sections[unit_number][NETWORK_SECTION_ID], is_cs_signal)
+    section = try_get_section(control, roles[NETWORK_SECTION_ID], is_cs_signal)
   elseif id == NETWORK_SECTION_ID then
-    section = try_get_section(control, storage.combinator_sections[unit_number][CYBERSYN_SECTION_ID], function(signal)
+    section = try_get_section(control, roles[CYBERSYN_SECTION_ID], function(signal)
       return signal.type == "virtual" and not config.cs_signals[signal.name]
     end)
   end
   if not section or not section.valid then
     section = control.add_section()
   end
-  storage.combinator_sections[unit_number][id] = section
+  roles[id] = section
 
   if not section then
     log:error("get_or_create_section: не удалось создать секцию")
@@ -298,18 +280,20 @@ local function set_min(section, slot, filter, value)
 end
 
 --- @param name string
+--- @param section LuaLogisticSection? Only for a read-only refresh of the just-bound section.
 --- @return integer?
-function CC:get_cs_value(name)
+function CC:get_cs_value(name, section)
   if not self:is_valid_entity() then return 0 end
-  if not config.cs_signals[name] then
+  local cfg = config.cs_signals[name]
+  if not cfg then
     log:warn("get_cs_value: ", name, " не является допустимым сигналом диспетчерской сети поездов")
     return nil
   end
 
-  local section = self:get_or_create_section(CYBERSYN_SECTION_ID)
+  section = section or self:get_or_create_section(CYBERSYN_SECTION_ID)
   if not section then return nil end
-  local _, filter = find_slot(section, {type = "virtual", name = name, quality = "normal"}, config.cs_signals[name].slot)
-  return filter and filter.min or config.cs_signals[name].default
+  local _, filter = find_slot(section, {type = "virtual", name = name, quality = "normal"}, cfg.slot)
+  return filter and filter.min or cfg.default
 end
 
 --- @param name string
@@ -318,18 +302,18 @@ end
 --- @return string? error_msg
 function CC:set_cs_value(name, value)
   if not self:is_valid_entity() then return false end
-  if not config.cs_signals[name] then
+  local cfg = config.cs_signals[name]
+  if not cfg then
     log:warn("set_cs_value: ", name, " не является допустимым сигналом диспетчерской сети поездов")
     return false
   end
 
-  local cfg = config.cs_signals[name]
   local section = self:get_or_create_section(CYBERSYN_SECTION_ID)
   if not section then return false end
   local signal = {type = "virtual", name = name, quality = "normal"}
   local slot, filter = find_slot(section, signal, cfg.slot)
 
-  if not value or value == 0 or (value == cfg.default and not should_emit_default(name)) then
+  if not value or value == 0 or (value == cfg.default and settings.global[cfg.emit_setting].value ~= true) then
     if not slot then return true end
     local ok, err = pcall(section.clear_slot, slot)
     if not ok then return false, err end

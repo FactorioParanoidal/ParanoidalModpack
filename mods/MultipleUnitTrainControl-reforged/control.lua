@@ -171,14 +171,18 @@ on_tick = function()
   sync_ticking()
 end
 
+local function clear_pending(id)
+  local pending = storage.pending
+  if storage.pending_cursor == id and pending[id] then storage.pending_cursor = next(pending, id) end
+  pending[id] = nil
+  if storage.hold then storage.hold[id] = nil end
+end
+
 local function enqueue(train)
   if train and train.valid then
-    storage.queue[train.id] = train
-    if storage.pending_cursor == train.id and storage.pending[train.id] then
-      storage.pending_cursor = next(storage.pending, train.id)
-    end
-    storage.pending[train.id] = nil
-    if storage.hold then storage.hold[train.id] = nil end
+    local id = train.id
+    storage.queue[id] = train
+    clear_pending(id)
   end
 end
 
@@ -190,9 +194,7 @@ end
 local function forget(id)
   if not id then return end
   storage.queue[id] = nil
-  if storage.pending_cursor == id and storage.pending[id] then storage.pending_cursor = next(storage.pending, id) end
-  storage.pending[id] = nil
-  if storage.hold then storage.hold[id] = nil end
+  clear_pending(id)
   fuel.unlink(id)
 end
 
