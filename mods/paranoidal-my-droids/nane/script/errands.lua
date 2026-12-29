@@ -7,6 +7,7 @@ local chatter = require("nane.script.chatter")
 local memory = require("nane.script.memory")
 local motion = require("nane.script.motion")
 local sandbox = require("nane.script.sandbox")
+local Dispatch = require("nane.script.dispatch")
 
 local errands = {}
 
@@ -67,6 +68,7 @@ local quiet_spot = function(player, char)
 end
 
 function errands.cancel(data)
+  if data.task and data.task.kind=="service" and data.task.phase~="done" then Dispatch.note(data,"cancelled") end
   if data.task and data.task.carrying then data.pending_cards = (data.pending_cards or 0) + 1 end
   data.task, data.moving, data.motion = nil, nil, nil
 end
@@ -152,6 +154,24 @@ errands.maybe_start = function(data, player, char)
   return start_wander(data, player, char)
 end
 
+-- A manual request is distinct from spontaneous errands. Never interrupt a
+-- delivery, a search or another request. Movement or danger still aborts it.
+function errands.round(data, player)
+  local char = sandbox.character(player)
+  local unit = data.unit
+  if not (char and player.controller_type==defines.controllers.character and sandbox.allowed(player,data)
+      and data.status=="active" and unit and unit.valid and unit.surface==char.surface and unit.force==player.force) then return end
+  if data.task or data.pending_cards then return "busy" end
+  if game.tick < (data.next_round or 0) then return "wait" end
+  if not quiet_spot(player,char) or distance2(unit.position,char.position)>leash^2 then return "unsafe" end
+  data.next_round=game.tick+600
+  local target,id=Dispatch.choose(player,char,scan_radius)
+  if not target then Dispatch.note(data,"none");return end
+  begin(data,"service",target,target.position,1.5)
+  data.task.service_id=id
+  Dispatch.note(data,"going")
+end
+
 -- Started from the outside (the remote interface): "inspect", "search" or "wander".
 errands.force_start = function(data, player, kind)
   local char = sandbox.character(player)
@@ -189,7 +209,9 @@ errands.update = function(data, player, char)
     return errands.abort(data)
   end
   local reach = task.reach or (task.kind == "inspect" and 4 or 3)
-  if task.phase ~= "back" and (task.kind == "search" or task.kind == "inspect") then
+  if task.kind == "service" and (unit.force~=player.force or player.controller_type~=defines.controllers.character or
+      not sandbox.allowed(player,data)) then return errands.abort(data) end
+  if task.phase ~= "back" and (task.kind == "search" or task.kind == "inspect" or task.kind == "service") then
     local target = task.target
     if not (target and target.valid and target.surface == unit.surface) then return errands.abort(data) end
     local p = target.position
@@ -213,7 +235,10 @@ errands.update = function(data, player, char)
     end
   elseif task.phase == "look" then
     if game.tick < task.until_tick then return end
-    if task.kind == "inspect" then
+    if task.kind == "service" then
+      Dispatch.finish(data,player,task)
+      errands.cancel(data)
+    elseif task.kind == "inspect" then
       -- The fault may have cleared or changed while she was on her way.
       local current = debt[task.target.status]
       if current and chatter.allowed(data, player) then

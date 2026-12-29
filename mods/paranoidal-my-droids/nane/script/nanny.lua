@@ -48,7 +48,8 @@ end
 
 -- Any switched-off husk on record, by entity.
 local husk_record = function(entity)
-  return entity and entity.valid and entity.unit_number and state.s.husks[entity.unit_number]
+  local number = entity and entity.valid and entity.unit_number
+  return number and state.s.husks[number]
 end
 
 function nanny.known(player_index)
@@ -83,9 +84,8 @@ nanny.spawn_husk = function(surface, position, force, kind, owner, health_ratio,
 end
 
 local forget_husk = function(husk)
-  if husk and husk.valid and husk.unit_number then
-    state.s.husks[husk.unit_number] = nil
-  end
+  local number = husk and husk.valid and husk.unit_number
+  if number then state.s.husks[number] = nil end
 end
 
 -- A public husk can only be claimed in person by its present team. A repairer index is not ownership.

@@ -175,6 +175,16 @@ contaminants.still_there = function(surface, target, force)
   return entity_at_target(surface, target, force) ~= nil
 end
 
+-- A station can leave loose items and/or wrecks for their owner. Mud, floor
+-- debris and remains are always cleaning jobs. Old stations have no directive.
+function contaminants.accepts(data, kind)
+  local duty = data.duty
+  if not duty then return true end
+  if kind == "item" then return duty == "items" end
+  if kind == "wreck" then return duty == "wrecks" end
+  return true
+end
+
 -- One scan cell: what in it is dirty and not yet known, skipped or claimed by another bot.
 contaminants.scan_cell = function(data, surface, x1, y1, size, is_skipped, force)
   local keys = data.queue_keys
@@ -201,7 +211,7 @@ contaminants.scan_cell = function(data, surface, x1, y1, size, is_skipped, force
     if kind == "wreck" and not is_wreck_name(entity.name) then
       kind = nil
     end
-    if kind and not (data.bin_full and (kind == "item" or kind == "wreck")) then
+    if kind and contaminants.accepts(data, kind) and not (data.bin_full and (kind == "item" or kind == "wreck")) then
       local position = entity.position
       local key = entity_key(entity, position)
       if not keys[key] and not is_skipped(key) then

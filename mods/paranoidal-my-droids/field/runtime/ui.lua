@@ -3,6 +3,10 @@ local U = require("field.runtime.common")
 local R = require("field.runtime.registry")
 local Job = require("field.runtime.jobs")
 local S = require("field.runtime.stock")
+local Grove = require("field.runtime.grove")
+local Assay = require("field.runtime.field")
+local Menu = require("menu-names")
+local modes = {"wood","specimen","nursery"}
 local M = {}
 local L = U.label
 local root_name = "my-droids-field"
@@ -16,6 +20,7 @@ end
 local function dropdown(p,name,items,index)
   local e=p.add{type="drop-down",name=name,items=items,selected_index=index or 1}
   e.style.horizontally_stretchable=true
+  e.style.minimal_width=64
   return e
 end
 local function label(p,name,caption,style)
@@ -83,7 +88,9 @@ local function populate(v,p,prefer)
     local pos=e and point_name(e) or coordinates(r.last_pos)
     if not matches(id.." "..names[role].." "..role.." "..site.." "..pos) then return end
     entries[#entries+1]={id=r and r.id, dock=e, key=r and "r"..r.id or "d"..e.unit_number}
-    captions[#captions+1]=L(r and r.phase=="recovery" and "entry-recovery" or "entry",L("role-"..role),id,site,pos)
+    local name=L("role-"..role)
+    if r and r.phase~="recovery" then name=L("entry-status",name,L("phase-"..r.phase)) end
+    captions[#captions+1]=L(r and r.phase=="recovery" and "entry-recovery" or "entry",name,id,site,pos)
   end
   local state=R.state()
   for i=1,C.slots do
@@ -164,7 +171,8 @@ end
 local function endpoints(v,p,r)
   local list,captions={},{L("pick-port")}
   local def,origin=C.role[r.role],r.dock.position
-  local found=r.dock.surface.find_entities_filtered{name=def.port,force=r.dock.force,position=origin,radius=def.max,limit=25}
+  local stops=r.role=="courier" and S.destinations or def.port
+  local found=r.dock.surface.find_entities_filtered{name=stops,force=r.dock.force,position=origin,radius=def.max,limit=25}
   local eligible,pointed={},p.selected
   local function add(e)
     local position=e.position
@@ -173,7 +181,7 @@ local function endpoints(v,p,r)
     end
   end
   -- A crowded inner dead zone can fill the native result limit before the intended port.
-  if U.scope(r,pointed) and pointed.name==def.port then add(pointed) end
+  if U.scope(r,pointed) and (pointed.name==def.port or r.role=="courier" and S.supply[pointed.name]) then add(pointed) end
   for _,e in ipairs(found) do if e~=pointed then add(e) end end
   table.sort(eligible,function(a,b)
     if a.entity==pointed or b.entity==pointed then return a.entity==pointed and b.entity~=pointed end
@@ -185,7 +193,11 @@ local function endpoints(v,p,r)
     local row=eligible[i]
     list[i]=row.entity
     local owner=assigned[row.unit]
-    captions[i+1]=L(owner and "port-assigned" or "port-available",row.caption,owner or "")
+    if r.role=="courier" and S.supply[row.entity.name] then
+      captions[i+1]=L("supply-stop",row.entity.localised_name,row.caption)
+    else
+      captions[i+1]=L(owner and "port-assigned" or "port-available",row.caption,owner or "")
+    end
     if row.entity==pointed then selection_index=i+1 end
   end
   v.options=list
@@ -252,31 +264,44 @@ local function configure(v,p,r,dock)
     dropdown(config,"distance",{L("radius",8),L("radius",16)},r.range==16 and 2 or 1)
     button(config,"apply")
   elseif role=="scout" then
-    local point=r.point or {}
+    local marks=R.state().markers
+    local mark=marks and marks[p.index]
+    local draft=mark and mark.id==r.id and mark.surface==dock.surface and mark.force==p.force
+    local point=draft and mark.point or r.point or {}
     local row=line(config,"point")
     for _,key in ipairs({"x","y"}) do
       label(row,"axis"..key,key:upper())
       local e=row.add{type="textfield",name=key,text=point[key] and tostring(point[key]) or "",numeric=true,allow_negative=true,allow_decimal=true}
       e.style.width=72
     end
-    button(row,"my-position");button(row,"apply")
+    local here=button(config,"my-position")
+    here.tooltip=L("remember-hint")
+    button(config,"apply")
+    if draft then label(config,"draft",L("remembered")) end
+    if Grove.planting then label(config,"grove-help",L("grove-guide")) end
   else
     endpoints(v,p,r)
     numbered_buttons(line(config,"bind"),"bind",role=="lab")
     numbered_buttons(line(config,"unbind"),"unbind",role=="lab")
     if role=="courier" then
+      label(config,"feed-guide",L("feed-guide"))
       local row=line(config,"cargo")
       label(row,"item-caption",L("item"))
       row.add{type="choose-elem-button",name="item",elem_type="item",item=r.item}
       dropdown(row,"grade",quality_options(v,r.filter_quality))
       button(config,"apply")
     elseif role=="lab" then
+      if Grove.nursery then
+        label(config,"nursery-help",L("nursery-guide"))
+        if Assay.standard_seedlings then label(config,"grade-help",L("why-nursery-grade")) end
+      end
       for i=1,2 do
         local port=r.ports[i]
         if port then
           local row=line(config,"table"..i)
-          local mode=port.mode
-          dropdown(row,"mode",{L("mode-wood"),L("mode-specimen")},mode=="specimen" and 2 or 1)
+          local choices={L("mode-wood"),L("mode-specimen")}
+          if Grove.nursery or port.mode=="nursery" then choices[3]=L("mode-nursery") end
+          dropdown(row,"mode",choices,port.mode=="nursery" and 3 or port.mode=="specimen" and 2 or 1)
           button(row,"mode"..i)
         end
       end
@@ -309,6 +334,44 @@ local function assign_actions(element,enabled,v,retag)
   end
 end
 
+local function fit(v)
+  local box,max=v.root.body,v.width-28
+  box.brief.directive.style.maximal_width=max-74
+  for _,container in ipairs{v.root,box,box.config} do
+    for _,e in ipairs(container.children) do
+      if e.type=="label" or e.type=="drop-down" then e.style.maximal_width=max end
+    end
+  end
+  local c=box.config
+  if c.cargo then c.cargo.grade.style.maximal_width=max-118 end
+  for i=1,2 do
+    local row=c["table"..i]
+    if row then row.mode.style.maximal_width=max-100 end
+  end
+end
+
+local function result(r)
+  local why,n=r.outcome,r.amount
+  if why=="charge-delivered" or why=="boosted" then return L("result-kj",L("why-"..why),string.format("%.1f",n/1000)) end
+  if r.role=="repair" then return L("result-hp",L("why-"..why),string.format("%.1f",n)) end
+  if r.role=="scout" and why~="sample-delivered" then return L("result-grove",L("why-"..why),n) end
+  return L("result",L("why-"..why),string.format("%.0f",n))
+end
+
+local function available(r)
+  return r and r.phase=="home" and not r.input_pending and U.valid(r.stock) and r.stock.is_empty()
+end
+
+local function local_survey(p,r)
+  return U.scope(r,r.dock) and p.physical_surface==r.dock.surface and
+    p.controller_type==defines.controllers.character and U.valid(p.character)
+end
+
+local function add_route_part(route,part)
+  if #route>1 then route[#route+1]=" · " end
+  route[#route+1]=part
+end
+
 local function paint(v,p,rebuild)
   local root=v.root
   local r,dock,key=selection(v,p)
@@ -323,8 +386,9 @@ local function paint(v,p,rebuild)
     root.note.caption=""
     configure(v,p,r,dock)
     box.actions.proof.state=false
+    fit(v)
   end
-  caption(v,box.directive,L("directive-"..v.role))
+  caption(v,box.brief.directive,L("directive-"..v.role))
   caption(v,box.hint,not role and (v.tab=="recovery" and L("no-recovery") or
     {"my-droids.field-build", "[item="..C.role[v.role].dock.."]", {"entity-name."..C.role[v.role].dock}}) or "")
   prop(box.hint,"visible",not role)
@@ -340,46 +404,66 @@ local function paint(v,p,rebuild)
   local tech=role and p.force.technologies[C.role[role].tech]
   local researched=tech and tech.researched
   local why=r and r.reason or role and (researched and "need-chassis" or "research")
+  local stalled=r and r.phase=="stranded"
+  local incoming=stalled and R.state().claims[r.body_unit]
+  if incoming then why="rescue-incoming" end
+  if not r and researched and S.index(S.chest(dock),S.plain,C.chassis) then why="ready" end
   caption(v,box.reason,why and L("why-"..why) or "")
   local dock_near=U.near(p,dock)
   local body_near=r and U.near(p,r.body)
-  caption(v,box.access,role and not recover and not dock_near and L("near-dock") or "")
+  local attend=dock_near or stalled and body_near
+  local at_home=available(r)
+  local survey=role=="scout" and at_home
+  local bookmark=survey and local_survey(p,r)
+  local access=bookmark and "scout-away" or survey and "why-scout-local" or "near-dock"
+  caption(v,box.access,role and not recover and not attend and L(access) or "")
   local route={""}
   if r and not recover then
     for i=1,2 do
       local port=r.ports[i]
       if port and U.valid(port.entity) then
-        route[#route+1]=L("route",i,point_name(port.entity),r.role=="lab" and L("mode-"..port.mode) or "")
+        add_route_part(route,L("route",i,point_name(port.entity),r.role=="lab" and L("mode-"..port.mode) or port.entity.localised_name))
       end
     end
-    if r.point then route[#route+1]=L("survey-point",coordinates(r.point)) end
-    if r.last_sample then route[#route+1]=L("last-sample",coordinates(r.last_sample)) end
-    if r.outcome and r.amount then route[#route+1]=L("result",L("why-"..r.outcome),string.format("%.0f",r.amount)) end
+    if stalled and U.valid(r.body) then add_route_part(route,L("body-at",point_name(r.body))) end
+    if r.item and prototypes.item[r.item] then
+      add_route_part(route,L("filter",prototypes.item[r.item].localised_name,r.filter_quality and qname(r.filter_quality) or L("any-quality")))
+    end
+    if r.point then add_route_part(route,L("survey-point",coordinates(r.point))) end
+    if r.last_sample then add_route_part(route,L("last-sample",coordinates(r.last_sample))) end
+    if r.outcome and r.amount and r.amount>0 then add_route_part(route,result(r)) end
   end
   caption(v,box.route,route)
   local id,rev,unit=r and r.id,r and r.rev,U.valid(dock) and dock.unit_number or nil
   local retag=reset or v.tag_id~=id or v.tag_rev~=rev or v.tag_unit~=unit
   v.tag_id,v.tag_rev,v.tag_unit=id,rev,unit
-  local at_home=ok and not r.input_pending and r.phase=="home" and r.stock.is_empty()
   local config=not not (dock_near and at_home)
   if retag or v.config_enabled~=config then v.config_enabled=config; assign_actions(box.config,config,v,retag) end
+  if role=="scout" and r and not recover and box.config["my-position"] then
+    set_action(box.config["my-position"],bookmark,v,retag)
+  end
   local a=box.actions
   prop(a.enroll,"visible",role and not r or false)
   set_action(a.enroll,dock_near and researched,v,retag)
-  prop(a.start,"visible",r and not recover and not r.enabled or false)
-  caption(v,a.start,L(r and r.role=="scout" and "sample" or "start"))
+  local idle=r and r.phase=="home" and not r.enabled or false
+  prop(a.start,"visible",idle)
+  caption(v,a.start,L(role=="scout" and "sample" or role=="power" and r and not r.ports[1] and "standby" or "start"))
   set_action(a.start,config and researched,v,retag)
+  prop(a.plant,"visible",idle and role=="scout" and Grove.planting or false)
+  set_action(a.plant,config and researched,v,retag)
   prop(a.pause,"visible",r and r.enabled and not recover or false)
   set_action(a.pause,dock_near,v,retag)
   prop(a.recall,"visible",r and not recover and r.phase~="home" or false)
-  set_action(a.recall,dock_near or r and r.phase=="stranded" and body_near,v,retag)
+  set_action(a.recall,attend and not incoming and energy>C.epsilon,v,retag)
+  prop(a.rescue,"visible",stalled and energy<C.reserve-C.epsilon or false)
+  set_action(a.rescue,attend and not incoming,v,retag)
   local can_retire=r and not recover and (r.phase=="home" or r.phase=="stranded") or false
   if not can_retire or v.retire_phase~=r.phase then
     if a.proof.state then a.proof.state=false end
     v.retire_phase=can_retire and r.phase or nil
   end
   prop(a.proof,"visible",can_retire)
-  prop(a.retire,"visible",can_retire)
+  prop(a.retire,"visible",can_retire and a.proof.state)
   set_action(a.retire,body_near and can_retire,v,retag)
   prop(a.recover,"visible",not not recover)
   local endpoint=recover and box.config.endpoint
@@ -392,9 +476,13 @@ function M.detach(index)
   R.state().views[index]=nil
 end
 
-function M.mount(p,parent,role,height)
-  local root=parent.add{type="flow",direction="vertical",name=root_name}
+function M.mount(p,parent,role,height,width,focus,tab)
+  -- The filter, guide and feedback can wrap too. Keep one scroll boundary
+  -- below the permanent menu heading/role picker, including on small screens.
+  local root=parent.add{type="scroll-pane",name=root_name,vertical_scroll_policy="auto",horizontal_scroll_policy="never"}
   root.style.horizontally_stretchable=true
+  root.style.maximal_height=height+90
+  root.style.maximal_width=width
   local nav=line(root,"nav")
   button(nav,"stations");button(nav,"returns")
   local filters=line(root,"filters")
@@ -405,10 +493,12 @@ function M.mount(p,parent,role,height)
   filters.add{type="checkbox",name="here",state=false,caption=L("here")}
   dropdown(root,"station",{L("pick")})
   label(root,"guide","")
-  local box=root.add{type="scroll-pane",name="body",vertical_scroll_policy="auto",horizontal_scroll_policy="never"}
+  local box=root.add{type="flow",name="body",direction="vertical"}
   box.style.horizontally_stretchable=true
-  box.style.maximal_height=height
-  label(box,"directive", "", "heading_2_label")
+  local brief=line(box,"brief")
+  brief.style.vertical_align="center"
+  brief.add{type="sprite",sprite="technology/"..C.role[role].tech,resize_to_sprite=false}.style.size=64
+  label(brief,"directive", "", "caption_label")
   label(box,"hint", "")
   label(box,"phase", "", "bold_label")
   local energy=child(box,"progressbar","energy")
@@ -420,20 +510,30 @@ function M.mount(p,parent,role,height)
   label(box,"access", "")
   box.add{type="flow",name="config",direction="vertical"}
   local a=box.add{type="flow",name="actions",direction="vertical"}
-  for _,name in ipairs({"enroll","start","pause","recall","recover"}) do button(a,name) end
-  a.add{type="checkbox",name="proof",state=false,caption=L("retire-confirm")}
-  button(a,"retire")
+  for _,name in ipairs({"enroll","start","plant","pause","recall","rescue","recover"}) do
+    local primary=name=="enroll" or name=="start" or name=="rescue" or name=="recover"
+    child(a,"button",name,L(name),primary and "green_button" or nil)
+  end
+  a.plant.tooltip=L("grove-guide")
+  a.rescue.tooltip=L("rescue-hint")
+  a.add{type="checkbox",name="proof",state=false,caption=L("retire-confirm"),tooltip=L("why-near-body")}
+  child(a,"button","retire",L("retire"),"red_button").tooltip=L("why-near-body")
   label(root,"note", "")
-  local v={root=root,role=role,entries={},options={}}
+  local v={root=root,role=role,entries={},options={},width=width,tab=tab}
   R.state().views[p.index]=v
-  populate(v,p)
+  populate(v,p,focus)
   paint(v,p,true)
   return root
 end
 
-function M.resize(index,height)
+function M.resize(index,height,width)
   local v=R.state().views[index]
-  if v and U.valid(v.root) then v.root.body.style.maximal_height=height end
+  if v and U.valid(v.root) then
+    v.root.style.maximal_height=height+90
+    v.root.style.maximal_width=width
+    v.width=width
+    fit(v)
+  end
 end
 
 local function inside(element,root)
@@ -444,10 +544,17 @@ local function inside(element,root)
   return false
 end
 
+local function attached(index,v)
+  local window=storage.droid_menu[index]
+  return window and window.layout==Menu.layout and window.role==v.role and window.panel==v.root and U.valid(v.root)
+end
+
 local function context(event)
-  local v=R.state().views[event.player_index]
-  local p=game.get_player(event.player_index)
-  if v and p and U.valid(v.root) and U.valid(event.element) and inside(event.element,v.root) then return v,p end
+  local index=event.player_index
+  local v=R.state().views[index]
+  if not (v and attached(index,v) and U.valid(event.element) and inside(event.element,v.root)) then return end
+  local p=game.get_player(index)
+  if p then return v,p end
 end
 
 local function refresh(v,p,key)
@@ -469,23 +576,26 @@ end
 
 function M.checked(event)
   local v,p=context(event)
-  if v and event.element==v.root.filters.here then refresh(v,p) end
+  if not v then return end
+  if event.element==v.root.filters.here then refresh(v,p)
+  elseif event.element==v.root.body.actions.proof then paint(v,p,false) end
 end
 
 local function change(v,p,r,action)
   local config=v.root.body.config
-  if action=="start" then return Job.start(r) end
+  if action=="start" or action=="plant" then return Job.start(r,action=="plant") end
+  if action=="rescue" then return Job.rescue(r,game.tick) end
   if action=="pause" then return Job.pause(r) end
   if action=="recall" then return Job.recall(r,game.tick) end
-  if action=="my-position" and config.point then
-    config.point.x.text=tostring(p.physical_position.x)
-    config.point.y.text=tostring(p.physical_position.y)
-    return true,nil,true
-  end
   if action=="apply" then
     if r.role=="repair" then return Job.configure(r,{range=config.distance.selected_index==2 and 16 or 8}) end
     if r.role=="courier" then return Job.configure(r,{item=config.cargo.item.elem_value,quality=v.qualities[config.cargo.grade.selected_index-1]}) end
-    if r.role=="scout" then return Job.configure(r,{x=tonumber(config.point.x.text),y=tonumber(config.point.y.text)}) end
+    if r.role=="scout" then
+      local ok,why=Job.configure(r,{x=tonumber(config.point.x.text),y=tonumber(config.point.y.text)})
+      local marks=R.state().markers
+      if ok and marks and marks[p.index] and marks[p.index].id==r.id then marks[p.index]=nil end
+      return ok,why
+    end
   end
   local bind=action:match("^bind([12])$")
   if bind then
@@ -496,7 +606,7 @@ local function change(v,p,r,action)
   local unbind=action:match("^unbind([12])$")
   if unbind then return R.bind(r,tonumber(unbind),nil) end
   local mode=action:match("^mode([12])$")
-  if mode then return Job.configure(r,{slot=tonumber(mode),mode=config["table"..mode].mode.selected_index==1 and "wood" or "specimen"}) end
+  if mode then return Job.configure(r,{slot=tonumber(mode),mode=modes[config["table"..mode].mode.selected_index]}) end
   return false,"bad-choice"
 end
 
@@ -515,33 +625,45 @@ function M.click(event)
   if tags.ns~=root_name then return end
   local r,dock,key=selection(v,p)
   local action=tags.action
-  local ok,why,keep=false,"stale",false
+  local ok,why=false,"stale"
   if action=="enroll" and not r and U.near(p,dock) and tags.unit==dock.unit_number then
     r,why=R.enroll(dock)
     ok=r~=nil
     if ok then key="r"..r.id end
   elseif r and tags.id==r.id and R.get(tags.id,tags.rev,p)==r then
-    if action=="recover" then
+    if action=="my-position" and r.role=="scout" then
+      -- A personal draft, never a remote order. Applying it still requires the dock.
+      local point=p.physical_position
+      if not available(r) then why="busy"
+      elseif not local_survey(p,r) then why="scout-local"
+      elseif not U.radius("scout",r.dock.position,point) then why="range-point"
+      else
+        local state=R.state()
+        state.markers=state.markers or {}
+        state.markers[p.index]={id=r.id,surface=p.physical_surface,force=p.force,point=U.xy(point)}
+        paint(v,p,true)
+        root.note.caption=L("remembered")
+        return
+      end
+    elseif action=="recover" then
       local dest=v.options[root.body.config.endpoint.selected_index-1]
       if U.near(p,dest) then ok,why=R.recover(r,dest) else why="need-port" end
     elseif action=="retire" then
       if U.near(p,r.body) and (r.phase=="home" or r.phase=="stranded") then
         if root.body.actions.proof.state then R.retire(r,"written-off");ok=true else why="confirm-loss" end
       else why="near-body" end
-    elseif U.near(p,r.dock) or (action=="recall" and r.phase=="stranded" and U.near(p,r.body)) then
-      if R.validate(r) then ok,why,keep=change(v,p,r,action) end
+    elseif U.near(p,r.dock) or ((action=="recall" or action=="rescue") and r.phase=="stranded" and U.near(p,r.body)) then
+      if R.validate(r) then ok,why=change(v,p,r,action) end
     else why="near-dock" end
   end
-  if not keep then
-    if ok or why=="stale" or why=="full" then refresh(v,p,key) else paint(v,p,false) end
-    root.note.caption=ok and L("ok") or L("why-"..(why or "stale"))
-  end
+  if ok or why=="stale" or why=="full" then refresh(v,p,key) else paint(v,p,false) end
+  root.note.caption=ok and L("ok") or L("why-"..(why or "stale"))
 end
 
 function M.tick()
   for index,v in pairs(R.state().views) do
     local p=game.get_player(index)
-    if p and p.connected and U.valid(v.root) then
+    if p and p.connected and attached(index,v) then
       if game.tick%120==0 then populate(v,p,v.key) end
       paint(v,p,false)
     else

@@ -991,8 +991,8 @@ end
 -- Every 60 ticks: near the camp she notices the box; a minute after a distress beacon, the BnL update knocks.
 memory.poll_players = function()
   for _, data in pairs(state.s.players) do
-    local player = game.get_player(data.player_index)
-    if player and data.status == "active" and data.unit and data.unit.valid and sandbox.allowed(player, data) then
+    local player = data.status == "active" and data.unit and game.get_player(data.player_index)
+    if player and data.unit.valid and sandbox.allowed(player, data) then
       if data.sos_line and game.tick >= data.sos_line then
         data.sos_line = nil
         speech.sound(data, shared.sounds.glitch)

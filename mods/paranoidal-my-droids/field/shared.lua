@@ -9,7 +9,7 @@ local C = {
   travel_ticks = 2700, work_ticks = 840, retry_ticks = 180,
   travel_rate = 8000 / 60, work_rate = 10000 / 60,
   charge_rate = 40000 / 60, power_rate = 100000 / 60,
-  fiber = "angels-cellulose-fiber",
+  fiber = "angels-cellulose-fiber", soil = "angels-solid-soil", seedling = "seedling",
   epsilon = 0.0001,
   role = {
     repair = {hp = 160, speed = 0.07, color = {r=0.96, g=0.65, b=0.25}, tech = "service"},
@@ -18,9 +18,7 @@ local C = {
     lab = {hp = 160, speed = 0.07, color = {r=0.75, g=0.65, b=0.95}, tech = "assay", min = 6, max = 24},
     power = {hp = 240, speed = 0.07, color = {r=0.92, g=0.49, b=0.32}, tech = "power", min = 12, max = 64},
   },
-  repair_names = {"stone-wall", "gate", "small-electric-pole", "medium-electric-pole", "big-electric-pole",
-                  "substation", "pipe", "pipe-to-ground"},
-  repair_allowed = {},
+  infrastructure = {"wall", "gate", "electric-pole", "pipe", "pipe-to-ground"},
 }
 for _, role in ipairs(C.roles) do
   local d = C.role[role]
@@ -36,7 +34,6 @@ C.role.power.port = C.prefix .. "power-terminal"
 for _, role in ipairs(C.roles) do
   if C.role[role].port then C.ports[C.role[role].port] = role end
 end
-for _, name in ipairs(C.repair_names) do C.repair_allowed[name] = true end
 C.chassis = C.prefix .. "chassis"
 C.kit = C.prefix .. "sampling-kit"
 C.sample = C.prefix .. "flora-specimen"

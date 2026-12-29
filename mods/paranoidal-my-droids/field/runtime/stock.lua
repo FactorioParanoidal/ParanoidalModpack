@@ -56,6 +56,48 @@ function M.repair(s)
     and s.prototype.get_spoil_ticks(s.quality) == 0
 end
 
+-- A normal receiver stays exclusive. Supply points accept only their own inputs
+-- and can be shared by multiple couriers (e.g. cuttings and soil for one bench).
+local repair, scout, bench = C.role.repair.dock, C.role.scout.dock, C.role.lab.port
+M.supply = {[repair]=true,[scout]=true,[bench]=true}
+M.destinations = {C.role.courier.port,repair,scout,bench}
+function M.accepts(name, item)
+  if name==C.role.courier.port then return true end
+  if name==repair then
+    local tool=prototypes.item[item]
+    return tool and tool.type=="repair-tool" and not tool.infinite
+  end
+  if name==scout then return item==C.kit or (item==C.seedling and script.active_mods["Bio_Industries_2"]~=nil) end
+  return name==bench and (item==C.sample or item=="wood" or (item==C.soil and script.active_mods["Bio_Industries_2"]~=nil))
+end
+
+-- Recheck demand on arrival as well. Never reserve another service's last empty
+-- slot: a returning tool, a sample or the product must still fit after delivery.
+function M.delivery_slot(inv, target, stack, demand, partner)
+  local to=M.free(inv)
+  if not to then return nil,"full" end
+  if not M.supply[target] then return to end
+  if not (stack.valid_for_read and M.accepts(target,stack.name) and
+      (target==repair and M.repair(stack) or M.plain(stack,stack.name))) then return nil,"wrong-supply" end
+  local free=inv.count_empty_stacks(false,false)
+  if free<2 then return nil,"supply-full" end
+  local name,quality=stack.name,stack.quality.name
+  local need=demand or (name=="wood" and 3 or name==C.seedling and 4 or 1)
+  for i=1,#inv do
+    local s=inv[i]
+    if s.valid_for_read and s.quality.name==quality then
+      if s.name==name and (target==repair and M.repair(s) or M.plain(s,name)) then
+        need=need-s.count
+        if need<=0 then return nil,"stocked" end
+      elseif partner and M.plain(s,partner) then partner=nil end
+    end
+  end
+  -- A two-input table also needs room for the missing half of the batch.
+  -- The second-to-last slot is for a matching pair, not a sixth spare grade.
+  if partner and free<3 then return nil,"pair-room" end
+  return to,nil,partner~=nil
+end
+
 function M.take(src, dst, n)
   if not (src and src.valid_for_read and dst and dst.valid and src.count >= n and n > 0) then return false end
   local before = dst.valid_for_read and dst.count or 0

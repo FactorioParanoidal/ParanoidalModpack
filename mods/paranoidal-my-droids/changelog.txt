@@ -1,9 +1,20 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.0.1
 Date: 2026-11-30
+  Features:
+    - SEAM maintains player-built infrastructure across tiers, Flow Control fittings and droid stations. Prioritise critical damage within each sector and use faster repair tools and the target's repair modifier without reducing the durability cost.
+    - LOT can replenish SEAM and DEW docks and ASSAY tables directly. Match a waiting ingredient first, check the selected mode and grade at both ends, and keep room for the other ingredient and returns.
+    - DEW can bookmark a survey site in person and takes a cutting faster in rain. ASSAY recovers six cellulose fiber from a matched specimen and wood, or roots a cutting in Angel's soil for Bio Industries. DEW can plant up to four real seedlings in a separate trip.
+    - Request a jump start from a nearby RESERVE, or draw on a stranded RESERVE's own freight battery. Only a physical handoff transfers energy. An enabled power dock can stand by without a terminal.
+    - Choose whether each M-O dock collects loose items and salvages wrecks. New paving can prompt a local check between full sweeps.
+    - Ask NAN-E to visit a stalled service nearby. Her report links to its station without bypassing the engineer's reach or taking over the job.
   Graphics:
     - New industrial droids, field stations, tools and portraits. M-O has separate travel and brush cycles; NAN-E's screen faces the engineer's view while her carriage turns. Both alternative looks remain available.
+  Gui:
+    - Add role pictures, station phases, active filters, stranded coordinates and context-sensitive dispatch actions to the Droid Menu. Separate route details only when another detail follows. Keep write-off behind confirmation.
+    - Show the service number and current work or fault on each field dock and body. Point at a cleaner to see its own station, or at your companion to see her page. Dock tips use the configured menu shortcut.
   Optimizations:
+    - Reuse M-O's battery upgrades and energy reading during charging. Only query a field dock inventory when the job needs it. Skip inactive player lookups in NAN-E's memory checks and reuse husk IDs.
     - Removed an unused geometry lookup from the M-O prototype. Both graphics modes and runtime offsets are unchanged.
     - Reuse the nanny status panel, rotate paired trail marks in place and avoid rebuilding the reader's page twice for the same action.
     - Pick the nearest M-O target without a heap on a clean pick; reuse the remaining ranking across stale-target slices while its inputs are unchanged. Keep at most twelve live probes per pick and the original tie order.
@@ -12,6 +23,9 @@ Date: 2026-11-30
     - Update active case timers and reachable freight-return ports in place.
     - Repacked 19 PNG textures and icons, saving 214257 bytes in total without changing their dimensions.
   Bugfixes:
+    - Respect the pack's standard-only seedling rule in the field nursery. Leave incompatible inputs intact rather than converting their grade.
+    - Ignore actions from outdated panels until remounted. Keep paid repair and planting totals on recall, and cancel a requested NAN-E round on death, disconnect or a surface change.
+    - Withdraw a paused dock's supply request immediately without hiding blocked returns or power loss. Offer DEW's personal bookmark only when the engineer can record it.
     - Keep NAN-E's bodies and tasks out of registered Blueprint Sandboxes labs even after an external rename.
     - Apply NAN-E's audible distance modifier to the hover sound rather than the working sound wrapper.
     - Ignore M-O's command completions and cleaning hits while bot and dock belong to different forces. Leave bin recovery and force reconciliation to their existing handlers.

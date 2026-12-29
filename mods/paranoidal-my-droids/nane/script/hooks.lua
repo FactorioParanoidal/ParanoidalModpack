@@ -5,6 +5,7 @@ local Chatter = require("nane.script.chatter")
 local Memory = require("nane.script.memory")
 local Abilities = require("nane.script.abilities")
 local Errands = require("nane.script.errands")
+local Dispatch = require("nane.script.dispatch")
 local View = require("nane.script.gui")
 local State = require("nane.script.state")
 local Sandbox = require("nane.script.sandbox")
@@ -16,7 +17,11 @@ Speech.on_said = View.on_said
 Memory.on_changed = View.on_memory_changed
 Nanny.on_first_meeting = function(player) Menu.open(player, "nane", "nanny") end
 View.on_action = function(player, action)
-  if action == "call" then Nanny.call(player)
+  if action == "service" then return Errands.round(Nanny.get(player.index),player)
+  elseif action == "show-service" then
+    local role,focus = Dispatch.focus(player,Nanny.get(player.index).service_note)
+    if role then return Menu.open(player,role,focus) end
+  elseif action == "call" then Nanny.call(player)
   elseif action == "quiet" then Nanny.toggle_quiet(player)
   elseif action == "talk" then Chatter.talk(Nanny.get(player.index), player) end
 end
@@ -38,7 +43,15 @@ function M.register_foreign_events()
   subscribe("ruins", id or nil, Memory.on_ruin_spawned)
 end
 
+-- A manual inspection has no owner while the engineer is gone. Stop the
+-- movement command too, without disturbing other errands or pending cards.
+function M.cancel_round(event)
+  local data = Nanny.get(event.player_index)
+  if data and data.task and data.task.kind == "service" then Errands.abort(data) end
+end
+
 function M.player_died(event)
+  M.cancel_round(event)
   local data = Nanny.get(event.player_index)
   local player = data and game.get_player(event.player_index)
   if player and Sandbox.allowed(player, data) then data.died = true end

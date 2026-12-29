@@ -5,6 +5,7 @@ local state = require("nane.script.state")
 local story = require("nane.script.story")
 local memory = require("nane.script.memory")
 local errands = require("nane.script.errands")
+local Dispatch = require("nane.script.dispatch")
 local abilities = require("nane.script.abilities")
 local sandbox = require("nane.script.sandbox")
 
@@ -41,9 +42,13 @@ local view = function(player)
 end
 
 gui.get = function(player)
+  local window = storage.droid_menu[player.index]
+  if not window or window.layout ~= menu.layout or window.role ~= "nane" then return end
   local root = player.gui.screen[menu.root]
   local content = root and root.content
-  return content and content[PANEL]
+  local panel = content and content[PANEL]
+  if panel and panel == window.panel and panel.titlebar and panel.titlebar.time and panel.titlebar.story_pages
+      and panel.body and panel.body.page and panel.body.page.pane then return panel end
 end
 
 local game_time = function(tick)
@@ -94,11 +99,35 @@ local function nanny_status(player, data)
     direct = active and can_direct(player, data), met = data and data.met, abilities = {}}
 end
 
+-- Reuse the life of her actual speech bubble, including a line cut short by
+-- another one. The menu never keeps its own expression timer.
+local function expression(data, active)
+  if not active then return "sleepy" end
+  local bubble = data.bubble and data.bubble[1]
+  local last = data.journal[#data.journal]
+  return bubble and bubble.valid and last and last[3] or "neutral"
+end
+
+local function paint_report(player, data, panel)
+  if not panel.report then return end
+  local note = data and data.service_note
+  if note and note.force and (player.force ~= note.force or player.physical_surface ~= note.surface) then note = nil end
+  if note ~= panel.shown_note then
+    panel.shown_note = note
+    panel.report.caption = note and note.caption or {"nan-e-gui.service-tip"}
+  end
+  local show = Dispatch.focus(player, note) ~= nil
+  if panel.locate.visible ~= show then panel.locate.visible = show end
+end
+
 local function paint_nanny(player, data, old)
-  if not (old and old.anchor.valid) then return false end
+  if not (old and old.anchor.valid and old.portrait and old.portrait.valid) then return false end
   local now = nanny_status(player, data)
   if old.status ~= now.status or old.met ~= now.met or old.active ~= now.active or old.direct ~= now.direct
       or old.entity ~= now.entity then return false end
+  local mood = expression(data, now.active)
+  if old.mood ~= mood then old.mood = mood; old.portrait.sprite = shared.sprite.portrait .. mood end
+  paint_report(player, data, old)
   if old.bar then
     if not (now.entity and old.bar.valid and old.health.valid) then return false end
     local ratio = now.entity.health / now.entity.max_health
@@ -126,14 +155,16 @@ builders.nanny = function(parent, player)
   local current = nanny_status(player, data)
   current.anchor = parent
   view(player).nanny = current
-  local row = parent.add{type = "flow", direction = "horizontal"}
+  local compact = parent.style.maximal_width < 410
+  local row = parent.add{type = "flow", direction = compact and "vertical" or "horizontal"}
   row.style.horizontal_spacing = 12
   local active = current.active
-  local mood = active and "neutral" or "sleepy"
-  row.add{type = "sprite", sprite = shared.sprite.portrait .. mood}
+  current.mood = expression(data, active)
+  current.portrait = row.add{type = "sprite", sprite = shared.sprite.portrait .. current.mood, resize_to_sprite = false}
+  current.portrait.style.size = compact and 88 or 128
   local info = row.add{type = "flow", direction = "vertical"}
   info.style.vertical_spacing = 6
-  info.style.maximal_width = math.max(140, parent.style.maximal_width - 140)
+  info.style.maximal_width = math.max(140, parent.style.maximal_width - (compact and 32 or 172))
   if not data or (data.status ~= "active" and not (data.husk and data.husk.valid)) then
     text(info, {"nan-e-gui.no-nanny"})
   else
@@ -160,18 +191,29 @@ builders.nanny = function(parent, player)
       end
     end
   end
+  if current.direct then
+    parent.add{type = "line"}
+    parent.add{type = "button", caption = {"nan-e-gui.service"}, tooltip = {"nan-e-gui.service-help"},
+      tags = {nan_e = "service"}}
+    current.report = text(parent, {"nan-e-gui.service-tip"})
+    current.locate = parent.add{type = "button", caption = {"nan-e-gui.service-open"}, tags = {nan_e = "show-service"}}
+    paint_report(player, data, current)
+  end
   heading(parent, {"nan-e-gui.abilities"})
-  local table_ = parent.add{type = "table", column_count = 3}
+  local table_ = parent.add{type = "table", column_count = compact and 2 or 3}
   table_.style.horizontal_spacing = 12
   table_.style.vertical_spacing = 4
   for _, entry in ipairs(ability_list) do
     local name = entry[1]
     if prototypes.technology[name] then
       table_.add{type = "sprite", sprite = "technology/" .. name, resize_to_sprite = false}.style.size = 32
-      table_.add{type = "label", caption = {"technology-name." .. name}, tooltip = {"technology-description." .. name}}
+      local cell = compact and table_.add{type = "flow", direction = "vertical"} or table_
+      local title = cell.add{type = "label", caption = {"technology-name." .. name}, tooltip = {"technology-description." .. name}}
+      title.style.single_line = false
+      title.style.maximal_width = parent.style.maximal_width - (compact and 88 or 212)
       local ready = abilities.researched(player.force, name)
       current.abilities[name] = ready
-      local label = table_.add{type = "label", caption = {ready and "nan-e-gui.ability-ready" or "nan-e-gui.ability-locked"}}
+      local label = cell.add{type = "label", caption = {ready and "nan-e-gui.ability-ready" or "nan-e-gui.ability-locked"}}
       label.style.font_color = ready and {0.55, 1, 0.55} or {0.7, 0.7, 0.7}
     end
   end
@@ -494,8 +536,11 @@ gui.on_click = function(event)
     end
   elseif action == "read-letter" then
     if not memory.read_recovered(player) then gui.refresh(player) end
-  elseif (action == "call" or action == "quiet" or action == "talk") and gui.on_action and can_direct(player, data) then
-    gui.on_action(player, action)
+  elseif action == "show-service" and gui.on_action and can_direct(player, data) then
+    if not gui.on_action(player, action) then gui.refresh(player) end
+  elseif (action == "call" or action == "quiet" or action == "talk" or action == "service") and gui.on_action and can_direct(player, data) then
+    local refusal = gui.on_action(player, action)
+    if refusal then player.print{"nan-e-gui.service-" .. refusal} end
     if not paint_nanny(player, data, view(player).nanny) then gui.refresh(player) end
   end
 end
@@ -508,13 +553,16 @@ gui.on_second = function()
     if root then
       root.titlebar.time.caption = game_time(game.tick)
       local v = view(player)
-      local suspended = not sandbox.allowed(player, state.s.players[player.index])
+      local data = state.s.players[index]
+      local suspended = not sandbox.allowed(player, data)
       if v.suspended ~= suspended then
         gui.refresh(player)
       elseif not suspended and v.page == "summary" and v.summary then
         paint_summary(player, v.summary)
-      elseif not suspended and v.page == "nanny" and game.tick % 180 < 60 then
-        if not paint_nanny(player, state.s.players[index], v.nanny) then gui.refresh(player) end
+      elseif not suspended and v.page == "nanny" and (game.tick % 180 < 60 or
+          v.nanny and data and (v.nanny.mood ~= "neutral" and v.nanny.active or v.nanny.report and
+            v.nanny.shown_note ~= data.service_note)) then
+        if not paint_nanny(player, data, v.nanny) then gui.refresh(player) end
       elseif not suspended and v.page == "summary" then
         gui.refresh(player)
       elseif not suspended and v.page == "case" then
@@ -554,8 +602,11 @@ end
 
 -- Her journal and the team's memory changed: open windows on those pages follow.
 gui.on_said = function(player)
-  if gui.get(player) and view(player).page == "journal" then
-    gui.refresh(player)
+  if not gui.get(player) then return end
+  local v = view(player)
+  if v.page == "journal" then gui.refresh(player)
+  elseif v.page == "nanny" and not v.suspended and v.nanny then
+    paint_nanny(player, state.s.players[player.index], v.nanny)
   end
 end
 

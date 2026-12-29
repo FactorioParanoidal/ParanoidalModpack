@@ -3,6 +3,7 @@ local Mo = require("mo.shared")
 local Droid = require("mo.script.droid")
 local MoState = require("mo.script.state")
 local Tracks = require("mo.script.tracks")
+local Paving = require("mo.script.paving")
 local Reactions = require("mo.script.reactions")
 local Nan = require("nane.shared")
 local NanState = require("nane.script.state")
@@ -27,10 +28,15 @@ end
 
 -- Only physical stations need the per-tick dispatch. Retained cargo and NAN-E's
 -- separate half-second service do not. This must also be derivable read-only on load.
-local ticking = false
+local ticking, floor_events = false, false
 local function sync_service()
   local mo = MoState.s
-  local want = (mo and mo.docks and next(mo.docks) ~= nil) or R.has_service()
+  local cleaners = not not (mo and mo.docks and next(mo.docks) ~= nil)
+  if floor_events ~= cleaners then
+    floor_events = cleaners
+    on({e.on_player_built_tile, e.on_robot_built_tile}, cleaners and Paving.built or nil)
+  end
+  local want = cleaners or R.has_service()
   if ticking ~= want then
     ticking = want
     on(e.on_tick, want and service_tick or nil)
@@ -246,7 +252,10 @@ on(e.on_player_changed_force, function(event)
   Nanny.on_player_changed_force(event)
   button(event)
 end)
-on({e.on_player_changed_surface, e.on_player_left_game}, Menu.dismiss)
+on({e.on_player_changed_surface, e.on_player_left_game}, function(event)
+  NanHooks.cancel_round(event)
+  Menu.dismiss(event)
+end)
 
 nth(30, function(event)
   Nanny.update(event)

@@ -12,13 +12,14 @@ end
 
 function M.charge(r, elapsed)
   local traction = math.max(0, C.traction - r.energy)
-  local extra = r.role == "power" and r.enabled and r.freight < C.freight and r.ports[1]
+  -- With no terminal, an enabled RESERVE is a standby roadside service.
+  local extra = r.role == "power" and r.enabled and r.freight < C.freight-C.epsilon
   if elapsed <= 0 or (traction <= C.epsilon and not extra) then return false end
   local e = r.input
   if not U.scope(r,e) then return false end
   local network = e.electric_network_id
   if not network or network == 0 then return false end
-  extra = extra and U.scope(r,extra.entity)
+  extra = extra and (not r.ports[1] or U.scope(r,r.ports[1].entity))
   local wanted = traction + (extra and (C.freight - r.freight) or 0)
   local before = e.energy
   local requested = math.min(before, wanted, elapsed * (r.role == "power" and C.power_rate or C.charge_rate))
@@ -29,6 +30,22 @@ function M.charge(r, elapsed)
   r.energy = r.energy + motor
   if extra then r.freight = math.min(C.freight, r.freight + received - motor) end
   return received > C.epsilon
+end
+
+-- A stalled chassis only needs the return reserve (45 s at 8 kW plus margin).
+-- Even a self-start debits the separate, previously charged freight battery.
+function M.jump_cost(target)
+  return math.max(0,C.reserve-target.energy)/C.efficiency
+end
+
+function M.jump(source,target)
+  if source.role~="power" or target.phase~="stranded" then return 0 end
+  local cost=M.jump_cost(target)
+  if cost<=C.epsilon or source.freight<cost then return 0 end
+  local previous=target.energy
+  source.freight=source.freight-cost
+  target.energy=C.reserve
+  return target.energy-previous
 end
 
 function M.networks(r, endpoint)

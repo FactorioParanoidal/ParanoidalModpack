@@ -13,8 +13,11 @@ local Nan = require("nane.shared")
 local NanSandbox = require("nane.script.sandbox")
 
 local M = {}
-local captions = {mo = {"entity-name." .. Mo.bot}, nane = {"entity-name." .. Nan.unit}}
-for _, role in ipairs(C.roles) do captions[role] = U.label("role-" .. role) end
+local function section(id, name)
+  return {"", "[entity=" .. id .. "]  ", name}
+end
+local captions = {mo = section(Mo.bot, {"entity-name." .. Mo.bot}), nane = section(Nan.unit, {"entity-name." .. Nan.unit})}
+for _, role in ipairs(C.roles) do captions[role] = section(C.role[role].body, U.label("role-" .. role)) end
 local sprite = "item/" .. C.chassis
 local function l(key) return {"my-droids." .. key} end
 
@@ -129,7 +132,14 @@ end
 local function preferred(player)
   local selected = player.selected
   if not U.near(player, selected) then return end
-  if selected.name == Mo.dock or selected.name == Mo.bot then return "mo" end
+  if selected.name == Mo.dock then return "mo", selected end
+  if selected.name == Mo.bot then return "mo", Droid.station_of(selected) end
+  if selected.name == Nan.unit or selected.name == Nan.husk then
+    local data = Nanny.get(player.index)
+    if data and (data.unit == selected or data.husk == selected) and NanSandbox.allowed(player, data) then
+      return "nane", "nanny"
+    end
+  end
   return C.station[selected.name] or C.bodies[selected.name]
 end
 
@@ -141,13 +151,20 @@ local function close_button(player, v)
   return header and root.section and root.content and header.close
 end
 
+local function selected_dock(v)
+  local stations = v.mo and v.mo.docks and U.valid(v.panel) and v.panel.stations
+  if stations then return v.mo.docks[stations.selected_index] end
+end
+
 local function render(player, v, desired, page, shared)
   local list = sections(player, shared)
   local index = find(list, desired) or find(list, v.role) or 1
   local role = list[index]
+  if role ~= desired then page = nil end -- a focus belongs to exactly one service
   local root = v.root
+  local legacy = v.layout ~= N.layout
   local signature = table.concat(list, ",")
-  if signature ~= v.signature then
+  if legacy or signature ~= v.signature or not v.sections then
     v.sections, v.signature = list, signature
     local items = {}
     for i, name in ipairs(list) do items[i] = captions[name] end
@@ -155,8 +172,27 @@ local function render(player, v, desired, page, shared)
     root.section.visible = #items > 0
   end
   if role and root.section.selected_index ~= index then root.section.selected_index = index end
-  if U.valid(v.panel) and v.role == role and not page then return end
-  v.role, v.mo = role, nil
+  local old = R.state().views[player.index]
+  if not legacy and U.valid(v.panel) and v.role == role and not page and
+      (role ~= "mo" or v.mo and v.panel.directive) and (role ~= "nane" or NannyView.get(player)) and
+      (not C.role[role] or old and old.root == v.panel and v.panel.body and v.panel.body.brief) then return end
+  -- A local code update need not fire on_configuration_changed. Keep a safe
+  -- selection, never an old confirmation, authorization tag or unsubmitted order.
+  local tab
+  if legacy and v.role == role and not page then
+    if role == "mo" then page = selected_dock(v)
+    elseif role == "nane" then
+      -- Her outer pane is unchanged. Let show_page read the draft answers
+      -- before clearing its children, just as on a normal resize.
+      v.layout = N.layout
+      if NannyView.get(player) then
+        local width, height = limits(player)
+        NannyView.resize(player, height, width - 24)
+        return
+      end
+    elseif old and old.role == role then page, tab = old.key, old.tab end
+  end
+  v.role, v.mo, v.layout = role, nil, N.layout
   Field.detach(player.index)
   root.content.clear()
   local width, height = limits(player)
@@ -166,12 +202,12 @@ local function render(player, v, desired, page, shared)
     empty.style.maximal_width = width - 24
     v.panel = empty
   elseif role == "mo" then
-    v.mo = MoView.mount(player, root.content, width - 24)
+    v.mo = MoView.mount(player, root.content, width - 24, height, page)
     v.panel = v.mo.panel
   elseif role == "nane" then
     v.panel = NannyView.mount(player, root.content, height, width - 24, page)
   else
-    v.panel = Field.mount(player, root.content, role, height)
+    v.panel = Field.mount(player, root.content, role, height, width - 24, page, tab)
   end
 end
 
@@ -193,6 +229,7 @@ function M.reset()
 end
 
 function M.open(player, role, page)
+  if not role then role, page = preferred(player) end
   if role == "nane" and not Nanny.known(player.index) then return false end
   local v = storage.droid_menu[player.index]
   if close_button(player, v) then
@@ -215,7 +252,7 @@ function M.open(player, role, page)
   root.add{type = "flow", name = "content", direction = "vertical"}.style.horizontally_stretchable = true
   v = {root = root}
   storage.droid_menu[player.index] = v
-  render(player, v, role or preferred(player), page)
+  render(player, v, role, page)
   root.force_auto_center()
   player.opened = root
   notify(player)
@@ -233,11 +270,14 @@ function M.resize(event)
   if not close_button(player, v) then M.close(player); return end
   local width, height = limits(player)
   v.root.style.width = width
-  if not U.valid(v.panel) or v.mo or not v.role then
+  if v.layout ~= N.layout then render(player, v, v.role)
+  elseif not U.valid(v.panel) or v.mo or not v.role then
+    local dock = selected_dock(v)
     v.panel = nil
-    render(player, v)
+    render(player, v, v.role, dock)
   elseif v.role == "nane" then NannyView.resize(player, height, width - 24)
-  else Field.resize(player.index, height) end
+  elseif v.panel.body and v.panel.body.brief then Field.resize(player.index, height, width - 24)
+  else render(player, v) end
   v.root.force_auto_center()
 end
 
@@ -255,6 +295,7 @@ function M.click(event)
   local close = close_button(player, v)
   if not close then M.close(player); return end
   if el == close then M.close(player)
+  elseif v.layout ~= N.layout then render(player, v, v.role)
   elseif U.valid(v.panel) then
     if v.role == "nane" then NannyView.on_click(event)
     elseif C.role[v.role] then Field.click(event) end
@@ -266,12 +307,13 @@ function M.selection(event)
   local player = v and game.get_player(event.player_index)
   if not (player and U.valid(event.element)) then return end
   if not close_button(player, v) then M.close(player); return end
-  if event.element == v.root.section then
+  if v.layout ~= N.layout then render(player, v, v.role)
+  elseif event.element == v.root.section then
     render(player, v, v.sections[event.element.selected_index])
   elseif U.valid(v.panel) then
     if v.role == "nane" then NannyView.selection(event)
     elseif v.mo then
-      if event.element == v.mo.panel.stations then MoView.paint(player, v.mo) end
+      MoView.selection(player, v.mo, event.element)
     elseif C.role[v.role] then Field.selection(event) end
   end
 end
@@ -291,6 +333,8 @@ end
 
 function M.remove(index)
   storage.droid_menu[index] = nil
+  local marks = R.state().markers
+  if marks then marks[index] = nil end
   Field.detach(index)
 end
 

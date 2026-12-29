@@ -156,8 +156,8 @@ local quality_factor = function(quality)
   return math.min(10, 1 + 0.3 * quality.level)
 end
 
-local get_capacity = function(data)
-  return get_upgrades(data.dock.force).capacity * (data.quality_factor or 1)
+local get_capacity = function(data, upgrades)
+  return (upgrades or get_upgrades(data.dock.force)).capacity * (data.quality_factor or 1)
 end
 
 local reach = function(capacity)
@@ -300,17 +300,34 @@ local scan = function(data, tick)
     data.scan_bin_full = bin_full
     data.scan_index, data.scan_paused_until = 1, nil
   end
-  if tick < (data.scan_paused_until or 0) then return end
+  local paused = tick < (data.scan_paused_until or 0)
+  local logs = state.s.paved
+  local feed = logs and logs[data.surface_index]
+  local fresh = feed and feed.last ~= data.seen_floor
+  if paused and not fresh then return end
   local known = queued_work(data)
   if known >= dirt_wanted then return end
+  local radius = reach(get_capacity(data))
+  local x, y, size
+  if fresh then x,y,size = paving.pending(data,tick,radius) end
+  if paused and not x then return end
   local dock = data.dock
   local surface = dock.surface
-  local origin = dock.position
-  local rings = math.ceil(reach(get_capacity(data)) / cell_size)
-  local last_index = (2 * rings + 1) ^ 2
   local skipped = get_surface_table(state.s.skipped, surface.index)
   local check_skipped = function(key) return is_skipped(skipped, key) end
-  for _ = 1, cells_per_update do
+  local budget = cells_per_update
+  if x then
+    -- Urgent work spends a normal scan cell, even during the five-minute rest.
+    -- Do not reset the spiral or clear a failed path's backoff.
+    contaminants.scan_cell(data, surface, x, y, size, check_skipped, dock.force)
+    if paused then return end
+    known, budget = queued_work(data), budget-1
+    if known >= dirt_wanted then return end
+  end
+  local origin = dock.position
+  local rings = math.ceil(radius / cell_size)
+  local last_index = (2 * rings + 1) ^ 2
+  for _ = 1, budget do
     local index = data.scan_index or 1
     if index > last_index then
       data.scan_index = 1
@@ -339,7 +356,7 @@ end
 -- Back on the queue for when he's charged, or for the next bot: what he was on his way to (or partway through).
 local requeue_target = function(data)
   local target = data.target
-  if not target or target.kind == "player" then return end
+  if not target or target.kind == "player" or not contaminants.accepts(data, target.kind) then return end
   if not data.queue_keys[target.key] then
     data.queue_keys[target.key] = true
     data.queue[#data.queue + 1] = target
@@ -902,7 +919,10 @@ local function remove_from_dock_index(index, number, data)
   docks[number] = nil
   if not next(docks) then
     by_force[data.force_index] = nil
-    if not next(by_force) then index[data.surface_index] = nil end
+    if not next(by_force) then
+      index[data.surface_index] = nil
+      if state.s.paved then state.s.paved[data.surface_index] = nil end
+    end
   end
 end
 
@@ -1242,6 +1262,7 @@ local function reanchor_dock(data)
     end
     data.bot, data.achievement_cycle, data.turned_back, data.cleaned = nil, nil, nil, nil
     data.queue, data.queue_keys, data.scan_index, data.scan_paused_until = {}, {}, 1, nil
+    data.seen_floor = nil
     data.backpack, data.bin_full, data.next_unload = game.create_inventory(shared.backpack_slots), nil, nil
     data.surface_index, data.world, data.force_index = dock.surface_index, dock.surface, dock.force.index
     data.position, data.port, data.direction = position, get_port(dock), dock.direction
@@ -1277,6 +1298,7 @@ local update_dock = function(data, tick)
   local force_index = force.index
   if data.force_index ~= force_index then
     local index = state.s.dock_index
+    data.seen_floor = nil
     if index then
       remove_from_dock_index(index, dock.unit_number, data)
       data.force_index = force_index
@@ -1303,11 +1325,12 @@ local update_dock = function(data, tick)
   if data.state == states.charging then
     if distance(data.port, bot.position) < docked_distance then
       local upgrades = get_upgrades(dock.force)
-      local capacity = get_capacity(data)
+      local capacity = get_capacity(data, upgrades)
       local wanted = math.min(capacity - data.battery, upgrades.charge_per_tick * update_interval)
-      local taken = math.min(math.max(wanted, 0), dock.energy)
+      local energy = dock.energy
+      local taken = math.min(math.max(wanted, 0), energy)
       if taken > 0 then
-        dock.energy = dock.energy - taken
+        dock.energy = energy - taken
         data.battery = data.battery + taken
         play_sound(data, shared.sounds.charge)
       end
@@ -1423,6 +1446,7 @@ droid.on_surface_gone = function(event)
   state.s.skipped[event.surface_index] = nil
   state.s.claimed[event.surface_index] = nil
   if state.s.dock_index then state.s.dock_index[event.surface_index] = nil end
+  if state.s.paved then state.s.paved[event.surface_index] = nil end
 end
 
 function droid.on_player_removed(index)
@@ -1500,12 +1524,47 @@ function droid.has_pair(force, excluded_surface)
   return false
 end
 
--- Read-only panel; individual dock commands remain with the original service cycle.
+-- The operator changes future picks only. Never cancel a stroke or throw out
+-- real freight, even when the new directive no longer accepts its source.
+droid.duties = {"all", "items", "wrecks", "floor"}
+function droid.set_duty(dock, index)
+  local data = get_dock_data(dock)
+  local duty = droid.duties[index]
+  if not data or data.dock ~= dock or not duty then return false end
+  if (data.duty or "all") == duty then return true end
+  if duty == "all" then data.duty = nil else data.duty = duty end
+  rankings[data] = nil
+  for i = #data.queue, 1, -1 do
+    if not contaminants.accepts(data, data.queue[i].kind) then remove_queued(data,i) end
+  end
+  data.scan_index, data.scan_paused_until = 1, nil
+  return true
+end
+
+-- Pointing at a cleaner selects its paired station, not the first dock
+-- around the engineer. A moved or captured body cannot identify another pair.
+function droid.station_of(bot)
+  if not (bot and bot.valid and bot.name==shared.bot) then return end
+  local data=get_data_by_bot(bot.unit_number)
+  if data and data.bot==bot and data.dock.force==bot.force then return data.dock end
+end
+
+function droid.alarm(dock)
+  local data = get_dock_data(dock)
+  if not data or data.dock ~= dock then return end
+  local status = statuses[data.status]
+  return data.status, status and status.label
+end
+
 function droid.inspect(dock)
   local data = get_dock_data(dock)
-  if not data then return end
+  if not data or data.dock ~= dock then return end
   local status = statuses[data.status]
-  return status and status.label, data.battery / get_capacity(data), data.bot and data.bot.valid
+  local capacity = get_capacity(data)
+  local pack = data.backpack
+  local occupied = pack and pack.valid and #pack-pack.count_empty_stacks() or 0
+  return status and status.label, data.battery / capacity, data.bot and data.bot.valid,
+    data.duty or "all", #data.queue, occupied, math.floor(reach(capacity))
 end
 
 droid.remote =

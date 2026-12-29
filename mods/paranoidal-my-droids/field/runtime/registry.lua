@@ -4,6 +4,7 @@ local Stock = require("field.runtime.stock")
 local Drive = require("field.runtime.drive")
 local Power = require("field.runtime.power")
 local Field = require("field.runtime.field")
+local Feedback = require("field.runtime.feedback")
 local M = {}
 
 function M.state() return storage.field_service end
@@ -42,16 +43,29 @@ function M.find(dock)
   return U.valid(dock) and s.by_id[s.docks[dock.unit_number]] or nil
 end
 
+local function indicate(r)
+  if r.phase~="recovery" then
+    Feedback.indicate(r,r.phase=="stranded" and M.state().claims[r.body_unit])
+  end
+end
+
 function M.mark(r,phase,reason)
   if r.phase~=phase or r.reason~=reason then
     r.phase, r.reason = phase, reason
     r.rev=r.rev+1
+    indicate(r)
   end
 end
 
 function M.unclaim(r)
-  if r.job and r.job.claim and M.state().claims[r.job.claim]==r.id then
-    M.state().claims[r.job.claim]=nil
+  local j=r.job
+  if j and j.claim and M.state().claims[j.claim]==r.id then
+    M.state().claims[j.claim]=nil
+    local target=j.rescue and M.state().by_id[j.rescue]
+    if target and target.body_unit==j.claim and target.phase=="stranded" then
+      target.rev=target.rev+1
+      indicate(target)
+    end
   end
 end
 
@@ -60,7 +74,7 @@ function M.unbind(r,slot)
   if not p then return end
   local s=M.state()
   if s.assigned[p.unit]==r.id then s.assigned[p.unit]=nil end
-  s.reg[p.reg]=nil
+  if p.reg then s.reg[p.reg]=nil end
   r.ports[slot]=nil
   r.rev,r.config_rev=r.rev+1,r.config_rev+1
 end
@@ -71,15 +85,22 @@ function M.bind(r,slot,entity)
     return false,"wrong-port"
   end
   if not U.valid(entity) then M.unbind(r,slot); return true end
-  if not U.scope(r,entity) or entity.name~=C.role[r.role].port or not U.radius(r.role,r.dock.position,entity.position) then
-    return false,"wrong-port"
-  end
-  local held=M.state().assigned[entity.unit_number]
+  if not U.scope(r,entity) or not U.radius(r.role,r.dock.position,entity.position) then return false,"wrong-port" end
+  local supply=r.role=="courier" and Stock.supply[entity.name]
+  if not supply and entity.name~=C.role[r.role].port then return false,"wrong-port" end
+  if supply and r.item and not Stock.accepts(entity.name,r.item) then return false,"wrong-supply" end
+  local unit=entity.unit_number
   if r.ports[slot] and r.ports[slot].entity==entity then return true end
-  if held then return false,"port-used" end
+  if not supply and M.state().assigned[unit] then return false,"port-used" end
   M.unbind(r,slot)
-  r.ports[slot]={entity=entity,unit=entity.unit_number,reg=M.register(entity,r,"port",slot),mode="wood"}
-  M.state().assigned[entity.unit_number]=r.id
+  -- A shared stop is a live reference checked by validate, not another owner of
+  -- the dock/bench's single on_object_destroyed registration or exclusive route.
+  local port={entity=entity,unit=unit,mode="wood",supply=supply}
+  r.ports[slot]=port
+  if not supply then
+    port.reg=M.register(entity,r,"port",slot)
+    M.state().assigned[unit]=r.id
+  end
   r.rev,r.config_rev=r.rev+1,r.config_rev+1
   r.wake=0
   return true
@@ -129,6 +150,7 @@ function M.enroll(dock)
   s.active=M.active(s)+1
   s.next_id, s.slots[slot], s.by_id[r.id], s.docks[r.dock_unit], s.bodies[r.body_unit]=r.id,r,r,r.id,r.id
   dock.minable_flag=false
+  indicate(r)
   if s.active==1 then M.activity_changed() end
   return r
 end
@@ -161,7 +183,10 @@ function M.retire(r,reason,deleted,dying)
     if r.body~=dying then r.body.destroy() end
   end
   if U.valid(r.input) and r.input~=dying then r.input.destroy() end
-  if U.valid(r.dock) and r.dock~=dying then r.dock.minable_flag=r.old_minable end
+  if U.valid(r.dock) and r.dock~=dying then
+    r.dock.minable_flag=r.old_minable
+    if r.indicated then r.dock.custom_status=nil end
+  end
   if U.valid(r.tag) then r.tag.destroy() end
   r.dock,r.body,r.input,r.tag,r.travel,r.job=nil,nil,nil,nil,nil,nil
   r.output_tag=nil -- An undelivered specimen isn't a field discovery.
@@ -209,6 +234,7 @@ function M.validate(r)
   if r.input_pending then return false end -- Same chassis/escrow; no work before re-attachment.
   if not U.scope(r,r.input) then M.retire(r,"input-lost");return false end
   if not U.valid(r.stock) then M.retire(r,"no-stock");return false end
+  if not r.indicated then indicate(r) end -- existing bodies, on a normal event, never on_load
   for i=1,2 do
     local p=r.ports[i]
     if p and (not U.scope(r,p.entity) or not U.radius(r.role,r.dock.position,p.entity.position)) then M.unbind(r,i) end
@@ -222,8 +248,24 @@ function M.get(id,rev,player)
   return r
 end
 
+-- An unassigned table can be stocked before commissioning. Once assigned, its
+-- operator's mode defines demand, even if a courier is already en route.
+function M.bench_mode(entity)
+  local s=M.state()
+  local lab=s.by_id[s.assigned[entity.unit_number]]
+  if not lab or lab.role~="lab" or not U.scope(lab,entity) then return end
+  for i=1,2 do
+    local port=lab.ports[i]
+    if port and port.entity==entity then return port.mode end
+  end
+end
+
 function M.claimed(r,entity)
   if not U.scope(r,entity) then return false end
+  local port=r.ports[1]
+  if port and port.supply then
+    return r.role=="courier" and port.entity==entity and port.unit==entity.unit_number and Stock.supply[entity.name]
+  end
   local s=M.state()
   return s.assigned[entity.unit_number]==r.id and
     (r.ports[1] and r.ports[1].entity==entity or r.ports[2] and r.ports[2].entity==entity)
@@ -252,7 +294,11 @@ function M.cloned(destination)
     Power.set_terminal(destination,true)
   else
     local inv=Stock.chest(destination)
-    if inv then inv.clear();destination.minable_flag=true end
+    if inv then
+      inv.clear()
+      destination.minable_flag=true
+      if C.station[name] then destination.custom_status=nil end
+    end
   end
 end
 
