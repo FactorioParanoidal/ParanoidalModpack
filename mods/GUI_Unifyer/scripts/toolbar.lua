@@ -170,12 +170,18 @@ local function window_visible(gui, path)
     return true
 end
 
+local function button_visibility(ps, entry)
+    -- My Droids owns visibility: the preference alone cannot show its button.
+    if entry[1] == "paranoidal-my-droids" then return nil end
+    local setting = ps["gu_button_" .. entry[3]]
+    return not setting or setting.value
+end
+
 local function apply_button(button, kind, style, entry, visible)
     props.style(button, style)
     if not entry[5] then set_sprite(button, entry[2], kind) end
     if entry[4] then props.set(button, "tooltip", entry[4]) end
-    -- My Droids combines its toolbar preference with research and actual ownership.
-    if entry[1] ~= "paranoidal-my-droids" then props.set(button, "visible", visible) end
+    if visible ~= nil then props.set(button, "visible", visible) end
 end
 
 local function apply_icon(ctx, button, entry, style, visible)
@@ -208,8 +214,7 @@ local function change_icon(ctx, entry)
     local top, nested = ctx.top[name], parent and parent[name]
     if not (top or nested) then return end
     local style = is_selected(ctx.gui, entry) and ctx.selected or ctx.style
-    local setting = ctx.settings["gu_button_" .. name]
-    local visible = not setting or setting.value
+    local visible = button_visibility(ctx.settings, entry)
     if top then apply_icon(ctx, top, entry, style, visible) end
     if nested then apply_icon(ctx, nested, entry, style, visible) end
 end
@@ -221,12 +226,12 @@ function M.refresh_selection(player, entry)
     local flow = top.mod_gui_button_flow or (outer and outer.mod_gui_inner_frame)
     local button = flow and flow[name] or top[name]
     if not (button and button.type == "sprite-button" and matches_owner(button, entry)) then return end
-    local style = player.mod_settings["gu_button_style_setting"].value
+    local ps = player.mod_settings
+    local style = ps["gu_button_style_setting"].value
     if is_selected(gui, entry) then style = style .. "_selected" end
     -- Preferences can create the FP launcher while simulation ticks are paused.
     if entry[1] == "factoryplanner" then
-        local setting = player.mod_settings["gu_button_" .. name]
-        apply_button(button, "sprite-button", style, entry, not setting or setting.value)
+        apply_button(button, "sprite-button", style, entry, button_visibility(ps, entry))
     else
         props.style(button, style)
     end
@@ -316,18 +321,27 @@ local function cleanup(player, buttons, top, ps, indexed)
         destroy(buttons.blueprint_flip_vertical)
     end
     if mods["automatic-belt-direction"] and buttons.abdgui then
+        ps = ps or settings.get_player_settings(player)
         local setting = ps["abd-showgui"]
         if setting and not setting.value then destroy(buttons.abdgui) end
     end
     ]=]
-    local visible = not ps["gu_mod_enabled_perplayer"].value
-    if indexed then
-        for _, name in ipairs(obsolete_top) do show_legacy(top[name], name, visible) end
-    else
-        local names = top.children_names
-        if #names > #obsolete_top then names = obsolete_top end
-        for _, name in ipairs(names) do
-            if obsolete_owner[name] then show_legacy(top[name], name, visible) end
+    local names = obsolete_top
+    if not indexed then
+        local children = top.children_names
+        if #children <= #obsolete_top then names = children end
+    end
+    -- Most cursor changes have no legacy button. Read the setting once, and
+    -- only after finding a candidate; keep the original small-panel order.
+    local visible
+    for _, name in ipairs(names) do
+        local button = obsolete_owner[name] and top[name]
+        if button then
+            if visible == nil then
+                ps = ps or settings.get_player_settings(player)
+                visible = not ps["gu_mod_enabled_perplayer"].value
+            end
+            show_legacy(button, name, visible)
         end
     end
     --[=[ DORMANT: production-monitor, YARM, BlueprintLab_design, Spiderissmo
@@ -412,8 +426,8 @@ function M.refresh(player)
 end
 
 function M.cursor_changed(player)
-    local ps = settings.get_player_settings(player)
-    cleanup(player, nil, player.gui.top, ps, false)
+    cleanup(player, nil, player.gui.top, nil, false)
+    -- DORMANT | local ps = settings.get_player_settings(player)
     --[=[ DORMANT: blueprint-request, LandfillEverything variants, blueprint_flip_and_turn, SchallOreConversion
     local flow = mod_gui.get_button_flow(player)
     local blueprint = player.is_cursor_blueprint()

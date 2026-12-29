@@ -2,6 +2,7 @@
 Version: 2.0.0
 Date: 2024.10.24
   Optimizations:
+    - Register hotkeys and their handlers from one ordered local list. Skip the remote interface lookup when the minimap shortcut does not exist.
     - Skip selection reads when autohide is inactive for the player, and apply a needed minimap change without reading the same view setting twice.
   Bugfixes:
     - The Shortcuts-ick button and the map hotkey now share the saved preference; a temporary selection hide does not switch that preference off.

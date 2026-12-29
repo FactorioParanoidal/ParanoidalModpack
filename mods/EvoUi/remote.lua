@@ -124,7 +124,7 @@ local function remove_remote_sensor(sensor_name)
     local internal_name = "remote_sensor_" .. sensor_name
     for idx, registered in ipairs(EvoUi.value_sensors) do
         if registered.name == internal_name then
-            table.remove(EvoUi.value_sensors, idx)
+            ValueSensor.remove_at(idx)
             break
         end
     end

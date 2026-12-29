@@ -1,5 +1,4 @@
-require("config")
-local config = viewsettings
+local config = require("config")
 
 local function initialize_player(player)
 	local preference = storage.mapview[player.index]
@@ -20,7 +19,7 @@ end
 local function display_preference(player, preference)
 	update_map(player, preference)
 	local button = prototypes.shortcut.minimap
-	if remote.interfaces["Shortcuts-ick"] and button and button.action == "lua" and button.toggleable then
+	if button and remote.interfaces["Shortcuts-ick"] and button.action == "lua" and button.toggleable then
 		player.set_shortcut_toggled("minimap", preference)
 	end
 end
@@ -52,20 +51,20 @@ remote.add_interface("more-minimap-autohide-017", {
 	end,
 })
 
-local function register_view(enabled, input, field)
-	if not enabled then return end
-	script.on_event(input, function(event)
+local function toggle_view(field)
+	return function(event)
 		local player = game.get_player(event.player_index)
 		if not (player and player.valid) then return end
 		local view = player.game_view_settings
 		view[field] = not view[field]
-	end)
+	end
 end
 
-if config.enable_minimap_hotkey then script.on_event("toggle_view_map", toggle_map) end
-register_view(config.enable_research_hotkey, "toggle_view_research", "show_research_info")
-register_view(config.enable_toolbar_hotkey, "toggle_view_toolbar", "show_controller_gui")
-register_view(config.enable_alerts_hotkey, "toggle_view_alerts", "show_alert_gui")
+for _, hotkey in ipairs(config.hotkeys) do
+	if hotkey.enabled then
+		script.on_event(hotkey.name, hotkey.field and toggle_view(hotkey.field) or toggle_map)
+	end
+end
 
 for _, enabled in pairs(config.hide_minimap_on) do
 	if enabled then

@@ -1,5 +1,4 @@
-viewsettings = {}
-viewsettings.hide_minimap_on = {}
+local viewsettings = { hide_minimap_on = {} }
 
 ------------------------------------------------------------------
                         -- Mod settings --
@@ -27,3 +26,14 @@ viewsettings.enable_minimap_hotkey = true
 viewsettings.enable_research_hotkey = true
 viewsettings.enable_toolbar_hotkey = true
 viewsettings.enable_alerts_hotkey = true
+
+-- Data and control must agree on enabled input IDs. The minimap has a
+-- saved preference; the other inputs toggle their view setting directly.
+viewsettings.hotkeys = {
+	{enabled=viewsettings.enable_minimap_hotkey, name="toggle_view_map", sequence="CONTROL + M"},
+	{enabled=viewsettings.enable_research_hotkey, name="toggle_view_research", sequence="CONTROL + T", field="show_research_info"},
+	{enabled=viewsettings.enable_toolbar_hotkey, name="toggle_view_toolbar", sequence="CONTROL + B", field="show_controller_gui"},
+	{enabled=viewsettings.enable_alerts_hotkey, name="toggle_view_alerts", sequence="CONTROL + N", field="show_alert_gui"},
+}
+
+return viewsettings

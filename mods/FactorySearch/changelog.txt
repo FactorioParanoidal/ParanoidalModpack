@@ -44,6 +44,8 @@ Date: 8 June 2026
     - Blocking entity search respects charted chunks, like background search.
     - Fixed crash when searching on Gleba in 'Module' search mode
   Optimizations:
+    - Reuse the same local inventory or fluid count across categories for one entity. Keep network, segment and train readings separate.
+    - Resolve consecutive identical result icons once per page and build recipe tooltips in one pass, retaining the ten-recipe limit and remainder.
     - Run the tick handler only while searches are pending. Reuse entity lookup results within each chunk batch and skip empty result scans.
     - Stop checking group buckets when the first group already matches. Keep recipe counts local to the result and read each infinite resource prototype once.
     - Count matching inventory items with one quality filter. Read the recipe once when looking for both producers and consumers.

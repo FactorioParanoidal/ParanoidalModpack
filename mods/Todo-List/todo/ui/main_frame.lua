@@ -1,4 +1,5 @@
 -- This file also contains the maximize button
+local TASK_COLUMNS = 9
 
 function todo.create_maximize_button(player)
     todo.log("Creating Basic UI for player " .. player.name)
@@ -115,7 +116,7 @@ function todo.create_task_table(frame, player)
         type = "table",
         style = "todo_table_default",
         name = "todo_task_table",
-        column_count = 9,
+        column_count = TASK_COLUMNS,
         -- TODO: put this behind an option?
         draw_horizontal_line_after_headers = true
     })
@@ -220,7 +221,7 @@ function todo.add_task_to_table(player, table, task, completed, is_first, is_las
             type = "button",
             style = "todo_button_default",
             name = "todo_take_task_button_" .. id,
-            caption = { todo.translate(player, "assign_self") }
+            caption = { table.prefix .. "assign_self" }
         })
     end
 
@@ -281,7 +282,7 @@ function todo.add_task_to_table(player, table, task, completed, is_first, is_las
         style = "todo_sprite_button_default",
         name = "todo_open_edit_dialog_button_" .. id,
         sprite = "todo-edit",
-        tooltip = { todo.translate(player, "title_edit") }
+        tooltip = { table.prefix .. "title_edit" }
     })
 
     if (expanded) then
@@ -309,7 +310,7 @@ function todo.add_task_to_table(player, table, task, completed, is_first, is_las
         })
 
         -- fill up the row with empty cells
-        for _, i in pairs({ 2, 3, 4, 5, 6, 7, 8 }) do
+        for i = 2, TASK_COLUMNS - 1 do
             table.add({
                 type = "label",
                 style = "todo_label_default",
@@ -335,20 +336,17 @@ function todo.add_subtasks_to_task_table(player, table, task)
     if (task.subtasks) then
         local open_subtask_count = #task.subtasks.open
         for i, subtask in ipairs(task.subtasks.open) do
-            todo.add_subtask_to_main_table(player, table, task.id, subtask, i == 1, i == open_subtask_count)
+            todo.add_subtask_to_main_table(table, task.id, subtask, i == 1, i == open_subtask_count)
         end
 
         local done_subtask_count = #task.subtasks.done
         for i, subtask in ipairs(task.subtasks.done) do
-            -- completed subtasks have ids that are "after" the open list.
-            -- With this information it is possible to distinguish open from done tasks without
-            -- transferring this information accross the functions
-            todo.add_subtask_to_main_table(player, table, task.id, subtask, i == 1, i == done_subtask_count, true)
+            todo.add_subtask_to_main_table(table, task.id, subtask, i == 1, i == done_subtask_count, true)
         end
     end
 
     -- add new subtask
-    local row = { "done", "task", "take", "top", "up", "down", "bottom", "edit", "delete" }
+    local row = {}
 
     row[2] = {
         type = "textfield",
@@ -363,21 +361,18 @@ function todo.add_subtasks_to_task_table(player, table, task)
         style = "todo_sprite_button_default",
         name = "todo_main_subtask_save_new_button_" .. task.id,
         sprite = "todo-add",
-        tooltip = { todo.translate(player, "add_subtask") }
+        tooltip = { table.prefix .. "add_subtask" }
     }
-    todo.add_row_to_main_table(table, row)
-
+    table.add_row(row)
 end
 
-function todo.add_subtask_to_main_table(player, table, task_id, subtask, is_first, is_last, done)
+function todo.add_subtask_to_main_table(table, task_id, subtask, is_first, is_last, done)
 
     -- if not provided we assume tasks are open
     done = done or false
     local subtask_id = subtask.id
 
-    -- This is done everywhere again to serve as readable reference to how the table is laid out.
-    -- The downside is that you have to change this everywhere should the table change. But.. readability :)
-    local row = { "done", "task", "take", "top", "up", "down", "bottom", "edit", "delete" }
+    local row = {}
 
     row[2] = {
         type = "checkbox",
@@ -412,7 +407,7 @@ function todo.add_subtask_to_main_table(player, table, task_id, subtask, is_firs
             style = "todo_sprite_button_default",
             name = string.format("todo_main_subtask_edit_button_%i_%i", task_id, subtask_id),
             sprite = "todo-edit",
-            tooltip = { todo.translate(player, "edit_subtask") }
+            tooltip = { table.prefix .. "edit_subtask" }
         }
     end
 
@@ -421,53 +416,52 @@ function todo.add_subtask_to_main_table(player, table, task_id, subtask, is_firs
         style = "todo_sprite_button_default",
         name = string.format("todo_main_subtask_delete_button_%i_%i", task_id, subtask_id),
         sprite = "todo-delete",
-        tooltip = { todo.translate(player, "delete_subtask") }
+        tooltip = { table.prefix .. "delete_subtask" }
     }
 
-    todo.add_row_to_main_table(table, row)
+    table.add_row(row)
 end
 
 function todo.get_main_frame(player)
     local flow = player.gui.screen
-    if flow.todo_main_frame and flow.todo_main_frame.get_mod() == script.mod_name then
-        return flow.todo_main_frame
-    else
-        return nil
-    end
+    local frame = flow.todo_main_frame
+    if frame and frame.get_mod() == script.mod_name then return frame end
 end
 
-function todo.get_task_table(player)
-    local main_frame = todo.get_main_frame(player)
+function todo.get_task_table(player, main_frame)
+    main_frame = main_frame or todo.get_main_frame(player)
     if not main_frame then return end
     local scroll = main_frame.todo_scroll_pane
     return main_frame.todo_task_table or (scroll and scroll.todo_task_table)
 end
 
-function todo.add_row_to_main_table(table, values)
-    local index = 1
-    for i, value in ipairs(values) do
-        index = i
+-- Only the headers survive a redraw. Count all additions locally, including
+-- full task and detail rows, instead of materialising children for each gap.
+function todo.begin_task_table(player, element)
+    local children, columns = element.children, element.column_count
+    local count = math.min(#children, columns)
+    for i = #children, columns + 1, -1 do children[i].destroy() end
 
-        if (type(value) == "string") then
-            table.add(todo.main_create_filler_element(#table.children))
-        else
-            todo.log(string.format("Adding child with name [%s]", value.name))
-            table.add(value)
+    local function add(cell)
+        element.add(cell)
+        count = count + 1
+    end
+
+    local log_row
+    local function add_row(cells)
+        if log_row == nil then log_row = todo.row_logger() end
+        for i = 1, math.max(TASK_COLUMNS, columns) do
+            local cell = cells[i]
+            if cell then
+                if log_row then log_row("Adding child with name [%s]", cell.name) end
+            else
+                local name = string.format("todo_main_filler_%i", count + 1)
+                if log_row then log_row("Creating filler with name [%s].", name) end
+                cell = {type = "label", style = "todo_label_default", name = name, caption = ""}
+            end
+            add(cell)
         end
     end
 
-    for i = index + 1, table.column_count do
-        table.add(todo.main_create_filler_element(#table.children))
-    end
-end
-
-function todo.main_create_filler_element(count)
-    local name = string.format("todo_main_filler_%i", count + 1)
-    todo.log(string.format("Creating filler with name [%s].", name))
-    return {
-        type = "label",
-        style = "todo_label_default",
-        name = name,
-        caption = ""
-    }
+    return {add = add, add_row = add_row, prefix = todo.translate(player, "")}
 end

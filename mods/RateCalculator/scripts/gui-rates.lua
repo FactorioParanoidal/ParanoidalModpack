@@ -2,7 +2,6 @@ local flib_dictionary = require("__flib__.dictionary")
 local flib_format = require("__flib__.format")
 local flib_gui = require("__flib__.gui")
 local flib_math = require("__flib__.math")
-local flib_table = require("__flib__.table")
 
 local fluid_rates = require("scripts.fluid-rates")
 local gui_util = require("scripts.gui-util")
@@ -20,6 +19,7 @@ local gui_util = require("scripts.gui-util")
 --- @field sorting_rate double
 --- @field completed boolean
 --- @field is_watts boolean
+--- @field machine_count_multiplier? number Absent on old displays with pre-scaled counts.
 
 --- @alias CategoryDisplayData table<DisplayCategory, RatesDisplayData>
 --- @alias DisplayDataLookup table<string, RatesDisplayData>
@@ -56,17 +56,17 @@ local function format_number(amount, prefer_si, positive_prefix)
 end
 
 --- @param counts MachineCounts
---- @param include_numbers boolean
+--- @param multiplier? number Only hover text includes counts.
 --- @return string
-local function build_machine_icons(counts, include_numbers)
-  local output = ""
+local function build_machine_icons(counts, multiplier)
+  local parts = {}
   for name, count in pairs(counts) do
-    output = output .. "[entity=" .. name .. "] "
-    if include_numbers then
-      output = output .. format_number(count, false, false) .. "  "
+    parts[#parts + 1] = "[entity=" .. name .. "] "
+    if multiplier then
+      parts[#parts + 1] = format_number(count * multiplier, false, false) .. "  "
     end
   end
-  return output
+  return table.concat(parts)
 end
 
 --- @param rate Rate
@@ -191,13 +191,16 @@ local function on_rates_flow_hovered(e)
     }
   end
 
-  local machine_counts_caption = build_machine_icons(category_rate.machine_counts, true)
+  -- Use the multiplier of the displayed snapshot, not an edited text field.
+  -- Old saved rows already contain the multiplied counts.
+  local count_multiplier = data.machine_count_multiplier or 1
+  local machine_counts_caption = build_machine_icons(category_rate.machine_counts, count_multiplier)
 
   --- @type LocalisedString
   local intermediate_breakdown_caption = { "" }
   local rate_caption
   if category == "intermediates" then
-    machine_counts_caption = machine_counts_caption .. "→  " .. build_machine_icons(input.machine_counts, true)
+    machine_counts_caption = machine_counts_caption .. "→  " .. build_machine_icons(input.machine_counts, count_multiplier)
 
     local net_rate = output.rate - input.rate
     rate_caption = {
@@ -274,24 +277,10 @@ local function build_rates_table(parent, category, rates, show_machines, show_ch
     local category_rate = data.category == "ingredients" and input or output
     local raw_rate = category_rate.rate
 
-    local machines = format_number(category_rate.machines, false, false)
-    local machines_caption = {
-      "gui.rcalc-machines-caption",
-      build_machine_icons(category_rate.machine_counts, false),
-      machines,
-    }
-
     local rate_color = colors.white
     if category == "intermediates" then
       raw_rate = flib_math.round(output.rate - input.rate, 0.00001) -- Floating point sucks
       rate_color = get_net_color(raw_rate)
-      local net_machines = raw_rate / (output.rate / output.machines)
-      machines_caption = {
-        "gui.rcalc-net-machines-caption",
-        machines_caption,
-        rate_color,
-        format_number(net_machines, false, true),
-      }
     end
 
     local rate_caption = format_number(raw_rate, data.is_watts, category == "intermediates")
@@ -347,6 +336,20 @@ local function build_rates_table(parent, category, rates, show_machines, show_ch
     end
 
     if show_machines then
+      local machines_caption = {
+        "gui.rcalc-machines-caption",
+        build_machine_icons(category_rate.machine_counts),
+        format_number(category_rate.machines, false, false),
+      }
+      if category == "intermediates" then
+        local net_machines = raw_rate / (output.rate / output.machines)
+        machines_caption = {
+          "gui.rcalc-net-machines-caption",
+          machines_caption,
+          rate_color,
+          format_number(net_machines, false, true),
+        }
+      end
       flow[#flow + 1] = {
         type = "label",
         style = "rcalc_machines_label",
@@ -405,10 +408,9 @@ function gui_rates.update_display_data(self, set)
   local show_pollution = self.player.mod_settings["rcalc-show-pollution"].value --[[@as boolean]]
   local search_query = self.search_query
 
-  local function scale_count(count) return count * manual_multiplier end
   local function scale_rate(rate, factor)
     return {
-      machine_counts = manual_multiplier == 1 and rate.machine_counts or flib_table.mapped(rate.machine_counts, scale_count),
+      machine_counts = rate.machine_counts,
       machines = rate.machines * manual_multiplier,
       rate = rate.rate * factor,
     }
@@ -496,6 +498,7 @@ function gui_rates.update_display_data(self, set)
       sorting_rate = sorting_rate,
       completed = set.completed[path] or false,
       is_watts = is_watts,
+      machine_count_multiplier = manual_multiplier ~= 1 and manual_multiplier or nil,
     }
     local category_data = category_display_data[category]
     category_data[#category_data + 1] = data
@@ -518,10 +521,9 @@ end
 
 --- @param self GuiData
 --- @param category_display_data CategoryDisplayData
-function gui_rates.update_gui(self, category_display_data)
-  local show_checkboxes = self.player.mod_settings["rcalc-show-completion-checkboxes"].value --[[@as boolean]]
-  local show_intermediate_breakdowns = self.player.mod_settings["rcalc-show-intermediate-breakdowns"].value --[[@as boolean]]
-
+--- @param show_checkboxes boolean
+--- @param show_intermediate_breakdowns boolean
+function gui_rates.update_gui(self, category_display_data, show_checkboxes, show_intermediate_breakdowns)
   local has_ingredients = #category_display_data.ingredients > 0
   local has_intermediates = #category_display_data.intermediates > 0
   local has_products = #category_display_data.products > 0

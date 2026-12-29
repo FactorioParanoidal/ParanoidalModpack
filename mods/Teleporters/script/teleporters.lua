@@ -265,8 +265,9 @@ local make_teleporter_gui = function(player, source)
   local sorted = {}
   local i = 1
   for name, teleporter in pairs (network) do
-    if teleporter.teleporter and teleporter.teleporter.valid then
-      sorted[i] = {name = name, folded = name:lower(), teleporter = teleporter, unit_number = teleporter.teleporter.unit_number}
+    local pad = teleporter.teleporter
+    if pad and pad.valid then
+      sorted[i] = {name = name, folded = name:lower(), teleporter = teleporter, recent = recent[pad.unit_number]}
       i = i + 1
     else
       stale = true
@@ -274,7 +275,7 @@ local make_teleporter_gui = function(player, source)
   end
 
   table.sort(sorted, function(a, b)
-    local ta, tb = recent[a.unit_number] or -1, recent[b.unit_number] or -1
+    local ta, tb = a.recent or -1, b.recent or -1
     if ta ~= tb then return ta > tb end
     if a.folded ~= b.folded then return a.folded < b.folded end
     return a.name < b.name
@@ -319,7 +320,7 @@ local make_teleporter_gui = function(player, source)
       map.style.horizontally_stretchable = true
       map.style.vertically_stretchable = true
       local caption = name
-      if recent[teleporter_entity.unit_number] then
+      if row.recent then
         caption = "[img=quantity-time] "..name
       end
       local label = inner_flow.add{type = "label", caption = caption}
@@ -525,8 +526,9 @@ local gui_actions =
     local box = event.element
     local search = box.text:lower()
     local parent = param.parent
-    for k, child in pairs (parent.children) do
-      child.visible = search == "" or child.name:sub(2):lower():find(search, 1, true) ~= nil
+    -- Skip the leading underscore without allocating a substring per card.
+    for _, child in pairs(parent.children) do
+      child.visible = search == "" or child.name:lower():find(search, 2, true) ~= nil
     end
   end,
   search_button = function(event, param)
@@ -890,7 +892,7 @@ teleporters.events =
   [defines.events.on_gui_text_changed] = on_gui_action,
   [defines.events.on_gui_confirmed] = on_gui_action,
   [defines.events.on_gui_closed] = on_gui_closed,
-  [require("shared").hotkeys.focus_search] = on_search_focused,
+  [names.hotkeys.focus_search] = on_search_focused,
   [defines.events.on_player_display_resolution_changed] = on_display_changed,
   [defines.events.on_player_display_scale_changed] = on_display_changed,
 

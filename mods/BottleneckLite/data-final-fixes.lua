@@ -1,8 +1,8 @@
-local flib_bounding_box = require("__flib__.bounding-box")
-
 if not settings.startup["bnl-enable"].value then
   return
 end
+
+local flib_bounding_box = require("__flib__.bounding-box")
 
 local additional_vertical_offset = 0.1
 
@@ -63,20 +63,17 @@ local function indicator_positions(box)
   return at(box), at(flib_bounding_box.rotate(box))
 end
 
-local function add_indicator(prototype, field)
-  local source = prototype[field]
-  local box = prototype.selection_box or prototype.collision_box
-  if not (source and box) then return end
-
+local function with_indicator(source, north_south, east_west)
   -- A variant, an opted-out machine and a flipped drill can all reference
   -- the same graphics set or list. Detach just the two tables we modify.
   local graphics_set, working_visualisations = {}, {}
   for key, value in pairs(source) do graphics_set[key] = value end
-  for i, visual in ipairs(source.working_visualisations or {}) do working_visualisations[i] = visual end
+  local existing = source.working_visualisations
+  if existing then
+    for i, visual in ipairs(existing) do working_visualisations[i] = visual end
+  end
   graphics_set.status_colors = status_colors
   graphics_set.working_visualisations = working_visualisations
-  prototype[field] = graphics_set
-  local north_south, east_west = indicator_positions(box)
   working_visualisations[#working_visualisations + 1] = {
     always_draw = true,
     apply_tint = "status",
@@ -96,34 +93,43 @@ local function add_indicator(prototype, field)
     south_position = north_south,
     west_position = east_west,
   }
+  return graphics_set
 end
 
-for _, type in pairs({ "assembling-machine", "furnace", "rocket-silo" }) do
-  for name, crafter in pairs(data.raw[type]) do
-    if not ignored_entities[name] then
-      if crafter.bottleneck_ignore then
-        crafter.bottleneck_ignore = nil --- @diagnostic disable-line:inject-field
+local fields = { "graphics_set", "graphics_set_flipped", "wet_mining_graphics_set", "wet_mining_graphics_set_flipped" }
+
+local function add_indicators(prototype, count)
+  if prototype.bottleneck_ignore then
+    prototype.bottleneck_ignore = nil --- @diagnostic disable-line:inject-field
+    return
+  end
+  local box = prototype.selection_box or prototype.collision_box
+  if not box then return end
+
+  -- The box is shared by all variants, but later mods can edit each pair.
+  local north, east
+  for i = 1, count do
+    local field = fields[i]
+    local source = prototype[field]
+    if source then
+      if not north then
+        north, east = indicator_positions(box)
       else
-        add_indicator(crafter, "graphics_set")
-        add_indicator(crafter, "graphics_set_flipped")
+        north, east = { x = north.x, y = north.y }, { x = east.x, y = east.y }
       end
+      prototype[field] = with_indicator(source, north, east)
     end
   end
 end
 
-if not settings.startup["bnl-include-mining-drills"].value then
-  return
+for _, kind in ipairs({ "assembling-machine", "furnace", "rocket-silo" }) do
+  for name, crafter in pairs(data.raw[kind]) do
+    if not ignored_entities[name] then add_indicators(crafter, 2) end
+  end
 end
 
-for name, drill in pairs(data.raw["mining-drill"]) do
-  if not ignored_entities[name] then
-    if drill.bottleneck_ignore then
-      drill.bottleneck_ignore = nil --- @diagnostic disable-line:inject-field
-    else
-      add_indicator(drill, "graphics_set")
-      add_indicator(drill, "graphics_set_flipped")
-      add_indicator(drill, "wet_mining_graphics_set")
-      add_indicator(drill, "wet_mining_graphics_set_flipped")
-    end
+if settings.startup["bnl-include-mining-drills"].value then
+  for name, drill in pairs(data.raw["mining-drill"]) do
+    if not ignored_entities[name] then add_indicators(drill, #fields) end
   end
 end

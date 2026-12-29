@@ -21,32 +21,9 @@ function EvoUi.mod_init()
     end
 end
 
---[[
-local function mod_update_0_4_205()
-    -- 0.4.204 to 0.4.205: Factorio 0.15.22 introduced a bug wherein a
-    -- GUI element with more than 4 characters in its name, which was
-    -- shorter than the_mod_name + 4 characters, would get deleted on
-    -- load. At this time, the EvoUi root element switched from
-    -- gui.top.EvoUi to gui.top.EvoUi_root.
-    --
-    -- We need to clean up the leftovers for people updating EvoGUI
-    -- from any other version of Factorio now.
-    for _, player in pairs(game.players) do
-        if player.gui.top.evoGUI then
-            player.gui.top.evoGUI.destroy()
-        end
-    end
-end
-]]
-
 function EvoUi.mod_update(data)
     if data.mod_changes then
-        if data.mod_changes["EvoUi"] then
-
-            EvoUi.mod_init()
-
-            --mod_update_0_4_205()
-        end
+        if data.mod_changes["EvoUi"] then EvoUi.mod_init() end
 
         EvoUi.validate_sensors()
     end
@@ -83,7 +60,7 @@ function EvoUi.validate_sensors()
         local sensor = EvoUi.value_sensors[i]
         if sensor.mod_name and not active_mods[sensor.mod_name] then
             retired[sensor.name] = true
-            table.remove(EvoUi.value_sensors, i)
+            ValueSensor.remove_at(i)
         end
     end
     for name in pairs(retired) do EvoUi.retire_sensor(name, true) end
@@ -237,51 +214,46 @@ end
 
 
 function EvoUi.create_sensor_display(player)
-    local root = player.gui.top.EvoUi_root
-    if root and root.get_mod() ~= script.mod_name then return end
-    local destroyed = false
-    if root then
-        player.gui.top.EvoUi_root.destroy()
-        destroyed = true
+    local top = player.gui.top
+    local previous = top.EvoUi_root
+    if previous and previous.get_mod() ~= script.mod_name then return end
+    if previous then previous.destroy() end
+
+    local root = top.add{type="frame",
+                                    name="EvoUi_root",
+                                    direction="horizontal",
+                                    style="EvoUi_outer_frame_no_border"}
+
+    local action_buttons = root.add{type="flow",
+                                    name="action_buttons",
+                                    direction="vertical",
+                                    style="EvoUi_cramped_flow_v"}
+    action_buttons.add{type="button",
+                       name="EvoUi_toggle_popup",
+                       style="EvoUi_expando_closed"}
+    if storage.EvoUi[player.name].popup_open then
+        action_buttons.EvoUi_toggle_popup.style = "EvoUi_expando_open"
     end
+    action_buttons.add{type="button",
+                       name="EvoUi_settings_gui_settings_open",
+                       style="EvoUi_settings"}
 
-    if not root or destroyed then
-        local root = player.gui.top.add{type="frame",
-                                        name="EvoUi_root",
-                                        direction="horizontal",
-                                        style="EvoUi_outer_frame_no_border"}
+    local sensor_flow = root.add{type="flow",
+                                 name="sensor_flow",
+                                 direction="vertical",
+                                 style="EvoUi_cramped_flow_v"}
+    sensor_flow.add{type="flow",
+                    name="always_visible",
+                    direction="vertical",
+                    style="EvoUi_cramped_flow_v"}
+    sensor_flow.add{type="flow",
+                    name="in_popup",
+                    direction="vertical",
+                    style="EvoUi_cramped_flow_v"}
 
-        local action_buttons = root.add{type="flow",
-                                        name="action_buttons",
-                                        direction="vertical",
-                                        style="EvoUi_cramped_flow_v"}
-        action_buttons.add{type="button",
-                           name="EvoUi_toggle_popup",
-                           style="EvoUi_expando_closed"}
-        if storage.EvoUi[player.name].popup_open then
-            action_buttons.EvoUi_toggle_popup.style = "EvoUi_expando_open"
-        end
-        action_buttons.add{type="button",
-                           name="EvoUi_settings_gui_settings_open",
-                           style="EvoUi_settings"}
-
-        local sensor_flow = root.add{type="flow",
-                                     name="sensor_flow",
-                                     direction="vertical",
-                                     style="EvoUi_cramped_flow_v"}
-        sensor_flow.add{type="flow",
-                        name="always_visible",
-                        direction="vertical",
-                        style="EvoUi_cramped_flow_v"}
-        sensor_flow.add{type="flow",
-                        name="in_popup",
-                        direction="vertical",
-                        style="EvoUi_cramped_flow_v"}
-
-        local unifier = remote.interfaces.GUI_Unifyer
-        if unifier and unifier.evo_layout_changed then
-            remote.call("GUI_Unifyer", "evo_layout_changed", player.index)
-        end
+    local unifier = remote.interfaces.GUI_Unifyer
+    if unifier and unifier.evo_layout_changed then
+        remote.call("GUI_Unifyer", "evo_layout_changed", player.index)
     end
 end
 

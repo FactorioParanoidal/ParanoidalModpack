@@ -135,7 +135,10 @@ end
 local function sends_fluid(entity, behavior, name)
   local modes = defines.control_behavior.single_fluid_box.exclusive_mode
   local mode = behavior.circuit_exclusive_mode_of_operation
-  if mode == modes.send_contents then return entity.get_fluid_count(name) > 0 end
+  if mode == modes.send_contents then
+    local count = entity.get_fluid_count(name)
+    return count > 0, count
+  end
   if mode == modes.send_segment_contents and entity.fluids_count > 0 then
     local contents = entity.get_fluid_segment_fluid(1)
     return contents and contents.name == name and contents.amount > 0
@@ -234,6 +237,9 @@ function Search.process_found_entities(entities, state, surface_data, surface_st
     end
 
     local entity_type = entity.type
+    -- One target and one entity per iteration. Only its local contents can
+    -- be reused by storage/logistics, not a train, network or fluid segment.
+    local contents_count
     local recipe, quality_prototype, ingredient_match
     if not target_is_virtual and (state.consumers or state.producers) then
       recipe, quality_prototype = active_recipe(entity, entity_type)
@@ -313,17 +319,15 @@ function Search.process_found_entities(entities, state, surface_data, surface_st
             elseif control_behavior.read_items_mode == defines.control_behavior.roboport.read_items_mode.missing_requests then
               -- TODO not possible right now
             end
-          elseif entity_type == "space-platform-hub" and target_is_item then
+          elseif target_is_item and (entity_type == "space-platform-hub" or entity_type == "container" or entity_type == "logistic-container") then
+            -- Read contents and set requests are independent in 2.1.
+            -- TODO: platform read_moving_from / read_moving_to are separate signals.
             if control_behavior.read_contents then
-              local signal_count = entity.get_item_count(target_item_filter)
-              if signal_count > 0 then
+              contents_count = entity.get_item_count(target_item_filter)
+              if contents_count > 0 then
                 SearchResults.add_entity(entity, surface_data.signals)
                 SearchResults.add_surface_statistics("signal_count", 1, surface_statistics)
               end
-            elseif control_behavior.read_moving_from then
-              -- TODO would be really hacky to get
-            elseif control_behavior.read_moving_to then
-              -- TODO would be really hacky to get
             end
           elseif entity_type == "train-stop" then
             if control_behavior.read_from_train then
@@ -344,15 +348,6 @@ function Search.process_found_entities(entities, state, surface_data, surface_st
                 end
               end
             end
-          elseif (entity_type == "container" or entity_type == "logistic-container") and target_is_item then
-            -- Read contents and set requests are independent in 2.1.
-            if control_behavior.read_contents then
-              local signal_count = entity.get_item_count(target_item_filter)
-              if signal_count > 0 then
-                SearchResults.add_entity(entity, surface_data.signals)
-                SearchResults.add_surface_statistics("signal_count", 1, surface_statistics)
-              end
-            end
           elseif entity_type == "inserter" and target_is_item then
             ---@cast control_behavior LuaInserterControlBehavior
             -- Doesn't check inserter if in pulse mode
@@ -364,7 +359,9 @@ function Search.process_found_entities(entities, state, surface_data, surface_st
               end
             end
           elseif single_fluid_box[entity_type] and target_is_fluid then
-            if sends_fluid(entity, control_behavior, target_name) then
+            local sends
+            sends, contents_count = sends_fluid(entity, control_behavior, target_name)
+            if sends then
               SearchResults.add_entity(entity, surface_data.signals)
               SearchResults.add_surface_statistics("signal_count", 1, surface_statistics)
             end
@@ -446,9 +443,9 @@ function Search.process_found_entities(entities, state, surface_data, surface_st
       end
 
       -- Consuming ammo
-      if target_is_item and (entity_type == "artillery-turret" or entity_type == "artillery-wagon" or entity_type == "ammo-turret") then
-        local item_count = entity.get_item_count(target_item_filter)
-        if item_count > 0 then
+      if target_is_item and item_ammo_ingredient_entities[entity_type] then
+        contents_count = entity.get_item_count(target_item_filter)
+        if contents_count > 0 then
           SearchResults.add_entity(entity, surface_data.consumers)
           SearchResults.add_surface_statistics("consumers_count", 1, surface_statistics)
         end
@@ -491,15 +488,14 @@ function Search.process_found_entities(entities, state, surface_data, surface_st
 
     -- Storage
     if state.storage then
-      if target_is_fluid and (entity_type == "storage-tank" or entity_type == "fluid-wagon") then
-        local fluid_count = entity.get_fluid_count(target_name)
+      if target_is_fluid and fluid_storage_entities[entity_type] then
+        local fluid_count = contents_count or entity.get_fluid_count(target_name)
         if fluid_count > 0 then
           SearchResults.add_entity_storage_fluid(entity, surface_data.storage, fluid_count)
           SearchResults.add_surface_statistics("fluid_count", fluid_count, surface_statistics)
         end
-      elseif target_is_item and (entity_type == "character-corpse" or item_storage_entities[entity_type]) then
-        -- Entity is an inventory entity
-        local item_count = entity.get_item_count(target_item_filter)
+      elseif target_is_item and (neutral_item_storage_entities[entity_type] or item_storage_entities[entity_type]) then
+        local item_count = contents_count or entity.get_item_count(target_item_filter)
         if item_count > 0 then
           SearchResults.add_entity_storage(entity, surface_data.storage, item_count, surface_statistics)
         end
@@ -578,7 +574,7 @@ function Search.process_found_entities(entities, state, surface_data, surface_st
           end
         end
       elseif target_is_fluid and fluid_logistic_entities[entity_type] then
-        local fluid_count = entity.get_fluid_count(target_name)
+        local fluid_count = contents_count or entity.get_fluid_count(target_name)
         if fluid_count > 0 then
           SearchResults.add_entity_storage_fluid(entity, surface_data.logistics, fluid_count)
           SearchResults.add_surface_statistics("fluid_count", fluid_count, surface_statistics)

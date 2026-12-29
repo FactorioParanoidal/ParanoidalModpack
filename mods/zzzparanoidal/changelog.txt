@@ -16,6 +16,7 @@ Version: 8.1.32
     - Apply the approved crafting menu rows through shared placement and icon helpers without merging stages, optional artwork checks or item ordering.
     - Reuse the recipe scan for productivity limits and normal results. Recheck only die recipes for module restrictions and sort default module categories once.
     - Limit crafting menu indexes to active rows and inherited orders. Hide barrel pump recipes during the final placement pass.
+    - Share turret target counts across simultaneous panel redraws. Keep each player's ordered watch and filters separate; reuse its displayed preset state in the picker.
     - Read loader ownership by a single unit number, avoid reassigning existing state on idle ticks and allocate inspection tracking only when needed.
     - Sort resource names once for all automatic drill filters. Reuse drill bounds during registration and avoid repeated reads on resource depletion and burner pump fuel checks.
     - Track recipe category usage during the legacy branch scan, revisiting only branch candidates after removal. Skip empty trigger branches and reuse the owner already found for each technology effect.

@@ -39,8 +39,9 @@ local function reference(group)
 	return group and {id = group.id, version = group.version} or {}
 end
 
-local function changed(group, turret, list)
-	if group.ignore ~= turret.ignore_unprioritised_targets or #group.targets ~= #list then return true end
+local function changed(group, watch)
+	local list = watch.list
+	if group.ignore ~= watch.ignore or #group.targets ~= #list then return true end
 	for i, name in ipairs(list) do
 		if name ~= group.targets[i] then return true end
 	end
@@ -62,16 +63,15 @@ function M.close(frame)
 	end
 end
 
-function M.update(body, turret, width, list)
-	local group = presets.current(turret)
+function M.update(body, width, group, watch)
 	local bar = body[P .. "bar"]
 	local open, publish = bar[P .. "open"], bar[P .. "publish"]
-	local dirty = group and changed(group, turret, list)
+	local dirty = group and changed(group, watch)
 	open.tags = {width = width}
 	open.style.width = group and width - 32 or width
 	open.caption = not group and {"", "[img=utility/preset]  ", {L .. "none"}}
 		or dirty and {L .. "draft", title(group)} or title(group)
-	open.tooltip = group and {L .. "bound", title(group), table_size(group.members)} or {L .. "choose"}
+	open.tooltip = group and {L .. "bound", title(group), watch.members} or {L .. "choose"}
 	publish.visible = group ~= nil
 	publish.tags = reference(group)
 	publish.sprite = dirty and "utility/check_mark_green" or "utility/check_mark"

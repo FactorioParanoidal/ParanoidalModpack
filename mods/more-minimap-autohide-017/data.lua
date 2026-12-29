@@ -1,26 +1,13 @@
-require("config")
-
-function add_hotkey(keyname, sequence)
-	data:extend({{
-		type = "custom-input",
-		name = keyname,
-		key_sequence = sequence,
-		consuming = "game-only"
-	}})
+local config = require("config")
+local inputs = {}
+for _, hotkey in ipairs(config.hotkeys) do
+	if hotkey.enabled then
+		inputs[#inputs + 1] = {
+			type = "custom-input",
+			name = hotkey.name,
+			key_sequence = hotkey.sequence,
+			consuming = "game-only",
+		}
+	end
 end
-
-if viewsettings.enable_minimap_hotkey then
-	add_hotkey("toggle_view_map", "CONTROL + M")
-end
-
-if viewsettings.enable_research_hotkey then
-	add_hotkey("toggle_view_research", "CONTROL + T")
-end
-
-if viewsettings.enable_toolbar_hotkey then
-	add_hotkey("toggle_view_toolbar", "CONTROL + B")
-end
-
-if viewsettings.enable_alerts_hotkey then
-	add_hotkey("toggle_view_alerts", "CONTROL + N")
-end
+if #inputs > 0 then data:extend(inputs) end

@@ -147,7 +147,7 @@ local function forget_seat(index)
     storage.shortcut_seats[index] = nil
 end
 
-local function changed_seat(player)
+local function track_seat(player)
     forget_seat(player.index)
     local vehicle = player.vehicle
     if vehicle and vehicle.valid then
@@ -159,6 +159,10 @@ local function changed_seat(player)
         storage.shortcut_vehicles[id] = riders
         riders[player.index] = true
     end
+end
+
+local function changed_seat(player)
+    track_seat(player)
     sync.vehicle(player)
 end
 
@@ -187,24 +191,25 @@ script.on_event(events.on_object_destroyed, function(event)
 end)
 
 local function sync_player(player)
-    sync.all(player)
-    changed_seat(player)
+    sync.all(player) -- includes vehicle shortcuts
+    track_seat(player)
+    if not settings.startup["minimap"].value then return end
     local map = remote.interfaces["more-minimap-autohide-017"]
-    if settings.startup["minimap"].value and map and map.get_preference then
+    if map and map.get_preference then
         local preference = remote.call("more-minimap-autohide-017", "get_preference", player.index)
         if preference ~= nil then player.set_shortcut_toggled("minimap", preference) end
     end
 end
 
-for _, event_id in ipairs({events.on_player_created, events.on_player_joined_game,
-    events.on_player_respawned, events.on_player_controller_changed, events.on_player_changed_force}) do
-    local existing = script.get_event_handler(event_id)
-    script.on_event(event_id, function(event)
-        if existing then existing(event) end
-        local player = game.get_player(event.player_index)
-        if player and player.valid then sync_player(player) end
-    end)
-end
+script.on_event({events.on_player_created, events.on_player_joined_game,
+    events.on_player_respawned, events.on_player_controller_changed, events.on_player_changed_force}, function(event)
+    local player = game.get_player(event.player_index)
+    if player and player.valid then sync_player(player) end
+end)
+
+script.on_event(events.on_player_toggled_map_editor, function(event)
+    sync.all(game.get_player(event.player_index))
+end)
 
 script.on_event(events.on_player_driving_changed_state, function(event)
     local player = game.get_player(event.player_index)
@@ -386,7 +391,13 @@ local function dispatch(event)
     local player = game.get_player(event.player_index)
     if not player then return false end
     if action == vehicle_action then sync.vehicle(player) end
-    if action == equipment.toggle then sync.equipment(player) end
+    if action == equipment.toggle then
+        -- Availability is derived from this snapshot. No changes to the grid
+        -- occur between the check and the switch.
+        local grid, active = sync.equipment(player)
+        if not player.is_shortcut_available(name) then return false end
+        return equipment.toggle(player, name, grid, active)
+    end
     if not player.is_shortcut_available(name) then return false end
     return action(player, name)
 end

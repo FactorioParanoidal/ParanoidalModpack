@@ -326,14 +326,15 @@ local function list_row(tbl, p, n, ctx, name_width, prefix)
   update_card(p, n, ctx)
 end
 
-local function expanded(s, key, default)
-  if s.expanded[key] ~= nil then return s.expanded[key] end
-  return default
-end
-
-local function count_done(names, done)
-  local k = 0
+-- Header and navigator share the same displayed list within this UI action only.
+local function count_done(names, ctx)
+  ctx.era_counts = ctx.era_counts or {}
+  local k = ctx.era_counts[names]
+  if k then return k end
+  local done = ctx.done
+  k = 0
   for _, n in ipairs(names) do if done[n] then k = k + 1 end end
+  ctx.era_counts[names] = k
   return k
 end
 
@@ -419,7 +420,7 @@ function M.nav_captions(p, ctx, shown)
       local era = era_by_key(ctx.g, key)
       local icon = era.item and ("[item=" .. era.item .. "]  ") or ""
       local name = era.item and "" or {"ptt.era-none-short"}
-      local done = count_done(info, ctx.done)
+      local done = count_done(info, ctx)
       b.caption = {"", icon, name, " ", done, " / ", #info}
       b.toggled = key == current
       local bar = s.nav_bars and s.nav_bars[key]
@@ -435,20 +436,22 @@ local function fill_era(p, block, era, names, ctx)
   local s = state(p)
   block.clear()
   local key = era.key
-  local done = count_done(names, ctx.done)
+  local done = count_done(names, ctx)
   local forced = s.searching or s.filtered
-  local default
-  if s.chain then
-    default = done ~= #names
-  else
-    -- Full view: open only eras with something to research now.
-    default = false
-    for _, n in ipairs(names) do
-      if ACTIONABLE[G.status(p.force, n, ctx.qi, ctx)] then default = true; break end
+  local open = forced or s.expanded[key]
+  if open == nil then
+    if s.chain then
+      open = done ~= #names
+    else
+      -- Only automatic expansion in the full view needs an actionable technology.
+      open = false
+      for _, n in ipairs(names) do
+        if ACTIONABLE[G.status(p.force, n, ctx.qi, ctx)] then open = true; break end
+      end
     end
   end
-  local open = forced or expanded(s, key, default)
-  local show_done = forced or expanded(s, key .. "/done", opt(p, "show_done"))
+  local show_done = forced or s.expanded[key .. "/done"]
+  if show_done == nil then show_done = opt(p, "show_done") end
   s.open_now[key] = open; s.open_now[key .. "/done"] = show_done
   local head = block.add{type="flow", direction="horizontal"}
   head.style.vertical_align = "center"; head.style.horizontal_spacing = 8
@@ -542,32 +545,31 @@ function M.tree(p, focus, ctx)
   stack.style.vertical_spacing = 12; stack.style.padding = 12
   local flt = Prefs.filters(p.index)
   local fstatus = flt.status or "all"
-  local fpack = flt.pack
-  if fpack and not era_by_key(g, fpack) then fpack = nil; flt.pack = nil end
+  local pack = flt.pack and era_by_key(g, flt.pack)
+  if flt.pack and not pack then flt.pack = nil end
+  local eras = pack and {pack} or g.eras
   local query = G.lower(s.query)
   local searching = query ~= ""
-  s.searching = searching; s.filtered = fstatus ~= "all" or fpack ~= nil
+  s.searching = searching; s.filtered = fstatus ~= "all" or pack ~= nil
   local subset = (s.chain and not searching) and G.chain(g, s.pinned or s.selected) or nil
   local show_disabled, show_trigger = opt(p, "show_disabled"), opt(p, "show_trigger")
   local function keep(n)
-    if fpack and g.era_of[n] ~= fpack then return false end
-    local st = G.status(p.force, n, ctx.qi, ctx)
+    if subset and not subset[n] then return false end
     if fstatus ~= "all" then
-      if not STATUS_MATCH[fstatus][st] then return false end
+      if not STATUS_MATCH[fstatus][G.status(p.force, n, ctx.qi, ctx)] then return false end
     else
-      if not show_disabled and st == "disabled" then return false end
       if not show_trigger and g.trigger[n] then return false end
+      if not show_disabled and G.status(p.force, n, ctx.qi, ctx) == "disabled" then return false end
     end
     if searching then
       local m = Search.match(s, n, query)
       if not m then return false end
       if type(m) == "string" then s.reasons[n] = m end
-      return true
     end
-    return not subset or subset[n]
+    return true
   end
   local total, shown = 0, {}
-  for _, era in ipairs(g.eras) do
+  for _, era in ipairs(eras) do
     local names = {}
     for _, d in ipairs(era.depths) do
       for _, n in ipairs(era.layers[d]) do if keep(n) then names[#names + 1] = n end end
@@ -584,7 +586,7 @@ function M.tree(p, focus, ctx)
       total = total + #names
     end
   end
-  if searching and total > 0 then fill_flat(p, stack, g.eras, shown, ctx) end
+  if searching and total > 0 then fill_flat(p, stack, eras, shown, ctx) end
   if total == 0 then
     local key = searching and "ptt.no-results" or (s.filtered and "ptt.no-results-filter" or "ptt.no-results-chain")
     local l = text(stack, {key}, 520); l.style.font_color = COLORS.dim
@@ -1477,7 +1479,7 @@ function M.refresh(p)
       for key,ref in pairs(s.era_labels or {}) do
         local names = s.shown_eras[key]
         if names and ref.count.valid then
-          local done = count_done(names, ctx.done)
+          local done = count_done(names, ctx)
           ref.count.caption = {'ptt.era-count', done, #names}
           ref.count.style.font_color = done == #names and COLORS.done or COLORS.name
           ref.bar.value = done / #names

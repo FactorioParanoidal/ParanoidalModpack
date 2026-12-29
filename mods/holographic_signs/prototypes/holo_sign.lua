@@ -1,4 +1,6 @@
 
+local path = '__holographic_signs__/'
+local util = require("util")
 local hit_effects = require ("__base__/prototypes/entity/hit-effects")
 local sounds = require("__base__/prototypes/entity/sounds")
 local lamp = data.raw.lamp["small-lamp"]
@@ -6,43 +8,7 @@ local lamp = data.raw.lamp["small-lamp"]
 -- must instead receive an array of exactly one definition.
 local connector = lamp.circuit_connector or circuit_connector_definitions["lamp"]
 
---local text_animation = settings.startup["hs-opt-text-animation"].value
-
---[[
-if mods['shield-projector'] then 
 data:extend({
-{
-	type = "animation",
-	name = "hs_hologram_animated",
-	filename = "__shield-projector__/graphics/entity/shield-projector/shield/wall-south.png",
-    scale = 0.5,
-    animation_speed = 0.3,
-    frame_count = 24,
-    width = 2816/4,
-    height = 3456/6,
-    shift = {0,0},
-	line_length = 4
-},
-})
-end
-]]
-
---[[
-local wrapper_flow_style = "compilatron_speech_bubble_wrapper"
-if text_animation == 'No animation' then
-	wrapper_flow_style = "hs_speech_bubble_wrapper"
-	data.raw["gui-style"]["default"][wrapper_flow_style] ={type = "flow_style",effect = nil}
-	end
-
-local fade_in_out_ticks = data.raw['speech-bubble'].fade_in_out_ticks
-if text_animation == 'Fast animation' then fade_in_out_ticks=5 end
-]]
-
-data:extend({
-
-
-
-
    {
       type = "sprite",
       name = "hs_hologram",

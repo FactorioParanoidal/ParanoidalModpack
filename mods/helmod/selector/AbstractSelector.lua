@@ -441,7 +441,7 @@ function AbstractSelector:translate(event)
       if batch then
         self:updateWaitMessage(string.format("Wait translate: %s", batch.index))
         for name, localised_name in pairs(batch.names) do
-          User.queryTranslate(localised_name, name, self.classname)
+          User.queryTranslate(localised_name, name, self.classname, state)
         end
       end
       if event.table_translate and #event.table_translate > 0 then
@@ -779,7 +779,7 @@ function AbstractSelector:createElementLists(event)
   local list_group = self:getListGroup()
   local list_subgroup = self:getListSubGroup()
 
-  if table.size(list_group) == 0 and event.continue ~= true then
+  if event.continue ~= true and next(list_group) == nil then
     local list = self:getListPrototype()
     local step_list = User.getModGlobalSetting("user_cache_step") or 100
     local index = 0
@@ -854,18 +854,12 @@ function AbstractSelector:createElementLists(event)
     end
   end
   
-  local list_item = self:getListItem()
   local group_selected = User.getParameter("recipe_group_selected")
-  local list_group = self:getListGroup()
-
-  if list_group_elements[group_selected] then
-    list_item = list_group_elements[group_selected]
-  else
-    local group_selected,_ = next(list_group)
+  if not list_group_elements[group_selected] then
+    group_selected = next(list_group)
     User.setParameter("recipe_group_selected", group_selected)
-    list_item = list_group_elements[group_selected]
   end
-  User.setCache(self.classname, "list_item", list_item or {})
+  User.setCache(self.classname, "list_item", list_group_elements[group_selected] or {})
   event.continue = false
 
   return User.createNextEvent(nil, self.classname, "list")
@@ -936,7 +930,7 @@ function AbstractSelector:updateItemList(event)
   
   ---recuperation recipes et subgroupes
   local recipe_selector_list = GuiElement.add(item_list_panel, GuiFlowV("recipe_list"))
-  if table.size(list_item) > 0 then
+  if next(list_item) ~= nil then
     ---read the subgroup orders once instead of in every sort comparison (game objects)
     local subgroup_orders = {}
     for subgroup, _ in pairs(list_item) do

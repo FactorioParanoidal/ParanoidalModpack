@@ -107,10 +107,4 @@ function sync.all(player)
     end
 end
 
-script.on_event({defines.events.on_player_created, defines.events.on_player_joined_game,
-    defines.events.on_player_respawned, defines.events.on_player_controller_changed,
-    defines.events.on_player_toggled_map_editor}, function(event)
-    sync.all(game.get_player(event.player_index))
-end)
-
 return sync

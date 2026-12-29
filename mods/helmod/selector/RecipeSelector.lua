@@ -62,6 +62,27 @@ function RecipeSelector:getPrototype(element, type)
   return RecipePrototype(element, type)
 end
 
+-- Products and ingredients use separate indexes. Keep a distinct row for
+-- each name: icon builders can attach display data to an individual row.
+local function index_rows(index, rows, source, kind, key, translations)
+  if not rows then return end
+  for _, raw in pairs(rows) do
+    local name = raw.name
+    if name ~= nil then
+      local entries = index[name]
+      if not entries then
+        entries = {}
+        index[name] = entries
+      end
+      entries[key] = {name=source.name, group=source.group.name, subgroup=source.subgroup.name, type=kind, order=source.order}
+      local localised_name = Product(raw):getLocalisedName()
+      if localised_name ~= nil and localised_name ~= "unknow" then
+        translations[name] = localised_name
+      end
+    end
+  end
+end
+
 -------------------------------------------------------------------------------
 ---Append groups
 ---@param element string
@@ -72,45 +93,13 @@ end
 function RecipeSelector:appendGroups(element, type, list_products, list_ingredients, list_translate)
   local prototype = self:getPrototype(element, type)
 
-  local lua_prototype = prototype:native()
-  if lua_prototype == nil then
-    return
+  local source = prototype:native()
+  if source then
+    local key = string.format("%s-%s", type, source.name)
+    index_rows(list_products, prototype:getRawProducts(), source, type, key, list_translate)
+    index_rows(list_ingredients, prototype:getRawIngredients(), source, type, key, list_translate)
   end
-  local prototype_name = string.format("%s-%s", type, lua_prototype.name)
-
-  if prototype:getRawProducts() ~= nil then
-    for key, raw_product in pairs(prototype:getRawProducts()) do
-      if raw_product.name ~= nil then
-        if list_products[raw_product.name] == nil then
-          list_products[raw_product.name] = {}
-        end
-        list_products[raw_product.name][prototype_name] = {name=lua_prototype.name, group=lua_prototype.group.name, subgroup=lua_prototype.subgroup.name, type=type, order=lua_prototype.order}
-        
-        local product = Product(raw_product)
-        local localised_name = product:getLocalisedName()
-        if localised_name ~= nil and localised_name ~= "unknow" then
-          list_translate[raw_product.name] = localised_name
-        end
-      end
-    end
-  end
-
-  if prototype:getRawIngredients() ~= nil then
-    for key, raw_ingredient in pairs(prototype:getRawIngredients()) do
-      if raw_ingredient.name ~= nil then
-        if list_ingredients[raw_ingredient.name] == nil then
-          list_ingredients[raw_ingredient.name] = {}
-        end
-        list_ingredients[raw_ingredient.name][prototype_name] = {name=lua_prototype.name, group=lua_prototype.group.name, subgroup=lua_prototype.subgroup.name, type=type, order=lua_prototype.order}
-        
-        local ingredient = Product(raw_ingredient)
-        local localised_name = ingredient:getLocalisedName()
-        if localised_name ~= nil and localised_name ~= "unknow" then
-          list_translate[raw_ingredient.name] = localised_name
-        end
-      end
-    end
-  end
+  return prototype
 end
 
 -------------------------------------------------------------------------------
@@ -121,8 +110,8 @@ end
 function RecipeSelector:updateGroups(list_products, list_ingredients, list_translate)
   RecipeSelector:updateUnlockRecipesCache()
   for key, recipe in pairs(Player.getRecipes()) do
-    self:appendGroups(recipe, "recipe", list_products, list_ingredients, list_translate)
-    if self:getPrototype(recipe, "recipe"):getHasBurntResult() == true then
+    local prototype = self:appendGroups(recipe, "recipe", list_products, list_ingredients, list_translate)
+    if prototype:getHasBurntResult() == true then
       self:appendGroups(recipe, "recipe-burnt", list_products, list_ingredients, list_translate)
     end
   end

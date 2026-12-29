@@ -96,10 +96,8 @@ local function set_group(player, grid, kinds, enable)
     return changed, refused
 end
 
-function switch.toggle(player, kind)
-    if not player.character or not supported[kind] then return end
-    local grid, active = sync.equipment(player)
-    if not grid then return end
+function switch.toggle(player, kind, grid, active)
+    if not player.character or not supported[kind] or not grid then return end
     local _, refused = set_group(player, grid, {[kind]=true}, not active[kind])
     if refused > 0 then player.print({"Shortcuts-ick.switch-refused", refused}) end
 end

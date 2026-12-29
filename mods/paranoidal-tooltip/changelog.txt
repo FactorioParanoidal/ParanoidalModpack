@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.2.1
 Date: 2026-11-29
+  Optimizations:
+    - Reuse placement source comparisons, resolve implicit single products directly and skip unused field lists and page checks. Existing tooltip fields keep their order and visibility.
   Bugfixes:
     - Recognise the implicit main product of a single-result recipe with a different internal name. Keep the separate Factoriopedia page and explicit empty main product rules.
   Changes:

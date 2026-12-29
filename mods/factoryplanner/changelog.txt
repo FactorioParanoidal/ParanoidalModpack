@@ -20,6 +20,7 @@ Date: 23. 10. 2026
   Graphics:
     - Paranoidal: Recompress one PNG losslessly.
   Optimizations:
+    - Skip duplicate item and recipe filter passes while retaining delayed edits, new translations and refreshed lists. Avoid reselecting the active tab and matching factory names when no filter applies.
     - When generating planner prototypes, distinguish empty module-category filters without counting every allowed category.
   Locale:
     - Restored action labels in Spanish, Korean and Brazilian Portuguese and the French export prompt. Removed the old tutorial, Recipe Book messages and help for retired commands.

@@ -25,7 +25,8 @@ end
 
 local function queue(player)
     if not (player and player.valid and player.connected) then return end
-    storage.pending_players[player.index] = true
+    local pending, index = storage.pending_players, player.index
+    if not pending[index] then pending[index] = true end
     if not scheduled then schedule(true) end
 end
 
@@ -72,7 +73,12 @@ local function queue_all()
     if next(storage.pending_players) then storage.all_pending = true end
 end
 local function queue_event(event)
-    queue(event.player_index and game.get_player(event.player_index))
+    -- These events only enqueue a refresh. Clicks and settings still have
+    -- immediate work even if this player is already pending.
+    local index = event.player_index
+    if index and not (scheduled and storage.pending_players[index]) then
+        queue(game.get_player(index))
+    end
 end
 
 local function initialize()

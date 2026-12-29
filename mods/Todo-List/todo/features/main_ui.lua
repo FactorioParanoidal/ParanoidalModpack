@@ -131,12 +131,9 @@ function todo.refresh_task_table(player, search_term)
         return
     end
 
-    local task_table = todo.get_task_table(player)
-    if not task_table then return end
-    local children = task_table.children
-    for i = #children, task_table.column_count + 1, -1 do
-        children[i].destroy()
-    end
+    local element = todo.get_task_table(player, main_frame)
+    if not element then return end
+    local task_table = todo.begin_task_table(player, element)
 
     -- Filter and display open tasks
     local filtered_open = matching_tasks(storage.todo.open, search_term)
@@ -147,36 +144,24 @@ function todo.refresh_task_table(player, search_term)
     end
 
     -- Filter and display completed tasks if enabled
-    if (todo.show_completed_tasks(player)) then
+    local has_results = #filtered_open > 0
+    if todo.show_completed_tasks(player) then
         local filtered_done = matching_tasks(storage.todo.done, search_term)
+        has_results = has_results or #filtered_done > 0
         
         for _, task in ipairs(filtered_done) do
             -- we don't want ordering for completed tasks
             local expanded = todo.should_show_task_details(player, task.id)
             todo.add_task_to_table(player, task_table, task, true, true, true, expanded)
         end
-        
-        -- Add "No results" message if no tasks found
-        if search_term and search_term ~= "" and #filtered_open == 0 and #filtered_done == 0 then
-            local row = { "done", "task", "take", "top", "up", "down", "bottom", "edit", "delete" }
-            row[2] = {
-                type = "label",
-                style = "todo_label_default",
-                caption = {todo.translate(player, "no_results")}
-            }
-            todo.add_row_to_main_table(task_table, row)
-        end
-    else
-        -- Add "No results" message if no tasks found and completed tasks are hidden
-        if search_term and search_term ~= "" and #filtered_open == 0 then
-            local row = { "done", "task", "take", "top", "up", "down", "bottom", "edit", "delete" }
-            row[2] = {
-                type = "label",
-                style = "todo_label_default",
-                caption = {todo.translate(player, "no_results")}
-            }
-            todo.add_row_to_main_table(task_table, row)
-        end
+    end
+
+    if search_term ~= "" and not has_results then
+        task_table.add_row({[2] = {
+            type = "label",
+            style = "todo_label_default",
+            caption = {task_table.prefix .. "no_results"}
+        }})
     end
 end
 

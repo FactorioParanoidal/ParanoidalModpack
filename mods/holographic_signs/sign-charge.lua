@@ -29,16 +29,16 @@ function M.add(entity)
     if expired(cache) then lists[force] = nil else track(cache.units, entity) end
 end
 
-local function units_on(surface, force)
-    local caches = storage.hs_accumulators or {}
-    storage.hs_accumulators = caches
-    local by_force = caches[surface.index] or {}
-    caches[surface.index] = by_force
-    local cache = by_force[force.index]
+local function units_on(surface, force, surface_index, force_index)
+    local caches = storage.hs_accumulators
+    if not caches then caches = {}; storage.hs_accumulators = caches end
+    local by_force = caches[surface_index]
+    if not by_force then by_force = {}; caches[surface_index] = by_force end
+    local cache = by_force[force_index]
     if not cache or expired(cache) then
         cache = {tick=game.tick, units={}}
         for _, entity in pairs(surface.find_entities_filtered{type='accumulator', force=force}) do track(cache.units, entity) end
-        by_force[force.index] = cache
+        by_force[force_index] = cache
     end
     return cache.units
 end
@@ -49,7 +49,7 @@ function M.read(surface, force, memo)
     local known = memo and memo[key]
     if known then return known[1], known[2] end
     local charge, capacity = 0, 0
-    local units = units_on(surface, force)
+    local units = units_on(surface, force, surface_index, force_index)
     for id, record in pairs(units) do
         local entity = record.entity
         if entity.valid and entity.surface_index == surface_index and entity.force_index == force_index then

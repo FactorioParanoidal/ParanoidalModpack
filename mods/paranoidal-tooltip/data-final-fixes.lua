@@ -19,10 +19,11 @@ end
 
 -- Only expand active groups. No hooks, stack walking or per-entity runtime data.
 for kind in pairs(targets) do
-  local entries, bucket = {}, data.raw[kind]
-  owners[kind] = entries
-  if bucket then
-    for id, block in pairs(catalogue[kind] or {}) do
+  local bucket, groups = data.raw[kind], catalogue[kind]
+  if bucket and groups then
+    local entries = {}
+    owners[kind] = entries
+    for id, block in pairs(groups) do
       local version = mods[id]
       if id == "core" or version then
         if id ~= "core" and (id ~= "base" or show_base) and not labels[id] then
@@ -33,6 +34,9 @@ for kind in pairs(targets) do
         end
       end
     end
+  elseif bucket then
+    -- Keep uncatalogued types in the missing-source diagnostics.
+    owners[kind] = {}
   end
 end
 render(data.raw, targets, owners, labels)

@@ -174,9 +174,8 @@ local function refresh_factory_list(player)
         for factory in selected_factory.parent:iterator(filter) do
             if factory == held_factory then passed_held = true end
             local selected = (selected_factory.id == factory.id)
-            local matched = (string.find(helpers.multilingual_to_lower(factory.name), search_term, 1, true) ~= nil)
-
-            if matched or selected then  -- always show selected factory
+            -- The selected row is always present, even when it fails the filter.
+            if selected or search_term == "" or string.find(helpers.multilingual_to_lower(factory.name), search_term, 1, true) then
                 local button_flow = listbox.add{type="flow", direction="horizontal"}
                 button_flow.style.horizontal_spacing = 0
 

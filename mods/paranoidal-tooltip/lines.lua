@@ -2,12 +2,19 @@
 -- which a matching source is provided, never an unrelated mod's field.
 local function append(proto, value, role, tooltip, pedia)
   if not tooltip and not pedia then return end
-  local fields = {}
-  for i, field in ipairs(proto.custom_tooltip_fields or {}) do fields[i] = field end
-  fields[#fields + 1] = {
+  local field = {
     name = role and {"entity-origin-tooltip." .. role} or "", value = value, order = 255,
     show_in_tooltip = tooltip, show_in_factoriopedia = pedia,
   }
+  local previous = proto.custom_tooltip_fields
+  if not previous then
+    proto.custom_tooltip_fields = {field}
+    return
+  end
+  -- A copied prototype may still share the list. Keep existing rows, not the container.
+  local fields = {}
+  for i, existing in ipairs(previous) do fields[i] = existing end
+  fields[#fields + 1] = field
   proto.custom_tooltip_fields = fields
 end
 
@@ -34,18 +41,25 @@ local function placement(item, index)
   if item.place_as_equipment_result then return index.equipment[item.place_as_equipment_result] end
 end
 
+local function product_of(result, index)
+  local group = index[result.type or "item"]
+  return group and group[result.name]
+end
+
 local function main_product(recipe, index)
   -- An empty string explicitly requests a separate card, even for one product.
   local main, results = recipe.main_product, recipe.results
   if main == "" or not results then return end
   -- A sole result is the implicit main product even when the recipe has a
   -- different ID. Card identity is checked separately for Factoriopedia.
-  if not main and #results ~= 1 then return end
+  if not main then
+    if #results == 1 then return product_of(results[1], index) end
+    return
+  end
   local found
   for _, result in ipairs(results) do
-    if not main or result.name == main then
-      local group = index[result.type or "item"]
-      local product = group and group[result.name]
+    if result.name == main then
+      local product = product_of(result, index)
       if not product or (found and found ~= product) then return end
       found = product
     end
@@ -56,13 +70,15 @@ end
 return function(raw, targets, owners, labels)
   local index = {entity = {}, item = {}, equipment = {}, tile = {}, fluid = {}}
   local missing, examples = 0, {}
+  local empty = {}
   for kind, group in pairs(targets) do
-    for name, proto in pairs(raw[kind] or {}) do
-      if not owners[kind][name] then
+    local sources, destination = owners[kind], index[group]
+    for name, proto in pairs(raw[kind] or empty) do
+      if not sources[name] then
         missing = missing + 1
         if #examples < 5 then examples[#examples + 1] = kind .. "/" .. name end
-      elseif index[group] and not proto.parameter then
-        index[group][name] = proto
+      elseif destination and not proto.parameter then
+        destination[name] = proto
       end
     end
   end
@@ -73,12 +89,14 @@ return function(raw, targets, owners, labels)
   local function source(proto)
     return owners[proto.type][proto.name]
   end
-  local placed, linked, merged, distinguish = {}, {}, {}, {}
+  -- nil: no indexed placement; false: the placement has a different owner.
+  local matches, linked, merged, distinguish = {}, {}, {}, {}
   for name, item in pairs(index.item) do
     local target = placement(item, index)
     if target then
-      placed[item], linked[target] = target, true
-      if source(item) ~= source(target) then
+      local same = source(item) == source(target)
+      matches[item], linked[target] = same, true
+      if not same then
         -- Even a base item can place a modded object. Qualify the inherited row.
         distinguish[target] = true
       elseif name == target.name and page(item) then
@@ -88,33 +106,33 @@ return function(raw, targets, owners, labels)
   end
 
   for kind, group in pairs(targets) do
-    for name, proto in pairs(raw[kind] or {}) do
-      local owner = owners[kind][name]
+    local sources = owners[kind]
+    for name, proto in pairs(raw[kind] or empty) do
+      local owner = sources[name]
       local value = labels[owner]
       if value and not proto.parameter then
-        local pedia = page(proto)
         if group == "technology" then
           if not proto.hidden then describe(proto, value) end
         elseif group == "recipe" then
+          local pedia = page(proto)
           -- Hidden recycler/refinement internals have neither a recipe nor a
           -- Factoriopedia card. A visible mixed-category recipe is not internal.
           if not proto.hidden or pedia then
             local product = main_product(proto, index)
             local same = product and source(product) == owner
             local combined = same and not product.hidden
-            local separate_page = not (same and product.name == name and page(product))
+            local separate_page = pedia and not (same and product.name == name and page(product))
             append(proto, value, product and not same and "recipe", not proto.hidden and not combined,
-                   pedia and separate_page)
+                   separate_page)
           end
         elseif group == "item" then
-          local target = placed[proto]
-          local same = target and source(target) == owner
-          append(proto, value, target and not same and "item", not same, pedia)
+          local same = matches[proto]
+          append(proto, value, same == false and "item", not same, page(proto))
         else
           -- A hidden but selectable machine twin still needs its hover row. A
           -- non-selectable worker is only relevant if an item actually places it.
           local tooltip = group ~= "entity" or proto.selectable_in_game ~= false or linked[proto] == true
-          append(proto, value, distinguish[proto] and group, tooltip, pedia and not merged[proto])
+          append(proto, value, distinguish[proto] and group, tooltip, not merged[proto] and page(proto))
         end
       end
     end

@@ -23,3 +23,17 @@ end
 function todo.show_log(player)
     return settings.get_player_settings(player)["todolist-show-log"].value
 end
+
+-- A synchronous list redraw can emit one diagnostic per cell. Resolve the
+-- opt-in recipients once for this redraw, not for each generated name.
+function todo.row_logger()
+    local recipients = {}
+    for _, player in pairs(game.players) do
+        if todo.show_log(player) then recipients[#recipients + 1] = player end
+    end
+    if #recipients == 0 then return false end
+    return function(pattern, name)
+        local text = string.format(pattern, name)
+        for _, player in ipairs(recipients) do player.print(text) end
+    end
+end

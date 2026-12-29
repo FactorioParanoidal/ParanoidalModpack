@@ -63,13 +63,14 @@ local function less(a, b, mode)
 end
 
 -- A chart tag can use an item, recipe or signal with the same ID as an entity.
+local sprite_kinds = {"entity", "item", "fluid", "recipe", "virtual-signal"}
 local function result_sprite(group)
   if group.icon_kind then
     local kind = group.icon_kind == "virtual" and "virtual-signal" or group.icon_kind
     local path = kind .. "/" .. group.entity_name
     if helpers.is_valid_sprite_path(path) then return path end
   end
-  for _, kind in ipairs({"entity", "item", "fluid", "recipe", "virtual-signal"}) do
+  for _, kind in ipairs(sprite_kinds) do
     local path = kind .. "/" .. group.entity_name
     if helpers.is_valid_sprite_path(path) then return path end
   end
@@ -79,16 +80,16 @@ end
 local function recipes_tooltip(recipes)
   local text, count = {""}, 0
   if not recipes then return text end
-  for _ in pairs(recipes) do count = count + 1 end
-  local shown = 0
   for name, recipe in pairs(recipes) do
-    if shown == 10 then
-      text[#text + 1] = {"", "\n", {"search-gui.more-recipes", count - shown}}
-      break
+    count = count + 1
+    if count <= 10 then
+      local multiple = count > 1 or next(recipes, name) ~= nil
+      local prefix = multiple and ("[font=default-bold]" .. recipe.count .. " × [/font]") or ""
+      text[#text + 1] = {"", "\n" .. prefix .. "[recipe=" .. name .. "] ", recipe.localised_name}
     end
-    local prefix = count > 1 and ("[font=default-bold]" .. recipe.count .. " × [/font]") or ""
-    text[#text + 1] = {"", "\n" .. prefix .. "[recipe=" .. name .. "] ", recipe.localised_name}
-    shown = shown + 1
+  end
+  if count > 10 then
+    text[#text + 1] = {"", "\n", {"search-gui.more-recipes", count - 10}}
   end
   return text
 end
@@ -98,6 +99,9 @@ end
 ---@return GuiElemDef[]
 function SearchGui.build_surface_category_results(surface_index, entity_groups, block, first, last)
   local gui_elements = {}
+  -- Name-sorted pages often have long runs of the same sprite. Tag kind
+  -- matters even when two groups have exactly the same internal name.
+  local previous_name, previous_kind, sprite
   for i = first, last do
     local group = entity_groups[i]
     local distance_info = {""}
@@ -124,7 +128,10 @@ function SearchGui.build_surface_category_results(surface_index, entity_groups, 
     if group.resource_percent then
       extra_info = {"", "\n", {"search-gui.resource-yield", util.format_number(math.floor(group.resource_percent), true)}}
     end
-    local sprite = result_sprite(group)
+    if not sprite or previous_name ~= group.entity_name or previous_kind ~= group.icon_kind then
+      sprite = result_sprite(group)
+      previous_name, previous_kind = group.entity_name, group.icon_kind
+    end
     table.insert(gui_elements,
       {
         type = "sprite-button",

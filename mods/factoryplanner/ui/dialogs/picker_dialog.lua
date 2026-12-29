@@ -15,6 +15,7 @@ local GROUP_MAX_ROWS = 3
 ---@field belt_stack integer
 ---@field selected_group_id integer?
 ---@field translations TranslationTables?
+---@field applied_item_filter {term: string, unresearched: boolean, selected: integer?}?
 
 -- ** ITEM PICKER **
 ---@param modal_data PickerDialogModalData
@@ -37,6 +38,12 @@ local function apply_item_filter(player, search_term)
     local show_unresearched = lib.globals.preferences(player).show_unresearched_items
     local translations = lib.globals.player_table(player).translation_tables
     local refresh_names = translations ~= modal_data.translations
+    -- The trailing search still reads the live text after rate-limited edits.
+    -- Only reuse a completed pass over this exact set of buttons.
+    local last = modal_data.applied_item_filter
+    if not refresh_names and last and last.term == search_term and last.unresearched == show_unresearched
+            and last.selected == modal_data.selected_group_id then return end
+    modal_data.applied_item_filter = nil
     modal_data.translations = translations
 
     -- Groups are indexed continuously, so using ipairs here is fine
@@ -74,8 +81,10 @@ local function apply_item_filter(player, search_term)
         local selected_group_id = modal_data.selected_group_id
         local is_selected_group_visible = modal_elements.groups[selected_group_id].button.visible
         local group_id_to_select = is_selected_group_visible and selected_group_id or first_visible_group_id
-        select_item_group(modal_data, group_id_to_select)
+        if group_id_to_select ~= selected_group_id then select_item_group(modal_data, group_id_to_select) end
     end
+    modal_data.applied_item_filter = {term=search_term, unresearched=show_unresearched,
+        selected=modal_data.selected_group_id}
 end
 
 ---@param parent_flow LuaGuiElement
@@ -116,6 +125,7 @@ local function add_item_picker(parent_flow, player, selected_group_name)
     modal_elements["filter_frame"] = frame_filters
 
     local group_id_cache, group_flow_cache, subgroup_table_cache = {}, {}, {}
+    modal_data.applied_item_filter = nil  -- category changes replace the rows even for the same query
     modal_elements.groups = {}
 
     local existing_items = {}  ---@type table<FPItemPrototype, ItemCategory>
@@ -135,9 +145,8 @@ local function add_item_picker(parent_flow, player, selected_group_name)
         local subgroup_tables  ---@type table<string, table<SubgroupKey, LuaGuiElement>>
 
         if group_id == nil then
-            local cache_count = table_size(group_id_cache) + 1
-            group_id_cache[group_name] = cache_count
-            group_id = cache_count
+            group_id = #modal_elements.groups + 1
+            group_id_cache[group_name] = group_id
 
             ---@class SelectPickerItemGroupTags
             ---@field group_id integer

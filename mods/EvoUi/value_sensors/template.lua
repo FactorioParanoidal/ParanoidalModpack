@@ -4,13 +4,10 @@ ValueSensor = {}
 if not EvoUi then EvoUi = {} end
 if not EvoUi.value_sensors then EvoUi.value_sensors = {} end
 
-function ValueSensor.new(name)
-    local sensor = {
-        ["name"] = name,
-        ["display_name"] = { "sensor."..name..".name" },
-        ["format_key"] = "sensor."..name..".format",
-        ["color"] = { r = 255, g = 255, b = 255 },
-    }
+-- These objects are local to the Lua session, never saved. Keep per-sensor
+-- fields and overrides on the instance, not on the shared default methods.
+local function default_methods()
+    local sensor = {}
 
     function sensor:get_line(player)
         return self.display_name
@@ -78,17 +75,41 @@ function ValueSensor.new(name)
     return sensor
 end
 
+local sensor_mt = { __index = default_methods() }
+
+function ValueSensor.new(name)
+    return setmetatable({
+        name = name,
+        display_name = { "sensor."..name..".name" },
+        format_key = "sensor."..name..".format",
+        color = { r = 255, g = 255, b = 255 },
+    }, sensor_mt)
+end
+
+-- The array is authoritative for display and restore order. A removal can
+-- expose a second entry with the same internal name in an old registry.
+local first_by_name
+
 function ValueSensor.register(sensor)
     table.insert(EvoUi.value_sensors, sensor)
+    if first_by_name and not first_by_name[sensor.name] then
+        first_by_name[sensor.name] = sensor
+    end
+end
+
+function ValueSensor.remove_at(index)
+    table.remove(EvoUi.value_sensors, index)
+    first_by_name = nil
 end
 
 function ValueSensor.get_by_name(sensor_name)
-    for _, sensor in pairs(EvoUi.value_sensors) do
-        if sensor.name == sensor_name then
-            return sensor
+    if not first_by_name then
+        first_by_name = {}
+        for _, sensor in ipairs(EvoUi.value_sensors) do
+            if not first_by_name[sensor.name] then first_by_name[sensor.name] = sensor end
         end
     end
-    return nil
+    return first_by_name[sensor_name]
 end
 
 -- These bundled providers register read-only endpoints at control load.

@@ -140,7 +140,8 @@ end
 
 local function is_turret(entity)
 	if not (entity and entity.valid) then return false end
-	local kind = entity.type == "entity-ghost" and entity.ghost_type or entity.type
+	local kind = entity.type
+	if kind == "entity-ghost" then kind = entity.ghost_type end
 	return TYPES[kind] and entity.unit_number ~= nil
 end
 
@@ -350,9 +351,8 @@ local function include(total, cell, present)
 	total.present = total.present + present
 end
 
--- A single pass over the turret list, then over the occupied pairs. Each tooltip respects
--- the opposite filter. Share the watcher's ordered names with the preset picker.
-local function summarize(g, p, names)
+-- These counts belong to the turret. The filters and tooltips below belong to a viewer.
+local function count_targets(g, names)
 	local seen, counts = {}, {}
 	for _, name in ipairs(names) do
 		local cell = g.by_name[name]
@@ -361,6 +361,10 @@ local function summarize(g, p, names)
 			counts[cell] = (counts[cell] or 0) + 1
 		end
 	end
+	return seen, counts
+end
+
+local function summarize(g, p, counts)
 	local total, types, factions = totals()
 	if p.symbols then
 		types, factions = {all = totals()}, {all = totals()}
@@ -382,7 +386,7 @@ local function summarize(g, p, names)
 			if factions[cell.faction] then include(factions[cell.faction], cell, n) end
 		end
 	end
-	return total, types, factions, seen
+	return total, types, factions
 end
 
 local function filter_table(parent, name, keys, label_prefix, icons)
@@ -487,7 +491,7 @@ local function stop_watching(event)
 	if s and s.watching then s.watching[event.player_index] = nil end
 end
 
-local function update(player, ask_clear, current_list)
+local function update(player, ask_clear, current_list, redraws)
 	local frame = frame_of(player)
 	if not (frame and frame.valid) then return end
 	local p = player_state(player.index)
@@ -509,12 +513,23 @@ local function update(player, ask_clear, current_list)
 	local icons = p.symbols == true
 	local filters = body[PREFIX .. (icons and "grid" or "filters")]
 	if not filters.visible then layout(body, g, icons) end
-	local list = read_list(turret, current_list)
-	local group = presets.current(turret)
-	s.watching[player.index] = {unit = turret.unit_number, list = list, ignore = turret.ignore_unprioritised_targets,
+	local unit = turret.unit_number
+	local cached = redraws and redraws[unit]
+	local list, present, counts
+	if cached then
+		-- A later confirmation can replace just one player's watch. Keep its list private.
+		list, present, counts = copy_names(cached.list), cached.present, cached.counts
+	else
+		list = read_list(turret, current_list)
+		present, counts = count_targets(g, list)
+		if redraws then redraws[unit] = {list = list, present = present, counts = counts} end
+	end
+	local group = presets.for_unit(unit, turret.force.index)
+	local watch = {unit = unit, list = list, ignore = turret.ignore_unprioritised_targets,
 		id = group and group.id, version = group and group.version, members = group and table_size(group.members)}
-	picker.update(body, turret, icons and COMPACT or WIDTH, list)
-	local m, types, factions, present = summarize(g, p, list)
+	s.watching[player.index] = watch
+	picker.update(body, icons and COMPACT or WIDTH, group, watch)
+	local m, types, factions = summarize(g, p, counts)
 	update_filter(filters, "who", g.categories, p.categories, types)
 	update_filter(filters, "faction", g.factions, p.factions, factions)
 	local count = m.enemies + m.copies
@@ -566,9 +581,10 @@ end
 local function refresh_open_panels()
 	presets.restore_legacy_ghosts()
 	local s = storage.turret_priority_groups
-	if not (s and s.watching and next(s.watching)) then return end
-	local first = next(s.watching)
+	local first = s and s.watching and next(s.watching)
+	if not first then return end
 	local shared = next(s.watching, first) and {}
+	local redraws
 	for index, watch in pairs(s.watching) do
 		local player = game.get_player(index)
 		local turret = player and player.connected and opened_turret(player)
@@ -579,7 +595,10 @@ local function refresh_open_panels()
 			local unit = turret.unit_number
 			local list = shared and shared[unit] or targets(turret)
 			if shared then shared[unit] = list end
-			if changed(watch, turret, list) then update(player, false, list) end
+			if changed(watch, turret, list) then
+				if shared and not redraws then redraws = {} end
+				update(player, false, list, redraws)
+			end
 		end
 	end
 end

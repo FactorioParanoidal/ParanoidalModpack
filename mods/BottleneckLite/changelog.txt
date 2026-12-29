@@ -4,6 +4,7 @@ Date: 2026-12-10
   Changes:
     - Removed two broken screenshot links from the README.
   Optimizations:
+    - Compute indicator positions once per machine, keeping separate position pairs and visualisation lists for each flipped or wet variant.
     - Rotate each indicator box only between the two position calculations.
     - Skip rotation for centred square boxes while keeping the two indicator position pairs independent.
   Bugfixes:

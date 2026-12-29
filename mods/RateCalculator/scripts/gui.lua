@@ -97,7 +97,7 @@ local function update_gui(self)
   pane.style.maximal_width = width
 
   local category_display_data = gui_rates.update_display_data(self, set)
-  gui_rates.update_gui(self, category_display_data)
+  gui_rates.update_gui(self, category_display_data, show_checkboxes, show_intermediate_breakdowns)
 
   local errors_frame = self.elems.errors_frame
   errors_frame.clear()

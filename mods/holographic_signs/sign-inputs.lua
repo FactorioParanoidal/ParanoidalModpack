@@ -65,16 +65,21 @@ function M.valid(name)
     return api and api[warp[name]] ~= nil
 end
 
-function M.complete(data)
-    if not data.input then return true end
-    if not M.valid(data.input) then return false end
+local function has_selection(data)
     local kind = M.selector[data.input]
     return not kind or data.input == 'hs_signal' or data[M.field[kind]] ~= nil
 end
 
+function M.complete(data)
+    if not data.input then return true end
+    if not M.valid(data.input) then return false end
+    return has_selection(data)
+end
+
 function M.copy(source)
+    -- copy already checked the provider. Only the sanitised selector may still be missing.
     local data = settings_io.copy(source, M.valid)
-    if data and not M.complete(data) then data.input = nil end
+    if data and data.input and not has_selection(data) then data.input = nil end
     return data
 end
 
@@ -105,56 +110,59 @@ local function one_decimal(n) return string.format('%.1f', n) end
 
 -- Value, display-only icon, projected image and its scale. Reading a signal
 -- must not replace the configured fallback icon or leak into a blueprint.
-function M.read(data, entity, force, memo, charge, sprite)
-    local name, surface = data.input, entity.surface
+function M.read(data, entity, force, memo, charge, sprite_path)
+    local name = data.input
     if name == 'hs_signal' then
         if data.input_signal then return format(entity.get_signal(data.input_signal, wire.circuit_green, wire.circuit_red)) end
         local signals = entity.get_signals(wire.circuit_green, wire.circuit_red)
         local signal = signals and signals[1]
         if signal then return format(signal.count), signal.signal end
     elseif name == 'hs_hologram_image' then
-        return nil, nil, sprite(data.input_signal), 2
+        return nil, nil, sprite_path(data.input_signal), 2
     elseif name == 'hs_logistic' then
-        local network = surface.find_logistic_network_by_position(entity.position, force)
+        local network = entity.surface.find_logistic_network_by_position(entity.position, force)
         if network and data.input_item then return format(network.get_item_count(data.input_item)) end
     elseif name == 'hs_item_launched' or name == 'hs_item_launched_here' then
         local selection = data.input_item
         local id = type(selection) == 'table' and selection.name or selection
         if not id then return end
-        return format(name == 'hs_item_launched' and force.get_item_launched(id) or statistics.launched(force, surface, id))
+        return format(name == 'hs_item_launched' and force.get_item_launched(id) or statistics.launched(force, entity.surface, id))
     elseif M.is_ratio(name) then
         local fluid = name == 'hs_production_ratio_f'
         local selection = fluid and data.input_fluid or data.input_item
         if not selection then return end
+        local surface = entity.surface
         local stats = fluid and force.get_fluid_production_statistics(surface) or force.get_item_production_statistics(surface)
         return statistics.ratio(stats, selection, (M.periods[data.sub_option] or M.periods[2])[1])
     elseif name == 'hs_production' or name == 'hs_consumption' then
         if not data.input_item then return end
-        local stats = force.get_item_production_statistics(surface)
+        local stats = force.get_item_production_statistics(entity.surface)
         return format(name == 'hs_production' and stats.get_input_count(data.input_item) or stats.get_output_count(data.input_item))
     elseif name == 'hs_production_f' or name == 'hs_consumption_f' then
         if not data.input_fluid then return end
-        local stats = force.get_fluid_production_statistics(surface)
+        local stats = force.get_fluid_production_statistics(entity.surface)
         local count = name == 'hs_production_f' and stats.get_input_count(data.input_fluid) or stats.get_output_count(data.input_fluid)
         return my_format_number(math.floor(count), 1000000)
     elseif name == 'hs_production_p' or name == 'hs_consumption_p' then
         local power = statistics.power(entity, force, name == 'hs_production_p' and 'output' or 'input', memo)
         if power then return one_decimal(power) .. ' MW' end
     elseif name == 'hs_charge' then
-        local current, capacity = charge(surface, force, memo)
+        local current, capacity = charge(entity.surface, force, memo)
         return one_decimal(current / 1e6) .. ' / ' .. one_decimal(capacity / 1e6) .. ' MJ'
     elseif name == 'hs_research_progress' then return one_decimal(force.research_progress * 100)
     elseif name == 'hs_research_time_remaining' then return eta(force)
     elseif name == 'hs_rockets_launched' then return format(force.rockets_launched)
     elseif name == 'hs_connected_players' then return #force.connected_players
-    elseif name == 'hs_player_casualties' then return format(statistics.kills(force, surface, 'character', true, memo))
-    elseif name == 'hs_enemy_evolution' then return format_force_evolution(game.forces.enemy, surface)
-    elseif name == 'hs_kill_count' and data.input_entity then return format(statistics.kills(force, surface, data.input_entity, false, memo))
-    elseif name == 'hs_wind_speed' then return one_decimal(surface.wind_speed * 100)
-    elseif name == 'hs_day_time' then return getDayTimeString(surface)
+    elseif name == 'hs_player_casualties' then return format(statistics.kills(force, entity.surface, 'character', true, memo))
+    elseif name == 'hs_enemy_evolution' then return format_force_evolution(game.forces.enemy, entity.surface)
+    elseif name == 'hs_kill_count' and data.input_entity then return format(statistics.kills(force, entity.surface, data.input_entity, false, memo))
+    elseif name == 'hs_wind_speed' then return one_decimal(entity.surface.wind_speed * 100)
+    elseif name == 'hs_day_time' then return getDayTimeString(entity.surface)
     elseif name == 'hs_total_time' then return format_time_hour(game.tick)
     elseif name == 'hs_time_from_last_death' then return format_time_from_tick(storage.last_death_tick)
-    elseif name == 'hs_pollution' then return d_format_number(surface.pollutant_type and surface.get_pollution(entity.position) or 0)
+    elseif name == 'hs_pollution' then
+        local surface = entity.surface
+        return d_format_number(surface.pollutant_type and surface.get_pollution(entity.position) or 0)
     elseif warp[name] and M.valid(name) then
         local value = remote.call('WDM', warp[name], force.name)
         if name == 'hs_planet_image' then return nil, nil, value, 0.3 end

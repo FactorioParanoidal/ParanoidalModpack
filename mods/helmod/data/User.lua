@@ -580,8 +580,10 @@ function User.getTranslationState()
     return data_user
 end
 
-function User.queryTranslate(localised_string, name, selector)
-    local state = User.getTranslationState()
+-- A selector batch may pass the current player's already checked state.
+-- Never retain it for the next event: player and locale can both change.
+function User.queryTranslate(localised_string, name, selector, state)
+    state = state or User.getTranslationState()
     local key = selector .. "/" .. name
     if state.translated[key] ~= nil then return nil end
     local pending = state.translation_pending[selector]

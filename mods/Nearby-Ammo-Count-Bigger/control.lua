@@ -213,9 +213,8 @@ end
 
 -- Forces whose turrets this player may see: own force and forces that
 -- consider the player's force a friend (same rule as the original mod).
-local function visible_forces(player_force)
+local function visible_forces(player_force, own)
 	local result = {player_force}
-	local own = player_force.index
 	for _, f in pairs(game.forces) do
 		if f.index ~= own and f.get_friend(player_force) then
 			result[#result + 1] = f
@@ -224,9 +223,8 @@ local function visible_forces(player_force)
 	return result
 end
 
-local function scan_player(ps, player, tick, forces)
-	local position = player.position
-	local found = player.surface.find_entities_filtered{
+local function scan_player(ps, surface, position, forces)
+	local found = surface.find_entities_filtered{
 		type = "ammo-turret",
 		position = position,
 		radius = RADIUS,
@@ -244,14 +242,11 @@ local function scan_player(ps, player, tick, forces)
 		if not new[unit] then remove_watch(unit, pi) end
 	end
 	ps.set = new
-	ps.surface = player.surface_index
-	ps.x, ps.y = position.x, position.y
-	ps.tick = tick
 end
 
 local function check_players(tick)
 	local states = storage.players
-	local forces_by_index = {} -- never kept across events or friendship changes
+	local forces_by_index -- only allocated for passes that scan, never kept across events
 	for pi in pairs(states) do
 		local p = game.get_player(pi)
 		if not (p and p.connected) then drop_player(pi) end
@@ -263,22 +258,25 @@ local function check_players(tick)
 			ps = {index = pi, factor = player_factor(p), set = {}}
 			states[pi] = ps
 		end
-		local rescan = not ps.tick
-			or ps.surface ~= p.surface_index
-			or tick - ps.tick >= RESCAN_MAX_AGE
+		local surface_index, pos = p.surface_index, p.position
+		local rescan = not ps.tick or ps.surface ~= surface_index or tick - ps.tick >= RESCAN_MAX_AGE
 		if not rescan then
-			local pos = p.position
 			local dx, dy = pos.x - ps.x, pos.y - ps.y
 			rescan = dx * dx + dy * dy >= RESCAN_MOVE_SQ
 		end
 		if rescan then
 			local force = p.force
-			local forces = forces_by_index[force.index]
+			local index = force.index
+			forces_by_index = forces_by_index or {}
+			local forces = forces_by_index[index]
 			if not forces then
-				forces = visible_forces(force)
-				forces_by_index[force.index] = forces
+				forces = visible_forces(force, index)
+				forces_by_index[index] = forces
 			end
-			scan_player(ps, p, tick, forces)
+			scan_player(ps, p.surface, pos, forces)
+			ps.surface = surface_index
+			ps.x, ps.y = pos.x, pos.y
+			ps.tick = tick
 		end
 	end
 end
@@ -295,7 +293,8 @@ local function hide(rec)
 		rec.obj.destroy()
 		rec.obj = nil
 	end
-	rec.value, rec.level = nil, nil
+	-- Text and icon creation always set value, even for an empty turret.
+	if rec.value ~= nil then rec.value, rec.level = nil, nil end
 	-- Keep the cached viewer decision, even when it is empty.
 end
 
@@ -388,6 +387,11 @@ local function refresh(unit)
 	local obj = rec.obj
 	if obj and not obj.valid then obj = nil end
 	local value_changed = rec.value ~= value
+	local level_changed = text_mode and rec.level ~= level
+	if obj and not value_changed and not level_changed then
+		if viewers_changed then obj.players = viewers end
+		return false
+	end
 
 	if text_mode then
 		local color = level_color[level]
@@ -405,7 +409,7 @@ local function refresh(unit)
 			}
 		else
 			if value_changed then obj.text = value end
-			if rec.level ~= level then obj.color = color end
+			if level_changed then obj.color = color end
 			if viewers_changed then obj.players = viewers end
 		end
 		rec.value, rec.level = value, level
@@ -413,10 +417,6 @@ local function refresh(unit)
 	end
 
 	-- Icon modes: m < limit here.
-	if obj and not value_changed then
-		if viewers_changed then obj.players = viewers end
-		return false
-	end
 	local r = m / limit
 	local scale = disp_mode == "scaled-icon" and 1 / (1 + r) or 1
 	local k, tint = r * 2, nil
@@ -478,11 +478,12 @@ end
 
 local function on_turret_built(event)
 	local entity = event.entity or event.destination
-	if not (entity and entity.valid and entity.type == "ammo-turret" and entity.unit_number) then return end
+	if not (entity and entity.valid and entity.type == "ammo-turret") then return end
+	local unit = entity.unit_number
+	if not unit then return end
 	ensure_state()
 	local surface_index = entity.surface_index
 	local pos = entity.position
-	local unit = entity.unit_number
 	local force = entity.force
 	local own, friends = force.index, nil
 	for pi, ps in pairs(storage.players) do

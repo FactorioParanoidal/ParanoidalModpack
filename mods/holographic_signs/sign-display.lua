@@ -116,9 +116,7 @@ local function interpolate(text, value)
     return (text:gsub('|#|', function() return value end))
 end
 
-function M.apply(data, memo)
-    local entity = data.entity
-    if not (entity and entity.valid) then M.clear(data); return end
+local function apply_valid(data, entity, memo)
     if data.surface_index ~= entity.surface_index then
         M.clear(data)
         data.surface_index = entity.surface_index
@@ -141,6 +139,12 @@ function M.apply(data, memo)
             target={entity=entity, offset={0,-1.1}}, surface=entity.surface}
     end
     update_tag(data, entity, icon, text)
+end
+
+function M.apply(data, memo)
+    local entity = data.entity
+    if not (entity and entity.valid) then M.clear(data); return end
+    apply_valid(data, entity, memo)
 end
 
 local red = {type='virtual', name='signal-red'}
@@ -176,7 +180,7 @@ function M.update(all)
         if not (entity and entity.valid) then
             M.clear(data)
             storage.signs[id] = nil
-        elseif all or refresh(data, entity) then M.apply(data, memo) end
+        elseif all or refresh(data, entity) then apply_valid(data, entity, memo) end
     end
 end
 

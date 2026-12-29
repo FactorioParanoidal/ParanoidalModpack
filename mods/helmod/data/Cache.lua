@@ -54,14 +54,11 @@ end
 ---@return boolean
 function Cache.isEmpty(classname, name)
   local data = Cache.get()
-  if data[classname] ~= nil and data[classname][name] ~= nil then
-    if type(data[classname][name]) == "string" then
-      return data[classname][name] == ""
-    else
-      return table.size(data[classname][name]) == 0
-    end
-  end
-  return true
+  local value = data[classname] and data[classname][name]
+  if value == nil then return true end
+  if type(value) == "string" then return value == "" end
+  if type(value) == "table" then return next(value) == nil end
+  return table.size(value) == 0
 end
 
 -------------------------------------------------------------------------------

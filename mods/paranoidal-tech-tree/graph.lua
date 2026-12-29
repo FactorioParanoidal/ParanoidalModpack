@@ -135,7 +135,7 @@ function M.build(source, is_pack)
   g.by_key = by_key
   local function era(key, item, order)
     if not by_key[key] then
-      by_key[key] = { key = key, item = item, order = order, layers = {}, depths = {}, names = {} }
+      by_key[key] = { key = key, item = item, order = order, layers = {}, depths = {} }
       g.eras[#g.eras + 1] = by_key[key]
     end
     return by_key[key]
@@ -159,7 +159,6 @@ function M.build(source, is_pack)
         e = e or era("_none", nil, 0)
       end
       g.era_of[name] = e.key
-      e.names[#e.names + 1] = name
       if not e.layers[d] then e.layers[d] = {}; e.depths[#e.depths + 1] = d end
       table.insert(e.layers[d], name)
     end
@@ -411,6 +410,8 @@ end
 -- Lua string.lower is ASCII-only. Explicit Russian case folding for localised search.
 function M.lower(s)
   s = string.lower(s)
+  -- Both Russian uppercase patterns start with D0. Keep the final gsub's second result.
+  if not s:find("\208", 1, true) then return s, 0 end
   s = s:gsub("\208([\144-\175])", function(b)
     local v = b:byte()
     return v < 160 and ("\208" .. string.char(v + 32)) or ("\209" .. string.char(v - 32))

@@ -44,8 +44,9 @@ end
 -- Called only after additions or observed disorder. Cleanup may have removed
 -- children since inspect(); resolve the permutation from the current siblings.
 function M.sort(flow)
-    local ranked, others = {}, {}
     local children = flow.children
+    if #children < 2 then return end
+    local ranked, others = {}, {}
     for i, element in ipairs(children) do
         local r = rank[element.name]
         if r then ranked[r] = i else others[#others + 1] = i end

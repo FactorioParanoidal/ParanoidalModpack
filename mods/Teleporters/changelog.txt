@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.0
+  Optimizations:
+    - Read each pad's last visit once when sorting destinations. Search the displayed name without slicing a string per card.
   Locale:
     - Clarified which map tag icons players cannot add or change in the English messages.
     - The rename button now shows Factorio's standard Confirm tooltip in the player's language. It previously requested a missing train rename string.

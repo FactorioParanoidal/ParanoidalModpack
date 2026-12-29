@@ -18,6 +18,7 @@ local RECIPES_PER_ROW = 6
 ---@field temperature float?
 ---@field translations TranslationTables?
 ---@field recipe_groups RecipeDialogGroups
+---@field applied_recipe_filter {term: string, disabled: boolean, hidden: boolean}?
 
 ---@alias RelevantRecipe {proto: FPRecipePrototype, enabled: boolean}
 ---@alias RecipeDialogFilters {disabled: boolean, hidden: boolean}
@@ -341,6 +342,7 @@ local function build_dialog_structure(modal_data)
     end
     modal_data.recipe_groups = recipe_groups  -- used by filter
 
+    modal_data.applied_recipe_filter = nil  -- temperature changes replace the recipe list
     modal_elements.groups = {}
     for _, group in ipairs(ORDERED_RECIPE_GROUPS) do
         local relevant_group = modal_data.recipe_groups[group.name]  ---@as RecipeDialogGroup
@@ -359,6 +361,11 @@ local function apply_recipe_filter(player, search_term)
     local disabled, hidden = modal_data.filters.disabled, modal_data.filters.hidden
     local translations = lib.globals.player_table(player).translation_tables
     local refresh_names = translations ~= modal_data.translations
+    -- A delayed search may see a new term, either switch or a new dictionary.
+    local last = modal_data.applied_recipe_filter
+    if not refresh_names and last and last.term == search_term and last.disabled == disabled
+            and last.hidden == hidden then return end
+    modal_data.applied_recipe_filter = nil
     modal_data.translations = translations
 
     local any_recipe_visible = false
@@ -387,6 +394,7 @@ local function apply_recipe_filter(player, search_term)
     end
 
     modal_data.modal_elements.warning_label.visible = not any_recipe_visible
+    modal_data.applied_recipe_filter = {term=search_term, disabled=disabled, hidden=hidden}
 end
 
 
