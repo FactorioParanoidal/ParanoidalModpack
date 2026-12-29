@@ -624,6 +624,16 @@ local function addFlatResistance(entity, name, value)
 end
 
 
+-- burning target and puddle: only some attacks have them
+local function scaleLingeringDamage(entity, scaler)
+    if entity["stickerDamagePerTick"] then
+        entity["stickerDamagePerTick"] = entity["stickerDamagePerTick"] * scaler
+    end
+    if entity["fireDamagePerTick"] then
+        entity["fireDamagePerTick"] = entity["fireDamagePerTick"] * scaler
+    end
+end
+
 local function scaleAttributes (entity)
     if (entity.type == "biter") then
 		entity["health"] = entity["health"] * settings.startup["rampantFixed--unitBiterHealthScaler"].value
@@ -637,9 +647,7 @@ local function scaleAttributes (entity)
         entity["movement"] = entity["movement"] * settings.startup["rampantFixed--unitSpitterSpeedScaler"].value
         entity["distancePerFrame"] = entity["distancePerFrame"] * settings.startup["rampantFixed--unitSpitterSpeedScaler"].value
         entity["damage"] = entity["damage"] * settings.startup["rampantFixed--unitSpitterDamageScaler"].value
-        if entity["stickerDamagePerTick"] then
-            entity["stickerDamagePerTick"] = entity["stickerDamagePerTick"] * settings.startup["rampantFixed--unitSpitterDamageScaler"].value
-        end
+        scaleLingeringDamage(entity, settings.startup["rampantFixed--unitSpitterDamageScaler"].value)
         entity["damagePerTick"] = entity["damagePerTick"] * settings.startup["rampantFixed--unitSpitterDamageScaler"].value
         entity["range"] = entity["range"] * settings.startup["rampantFixed--unitSpitterRangeScaler"].value
         entity["healing"] = entity["healing"] * settings.startup["rampantFixed--unitSpitterHealingScaler"].value
@@ -649,6 +657,7 @@ local function scaleAttributes (entity)
         entity["distancePerFrame"] = entity["distancePerFrame"] * settings.startup["rampantFixed--unitDroneSpeedScaler"].value
         entity["damage"] = entity["damage"] * settings.startup["rampantFixed--unitDroneDamageScaler"].value
         entity["damagePerTick"] = entity["damagePerTick"] * settings.startup["rampantFixed--unitDroneDamageScaler"].value
+        scaleLingeringDamage(entity, settings.startup["rampantFixed--unitDroneDamageScaler"].value)
         entity["range"] = entity["range"] * settings.startup["rampantFixed--unitDroneRangeScaler"].value
         entity["healing"] = entity["healing"] * settings.startup["rampantFixed--unitDroneHealingScaler"].value
     elseif (entity.type == "biter-spawner") or (entity.type == "spitter-spawner") then
@@ -662,6 +671,7 @@ local function scaleAttributes (entity)
         entity["health"] = entity["health"] * settings.startup["rampantFixed--unitWormHealthScaler"].value
         entity["damage"] = entity["damage"] * settings.startup["rampantFixed--unitWormDamageScaler"].value
         entity["damagePerTick"] = entity["damagePerTick"] * settings.startup["rampantFixed--unitWormDamageScaler"].value
+        scaleLingeringDamage(entity, settings.startup["rampantFixed--unitWormDamageScaler"].value)
         entity["range"] = entity["range"] * settings.startup["rampantFixed--unitWormRangeScaler"].value
         entity["prepareRange"] = entity["prepareRange"] * settings.startup["rampantFixed--unitWormRangeScaler"].value	-- + !КДА 2021.11	
         entity["healing"] = entity["healing"] * settings.startup["rampantFixed--unitWormHealingScaler"].value
@@ -2252,6 +2262,10 @@ local poisonAttacksNumeric = {
 }
 poisonAttacksNumeric["dps"] = calculateValuesForLevels(poisonAttacksNumeric["dps"], TIER_UPGRADE_SET_10_AS_IS, 2)	
 poisonAttacksNumeric["hps"] = calculateValuesForLevels(poisonAttacksNumeric["hps"], TIER_UPGRADE_SET_10_AS_IS, 2)
+-- The cloud is the whole melee attack of the juggernauts, their own "damage" is not used.
+for i = 1, #poisonAttacksNumeric["dps"] do
+    poisonAttacksNumeric["dps"][i] = poisonAttacksNumeric["dps"][i] * settings.startup["rampantFixed--unitBiterDamageScaler"].value
+end
 
 local fireCloudNumeric = {
 	["dps"] = {100, 140, 200, 300, 500, 750, 1250, 2000, 3000, 4000 },		-- duration: always 10 sec, attack speed - 5 per sec1
