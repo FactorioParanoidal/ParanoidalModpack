@@ -107,11 +107,17 @@ end
 local function reading(view, r)
   local e, name = r.entity, r.name
   if name == "pd-relic-forerunner-gate" then return gate(view,r) end
+  local charge = r.ready_at and r.ready_at > game.tick and {"pd-relic-action.charging",K.clock(r.ready_at-game.tick)}
   if name == "pd-relic-funeral-bell" then
-    if view.first[name] ~= e then return msg("standby") end
-    ring(view,{entity=e,offset={0,2}},8,BLUE)
-    return msg("bell")
+    local first = view.first[name] == e
+    if first then ring(view,{entity=e,offset={0,2}},8,BLUE) end
+    return {"",msg(first and "bell" or "standby")," · ",charge or {"pd-relic-action.ready"}}
   end
+  if name == "pd-relic-sun-obelisk" then
+    ring(view,e,25,GOLD)
+    return {"pd-relic-action.solar",r.panels or 0,string.format("%.2f",(r.extra or 0)*60/1000000)}
+  end
+  if name == "pd-relic-deep-drill" then return {"entity-description." .. name} end
   if name == "pd-relic-time-anchor" then
     if view.first[name] ~= e then return msg("standby") end
     if view.ready > game.tick then return msg("charging",K.clock(view.ready-game.tick)) end
@@ -120,16 +126,20 @@ local function reading(view, r)
   if name == "pd-relic-minelayer" then
     ring(view,e,5,GOLD); ring(view,e,14,BLUE)
     local n = R.mine_count(e)
-    local stock = R.mine_stock(e.get_inventory(defines.inventory.chest))
+    local stock = R.mine_stock(e.get_inventory(defines.inventory.chest),r.mine)
     local next_mine = stock and msg("mine-next",prototypes.item[stock.name].localised_name,
       prototypes.quality[stock.quality].localised_name) or msg("mine-empty",6-(r.cycles or 0)%6)
     local line = {"", n >= 24 and msg("mines-full") or msg("mines",n), " ", next_mine,
       " ", msg("mine-list",R.mine_types())}
+    if r.mine and prototypes.item[r.mine] then
+      line[6] = {"pd-relic-action.mine",prototypes.item[r.mine].localised_name}
+      if not stock and r.mine ~= "land-mine" then line[4] = {"pd-relic-action.no-stock"} end
+    end
     if r.mine_failed then line[#line+1] = {""," ",msg("mine-failed")} end
     return line
   end
   if name == "pd-relic-themis-scales" then
-    local status = scales(e)
+    local status = {"",scales(e)," · ",charge or {"pd-relic-action.ready"}}
     if r.last_made == nil then return status end
     local line = {"",status," ",msg("made",r.last_made)}
     if (r.last_blocked or 0) > 0 then
@@ -155,7 +165,8 @@ local function reading(view, r)
   elseif name == "pd-relic-star-telescope" then
     if r.sightings ~= nil then return msg("telescope",r.sightings) end
   elseif name == "pd-relic-eternal-spring" then
-    if r.flow ~= nil then return msg("oil",string.format("%.1f",r.flow)) end
+    local fluid = prototypes.fluid[r.fluid or "crude-oil"]
+    if fluid then return {"pd-relic-action.flow",fluid.localised_name,string.format("%.1f",r.flow or 0)} end
   elseif name == "pd-relic-champion-banner" or name == "pd-relic-healing-spring" then
     local banner = name == "pd-relic-champion-banner"
     ring(view,e,banner and 24 or 12,BLUE)

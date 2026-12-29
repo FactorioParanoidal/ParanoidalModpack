@@ -52,6 +52,34 @@ if forge then
     stone and stone.result_inventory_size or 0, steel and steel.result_inventory_size or 0)
 end
 
+local blast = get("assembling-machine", "angels-blast-furnace")
+local upgraded = get("assembling-machine", "pd-relic-hephaestus-blast")
+if upgraded and blast then
+  upgraded.crafting_categories = union(blast.crafting_categories)
+  upgraded.crafting_speed = 3 * blast.crafting_speed
+  upgraded.module_slots = 2
+end
+
+-- Ammunition research already follows the bullet category. Only the separate
+-- effects targeting the donor by name need a corresponding turret ID.
+local fist = "pd-relic-knuckle"
+if get("ammo-turret", fist) then
+  for _, tech in pairs(data.raw.technology) do
+    local source, present
+    for _, effect in ipairs(tech.effects or {}) do
+      if effect.type == "turret-attack" then
+        if effect.turret_id == "gun-turret" then source = effect end
+        if effect.turret_id == fist then present = true end
+      end
+    end
+    if source and not present then
+      local effect = table.deepcopy(source)
+      effect.turret_id, effect.hidden = fist, true
+      tech.effects[#tech.effects + 1] = effect
+    end
+  end
+end
+
 local archive, lab = get("lab", "pd-relic-archive"), get("lab", "lab")
 if archive and lab then archive.inputs = union(lab.inputs or archive.inputs) end
 

@@ -124,7 +124,7 @@ do
   end
 end
 
--- 3, 15. Sun obelisk and the heart of the reactor: constant electric power
+-- 3, 15. Only the reactor supplies unconditional power.
 local function power_relic(name, power, tint, order)
   local e = copy("electric-energy-interface", "RITEG-1", "electric-energy-interface", "electric-energy-interface")
   if not e then return end
@@ -135,6 +135,12 @@ local function power_relic(name, power, tint, order)
   }
   e.energy_production = power
   e.energy_usage = "0kW"
+  if name == "pd-relic-sun-obelisk" then
+    e.light = {size = 25, intensity = 1, minimum_darkness = 0.1, color = {1, 0.88, 0.55}}
+    e.energy_production = "0W"
+    e.energy_source.output_flow_limit = nil
+    e.energy_source.buffer_capacity = "1J" -- resized to one tick of local compensation
+  end
   e.gui_mode = "none"
   add(e, order)
 end
@@ -164,6 +170,9 @@ do
     e.energy_source = table.deepcopy(VOID)
     e.mining_speed = 1
     e.resource_searching_radius = 4.49
+    -- Keep native mining, resource depletion, quality and output handling.
+    -- This storage has no pipe ports: its reagent cannot supply another machine.
+    e.input_fluid_box = {volume = 1000, pipe_connections = {}, production_type = "input"}
     add(e, "e")
   end
 end
@@ -201,13 +210,20 @@ do
   end
 end
 
--- 8. Prism turret: laser turret without power
+-- 8. The first shot is a normal laser. Chained hits use a strictly visual beam.
 do
   local e = copy("electric-turret", "laser-turret")
   if e then
     finish(e, "pd-relic-prism-turret", { 0.6, 1, 1 }, item_of("laser-turret"))
     e.energy_source = table.deepcopy(VOID)
     e.max_health = 1500
+    local beam = copy("beam", "laser-beam-no-sound", "beam", "laser-beam")
+    if beam then
+      beam.name, beam.action, beam.action_triggered_automatically = "pd-relic-prism-beam", nil, false
+      beam.working_sound, beam.hidden_in_factoriopedia = nil, true
+      beam.localised_name = {"entity-name.pd-relic-prism-turret"}
+      data:extend({beam})
+    end
     add(e, "h")
   end
 end
@@ -224,18 +240,38 @@ do
   if e then
     finish(e, "pd-relic-themis-scales", { 1, 0.85, 0.4 }, item_of("steel-chest"))
     e.inventory_size = 32
+    -- The later steel-chest filter upgrade does not reach this copy.
+    e.inventory_type = "with_filters_and_bar"
     add(e, "j")
   end
 end
 
--- 11. Forge of Hephaestus: furnace without fuel, very fast
+-- 11. Do not grow an occupied 2x2 furnace in a save. The old body and its
+-- inventories survive; mining it yields the item which now places a 5x5 forge.
 do
   local e = copy("furnace", "steel-furnace", "furnace", "stone-furnace")
   if e then
     finish(e, "pd-relic-hephaestus-forge", { 1, 0.6, 0.4 }, item_of("steel-furnace") or item_of("stone-furnace"))
     e.energy_source = table.deepcopy(VOID)
-    e.crafting_speed = 5
+    local blast = raw("assembling-machine", "angels-blast-furnace")
+    e.crafting_speed = 2 * (blast and blast.crafting_speed or 1)
+    e.module_slots = 2
     add(e, "k")
+    local item = items[#items]
+    if blast then
+      local machine = finish(table.deepcopy(blast), "pd-relic-hephaestus-blast", {1, 0.6, 0.4}, item_of(blast.name))
+      machine.energy_source = table.deepcopy(VOID)
+      machine.module_slots, machine.crafting_speed = 2, 3 * blast.crafting_speed
+      machine.minable.result = item.name
+      machine.localised_name = {"entity-name." .. item.name}
+      machine.localised_description = {"item-description." .. item.name}
+      machine.hidden_in_factoriopedia = true
+      relics[#relics + 1] = machine
+      item.place_result, item.icons = machine.name, table.deepcopy(machine.icons)
+      e.hidden = true
+    else
+      item.localised_description = {"entity-description." .. e.name}
+    end
   end
 end
 
@@ -300,7 +336,21 @@ fixed_machine("pd-relic-xeno-incubator", "bi-bio-reactor", "chemical-plant", "pd
 -- 21. Sprout of Yggdrasil: grows wood from nothing and cleans the air
 local sprout = fixed_machine("pd-relic-yggdrasil-sprout", "bi-bio-greenhouse", "assembling-machine-1", "pd-relic-sprout-growth", "pd-relic-sprout",
   { 0.6, 1, 0.6 }, "u", { pollution = -120 })
-if sprout then sprout.bottleneck_ignore = true end
+if sprout then
+  sprout.bottleneck_ignore = true
+  -- The pack retires bob-resin in favour of Bio Industries' resin.
+  local resin = item_of("resin") or item_of("bob-resin")
+  if resin then
+    -- Use the native recipe selector. Never replace or silently discard wood.
+    sprout.fixed_recipe = nil
+    data:extend({{
+      type = "recipe", name = "pd-relic-sprout-resin", categories = {"pd-relic-sprout"},
+      enabled = true, energy_required = 10,
+      hide_from_player_crafting = true, allow_productivity = false, auto_recycle = false,
+      ingredients = {}, results = {{type = "item", name = resin.name, amount = 1}},
+    }})
+  end
+end
 
 -- 14. Director's hive: roboport without power
 do
@@ -312,7 +362,7 @@ do
   end
 end
 
--- 16. Eternal spring: a storage tank that fills itself with crude oil (script)
+-- 16. Eternal spring: a storage tank with selectable oil or natural gas.
 do
   local e = copy("storage-tank", "storage-tank")
   if e then
@@ -358,11 +408,14 @@ local function heirloom(kind, donor, id, order, tint, tune)
   add(e, "w-" .. order)
 end
 heirloom("solar-panel", "solar-panel", "daybreak", "a", {1, 0.76, 0.24}, function(e)
-  e.production = "2.4MW"
+  -- Integrated reserve: native production still follows the surface's seasons.
+  e.production = "10MW"
+  e.performance_at_day, e.performance_at_night = 1, 0.5
 end)
 heirloom("inserter", "long-handed-inserter", "shuttle", "b", {1, 0.43, 0.78}, function(e)
   e.energy_source = table.deepcopy(VOID)
   e.rotation_speed, e.extension_speed = 0.1, 0.24
+  e.stack_size_bonus, e.uses_inserter_stack_size_bonus = 4, true
 end)
 heirloom("logistic-container", "passive-provider-chest", "letterbox", "c", {0.45, 0.95, 1}, function(e)
   e.inventory_size = 200

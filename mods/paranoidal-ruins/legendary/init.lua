@@ -21,9 +21,11 @@ M.kinds = kinds
 M.panel = G
 M.anchor_command = R.anchor_command
 M.relic_report = require("legendary.relic-log").report
+M.activate_relic = R.activate
+M.on_damaged = require("legendary.relic-combat").damaged
 
 function M.on_init()
-  S.state()
+  S.state().local_relics = true
   S.setup_force()
 end
 
@@ -52,12 +54,20 @@ function M.on_chunk_generated(event, deleted_before) S.on_chunk_generated(event,
 function M.on_built(event)
   local entity = event.entity
   if not (entity and entity.valid) then return end
-  if entity.name:sub(1, #R.PREFIX) ~= R.PREFIX then
+  local reward = R.reward_name(entity.name)
+  if not reward then
     S.on_built(event)
     return
   end
   local reg = R.claim_build(entity)
-  if not reg or not S.on_built(event) then return end
+  if not reg then return end
+  if reward == "pd-relic-knuckle" then
+    local api = remote.interfaces.HeroTurretRedux
+    if api and api.replacement_source and remote.call("HeroTurretRedux", "replacement_source", entity.unit_number) then
+      return -- the previous body was already admitted; promotion is not another build
+    end
+  end
+  if not S.on_built(event) then return end
   R.on_built(entity, reg)
   R.count_built(entity)
 end
@@ -68,7 +78,7 @@ function M.on_cloned(event)
   local entity = event.destination
   if not (entity and entity.valid and R.SCRIPTED[entity.name]) then return end
   local reg = R.claim_build(entity)
-  if reg and S.on_built({ entity = entity }) then R.on_built(entity, reg, true) end
+  if reg and S.on_built({ entity = entity }) then R.on_built(entity, reg, true, event.source) end
 end
 
 function M.on_built_tile(event) S.on_built_tile(event) end
@@ -162,7 +172,7 @@ M.relic_names = R.names
 function M.relic_prototypes()
   local out = {}
   for name in pairs(prototypes.entity) do
-    if name:sub(1, #R.PREFIX) == R.PREFIX then out[#out + 1] = name end
+    if R.reward_name(name) then out[#out + 1] = name end
   end
   table.sort(out)
   return out

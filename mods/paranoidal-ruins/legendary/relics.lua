@@ -2,9 +2,23 @@
 -- are registered when built; the rest are plain prototypes (see prototypes/legendary.lua).
 local F = require("legendary.feats")
 local album = require("scripts.album")
+local actions = require("legendary.relic-actions")
+local power = require("legendary.relic-power")
 
 local R = {}
 local GATE = "pd-relic-forerunner-gate"
+local OBELISK, DRILL = "pd-relic-sun-obelisk", "pd-relic-deep-drill"
+
+function R.activate(event) actions.activate(event, R) end
+
+function R.reward_name(name)
+  if name == "pd-relic-hephaestus-blast" then return "pd-relic-hephaestus-forge" end
+  if name:sub(1, #R.PREFIX) == R.PREFIX then
+    if name ~= "pd-relic-prism-beam" then return name end
+  elseif name:match("^hero%-turret%-%d+%-for%-pd%-relic%-knuckle$") then
+    return "pd-relic-knuckle"
+  end
+end
 -- Membership only: current force, position and surface are read at traversal.
 -- Rebuilt lazily on load; never persist an extra index of LuaObjects.
 local gate_ring
@@ -15,6 +29,8 @@ local RESCUE_EVERY = 60 * 60 * 30 -- rescue beacon: one supply pod per 30 minute
 -- Relics with scripted effects: interval in ticks (0 = event driven only).
 R.SCRIPTED = {
   ["pd-relic-minelayer"] = 600,
+  [OBELISK] = 60,
+  [DRILL] = 60,
   ["pd-relic-forerunner-gate"] = 0,
   ["pd-relic-time-anchor"] = 0,
   ["pd-relic-themis-scales"] = 300,
@@ -72,11 +88,12 @@ function R.claim_build(entity)
   return reg
 end
 
-function R.on_built(entity, reg, cloned)
+function R.on_built(entity, reg, cloned, source)
   if not R.SCRIPTED[entity.name] then return end
   local L = storage.legend
   local id = entity.unit_number
   L.relics[id] = { entity = entity, name = entity.name, born = game.tick }
+  if source and source.valid then actions.clone(L.relics[id], L.relics[source.unit_number]) end
   if entity.name == GATE then gate_ring = nil end
   -- the first supply pod 30 minutes after placing too: rebuilding the beacon gives no early pod
   if entity.name == "pd-relic-rescue-beacon" then L.relics[id].next_drop = game.tick + RESCUE_EVERY end
@@ -88,12 +105,13 @@ end
 
 -- Any relic built (scripted or not) is reported to other mods.
 function R.count_built(entity)
-  F.force(entity.force, "relic-built", { member = entity.name })
+  F.force(entity.force, "relic-built", { member = R.reward_name(entity.name) })
 end
 
 function R.on_died(entity)
-  if entity and entity.valid and entity.name:sub(1, #R.PREFIX) == R.PREFIX then
-    F.force(entity.force, "relic-died", { member = entity.name })
+  local reward = entity and entity.valid and R.reward_name(entity.name)
+  if reward then
+    F.force(entity.force, "relic-died", { member = reward })
   end
 end
 
@@ -145,21 +163,27 @@ local function supported_mine(name)
   return entity and entity.name == name and entity.type == "land-mine"
 end
 
-function R.mine_types()
+function R.mine_names()
   local ordered = {}
   for _, name in ipairs(MINES) do
-    if supported_mine(name) then ordered[#ordered+1] = "[item=" .. name .. "]" end
+    if supported_mine(name) then ordered[#ordered+1] = name end
   end
+  return ordered
+end
+
+function R.mine_types()
+  local ordered = R.mine_names()
+  for i, name in ipairs(ordered) do ordered[i] = "[item=" .. name .. "]" end
   return table.concat(ordered, " → ")
 end
 
-function R.mine_stock(inv)
+function R.mine_stock(inv, selected)
   local names = {}
   for _, content in ipairs(inv.get_contents()) do
     if not names[content.name] then names[content.name] = content end
   end
   for _, mine in ipairs(MINES) do
-    if names[mine] and supported_mine(mine) then return names[mine] end
+    if (not selected or mine == selected) and names[mine] and supported_mine(mine) then return names[mine] end
   end
 end
 
@@ -168,7 +192,8 @@ local function minelayer(r)
   local surface = e.surface
   if R.mine_count(e) >= 24 then return end
   local inv = e.get_inventory(defines.inventory.chest)
-  local stock = R.mine_stock(inv)
+  local stock = R.mine_stock(inv, r.mine)
+  if not stock and r.mine and r.mine ~= "land-mine" then return end
   r.cycles = (r.cycles or 0) + 1
   if not stock and r.cycles % 6 ~= 0 then return end
   local name, quality = stock and stock.name or "land-mine", stock and stock.quality
@@ -325,6 +350,11 @@ end
 local REPAIR_TYPES = { "ammo-turret", "electric-turret", "fluid-turret", "artillery-turret", "turret", "wall", "gate" }
 local function banner(r)
   local e, helped = r.entity, 0
+  -- Lamps never enter REPAIR_TYPES: nearby banners cannot heal each other.
+  if game.tick >= (r.repair_after or 0) and e.health < e.max_health then
+    e.health = math.min(e.max_health, e.health + e.max_health * 0.03)
+    helped = 1
+  end
   for _, t in pairs(e.surface.find_entities_filtered({ position = e.position, radius = 24, force = e.force, type = REPAIR_TYPES })) do
     if t.valid and t.health and t.health < t.max_health then
       t.health = math.min(t.max_health, t.health + t.max_health * 0.03)
@@ -381,10 +411,6 @@ local function rescue(r)
   e.force.print({ "pd-legendary-relic.rescue-drop", string.format("[gps=%d,%d,%s]", math.floor(pos.x), math.floor(pos.y), surface.name) })
 end
 
-local function eternal_spring(r)
-  r.flow = prototypes.fluid["crude-oil"] and r.entity.insert_fluid({ name = "crude-oil", amount = 1200 }) or 0
-end
-
 -- Star telescope: shows the owner force every legendary ruin of its surface.
 function R.telescope(entity, announce)
   local L = storage.legend
@@ -432,17 +458,40 @@ local HANDLERS = {
   ["pd-relic-hammer"] = hammer,
   ["pd-relic-rescue-beacon"] = rescue,
   ["pd-relic-star-telescope"] = function(r) r.sightings = R.telescope(r.entity) end,
-  ["pd-relic-eternal-spring"] = eternal_spring,
+  ["pd-relic-eternal-spring"] = actions.flow,
+  [DRILL] = power.drill,
 }
 
+-- Older saves registered passive relics as false (or not at all). Bind only
+-- the two new scripted types once, without replaying construction or rewards.
+local function adopt(L)
+  for _, surface in pairs(game.surfaces) do
+    for _, e in pairs(surface.find_entities_filtered{name = {OBELISK, DRILL}}) do
+      local id = e.unit_number
+      if not L.relics[id] and not e.to_be_deconstructed() then
+        R.on_built(e, script.register_on_object_destroyed(e), true)
+      end
+    end
+  end
+  L.local_relics = true
+end
+
 function R.on_tick(tick)
+  if tick % 60 ~= 0 or not storage.legend then return end
   local L = storage.legend
-  if not (L and L.relics) or tick % 60 ~= 0 then return end
+  if not L.local_relics then adopt(state()) end
+  if L.bell_squads and next(L.bell_squads) then actions.squads(L, tick) end
+  if not L.relics then return end
+  local covered
   for id, r in pairs(L.relics) do
     if not r.entity.valid then
       if r.name == GATE then gate_ring = nil end
       L.relics[id] = nil
+    elseif r.name == OBELISK then
+      covered = covered or {}
+      power.obelisk(r, covered)
     else
+      if r.ready_at then actions.release(r, tick) end
       local interval = R.SCRIPTED[r.name]
       local handler = HANDLERS[r.name]
       -- A placement between sweeps is also in the modulo window at age

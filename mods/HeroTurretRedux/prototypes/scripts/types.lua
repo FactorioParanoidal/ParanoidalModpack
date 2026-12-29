@@ -178,9 +178,16 @@ local function make_rank(base, item, rank, label, enabled)
         place_result=enabled and (prefix .. item.place_result) or item.place_result,
         stack_size=item.stack_size, weight=item.weight, hidden_in_factoriopedia=true, hidden=hide_rank,
     }
-    if not find_item(product.name) then register_item(product) end
+    local relic = base.name == 'pd-relic-knuckle'
+    if relic then
+        -- Keep a stackable item per attained rank, without a recipe, recycling
+        -- registration or per-stack kill tags. The first rank still needs a kill.
+        product.subgroup, product.auto_recycle = item.subgroup, false
+        product.localised_description = {'item-description.' .. item.name}
+        data:extend({product})
+    elseif not find_item(product.name) then register_item(product) end
     local drop = product.name
-    if mode == 'Exact' then drop = tagged(product, base) end
+    if not relic and mode == 'Exact' then drop = tagged(product, base) end
     if not enabled or mode == 'Disable' then drop = item.name end
 
     local entity = table.deepcopy(base)
@@ -191,10 +198,19 @@ local function make_rank(base, item, rank, label, enabled)
     if entity.type == 'electric-turret' or entity.type == 'fluid-turret' then entity.hidden = true end
     set_drop(entity, drop)
     adjust(entity, bonuses[rank])
-    weapons.apply(entity, rank, bonuses[rank], item.name == 'railgun-turret')
+    if relic then
+        -- Scaling this long-range turret must not rewrite all bullet deliveries.
+        local attack = entity.attack_parameters
+        attack.range = attack.range * bonuses[rank].range
+        attack.cooldown = attack.cooldown / bonuses[rank].firerate
+        entity.localised_description = product.localised_description
+    else
+        weapons.apply(entity, rank, bonuses[rank], item.name == 'railgun-turret')
+    end
     badges.apply(entity, rank)
     data:extend({entity})
-    inherit_research(base, entity, rank)
+    -- In updates the relic's own technology effects may not yet exist.
+    inherit_research(relic and data.raw['ammo-turret']['gun-turret'] or base, entity, rank)
 end
 
 for _,entry in ipairs(candidates()) do
@@ -210,6 +226,13 @@ for _,entry in ipairs(candidates()) do
         end
         for i,label in ipairs(labels) do make_rank(base, item, i, label, enabled) end
     end
+end
+-- The general exclusion remains in force for all other relics. This one is
+-- earned intact in Titan; do not make a dummy recipe just to admit it.
+local fist = data.raw['ammo-turret']['pd-relic-knuckle']
+local reward = data.raw.item['pd-relic-knuckle']
+if fist and reward and reward.place_result == fist.name and badges.supported(fist) then
+    for i, label in ipairs(labels) do make_rank(fist, reward, i, label, true) end
 end
 weapons.finish()
 

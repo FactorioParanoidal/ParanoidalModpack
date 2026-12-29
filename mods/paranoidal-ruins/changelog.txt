@@ -4,6 +4,11 @@ Version: 9.0.0
     - New expeditions: choose one of four shipments in trials or two in citadels. All 32 halls have themed finds, revealed only on victory (5–7 or 8–12 entries). The Logistics shipment replaces the Production label.
     - Earn up to three extra finds in trials or five in citadels. The Oilfield, Hammer and Director keep their own supplements instead. The Colosseum shows each threshold; a late Pyramid escape still pays only the obelisk. Confirmed contracts, remaining balances and outdoor vaults keep their old terms.
     - New expeditions award two relics per site, except for four gates, one obelisk and ten shuttles. Previously confirmed cargo and unclaimed balances are unchanged.
+    - The Forge of Hephaestus now uses tier 1 blast furnace recipes at triple speed with two module slots, no fuel and no power. Mine and rebuild a legacy forge to install the larger machine.
+    - Use Control + J over a minelayer, spring, scales or bell to select a mine, switch between oil and gas, upgrade an identical pair or summon up to three allies. They follow the summoner for five minutes and break off combat to catch up if they fall behind. Scales and bells recharge separately for one hour.
+    - The Sun Obelisk tops up nearby panels on its grid to 75% of seasonal daytime output. Pocket Dawn produces 10 MW by day and 5 MW at night under standard conditions.
+    - Deep drills supply their own mining fluids. Sprouts can produce resin instead of wood. Shuttles carry four additional items per swing.
+    - Prism beams chain to three further enemies, banners repair themselves after a lull, and the Demolisher's Fist benefits from gun turret research and HeroTurretRedux ranks.
     - RSO can link an old mine to a field. Only a physical discovery reports the link to the discovering force, not mine placement or a radar signal.
     - Six for one: inspect both original chests at a working Defect yard, follow the loose album insert to the Bazaar and use the Scales of Themis. A return lead follows actual collection; the seal records a real exchange. No new loot or chapter requirements.
     - New oil trap sites have a scorched trail at the pipe end. Discovery marks them with a crude oil icon. The journal explains the risk without revealing the site to OreRadar in advance.
@@ -28,6 +33,7 @@ Version: 9.0.0
     - Russian hardcoded player-facing text: 15 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-11-01
   Bugfixes:
+    - The Scales of Themis now support slot filters as well as the inventory bar. Exchanges still require room for the normal output.
     - Searchlight checks the way in, the vault approach and all three breakers. A blocked doorway no longer bypasses lockdown. Solved lakes still allow a return to shore, including /expedition shore at old outdoor islands.
     - Bazaar purchases remain accessible after a robbery. Full tribute takes precedence over a simultaneous trade. The Scales skip stacks with personal data, damage, spoilage or partial use.
     - Closed the entry list at irreversible finishes. The Forge completes its last strikes even when empty, and incoming shells still land after the Hammer fortress has been reached. A lost entrance retains the recorded crew, result and balance. The Telescope also counts outstanding cargo in older halls with no receipt at the entrance.

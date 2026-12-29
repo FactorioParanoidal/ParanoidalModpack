@@ -27,6 +27,8 @@ constants.default_other_force_color = util.copy(constants.default_enemy_force_co
 
 data:extend({
   {
+    type = "custom-input", name = "pd-relic-action", key_sequence = "CONTROL + J", action = "lua"
+  }, {
     type = "selection-tool",
     name = "ruins-claim-tool",
     icon = "__paranoidal-ruins__/graphics/icons/ruins-claim-tool.png",

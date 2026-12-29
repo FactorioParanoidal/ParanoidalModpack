@@ -257,7 +257,9 @@ end
 function M.relic_item(offer)
   local name = offer and offer.relic
   local item = name and prototypes.item[name]
-  if item and not item.hidden and item.place_result and item.place_result.name == name then return item end
+  if not (item and not item.hidden and item.place_result) then return end
+  local placed = item.place_result.name
+  if placed == name or (name == "pd-relic-hephaestus-forge" and placed == "pd-relic-hephaestus-blast") then return item end
 end
 
 function M.valid(offer)

@@ -1,5 +1,7 @@
 ﻿---------------------------------------------------------------------------------------------------
 Version: 1.0.38
+  Features:
+    - Rank the Demolisher's Fist using the existing gun turret thresholds and research. Preserve its earned tier in stackable drops without adding a crafting recipe or affecting other relics.
   Optimizations:
     - Prepare promotion thresholds per turret type at load. Keep the original jump rules for unsorted custom ranks and the separate kill floor on placement.
     - Prepare rank label fragments once and skip recipes without results when resolving unnamed turret recipes.

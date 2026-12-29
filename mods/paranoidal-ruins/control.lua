@@ -538,6 +538,11 @@ script.on_nth_tick(CHECK_INTERVAL, check_players)
 
 -- Legendary ruins (legendary/init.lua) ------------------------------------------------------
 script.on_event(defines.events.on_tick, legendary.on_tick)
+script.on_event("pd-relic-action", legendary.activate_relic)
+script.on_event(defines.events.on_entity_damaged, legendary.on_damaged, {
+  {filter = "name", name = "pd-relic-champion-banner"},
+  {filter = "damage-type", type = "laser"},
+})
 script.on_event(defines.events.on_gui_opened, album.opened)
 script.on_event(defines.events.on_gui_click, legendary.panel.click)
 script.on_event(defines.events.on_gui_closed, legendary.panel.closed)
