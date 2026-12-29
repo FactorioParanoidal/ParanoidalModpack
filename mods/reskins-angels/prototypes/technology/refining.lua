@@ -55,4 +55,5 @@ if mods["bobwarfare"] and mods["bobplates"] and reskins.lib.settings.get_value("
 	technologies["bob-armor-making-3"] = { group = "smelting", subgroup = "armor", flat_icon = true }
 end
 
+require("__reskins-library__.internal.angels-research").apply(inputs.group, technologies)
 reskins.internal.create_icons_from_list(technologies, inputs)

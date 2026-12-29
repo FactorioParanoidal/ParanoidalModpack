@@ -21,22 +21,17 @@ local deferrable_icon = {
 
 reskins.lib.icons.assign_deferrable_icon(deferrable_icon)
 
--- Fix recipe icons, but in the lazy hard-coded way we'll come back to later.
--- TO-DO: Make this a more general, robust process rather than a one-off
-if data.raw.recipe["solid-sulfur"] and data.raw.recipe["solid-sulfur"].icons and data.raw.recipe["solid-sulfur"].icons[5] then
-	data.raw.recipe["solid-sulfur"].icons[5] = {
-		icon = deferrable_icon.icon_datum.icon,
-		icon_size = 64,
-		scale = 0.16,
-		shift = { -11.5, 12 },
-	}
+-- Replace only the existing sulphur slot, after the item assignment.
+local function replace_layer(name, index, x)
+	local recipe = data.raw.recipe[name]
+	local layers = recipe and recipe.icons
+	if layers and layers[index] then
+		layers[index] = {
+			icon = deferrable_icon.icon_datum.icon,
+			icon_size = 64, scale = 0.16, shift = { x, 12 },
+		}
+	end
 end
 
-if data.raw.recipe["yellow-waste-water-purification"] and data.raw.recipe["yellow-waste-water-purification"].icons and data.raw.recipe["yellow-waste-water-purification"].icons[12] then
-	data.raw.recipe["yellow-waste-water-purification"].icons[12] = {
-		icon = deferrable_icon.icon_datum.icon,
-		icon_size = 64,
-		scale = 0.16,
-		shift = { 0, 12 },
-	}
-end
+replace_layer("solid-sulfur", 5, -11.5)
+replace_layer("yellow-waste-water-purification", 12, 0)

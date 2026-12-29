@@ -16,42 +16,9 @@ local inputs = {
 	flat_icon = true,
 }
 
-local shift = reskins.angels.constants.recipe_corner_shift
-local scale = reskins.angels.constants.recipe_corner_scale
-
--- Check to see if reskinning needs to be done.
+local smelting = require("__reskins-angels__/prototypes/functions/smelting-icons")
 if not mods["angelssmelting"] then
-	-- Handle the few composite recipes that fall through the cracks
-
-	-- A map of recipe names to the icon sources used to create a combined icon.
-	-- The first entry in each IconSources is the first layer of the created icon.
-	---@type { [string]: IconSources }
-	local recipe_icon_source_map = {
-		-- Lead plates
-		["angels-ore5-crushed-smelting"] = {
-			{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("bob-lead-plate", "angels-plate-lead"), type_name = "item" },
-			{
-				name = "angels-ore5-crushed",
-				type_name = "item",
-				scale = scale,
-				shift = shift, -- Crushed rubyte
-			},
-		},
-
-		-- Tin plates
-		["angels-ore6-crushed-smelting"] = {
-			{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("bob-tin-plate", "angels-plate-tin"), type_name = "item" },
-			{
-				name = "angels-ore6-crushed",
-				type_name = "item",
-				scale = scale,
-				shift = shift, -- Crushed bobmonium
-			},
-		},
-	}
-
-	reskins.lib.icons.create_and_assign_combined_icons_from_sources_to_recipe(recipe_icon_source_map)
-
+	smelting.crushed_plates()
 	return
 end
 
@@ -144,8 +111,14 @@ if mods["reskins-bobs"] then
 	if is_boblibrary_same_or_newer_than_2_1_0 then
 		intermediates["tungsten-carbide"] = { type = "recipe", mod = "bobs", group = "plates", subgroup = "plates", image = "bob-tungsten-carbide" }
 	else
-		intermediates["bob-tungsten-carbide"] = { type = "recipe", mod = "bobs", group = "plates", subgroup = "plates", image = "bob-tungsten-carbide", icon_extras = reskins.angels.num_tier(1, inputs.group) }
-		intermediates["bob-tungsten-carbide-2"] = { type = "recipe", mod = "bobs", group = "plates", subgroup = "plates", image = "bob-tungsten-carbide", icon_extras = reskins.angels.num_tier(2, inputs.group) }
+		for tier, name in ipairs({ "bob-tungsten-carbide", "bob-tungsten-carbide-2" }) do
+			if data.raw.recipe[name] then
+				intermediates[name] = {
+					type = "recipe", mod = "bobs", group = "plates", subgroup = "plates",
+					image = "bob-tungsten-carbide", icon_extras = reskins.angels.num_tier(tier, inputs.group),
+				}
+			end
+		end
 	end
 end
 
@@ -186,397 +159,36 @@ end
 
 reskins.internal.create_icons_from_list(intermediates, inputs)
 
-local recipes = {
-	-- Plates
-	["angels-plate-glass"] = { type = "recipe", mod = "lib", group = "shared", subgroup = "items", image = "glass", icon_extras = reskins.angels.num_tier(1, inputs.group) },
-	["angels-plate-glass-2"] = { type = "recipe", mod = "lib", group = "shared", subgroup = "items", image = "glass", icon_extras = reskins.angels.num_tier(2, inputs.group) },
-	["angels-plate-glass-3"] = { type = "recipe", mod = "lib", group = "shared", subgroup = "items", image = "glass", icon_extras = reskins.angels.num_tier(3, inputs.group) },
-
-	-- Angel's Extended Smelting and Compression Sheet Coils
-	["angels-roll-brass-casting"] = { type = "recipe", subgroup = "rolls", image = "angels-roll-brass", icon_extras = reskins.angels.num_tier(1, inputs.group) },
-	["angels-roll-brass-casting-fast"] = { type = "recipe", subgroup = "rolls", image = "angels-roll-brass", icon_extras = reskins.angels.num_tier(2, inputs.group) },
-
-	["angels-roll-bronze-casting"] = { type = "recipe", subgroup = "rolls", image = "angels-roll-bronze", icon_extras = reskins.angels.num_tier(1, inputs.group) },
-	["angels-roll-bronze-casting-fast"] = { type = "recipe", subgroup = "rolls", image = "angels-roll-bronze", icon_extras = reskins.angels.num_tier(2, inputs.group) },
-
-	["angels-roll-cobalt-steel-casting"] = { type = "recipe", subgroup = "rolls", image = "angels-roll-cobalt-steel", icon_extras = reskins.angels.num_tier(1, inputs.group) },
-	["angels-roll-cobalt-steel-casting-fast"] = { type = "recipe", subgroup = "rolls", image = "angels-roll-cobalt-steel", icon_extras = reskins.angels.num_tier(2, inputs.group) },
-
-	["angels-roll-gunmetal-casting"] = { type = "recipe", subgroup = "rolls", image = "angels-roll-gunmetal", icon_extras = reskins.angels.num_tier(1, inputs.group) },
-	["angels-roll-gunmetal-casting-fast"] = { type = "recipe", subgroup = "rolls", image = "angels-roll-gunmetal", icon_extras = reskins.angels.num_tier(2, inputs.group) },
-
-	["angels-roll-invar-casting"] = { type = "recipe", subgroup = "rolls", image = "angels-roll-invar", icon_extras = reskins.angels.num_tier(1, inputs.group) },
-	["angels-roll-invar-casting-fast"] = { type = "recipe", subgroup = "rolls", image = "angels-roll-invar", icon_extras = reskins.angels.num_tier(2, inputs.group) },
-
-	["angels-roll-nitinol-casting"] = { type = "recipe", subgroup = "rolls", image = "angels-roll-nitinol", icon_extras = reskins.angels.num_tier(1, inputs.group) },
-	["angels-roll-nitinol-casting-fast"] = { type = "recipe", subgroup = "rolls", image = "angels-roll-nitinol", icon_extras = reskins.angels.num_tier(2, inputs.group) },
-
-	["angels-roll-tungsten-casting"] = { type = "recipe", subgroup = "rolls", image = "angels-roll-tungsten", icon_extras = reskins.angels.num_tier(1, inputs.group) },
-	["angels-roll-tungsten-casting-fast"] = { type = "recipe", subgroup = "rolls", image = "angels-roll-tungsten", icon_extras = reskins.angels.num_tier(2, inputs.group) },
-}
-
-if data.raw["recipe"]["bob-glass"] then
-	recipes["bob-glass"] = { type = "recipe", mod = "lib", group = "shared", subgroup = "items", image = "glass", icon_extras = reskins.angels.num_tier(1, inputs.group) }
-	recipes["angels-plate-glass"].icon_extras = reskins.angels.num_tier(2, inputs.group)
-	recipes["angels-plate-glass-2"].icon_extras = reskins.angels.num_tier(3, inputs.group)
-	recipes["angels-plate-glass-3"].icon_extras = reskins.angels.num_tier(4, inputs.group)
+-- Number the recipe, not its identically named product. Resolve the glass
+-- offset before constructing badges; absent optional rolls need no layers.
+local numbered = {}
+local function glass(name, tier)
+	if not data.raw.recipe[name] then return end
+	numbered[name] = {
+		type = "recipe", mod = "lib", group = "shared", subgroup = "items", image = "glass",
+		icon_extras = reskins.angels.num_tier(tier, inputs.group),
+	}
 end
+local offset = data.raw.recipe["bob-glass"] and 1 or 0
+glass("angels-plate-glass", 1 + offset)
+glass("angels-plate-glass-2", 2 + offset)
+glass("angels-plate-glass-3", 3 + offset)
 
-reskins.internal.create_icons_from_list(recipes, inputs)
-
--- A map of recipe names to the icon sources used to create a combined icon.
--- The first entry in each IconSources is the first layer of the created icon.
----@type { [string]: IconSources }
-local recipe_icon_source_map = {
-	----------------------------------------------------------------------------------------------------
-	-- PLATES
-	----------------------------------------------------------------------------------------------------
-	-- Aluminium
-	["angels-plate-aluminium"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("bob-aluminium-plate", "angels-plate-aluminium"), type_name = "item" },
-		{ name = "angels-liquid-molten-aluminium", type_name = "fluid", scale = scale, shift = shift }, -- Molten aluminium
-	},
-	["angels-plate-aluminium-2"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("bob-aluminium-plate", "angels-plate-aluminium"), type_name = "item" },
-		{ name = "angels-roll-aluminium", type_name = "item", scale = scale, shift = shift }, -- Aluminium sheet coil
-	},
-
-	-- Chrome
-	["angels-plate-chrome"] = {
-		{ name = "angels-plate-chrome", type_name = "item" },
-		{ name = "angels-liquid-molten-chrome", type_name = "fluid", scale = scale, shift = shift }, -- Molten chrome
-	},
-	["angels-plate-chrome-2"] = {
-		{ name = "angels-plate-chrome", type_name = "item" },
-		{ name = "angels-roll-chrome", type_name = "item", scale = scale, shift = shift }, -- Chrome sheet coil
-	},
-
-	-- Cobalt
-	["angels-plate-cobalt"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("cobalt-plate", "angels-plate-cobalt"), type_name = "item" },
-		{ name = "angels-liquid-molten-cobalt", type_name = "fluid", scale = scale, shift = shift }, -- Molten cobalt
-	},
-	["angels-plate-cobalt-2"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("cobalt-plate", "angels-plate-cobalt"), type_name = "item" },
-		{ name = "angels-roll-cobalt", type_name = "item", scale = scale, shift = shift }, -- Cobalt sheet coil
-	},
-
-	-- Copper
-	["angels-ore3-crushed-smelting"] = {
-		{ name = "copper-plate", type_name = "item" },
-		{ name = "angels-ore3-crushed", type_name = "item", scale = scale, shift = shift }, -- Crushed stiratite
-	},
-	["copper-plate"] = {
-		{ name = "copper-plate", type_name = "item" },
-		{ name = "angels-ore3-crushed", type_name = "item", scale = scale, shift = shift }, -- Crushed stiratite
-	},
-	["angels-plate-copper"] = {
-		{ name = "copper-plate", type_name = "item" },
-		{ name = "angels-liquid-molten-copper", type_name = "fluid", scale = scale, shift = shift }, -- Molten copper
-	},
-	["angels-plate-copper-2"] = {
-		{ name = "copper-plate", type_name = "item" },
-		{ name = "angels-roll-copper", type_name = "item", scale = scale, shift = shift }, -- Copper sheet coil
-	},
-	["angels-copper-pebbles-smelting"] = {
-		{ name = "copper-plate", type_name = "item" },
-		{ name = "angels-copper-pebbles", type_name = "item", scale = scale, shift = shift }, -- Copper pebbles
-	},
-	["angels-copper-nugget-smelting"] = {
-		{ name = "copper-plate", type_name = "item" },
-		{ name = "angels-copper-nugget", type_name = "item", scale = scale, shift = shift }, -- Copper nuggets
-	},
-
-	-- Glass
-	["quartz-glass"] = {
-		{ name = "glass", type_name = "item" },
-		{ name = "quartz", type_name = "item", scale = scale, shift = shift }, -- Silicon ore
-	},
-
-	-- Gold
-	["angels-plate-gold"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("bob-gold-plate", "angels-plate-gold"), type_name = "item" },
-		{ name = "angels-liquid-molten-gold", type_name = "fluid", scale = scale, shift = shift }, -- Molten gold
-	},
-	["angels-plate-gold-2"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("bob-gold-plate", "angels-plate-gold"), type_name = "item" },
-		{ name = "angels-roll-gold", type_name = "item", scale = scale, shift = shift }, -- Gold sheet coil
-	},
-
-	-- Invar
-	["angels-plate-invar"] = {
-		{ name = "bob-invar-alloy", type_name = "item" },
-		{ name = "angels-liquid-molten-invar", type_name = "fluid", scale = scale, shift = shift }, -- Molten invar
-	},
-	["bob-invar-alloy"] = {
-		{ name = "bob-invar-alloy", type_name = "item" },
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("bob-nickel-plate", "angels-plate-nickel"), type_name = "item", scale = scale, shift = { -6, -10 } },
-		{ name = "iron-plate", type_name = "item", scale = scale, shift = shift }, -- Nickel/Iron plates
-	},
-
-	-- Iron
-	["angels-ore1-crushed-smelting"] = {
-		{ name = "iron-plate", type_name = "item" },
-		{ name = "angels-ore1-crushed", type_name = "item", scale = scale, shift = shift }, -- Crushed saphirite
-	},
-	["iron-plate"] = {
-		{ name = "iron-plate", type_name = "item" },
-		{ name = "angels-ore1-crushed", type_name = "item", scale = scale, shift = shift }, -- Crushed saphirite
-	},
-	["angels-plate-iron"] = {
-		{ name = "iron-plate", type_name = "item" },
-		{ name = "angels-liquid-molten-iron", type_name = "fluid", scale = scale, shift = shift }, -- Molten iron
-	},
-	["angels-plate-iron-2"] = {
-		{ name = "iron-plate", type_name = "item" },
-		{ name = "angels-roll-iron", type_name = "item", scale = scale, shift = shift }, -- Iron sheet coil
-	},
-	["angels-iron-pebbles-smelting"] = {
-		{ name = "iron-plate", type_name = "item" },
-		{ name = "angels-iron-pebbles", type_name = "item", scale = scale, shift = shift }, -- Iron pebbles
-	},
-	["angels-iron-nugget-smelting"] = {
-		{ name = "iron-plate", type_name = "item" },
-		{ name = "angels-iron-nugget", type_name = "item", scale = scale, shift = shift }, -- Iron nuggets
-	},
-
-	-- Lead
-	["bob-lead-plate"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("bob-lead-plate", "angels-plate-lead"), type_name = "item" },
-		{ name = "lead-ore", type_name = "item", scale = scale, shift = shift }, -- Lead ore
-	},
-	["angels-plate-lead"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("bob-lead-plate", "angels-plate-lead"), type_name = "item" },
-		{ name = "angels-liquid-molten-lead", type_name = "fluid", scale = scale, shift = shift }, -- Molten lead
-	},
-	["angels-plate-lead-2"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("bob-lead-plate", "angels-plate-lead"), type_name = "item" },
-		{ name = "angels-roll-lead", type_name = "item", scale = scale, shift = shift }, -- Lead sheet coil
-	},
-	["silver-from-lead"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("bob-lead-plate", "angels-plate-lead"), type_name = "item" },
-		{ name = "silver-ore", type_name = "item", scale = scale, shift = shift },
-	},
-
-	-- Manganese
-	["angels-plate-manganese"] = {
-		{ name = "angels-plate-manganese", type_name = "item" },
-		{ name = "angels-liquid-molten-manganese", type_name = "fluid", scale = scale, shift = shift }, -- Molten manganese
-	},
-	["angels-plate-manganese-2"] = {
-		{ name = "angels-plate-manganese", type_name = "item" },
-		{ name = "angels-roll-manganese", type_name = "item", scale = scale, shift = shift }, -- Manganese sheet coil
-	},
-
-	-- Nickel
-	["angels-plate-nickel"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("bob-nickel-plate", "angels-plate-nickel"), type_name = "item" },
-		{ name = "angels-liquid-molten-nickel", type_name = "fluid", scale = scale, shift = shift }, -- Molten nickel
-	},
-	["angels-plate-nickel-2"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("bob-nickel-plate", "angels-plate-nickel"), type_name = "item" },
-		{ name = "angels-roll-nickel", type_name = "item", scale = scale, shift = shift }, -- Nickel sheet roll
-	},
-
-	-- Nitinol
-	["angels-plate-nitinol"] = {
-		{ name = "bob-nitinol-alloy", type_name = "item" },
-		{ name = "angels-liquid-molten-nitinol", type_name = "fluid", scale = scale, shift = shift }, -- Molten nitinol
-	},
-
-	-- Platinum
-	["angels-plate-platinum"] = {
-		{ name = "angels-plate-platinum", type_name = "item" },
-		{ name = "angels-liquid-molten-platinum", type_name = "fluid", scale = scale, shift = shift }, -- Molten platinum
-	},
-	["angels-plate-platinum-2"] = {
-		{ name = "angels-plate-platinum", type_name = "item" },
-		{ name = "angels-roll-platinum", type_name = "item", scale = scale, shift = shift }, -- Platinum sheet coil
-	},
-
-	-- Silver
-	["silver-plate"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("silver-plate", "angels-plate-silver"), type_name = "item" },
-		{ name = "silver-ore", type_name = "item", scale = scale, shift = shift }, -- Silver ore
-	},
-	["angels-plate-silver"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("silver-plate", "angels-plate-silver"), type_name = "item" },
-		{ name = "angels-liquid-molten-silver", type_name = "fluid", scale = scale, shift = shift }, -- Molten silver
-	},
-	["angels-plate-silver-2"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("silver-plate", "angels-plate-silver"), type_name = "item" },
-		{ name = "angels-roll-silver", type_name = "item", scale = scale, shift = shift }, -- Silver sheet coil
-	},
-
-	-- Steel plate
-	["steel-plate"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("angels-plate-hot-iron", "steel-plate"), type_name = "item" },
-		{ name = "iron-plate", type_name = "item", scale = scale, shift = shift },
-	},
-	["angels-plate-steel-pre-heating"] = {
-		{ name = "steel-plate", type_name = "item" },
-		{ name = "angels-plate-hot-iron", type_name = "item", scale = scale, shift = shift },
-	},
-	["angels-plate-steel"] = {
-		{ name = "steel-plate", type_name = "item" },
-		{ name = "angels-liquid-molten-steel", type_name = "fluid", scale = scale, shift = shift }, -- Molten steel
-	},
-	["angels-plate-steel-2"] = {
-		{ name = "steel-plate", type_name = "item" },
-		{ name = "angels-roll-steel", type_name = "item", scale = scale, shift = shift }, -- Steel sheet coil
-	},
-
-	-- Tin
-	["tin-plate"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("tin-plate", "angels-plate-tin"), type_name = "item" },
-		{ name = "tin-ore", type_name = "item", scale = scale, shift = shift }, -- Tin ore
-	},
-	["angels-plate-tin"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("tin-plate", "angels-plate-tin"), type_name = "item" },
-		{ name = "angels-liquid-molten-tin", type_name = "fluid", scale = scale, shift = shift }, -- Molten tin
-	},
-	["angels-plate-tin-2"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("tin-plate", "angels-plate-tin"), type_name = "item" },
-		{ name = "angels-roll-tin", type_name = "item", scale = scale, shift = shift }, -- Tin sheet coil
-	},
-
-	-- Titanium
-	["angels-plate-titanium"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("bob-titanium-plate", "angels-plate-titanium"), type_name = "item" },
-		{ name = "angels-liquid-molten-titanium", type_name = "fluid", scale = scale, shift = shift }, -- Molten titanium
-	},
-	["angels-plate-titanium-2"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("bob-titanium-plate", "angels-plate-titanium"), type_name = "item" },
-		{ name = "angels-roll-titanium", type_name = "item", scale = scale, shift = shift }, -- Titanium sheet coil
-	},
-
-	-- Zinc
-	["angels-plate-zinc"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("bob-zinc-plate", "angels-plate-zinc"), type_name = "item" },
-		{ name = "angels-liquid-molten-zinc", type_name = "fluid", scale = scale, shift = shift }, -- Molten Zinc
-	},
-	["angels-plate-zinc-2"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("bob-zinc-plate", "angels-plate-zinc"), type_name = "item" },
-		{ name = "angels-roll-zinc", type_name = "item", scale = scale, shift = shift }, -- Zinc sheet coil
-	},
-
-	-- Brass
-	["angels-plate-brass"] = {
-		{ name = "bob-brass-alloy", type_name = "item" },
-		{ name = "angels-liquid-molten-brass", type_name = "fluid", scale = scale, shift = shift },
-	},
-
-	-- Bronze
-	["angels-plate-bronze"] = {
-		{ name = "bob-bronze-alloy", type_name = "item" },
-		{ name = "angels-liquid-molten-bronze", type_name = "fluid", scale = scale, shift = shift },
-	},
-
-	-- Gunmetal
-	["angels-plate-gunmetal"] = {
-		{ name = "bob-gunmetal-alloy", type_name = "item" },
-		{ name = "angels-liquid-molten-gunmetal", type_name = "fluid", scale = scale, shift = shift },
-	},
-
-	-- Cobalt Steel
-	["angels-plate-cobalt-steel"] = {
-		{ name = "bob-cobalt-steel-alloy", type_name = "item" },
-		{ name = "angels-liquid-molten-cobalt-steel", type_name = "fluid", scale = scale, shift = shift },
-	},
-
-	----------------------------------------------------------------------------------------------------
-	-- Intermediates
-	----------------------------------------------------------------------------------------------------
-	-- Copper cable
-	["copper-cable"] = {
-		{ name = "copper-cable", type_name = "item" },
-		{ name = "copper-plate", type_name = "item", scale = scale, shift = shift }, -- Copper plate
-	},
-	["angels-wire-copper-2"] = {
-		{ name = "copper-cable", type_name = "item" },
-		{ name = "angels-wire-coil-copper", type_name = "item", scale = scale, shift = shift }, -- Copper wire coil
-	},
-
-	-- Gold cable
-	["angels-wire-gold"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("gilded-copper-cable", "angels-wire-gold"), type_name = "item" },
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("bob-gold-plate", "angels-plate-gold"), type_name = "item", scale = scale, shift = shift }, -- Gold plate
-	},
-	["angels-wire-gold-2"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("gilded-copper-cable", "angels-wire-gold"), type_name = "item" },
-		{ name = "angels-wire-coil-gold", type_name = "item", scale = scale, shift = shift }, -- Gold wire coil
-	},
-
-	-- Silver cable
-	["basic-silvered-copper-wire"] = {
-		{ name = "angels-wire-silver", type_name = "item" },
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("silver-plate", "angels-plate-silver"), type_name = "item", scale = scale, shift = shift }, -- Silver plate
-	},
-	["angels-wire-silver-2"] = {
-		{ name = "angels-wire-silver", type_name = "item" },
-		{ name = "angels-wire-coil-silver", type_name = "item", scale = scale, shift = shift }, -- Silver wire coil
-	},
-
-	-- Platinum cable
-	["basic-platinated-copper-wire"] = {
-		{ name = "angels-wire-platinum", type_name = "item" },
-		{ name = "angels-plate-platinum", type_name = "item", scale = scale, shift = shift }, -- Platinum plate
-	},
-	["angels-wire-platinum-2"] = {
-		{ name = "angels-wire-platinum", type_name = "item" },
-		{ name = "angels-wire-coil-platinum", type_name = "item", scale = scale, shift = shift }, -- Platinum wire coil
-	},
-
-	-- Tin cable
-	["basic-tinned-copper-wire"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("tinned-copper-cable", "angels-wire-tin"), type_name = "item" },
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("tin-plate", "angels-plate-tin"), type_name = "item", scale = scale, shift = shift }, -- Tin plate
-	},
-	["angels-wire-tin-2"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("tinned-copper-cable", "angels-wire-tin"), type_name = "item" },
-		{ name = "angels-wire-coil-tin", type_name = "item", scale = scale, shift = shift }, -- Tin wire coil
-	},
-
-	-- Insulated cable (Angel's Extended Smelting and Compression)
-	["angels-wire-insulated-2"] = {
-		{ name = "insulated-cable", type_name = "item" },
-		{ name = "angels-wire-coil-insulated", type_name = "item", shift = shift, scale = scale },
-	},
-
-	-- Solder
-	["angels-solder-mixture-smelting"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("solder", "angels-solder"), type_name = "item" },
-		{ name = "angels-solder-mixture", type_name = "item", scale = scale, shift = shift },
-	},
-	["angels-solder"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("solder", "angels-solder"), type_name = "item" },
-		{ name = "angels-liquid-molten-solder", type_name = "fluid", scale = scale, shift = shift },
-	},
-	["angels-solder-2"] = {
-		{ name = reskins.lib.prototypes.get_name_of_first_item_that_exists("solder", "angels-solder"), type_name = "item" },
-		{ name = "angels-roll-solder", type_name = "item", scale = scale, shift = shift },
-	},
-
-	-- Rods
-	["angels-rod-iron-plate"] = {
-		{ name = "iron-stick", type_name = "item" },
-		{ name = "iron-plate", type_name = "item", scale = scale, shift = shift },
-	},
-	["angels-rod-stack-iron-converting"] = {
-		{ name = "iron-stick", type_name = "item" },
-		{ name = "angels-rod-stack-iron", type_name = "item", scale = scale, shift = shift },
-	},
-	["angels-rod-steel-plate"] = {
-		{ name = "angels-rod-steel", type_name = "item" },
-		{ name = "steel-plate", type_name = "item", scale = scale, shift = shift },
-	},
-	-- ["angels-rod-stack-steel-converting"] = {
-	--     { name = "angels-rod-steel", type_name = "item" },
-	--     { name = "angels-rod-stack-steel", type_name = "item", scale = scale, shift = shift },
-	-- },
-}
-
-reskins.lib.icons.create_and_assign_combined_icons_from_sources_to_recipe(recipe_icon_source_map)
+local function roll(name, image, tier)
+	if not data.raw.recipe[name] then return end
+	numbered[name] = {
+		type = "recipe", subgroup = "rolls", image = image,
+		icon_extras = reskins.angels.num_tier(tier, inputs.group),
+	}
+end
+for _, material in ipairs({ "brass", "bronze", "cobalt-steel", "gunmetal", "invar", "nitinol", "tungsten" }) do
+	local image = "angels-roll-" .. material
+	roll(image .. "-casting", image, 1)
+	roll(image .. "-casting-fast", image, 2)
+end
+if offset == 1 then glass("bob-glass", 1) end
+reskins.internal.create_icons_from_list(numbered, inputs)
+smelting.composites()
 
 local metals = require("__reskins-library__.internal.metal-pictures")
 if reskins.lib.settings.get_value("reskins-angels-use-item-variations") then

@@ -88,39 +88,23 @@ end
 ---@type CreateIconsFromListTable
 local stacking_items = {}
 
-for name, map in pairs(science_packs) do
-	-- Setup working items
-	local item_name = "deadlock-stack-" .. name
-	local recipe_stack_name = "deadlock-stacks-stack-" .. name
-	local recipe_unstack_name = "deadlock-stacks-unstack-" .. name
-
-	-- Check if item exists, if not, skip this iteration
-	if not data.raw.item[item_name] then
-		goto continue
-	end
-
-	---@type CreateIconsFromListOverrides
-	local parameters = {}
+local function entry(name, map, arrows)
+	local result = { type = arrows and "recipe" or nil, icon_extras = arrows }
 	if map.tier then
-		-- We're working with the layered icons
-		parameters.tier = map.tier
-		parameters.flat_icon = false
+		result.tier, result.flat_icon = map.tier, false
 	else
-		parameters.image = map.image or ("stacked-" .. name)
+		result.image = map.image or ("stacked-" .. name)
 	end
+	return result
+end
 
-	-- Add items and recipes to list
-	stacking_items[item_name] = util.copy(parameters)
-
-	stacking_items[recipe_stack_name] = util.copy(parameters)
-	stacking_items[recipe_stack_name].type = "recipe"
-	stacking_items[recipe_stack_name].icon_extras = recipe_stack_icon_extras
-
-	stacking_items[recipe_unstack_name] = util.copy(parameters)
-	stacking_items[recipe_unstack_name].type = "recipe"
-	stacking_items[recipe_unstack_name].icon_extras = recipe_unstack_icon_extras
-
-	::continue::
+for name, map in pairs(science_packs) do
+	local item_name = "deadlock-stack-" .. name
+	if data.raw.item[item_name] then
+		stacking_items[item_name] = entry(name, map)
+		stacking_items["deadlock-stacks-stack-" .. name] = entry(name, map, recipe_stack_icon_extras)
+		stacking_items["deadlock-stacks-unstack-" .. name] = entry(name, map, recipe_unstack_icon_extras)
+	end
 end
 
 reskins.internal.create_icons_from_list(stacking_items, inputs)

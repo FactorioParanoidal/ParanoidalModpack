@@ -17,6 +17,7 @@ local util = require("util")
 ---@field icon_name? string
 ---@field icon_base? string
 ---@field icon_mask? string
+---@field icon_mask_filename? data.FileName
 ---@field icon_highlights? string
 ---@field tier_labels? boolean
 ---@field icon_filename? data.FileName
@@ -62,7 +63,7 @@ local function build(inputs, technology)
 	local layers = { { icon = base, icon_size = size } }
 	if count >= 2 then
 		layers[2] = {
-			icon = path .. (inputs.icon_mask or name) .. marker .. "mask.png", icon_size = size,
+			icon = inputs.icon_mask_filename or path .. (inputs.icon_mask or name) .. marker .. "mask.png", icon_size = size,
 			tint = not inputs.untinted_icon_mask and inputs.tint or nil,
 		}
 	end

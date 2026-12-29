@@ -33,31 +33,19 @@ end
 
 reskins.internal.create_icons_from_list(intermediates, inputs)
 
--- A map of recipe names to the icon sources used to create a combined icon.
--- The first entry in each IconSources is the first layer of the created icon.
+-- The numeral is the position in the progression even if a recipe is absent.
 ---@type { [string]: IconSources }
-local recipe_icon_source_map = {
-	-- Mud water progression
-	["angels-water-heavy-mud"] = {
-		{ name = "angels-water-heavy-mud", type_name = "fluid" },
-		{ icon_data = reskins.angels.num_tier(1, "refining") },
-	},
-	["angels-water-concentrated-mud"] = {
-		{ name = "angels-water-concentrated-mud", type_name = "fluid" },
-		{ icon_data = reskins.angels.num_tier(2, "refining") },
-	},
-	["angels-water-light-mud"] = {
-		{ name = "angels-water-light-mud", type_name = "fluid" },
-		{ icon_data = reskins.angels.num_tier(3, "refining") },
-	},
-	["angels-water-thin-mud"] = {
-		{ name = "angels-water-thin-mud", type_name = "fluid" },
-		{ icon_data = reskins.angels.num_tier(4, "refining") },
-	},
-	["angels-water-saline"] = {
-		{ name = "angels-water-saline", type_name = "fluid" },
-		{ icon_data = reskins.angels.num_tier(5, "refining") },
-	},
-}
+local recipe_icon_source_map = {}
+for tier, name in ipairs({
+	"angels-water-heavy-mud", "angels-water-concentrated-mud", "angels-water-light-mud",
+	"angels-water-thin-mud", "angels-water-saline",
+}) do
+	if data.raw.recipe[name] then
+		recipe_icon_source_map[name] = {
+			{ name = name, type_name = "fluid" },
+			{ icon_data = reskins.angels.num_tier(tier, "refining") },
+		}
+	end
+end
 
 reskins.lib.icons.create_and_assign_combined_icons_from_sources_to_recipe(recipe_icon_source_map)

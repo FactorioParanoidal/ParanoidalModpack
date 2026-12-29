@@ -141,7 +141,6 @@ D.file_remap = {
 	["__reskins-angels__/graphics/icons/industries/nuclear/americium-241.png"] = { "__angelspetrochemgraphics__/graphics/icons/americium-241.png", "angelspetrochemgraphics" },
 	["__reskins-angels__/graphics/icons/industries/nuclear/curium-245.png"] = { "__angelspetrochemgraphics__/graphics/icons/curium-245.png", "angelspetrochemgraphics" },
 	["__reskins-angels__/graphics/icons/smelting/powders/tungsten/powder-tungsten.png"] = { "__angelssmeltinggraphics__/graphics/icons/powder-tungsten.png", "angelssmeltinggraphics" },
-	["__reskins-angels__/graphics/technology/refining/advanced-ore-refining/advanced-ore-refining-technology-base.png"] = { "__angelsrefininggraphics__/graphics/technology/ore-sorting.png", "angelsrefininggraphics" },
 	["__reskins-library__/graphics/entity/common/pipe-covers/shadows/pipe-cover-south-shadow.png"] = { "__base__/graphics/entity/pipe-covers/pipe-cover-south-shadow.png", "base" },
 	["__reskins-library__/graphics/entity/common/pipe-patches/vertical-pipe-shadow-patch.png"] = { "__angelsrefininggraphics__/graphics/entity/clarifier/vertical-pipe-shadow-patch.png", "angelsrefininggraphics" },
 	["__reskins-library__/graphics/icons/shared/items/glass.png"] = { "__bobplates__/graphics/icons/glass.png", "bobplates" },

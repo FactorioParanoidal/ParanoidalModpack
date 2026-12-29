@@ -101,108 +101,33 @@ end
 local shift = { 10, 10 }
 local scale = 0.5
 
--- A map of recipe names to the icon sources used to create a combined icon.
--- The first entry in each IconSources is the first layer of the created icon.
 ---@type { [string]: IconSources }
-local recipe_icon_source_map = {
-	-- Ore Sorting Machine Recipes
+local recipe_icon_source_map = {}
 
-	-- Lead
-	["angels-ore-crushed-mix3-processing"] = {
+-- The mix number is part of the recipe ID, not the ore index. Keep the
+-- sorting badge distinct from slag's typed, potentially mixed products.
+local function sorting(mix, ore)
+	local name = "angels-ore-" .. mix .. "-processing"
+	if not data.raw.recipe[name] then return end
+	recipe_icon_source_map[name] = {
 		{ icon_datum = make_sorting_icon_base() },
-		{ name = angelsmods.functions.get_ore_name("angels-lead-ore"), type_name = "item", shift = shift, scale = scale },
-	},
-	-- Tin
-	["angels-ore-crushed-mix4-processing"] = {
-		{ icon_datum = make_sorting_icon_base() },
-		{ name = angelsmods.functions.get_ore_name("angels-tin-ore"), type_name = "item", shift = shift, scale = scale },
-	},
-	-- Silicon
-	["angels-ore-chunk-mix1-processing"] = {
-		{ icon_datum = make_sorting_icon_base() },
-		{ name = angelsmods.functions.get_ore_name("angels-quartz"), type_name = "item", shift = shift, scale = scale },
-	},
-	-- Nickel
-	["angels-ore-chunk-mix2-processing"] = {
-		{ icon_datum = make_sorting_icon_base() },
-		{ name = angelsmods.functions.get_ore_name("angels-nickel-ore"), type_name = "item", shift = shift, scale = scale },
-	},
-	-- Aluminium
-	["angels-ore-chunk-mix3-processing"] = {
-		{ icon_datum = make_sorting_icon_base() },
-		{ name = angelsmods.functions.get_ore_name("angels-bauxite-ore"), type_name = "item", shift = shift, scale = scale },
-	},
-	-- Zinc
-	["angels-ore-chunk-mix4-processing"] = {
-		{ icon_datum = make_sorting_icon_base() },
-		{ name = angelsmods.functions.get_ore_name("angels-zinc-ore"), type_name = "item", shift = shift, scale = scale },
-	},
+		{ name = angelsmods.functions.get_ore_name(ore), type_name = "item", shift = shift, scale = scale },
+	}
+end
 
-	-- -- Fluorite
-	-- ["angels-ore-chunk-mix5-processing"]   = {
-	--     { icon_datum = make_sorting_icon_base() },
-	--     { name = angelsmods.functions.get_ore_name("angels-fluorite-ore"), type_name = "item", shift = shift, scale = scale },
-	-- },
-	-- -- Manganese?
-	-- ["angels-ore-chunk-mix6-processing"]   = {
-	--     { icon_datum = make_sorting_icon_base() },
-	--     { name = angelsmods.functions.get_ore_name("manganese-ore"), type_name = "item", shift = shift, scale = scale },
-	-- },
-
-	-- Titanium
-	["angels-ore-crystal-mix1-processing"] = {
-		{ icon_datum = make_sorting_icon_base() },
-		{ name = angelsmods.functions.get_ore_name("angels-rutile-ore"), type_name = "item", shift = shift, scale = scale },
-	},
-
-	-- Gold
-	["angels-ore-crystal-mix2-processing"] = {
-		{ icon_datum = make_sorting_icon_base() },
-		{ name = angelsmods.functions.get_ore_name("angels-gold-ore"), type_name = "item", shift = shift, scale = scale },
-	},
-
-	-- Cobalt
-	["angels-ore-crystal-mix3-processing"] = {
-		{ icon_datum = make_sorting_icon_base() },
-		{ name = angelsmods.functions.get_ore_name("angels-cobalt-ore"), type_name = "item", shift = shift, scale = scale },
-	},
-
-	-- Silver
-	["angels-ore-crystal-mix4-processing"] = {
-		{ icon_datum = make_sorting_icon_base() },
-		{ name = angelsmods.functions.get_ore_name("angels-silver-ore"), type_name = "item", shift = shift, scale = scale },
-	},
-
-	-- Uranium
-	["angels-ore-crystal-mix5-processing"] = {
-		{ icon_datum = make_sorting_icon_base() },
-		{ name = angelsmods.functions.get_ore_name("uranium-ore"), type_name = "item", shift = shift, scale = scale },
-	},
-
-	-- Thorium
-	["angels-ore-crystal-mix6-processing"] = {
-		{ icon_datum = make_sorting_icon_base() },
-		{ name = angelsmods.functions.get_ore_name("angels-thorium-ore"), type_name = "item", shift = shift, scale = scale },
-	},
-
-	-- Tungsten
-	["angels-ore-pure-mix1-processing"] = {
-		{ icon_datum = make_sorting_icon_base() },
-		{ name = angelsmods.functions.get_ore_name("angels-tungsten-ore"), type_name = "item", shift = shift, scale = scale },
-	},
-
-	-- -- Platinum
-	-- ["angels-ore-pure-mix2-processing"]    = {
-	--     { icon_datum = make_sorting_icon_base() },
-	--     { name = angelsmods.functions.get_ore_name("angels-platinum-ore"), type_name = "item", shift = shift, scale = scale },
-	-- },
-
-	-- -- Chrome?
-	-- ["angels-ore-pure-mix3-processing"]    = {
-	--     { icon_datum = make_sorting_icon_base() },
-	--     { name = angelsmods.functions.get_ore_name("angels-chrome-ore"), type_name = "item", shift = shift, scale = scale },
-	-- },
-}
+sorting("crushed-mix3", "angels-lead-ore")
+sorting("crushed-mix4", "angels-tin-ore")
+sorting("chunk-mix1", "angels-quartz")
+sorting("chunk-mix2", "angels-nickel-ore")
+sorting("chunk-mix3", "angels-bauxite-ore")
+sorting("chunk-mix4", "angels-zinc-ore")
+sorting("crystal-mix1", "angels-rutile-ore")
+sorting("crystal-mix2", "angels-gold-ore")
+sorting("crystal-mix3", "angels-cobalt-ore")
+sorting("crystal-mix4", "angels-silver-ore")
+sorting("crystal-mix5", "uranium-ore")
+sorting("crystal-mix6", "angels-thorium-ore")
+sorting("pure-mix1", "angels-tungsten-ore")
 
 -- Build Crystalizer slag processing recipes
 local slag_processing_recipe_names = {

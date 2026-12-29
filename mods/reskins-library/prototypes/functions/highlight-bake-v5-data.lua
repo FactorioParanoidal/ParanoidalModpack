@@ -47,9 +47,17 @@ standard(angels, icon, "smelting", [[
 	blast-furnace casting-machine chemical-furnace induction-furnace ore-processing-machine
 	pellet-press powder-mixer sintering-oven strand-casting-machine]])
 standard(angels, tech, "petrochem", "advanced-gas-processing gas-processing")
-standard(angels, tech, "refining", "ore-crushing ore-flotation ore-refining water-treatment")
-standard(angels, tech, "smelting", [[
-	metallurgy ore-processing-machine pellet-press powder-metallurgy-special-vanilla powder-metallurgy strand-casting]])
+standard(angels, tech, "refining", "water-treatment")
+standard(angels, tech, "smelting", "powder-metallurgy-special-vanilla")
+local research = require("__reskins-library__.internal.angels-research")
+for _, group in ipairs({ "refining", "smelting" }) do
+	for name, base in pairs(research[group]) do
+		local root = directory(angels, group, name, tech)
+		local stem = root .. name .. tech
+		local output = name == "advanced-ore-refining" and root .. "ore-sorting-baked.png" or stem .. "-base-baked.png"
+		add(stem .. "-highlights.png", stem .. "-mask.png", base, output)
+	end
+end
 
 standard(bobs, icon, "assembly", [[
 	assembling-machine bob-electric-chemical-furnace bob-electric-chemical-mixing-furnace centrifuge distillery
@@ -57,7 +65,10 @@ standard(bobs, icon, "assembly", [[
 standard(bobs, icon, "equipment", "battery energy-shield exoskeleton fission-reactor laser-defense night-vision part-robot solar-panel")
 standard(bobs, icon, "logistics", [[
 	bulk-inserter construction-robot filter-bulk-inserter filter-flipped-bulk-inserter filter-inserter flipped-bulk-inserter
-	flying-robot-frame inserter locomotive logistic-robot pump repair-pack robot-tool storage-tank-all-corners storage-tank]])
+	inserter locomotive logistic-robot pump repair-pack robot-tool storage-tank-all-corners storage-tank]])
+local frame = bobs .. "icons/logistics/flying-robot-frame/flying-robot-frame-icon"
+add(frame .. "-highlights.png", "__boblogistics__/graphics/icons/flying-robot-frame/flying-robot-frame-icon-mask.png",
+	frame .. "-base.png", frame .. "-base-baked.png")
 standard(bobs, icon, "mining", "electric-mining-drill")
 standard(bobs, icon, "plates", "air-pump battery water-pump")
 standard(bobs, icon, "power", [[
@@ -146,8 +157,6 @@ local function external(root, name, suffix, source, output)
 	add(light, mask, source .. output .. ".png", baked)
 	add(light, mask, stem .. "-base.png", baked)
 end
-external(angels .. "technology/refining/advanced-ore-refining/", "advanced-ore-refining", tech,
-	"__angelsrefininggraphics__/graphics/technology/", "ore-sorting")
 for name, group in pairs({ ["cargo-wagon"] = "logistics", ["fluid-wagon"] = "logistics", pumpjack = "mining",
 	beacon = "modules", ["medium-electric-pole"] = "power", ["solar-panel-small"] = "power", radar = "warfare" }) do
 	external(directory(bobs, group, name, icon), name, icon, "__base__/graphics/icons/", name == "solar-panel-small" and "solar-panel" or name)

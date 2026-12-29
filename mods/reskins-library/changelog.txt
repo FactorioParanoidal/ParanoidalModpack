@@ -10,7 +10,9 @@ Date: 2026-01-03
   Compatibility:
     - Load after Bio Processing, Rocket Silo Construction and Subterranean when present, preserving the vanilla pipe covers and source belt icons they copy before the global Reskins pass.
   Changes:
+    - Share Angel's research bases and the Bob Logistics robot frame mask with the exact highlight bake lookup. Preserve miniature and equipment copy keys while sharing their masks and highlights.
     - Provide shared Bob artwork aliases and separate machine sheet profiles for Bob's and Compatibility. The standalone and Paranoidal passes retain control of the replacement stage.
+    - Compose icon sources directly into the destination stack. Replace old tier labels on detached layers without copying them again or touching the source and item variations.
     - Share the standalone sheet splitter and metal picture builders. Index approved icon bakes by family, keeping exact masks and source aliases.
     - Avoid temporary layer copies when building ground graphics and labels. Transfer private deferred stacks once and keep public icon stores replayable.
     - Track generated destruction effects for pack retirement. Defer covered belt artwork and logistics technologies to Prismatic in Paranoidal.

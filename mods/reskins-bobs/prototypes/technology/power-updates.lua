@@ -1,50 +1,25 @@
--- Copyright (c) 2024 Kirazy
--- Part of Artisanal Reskins: Bob's Mods
---
--- See LICENSE in the project directory for license information.
+-- Copyright (c) 2024 Kirazy. See LICENSE.
+if not (reskins.bobs and reskins.bobs.triggers.power.technologies) then return end
 
--- Check to see if reskinning needs to be done.
-if not (reskins.bobs and reskins.bobs.triggers.power.technologies) then
-	return
-end
-
----@type CreateIconsFromListInputs
-local inputs = {
-	mod = "bobs",
-	group = "power",
-	type = "technology",
-	technology_icon_size = 256,
-}
-
----@type CreateIconsFromListTable
 local technologies = {
-	["bob-steam-engine-1"] = { tier = 1, icon_name = "steam-engine", technology_icon_size = 128 }, -- Bob technology burner phase
+	["bob-steam-engine-1"] = { tier = 1, icon_name = "steam-engine", technology_icon_size = 128 },
 }
 
-local material_tiers = {
-	"aluminum-invar",
-	"silver-titanium",
-	"gold-copper",
-}
-
--- Nuclear reactors
 if reskins.bobs.triggers.power.nuclear then
-	technologies["nuclear-power"] = { tier = 1, prog_tier = 3, icon_name = "nuclear-power", tint = reskins.bobs.nuclear_reactor_index["nuclear-reactor"].tint } -- t3 reactor
-	technologies["nuclear-power"].icon_base = "nuclear-power-uranium-" .. material_tiers[1]
-	technologies["bob-nuclear-power-2"] = { tier = 2, prog_tier = 4, icon_name = "nuclear-power", tint = reskins.bobs.nuclear_reactor_index["bob-nuclear-reactor-2"].tint } -- t4 reactor
-	technologies["bob-nuclear-power-2"].icon_base = "nuclear-power-uranium-" .. material_tiers[2]
-	technologies["bob-nuclear-power-3"] = { tier = 3, prog_tier = 5, icon_name = "nuclear-power", tint = reskins.bobs.nuclear_reactor_index["bob-nuclear-reactor-3"].tint } -- t5 reactor
-	technologies["bob-nuclear-power-3"].icon_base = "nuclear-power-uranium-" .. material_tiers[3]
-
-	if reskins.lib.settings.get_value("bobmods-revamp-nuclear") == true then
-		technologies["bob-nuclear-power-2"].icon_base = "nuclear-power-thorium-" .. material_tiers[2]
-
-		if reskins.lib.settings.get_value("bobmods-plates-bluedeuterium") == true then
-			technologies["bob-nuclear-power-3"].icon_base = "nuclear-power-deuterium-blue-" .. material_tiers[3]
-		else
-			technologies["bob-nuclear-power-3"].icon_base = "nuclear-power-deuterium-pink-" .. material_tiers[3]
-		end
+	local reactors = require("__reskins-bobs__.prototypes.functions.reactor-tiers")
+	local second, third = reactors.fuels(reskins.lib.settings.get_value("bobmods-revamp-nuclear"))
+	local function add(tier, tech, entity, fuel)
+		technologies[tech] = {
+			tier = tier, prog_tier = tier + 2, icon_name = "nuclear-power",
+			tint = reskins.bobs.nuclear_reactor_index[entity].tint,
+			icon_base = "nuclear-power-" .. fuel .. "-" .. reactors.materials[tier],
+		}
 	end
+	add(1, "nuclear-power", "nuclear-reactor", "uranium")
+	add(2, "bob-nuclear-power-2", "bob-nuclear-reactor-2", second)
+	add(3, "bob-nuclear-power-3", "bob-nuclear-reactor-3", third)
 end
 
-reskins.internal.create_icons_from_list(technologies, inputs)
+reskins.internal.create_icons_from_list(technologies, {
+	mod = "bobs", group = "power", type = "technology", technology_icon_size = 256,
+})

@@ -502,12 +502,17 @@ function _tiers.get_deferrable_icon_for_prototype_with_added_tier_labels(tier, p
 		return nil
 	end
 
-	-- A second pass replaces existing pips instead of stacking them or drawing
-	-- them on the ground. Preserve existing item variations and light layers.
-	if _tiers.is_icons_tier_labeled(source_icon_data) then
-		source_icon_data = _tiers.remove_tier_labels_from_icons(source_icon_data)
+	-- This stack is already detached. Compact it before building ground
+	-- pictures; unlike the public split operation we need no copy of old pips.
+	local kept = 0
+	for i, layer in ipairs(source_icon_data) do
+		if not is_icon_tier_labeled(layer) then
+			kept = kept + 1
+			if kept ~= i then source_icon_data[kept] = layer end
+		end
 	end
-	if not source_icon_data[1] then return nil end
+	if kept == 0 then return nil end
+	for i = #source_icon_data, kept + 1, -1 do source_icon_data[i] = nil end
 	local kind = prototype.type
 	local show_on_ground = kind ~= "corpse" and kind ~= "explosion" and kind ~= "item-with-entity-data"
 		and kind ~= "recipe" and kind ~= "technology"

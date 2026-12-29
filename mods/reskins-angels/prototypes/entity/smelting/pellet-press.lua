@@ -8,16 +8,7 @@ if not (reskins.angels and reskins.angels.triggers.smelting.entities) then
 	return
 end
 
--- Set input parameters
-local inputs = {
-	type = "assembling-machine",
-	icon_name = "pellet-press",
-	base_entity_name = "assembling-machine-1",
-	mod = "angels",
-	particles = { ["big"] = 1, ["medium"] = 2 },
-	group = "smelting",
-	make_remnants = false,
-}
+local apply_skin = require("__reskins-angels__/prototypes/functions/machine-skins")
 
 local tier_map = {
 	["angels-pellet-press"] = { tier = 1, prog_tier = 3 },
@@ -26,63 +17,8 @@ local tier_map = {
 	["angels-pellet-press-4"] = { tier = 4, prog_tier = 6 },
 }
 
--- Reskin entities, create and assign extra details
-for name, map in pairs(tier_map) do
-	---@type data.AssemblingMachinePrototype
-	local entity = data.raw[inputs.type][name]
-	if not entity then
-		goto continue
-	end
-
-	local tier = reskins.lib.tiers.get_tier(map)
-	inputs.tint = map.tint or reskins.lib.tiers.get_tint(tier)
-
-	reskins.lib.setup_standard_entity(name, tier, inputs)
-
-	-- Reskin entities
-	entity.graphics_set.animation = {
-		layers = {
-			-- Base
-			{
-				filename = "__reskins-angels__/graphics/entity/smelting/pellet-press/pellet-press-base-baked.png",
-				priority = "extra-high",
-				width = 200,
-				height = 199,
-				line_length = 10,
-				frame_count = 60,
-				animation_speed = 0.5,
-				shift = util.by_pixel(0, 0),
-				scale = 0.5,
-			},
-			-- Shared additive tier color; neutral light is baked into the base.
-			{
-				filename = "__reskins-angels__/graphics/entity/smelting/pellet-press/pellet-press-mask.png",
-				priority = "extra-high",
-				width = 200,
-				height = 199,
-				line_length = 10,
-				frame_count = 60,
-				animation_speed = 0.5,
-				shift = util.by_pixel(0, 0),
-				tint = inputs.tint,
-				blend_mode = "additive",
-				scale = 0.5,
-			},
-			-- Shadow
-			{
-				filename = "__angelssmeltinggraphics__/graphics/entity/pellet-press/pellet-press-shadow.png",
-				priority = "extra-high",
-				width = 246,
-				height = 132,
-				line_length = 6,
-				frame_count = 60,
-				animation_speed = 0.5,
-				draw_as_shadow = true,
-				shift = util.by_pixel(12, 17),
-				scale = 0.5,
-			},
-		},
-	}
-
-	::continue::
-end
+apply_skin({
+	group = "smelting", name = "pellet-press", body = "pellet-press-base-baked",
+	speed = 0.5, scale = 0.5, x = 0, y = 0, animated_mask = true,
+	shadow = { width = 246, height = 132, columns = 6, x = 12, y = 17 },
+}, tier_map)

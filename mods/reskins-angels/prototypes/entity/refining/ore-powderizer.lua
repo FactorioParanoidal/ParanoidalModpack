@@ -8,16 +8,7 @@ if not (reskins.angels and reskins.angels.triggers.refining.entities) then
 	return
 end
 
--- Set input parameters
-local inputs = {
-	type = "assembling-machine",
-	icon_name = "ore-powderizer",
-	base_entity_name = "assembling-machine-1",
-	mod = "angels",
-	particles = { ["big"] = 1, ["medium"] = 2 },
-	group = "refining",
-	make_remnants = false,
-}
+local apply_skin = require("__reskins-angels__/prototypes/functions/machine-skins")
 
 local tier_map = {
 	["angels-powderizer"] = { tier = 1, prog_tier = 2 },
@@ -25,49 +16,4 @@ local tier_map = {
 	["angels-powderizer-3"] = { tier = 3, prog_tier = 4 },
 }
 
--- Reskin entities, create and assign extra details
-for name, map in pairs(tier_map) do
-	---@type data.AssemblingMachinePrototype
-	local entity = data.raw[inputs.type][name]
-	if not entity then
-		goto continue
-	end
-
-	local tier = reskins.lib.tiers.get_tier(map)
-	inputs.tint = map.tint or reskins.lib.tiers.get_tint(tier)
-
-	reskins.lib.setup_standard_entity(name, tier, inputs)
-
-	-- Reskin entities
-	entity.graphics_set.animation = {
-		layers = {
-			-- Base
-			{
-				filename = "__reskins-angels__/graphics/entity/refining/ore-powderizer/ore-powderizer-baked.png",
-				priority = "extra-high",
-				width = 256,
-				height = 256,
-				frame_count = 36,
-				line_length = 6,
-				shift = { 0, 0 },
-				animation_speed = 0.5,
-				scale = 0.5,
-			},
-			-- Mask
-			{
-				filename = "__reskins-angels__/graphics/entity/refining/ore-powderizer/ore-powderizer-mask.png",
-				priority = "extra-high",
-				width = 256,
-				height = 256,
-				repeat_count = 36,
-				shift = { 0, 0 },
-				animation_speed = 0.5,
-				tint = inputs.tint,
-				blend_mode = "additive",
-				scale = 0.5,
-			},
-		},
-	}
-
-	::continue::
-end
+apply_skin({ group = "refining", name = "ore-powderizer", speed = 0.5, scale = 0.5 }, tier_map)

@@ -56,7 +56,9 @@ end
 function icons.layer_dimensions(layer, technology, fallback_size)
 	assert(type(layer) == "table" and not layer[1], "'icon_datum' должен иметь тип IconData, а не быть массивом.")
 	local file = layer.icon
-	assert(type(file) == "string" and file:match("^__[^/]+__/.+%.[%w]+$"), "Недопустимый путь к значку: " .. tostring(file))
+	if type(file) ~= "string" or not file:find("^__[^/]+__/.+%.[%w]+$") then
+		error("Недопустимый путь к значку: " .. tostring(file))
+	end
 	local size = layer.icon_size or fallback_size or defines.constant.default_icon_size
 	assert(type(size) == "number" and size > 0 and size % 1 == 0, "'icon_size' должен быть положительным целым числом.")
 	return size, layer.scale or dimension(technology) / size
@@ -76,35 +78,49 @@ function icons.add_missing_icon_defaults(icon_datum, is_technology_icon)
 	return normalize(icon_datum, is_technology_icon)
 end
 
+local function append_layers(result, layers, technology, fallback_size)
+	for _, layer in ipairs(layers) do result[#result + 1] = normalize(layer, technology, fallback_size) end
+	return result
+end
+
 ---@param icon_data data.IconData[]
 ---@param is_technology_icon? boolean
 ---@return data.IconData[]
 function icons.add_missing_icons_defaults(icon_data, is_technology_icon)
 	assert(icon_data, "Недопустимый параметр: 'icon_data' не должен быть nil.")
-	local result = {}
-	for i, layer in ipairs(icon_data) do result[i] = normalize(layer, is_technology_icon) end
-	return result
+	return append_layers({}, icon_data, is_technology_icon)
+end
+
+local function single(technology, icon, icon_size, scale, shift, tint)
+	local layer = { icon = icon, icon_size = icon_size, scale = scale }
+	layer.icon_size, layer.scale = icons.layer_dimensions(layer, technology)
+	if shift ~= nil then layer.shift = util.copy(shift) end
+	if tint ~= nil then layer.tint = util.copy(tint) end
+	return layer
 end
 
 function icons.create_icon(icon, icon_size, scale, shift, tint)
-	return normalize({ icon = icon, icon_size = icon_size, scale = scale, shift = shift, tint = tint }, false)
+	return single(false, icon, icon_size, scale, shift, tint)
 end
 
 function icons.create_technology_icon(icon, icon_size, scale, shift, tint)
-	return normalize({ icon = icon, icon_size = icon_size, scale = scale, shift = shift, tint = tint }, true)
+	return single(true, icon, icon_size, scale, shift, tint)
 end
 
----Read explicit layers only. Resolving a recipe's implicit product is a separate operation.
-function icons.get_icon_from_prototype_by_reference(prototype)
-	if not prototype then return nil end
+-- Read explicit layers only. Resolving a recipe's implicit product is separate.
+local function append_prototype(result, prototype)
 	local technology = prototype.type == "technology"
 	if prototype.icons and prototype.icons[1] then
-		local layers = {}
-		for i, layer in ipairs(prototype.icons) do layers[i] = normalize(layer, technology, prototype.icon_size) end
-		return layers
+		return append_layers(result, prototype.icons, technology, prototype.icon_size)
 	end
 	assert(prototype.icon, "Для прототипа должно быть задано поле 'icon' или 'icons': " .. tostring(prototype.name))
-	return { normalize({ icon = prototype.icon, icon_size = prototype.icon_size }, technology) }
+	result[#result + 1] = single(technology, prototype.icon, prototype.icon_size)
+	return result
+end
+
+function icons.get_icon_from_prototype_by_reference(prototype)
+	if not prototype then return nil end
+	return append_prototype({}, prototype)
 end
 
 function icons.get_icon_from_prototype_by_name(name, type_name)
@@ -243,7 +259,7 @@ function icons.combine_icons(is_technology_icon, ...)
 		if input and input.icon then
 			result[#result + 1] = normalize(input, is_technology_icon)
 		elseif input then
-			for _, layer in ipairs(input) do result[#result + 1] = normalize(layer, is_technology_icon) end
+			append_layers(result, input, is_technology_icon)
 		end
 	end
 	return result
@@ -251,9 +267,10 @@ end
 
 -- Transform detached layers in place: scale the existing offset first, then
 -- add the destination shift. Omitting shift is equivalent to adding {0, 0}.
-local function transform(layers, scale, shift, tint)
+local function transform(layers, scale, shift, tint, first)
 	if not scale and not shift and not tint then return layers end
-	for _, layer in ipairs(layers) do
+	for i = first or 1, #layers do
+		local layer = layers[i]
 		if scale then
 			layer.scale = layer.scale * scale
 			layer.shift = util.mul_shift(layer.shift, scale)
@@ -272,16 +289,13 @@ function icons.scale_icon(icon_data, scalar, is_technology_icon)
 	return icons.transform_icon(icon_data, scalar, nil, nil, is_technology_icon)
 end
 
-local function append(target, layers)
-	for _, layer in ipairs(layers) do target[#target + 1] = layer end
-end
-
 function icons.add_icons_from_prototype_to_icons_by_reference(icon_data, prototype, scale, shift, tint)
 	assert(icon_data, "Недопустимый параметр: 'icon_data' не должен быть nil.")
 	if not prototype then return util.copy(icon_data) end
 	local result = icons.add_missing_icons_defaults(icon_data, prototype.type == "technology")
-	append(result, transform(icons.get_icon_from_prototype_by_reference(prototype), scale, shift, tint))
-	return result
+	local first = #result + 1
+	append_prototype(result, prototype)
+	return transform(result, scale, shift, tint, first)
 end
 
 function icons.add_icons_from_prototype_to_icon_by_reference(icon_datum, prototype, scale, shift, tint)
@@ -312,16 +326,21 @@ end
 ---@alias IconSource IconDatumSource|IconDataSource|PrototypeIconSource
 ---@alias IconSources IconSource[]
 
-local function from_source(source)
-	if source.icon_data and source.icon_data[1] then return icons.add_missing_icons_defaults(source.icon_data, source.is_technology_icon) end
-	if source.icon_datum then return { normalize(source.icon_datum, source.is_technology_icon) } end
+-- Append directly to the private result, never to the source stack. Only
+-- the new range receives this source's transform, even for repeated donors.
+local function append_source(result, source)
+	if source.icon_data and source.icon_data[1] then return append_layers(result, source.icon_data, source.is_technology_icon) end
+	if source.icon_datum then
+		result[#result + 1] = normalize(source.icon_datum, source.is_technology_icon)
+		return result
+	end
 	if not source.name or not source.type_name then return end
 	local prototype = named(source.name, source.type_name)
 	if prototype and prototype.type == "recipe" and not (prototype.icon or (prototype.icons and prototype.icons[1])) then
 		prototype = icons.recipe_icon_product(prototype)
 	end
 	if prototype and (prototype.icon or (prototype.icons and prototype.icons[1])) then
-		return icons.get_icon_from_prototype_by_reference(prototype)
+		return append_prototype(result, prototype)
 	end
 end
 
@@ -329,17 +348,16 @@ local function compose_sources(result, sources, technology, first_is_base)
 	assert(sources, "Недопустимый параметр: 'sources' не должен быть nil.")
 	local missing = false
 	for i, source in ipairs(sources) do
-		local layers = from_source(source)
-		if not layers then
-			layers = { blank(technology) }
+		local first = #result + 1
+		if not append_source(result, source) then
+			result[first] = blank(technology)
 			missing = true
 		end
 		if i == 1 and first_is_base then
-			transform(layers, nil, nil, source.tint)
+			transform(result, nil, nil, source.tint, first)
 		else
-			transform(layers, source.scale, source.shift, source.tint)
+			transform(result, source.scale, source.shift, source.tint, first)
 		end
-		append(result, layers)
 	end
 	return result, missing
 end

@@ -24,26 +24,27 @@ local intermediates = {
 	-- Miscellaneous
 	["angels-pellet-coke"] = { subgroup = "intermediates", image = "pellet-coke" },
 
-	----------------------------------------------------------------------------------------------------
-	-- Recipes
-	----------------------------------------------------------------------------------------------------
-	-- Miscellaneous
-	["bob-rubber"] = { type = "recipe", mod = "lib", group = "shared", subgroup = "items", image = "rubber", icon_extras = reskins.angels.num_tier(1, inputs.group) }, -- "1"
-	["angels-solid-rubber"] = { type = "recipe", mod = "lib", group = "shared", subgroup = "items", image = "rubber", icon_extras = reskins.angels.num_tier(2, inputs.group) }, -- "2"
 }
 
+-- Without Bob's recipe the unnumbered Angels target is the item, not the recipe.
+if data.raw.recipe["bob-rubber"] then
+	intermediates["bob-rubber"] = { type = "recipe", mod = "lib", group = "shared", subgroup = "items", image = "rubber", icon_extras = reskins.angels.num_tier(1, inputs.group) }
+	if data.raw.recipe["angels-solid-rubber"] then
+		intermediates["angels-solid-rubber"] = { type = "recipe", mod = "lib", group = "shared", subgroup = "items", image = "rubber", icon_extras = reskins.angels.num_tier(2, inputs.group) }
+	end
+else
+	intermediates["angels-solid-rubber"] = { mod = "lib", group = "shared", subgroup = "items", image = "rubber" }
+end
+
 if mods["reskins-bobs"] then
-	intermediates["bob-resin-wood"] = { type = "recipe", mod = "bobs", group = "plates", subgroup = "items", image = "bob-resin", icon_extras = reskins.angels.num_tier(1, inputs.group) }
+	if data.raw.recipe["bob-resin-wood"] then
+		intermediates["bob-resin-wood"] = { type = "recipe", mod = "bobs", group = "plates", subgroup = "items", image = "bob-resin", icon_extras = reskins.angels.num_tier(1, inputs.group) }
+	end
 	-- The item and recipe share a name; a single map entry cannot address both types.
 	intermediates["angels-solid-resin"] = { type = "item", mod = "bobs", group = "plates", subgroup = "items", image = "bob-resin" }
 	reskins.internal.create_icons_from_list({
 		["angels-solid-resin"] = { type = "recipe", mod = "bobs", group = "plates", subgroup = "items", image = "bob-resin" },
 	}, inputs)
-end
-
-if not data.raw.recipe["bob-rubber"] then
-	intermediates["angels-solid-rubber"].icon_extras = nil
-	intermediates["angels-solid-rubber"].type = nil
 end
 
 reskins.internal.create_icons_from_list(intermediates, inputs)

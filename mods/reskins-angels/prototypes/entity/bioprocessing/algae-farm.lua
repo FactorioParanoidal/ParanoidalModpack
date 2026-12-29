@@ -8,16 +8,7 @@ if not (reskins.angels and reskins.angels.triggers.bioprocessing.entities) then
 	return
 end
 
--- Set input parameters
-local inputs = {
-	type = "assembling-machine",
-	icon_name = "algae-farm",
-	base_entity_name = "assembling-machine-1",
-	mod = "angels",
-	particles = { ["big"] = 1, ["medium"] = 2 },
-	group = "bioprocessing",
-	make_remnants = false,
-}
+local apply_skin = require("__reskins-angels__/prototypes/functions/machine-skins")
 
 local tier_map = {
 	["angels-algae-farm"] = { tier = 1, prog_tier = 0 },
@@ -27,47 +18,4 @@ local tier_map = {
 	["angels-algae-farm-5"] = { tier = 5, prog_tier = 4 }, -- Extended Angels
 }
 
--- Reskin entities, create and assign extra details
-for name, map in pairs(tier_map) do
-	---@type data.AssemblingMachinePrototype
-	local entity = data.raw[inputs.type][name]
-	if not entity then
-		goto continue
-	end
-
-	local tier = reskins.lib.tiers.get_tier(map)
-	inputs.tint = map.tint or reskins.lib.tiers.get_tint(tier)
-
-	reskins.lib.setup_standard_entity(name, tier, inputs)
-
-	-- Reskin entities
-	entity.graphics_set.animation = {
-		layers = {
-			-- Base
-			{
-				filename = "__reskins-angels__/graphics/entity/bioprocessing/algae-farm/algae-farm-baked.png",
-				priority = "extra-high",
-				width = 288,
-				height = 288,
-				line_length = 6,
-				frame_count = 36,
-				shift = { 0, 0 },
-				animation_speed = 0.4,
-			},
-			-- Mask
-			{
-				filename = "__reskins-angels__/graphics/entity/bioprocessing/algae-farm/algae-farm-mask.png",
-				priority = "extra-high",
-				width = 288,
-				height = 288,
-				repeat_count = 36,
-				shift = { 0, 0 },
-				animation_speed = 0.4,
-				tint = inputs.tint,
-				blend_mode = "additive",
-			},
-		},
-	}
-
-	::continue::
-end
+apply_skin({ group = "bioprocessing", name = "algae-farm", speed = 0.4 }, tier_map)

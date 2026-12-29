@@ -92,36 +92,13 @@ local function format_tint(color)
 	return tint
 end
 
--- Returns the name and type of all the minable results of a given prototype
-local function get_minable_results(prototype)
-	local results = {}
-
-	-- Retrieve the results
-	if prototype.minable.results then
-		for _, result in pairs(prototype.minable.results) do
-			table.insert(results, {
-				name = result.name or result,
-				type = result.type or "item",
-			})
-		end
-	elseif prototype.minable.result then
-		table.insert(results, {
-			name = prototype.minable.result,
-			type = "item",
-		})
-	end
-
-	return results
-end
-
 local boilers = {}
 
 ---@param resource_name string
 ---@param fluid data.FluidPrototype
 local function reskin_boiler_icons(resource_name, fluid)
-	local item = data.raw.item["spaceblock-dupe-boiler-" .. resource_name]
-	local entity = data.raw.boiler["spaceblock-dupe-boiler-" .. resource_name]
-	local recipe = data.raw.recipe["spaceblock-dupe-boiler-" .. resource_name]
+	local name = "spaceblock-dupe-boiler-" .. resource_name
+	local item, entity, recipe = data.raw.item[name], data.raw.boiler[name], data.raw.recipe[name]
 
 	if not item or not entity or not recipe then
 		return
@@ -141,77 +118,37 @@ local function reskin_boiler_icons(resource_name, fluid)
 	local icons_base = make_boiler_icons_base(icon_tint)
 	local icons = reskins.lib.icons.add_icons_from_sources_to_icons(icons_base, { fluid_icon_source })
 
+	-- These three targets deliberately share the same stack.
+	recipe.icons = icons
+	entity.icons = icons
+	boilers[name] = { tint = entity_tint }
+	item.icons = icons
+end
+
+-- Share only the read-only corner specifications. Source layers are read
+-- afresh for every output, including subsequent outputs of the same kind.
+local refinery = { { name = "spaceblock-matter-refinery", type_name = "assembling-machine", shift = { -8, 8 }, scale = 0.5 } }
+local furnace = { { name = "spaceblock-matter-furnace", type_name = "furnace", shift = { -8, 8 }, scale = 0.5 } }
+local function reskin_result(resource_name, name, kind)
+	local fluid = kind == "fluid"
+	local product = data.raw[fluid and "fluid" or "item"][name]
+	if not product then return end
+	if fluid then reskin_boiler_icons(resource_name, product) end
+	local prefix = fluid and "spaceblock-dupe-boil-" or "spaceblock-dupe-smelt-"
+	local recipe = data.raw.recipe[prefix .. resource_name]
 	if recipe then
-		recipe.icons = icons
-	end
-	if entity then
-		entity.icons = icons
-		boilers["spaceblock-dupe-boiler-" .. resource_name] = { tint = entity_tint }
-	end
-	if item then
-		item.icons = icons
+		local base = reskins.lib.icons.get_icon_from_prototype_by_reference(product)
+		recipe.icons = reskins.lib.icons.add_icons_from_sources_to_icons(base, fluid and refinery or furnace)
 	end
 end
 
----@param resource_name string
----@param fluid data.FluidPrototype
-local function reskin_chemical_plant_recipes(resource_name, fluid)
-	local recipe = data.raw.recipe["spaceblock-dupe-boil-" .. resource_name]
-	if recipe then
-		---@type PrototypeIconSource
-		local refinery_icon_source = {
-			name = "spaceblock-matter-refinery",
-			type_name = "assembling-machine",
-			shift = { -8, 8 },
-			scale = 0.5,
-		}
-
-		local icons_base = reskins.lib.icons.get_icon_from_prototype_by_reference(fluid)
-		local icons = reskins.lib.icons.add_icons_from_sources_to_icons(icons_base, { refinery_icon_source })
-
-		recipe.icons = icons
-	end
-end
-
----@param resource_name string
----@param item data.ItemPrototype
-local function reskin_furnace_recipes(resource_name, item)
-	local recipe = data.raw.recipe["spaceblock-dupe-smelt-" .. resource_name]
-	if recipe then
-		---@type PrototypeIconSource
-		local furnace_icon_source = {
-			name = "spaceblock-matter-furnace",
-			type_name = "furnace",
-			shift = { -8, 8 },
-			scale = 0.5,
-		}
-
-		local icons_base = reskins.lib.icons.get_icon_from_prototype_by_reference(item)
-		local icons = reskins.lib.icons.add_icons_from_sources_to_icons(icons_base, { furnace_icon_source })
-
-		recipe.icons = icons
-	end
-end
-
--- Setup icons for spaceblock matter entities and recipes
+-- The last applicable result wins. A results list takes priority even when empty.
 for name, resource in pairs(data.raw.resource) do
-	local results = get_minable_results(resource)
-
-	for _, result in pairs(results) do
-		if result.type == "fluid" then
-			local fluid = data.raw.fluid[result.name]
-
-			if fluid then
-				reskin_boiler_icons(name, fluid)
-				reskin_chemical_plant_recipes(name, fluid)
-			end
-		else
-			local item = data.raw.item[result.name]
-
-			if item then
-				reskin_furnace_recipes(name, item)
-			end
-		end
+	local mine = resource.minable
+	if mine.results then
+		for _, result in pairs(mine.results) do reskin_result(name, result.name or result, result.type) end
+	elseif mine.result then
+		reskin_result(name, mine.result, "item")
 	end
 end
 

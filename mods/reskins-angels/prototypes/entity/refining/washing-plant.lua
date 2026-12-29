@@ -8,16 +8,7 @@ if not (reskins.angels and reskins.angels.triggers.refining.entities) then
 	return
 end
 
--- Set input parameters
-local inputs = {
-	type = "assembling-machine",
-	icon_name = "washing-plant",
-	base_entity_name = "assembling-machine-1",
-	mod = "angels",
-	particles = { ["big"] = 1, ["medium"] = 2 },
-	group = "refining",
-	make_remnants = false,
-}
+local apply_skin = require("__reskins-angels__/prototypes/functions/machine-skins")
 
 local tier_map = {
 	["angels-washing-plant"] = { tier = 1 },
@@ -28,45 +19,4 @@ local tier_map = {
 	["angels-washing-plant-4"] = { tier = 4 },
 }
 
--- Reskin entities, create and assign extra details
-for name, map in pairs(tier_map) do
-	---@type data.AssemblingMachinePrototype
-	local entity = data.raw[inputs.type][name]
-	if not entity then
-		goto continue
-	end
-
-	local tier = reskins.lib.tiers.get_tier(map)
-	inputs.tint = map.tint or reskins.lib.tiers.get_tint(tier)
-
-	reskins.lib.setup_standard_entity(name, tier, inputs)
-
-	-- Reskin entities
-	entity.graphics_set.animation = {
-		layers = {
-			-- Base
-			{
-				filename = "__reskins-angels__/graphics/entity/refining/washing-plant/washing-plant.png",
-				priority = "extra-high",
-				width = 224,
-				height = 224,
-				frame_count = 25,
-				line_length = 5,
-				shift = { 0, 0 },
-			},
-			-- Mask
-			{
-				filename = "__reskins-angels__/graphics/entity/refining/washing-plant/washing-plant-mask.png",
-				priority = "extra-high",
-				width = 224,
-				height = 224,
-				repeat_count = 25,
-				shift = { 0, 0 },
-				tint = inputs.tint,
-				blend_mode = "additive",
-			},
-		},
-	}
-
-	::continue::
-end
+apply_skin({ group = "refining", name = "washing-plant", body = "washing-plant" }, tier_map)

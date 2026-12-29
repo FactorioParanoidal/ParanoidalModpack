@@ -21,69 +21,38 @@ if not mods["angelspetrochem"] then
 	return
 end
 
----@param light_name LightSpriteNames
----@return CreateIconsFromListOverrides
-local function get_fuel_overrides(light_name)
-	---@type CreateIconsFromListOverrides
-	local override = {
-		subgroup = "nuclear",
-		make_icon_pictures = true,
-		icon_picture_extras = {
-			reskins.lib.sprites.get_sprite_light_layer(light_name),
-		},
-	}
-
-	return override
-end
-
----@param name string
----@return CreateIconsFromListOverrides
-local function get_isotope_overrides(name)
-	---@type CreateIconsFromListOverrides
-	local override = {
-		subgroup = "nuclear",
-		make_icon_pictures = true,
-		icon_picture_extras = {
-			{
-				filename = "__reskins-angels__/graphics/icons/industries/nuclear/" .. name .. ".png",
-				flags = { "icon" },
-				size = 64,
-				tint = { r = 0.3, g = 0.3, b = 0.3, a = 0.3 },
-				mipmap_count = 4,
-				draw_as_light = true,
-				blend_mode = "additive",
-				scale = 0.5,
-			},
-		},
-	}
-
-	return override
-end
-
 ---@type CreateIconsFromListTable
-local intermediates = {
-	----------------------------------------------------------------------------------------------------
-	-- Intermediates
-	----------------------------------------------------------------------------------------------------
-	-- Nuclear fuel cells
-	["angels-deuterium-fuel-cell"] = get_fuel_overrides("fuel-cell"),
-	["angels-mixed-oxide-cell"] = util.merge({ { image = "AMOX-cell" }, get_fuel_overrides("fuel-cell") }),
-	["angels-thorium-fuel-cell"] = get_fuel_overrides("fuel-cell"),
-	["angels-uranium-fuel-cell"] = get_fuel_overrides("fuel-cell"),
-	["uranium-fuel-cell"] = get_fuel_overrides("fuel-cell"),
+local intermediates = {}
 
-	-- Nuclear fuel
-	["angels-nuclear-fuel"] = get_fuel_overrides("fuel"),
-	["angels-nuclear-fuel-2"] = get_fuel_overrides("fuel"),
+-- Stock fuel lights and tinted isotope lights are separate ground layers.
+local function nuclear(name, image, light)
+	if not data.raw.item[name] then return end
+	local layer = light and reskins.lib.sprites.get_sprite_light_layer(light) or {
+		filename = "__reskins-angels__/graphics/icons/industries/nuclear/" .. (image or name) .. ".png",
+		flags = { "icon" }, size = 64, mipmap_count = 4, scale = 0.5,
+		tint = { r = 0.3, g = 0.3, b = 0.3, a = 0.3 },
+		draw_as_light = true, blend_mode = "additive",
+	}
+	intermediates[name] = {
+		image = image, subgroup = "nuclear", make_icon_pictures = true,
+		icon_picture_extras = { layer },
+	}
+end
 
-	-- Nuclear isotopes
-	["angels-americium-241"] = util.merge({ { image = "americium-241" }, get_isotope_overrides("americium-241") }),
-	["angels-curium-245"] = util.merge({ { image = "curium-245" }, get_isotope_overrides("curium-245") }),
-	["angels-neptunium-240"] = util.merge({ { image = "neptunium-240" }, get_isotope_overrides("neptunium-240") }),
-	["bob-plutonium-239"] = util.merge({ { image = "plutonium-240" }, get_isotope_overrides("plutonium-240") }),
-	["bob-thorium-232"] = util.merge({ { image = "thorium-232" }, get_isotope_overrides("thorium-232") }),
-	["angels-uranium-234"] = util.merge({ { image = "uranium-234" }, get_isotope_overrides("uranium-234") }),
-	["uranium-235"] = get_isotope_overrides("uranium-235"),
-}
+nuclear("angels-deuterium-fuel-cell", nil, "fuel-cell")
+nuclear("angels-mixed-oxide-cell", "AMOX-cell", "fuel-cell")
+nuclear("angels-thorium-fuel-cell", nil, "fuel-cell")
+nuclear("angels-uranium-fuel-cell", nil, "fuel-cell")
+nuclear("uranium-fuel-cell", nil, "fuel-cell")
+nuclear("angels-nuclear-fuel", nil, "fuel")
+nuclear("angels-nuclear-fuel-2", nil, "fuel")
+
+nuclear("angels-americium-241", "americium-241")
+nuclear("angels-curium-245", "curium-245")
+nuclear("angels-neptunium-240", "neptunium-240")
+nuclear("bob-plutonium-239", "plutonium-240")
+nuclear("bob-thorium-232", "thorium-232")
+nuclear("angels-uranium-234", "uranium-234")
+nuclear("uranium-235")
 
 reskins.internal.create_icons_from_list(intermediates, inputs)

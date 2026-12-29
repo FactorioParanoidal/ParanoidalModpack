@@ -9,7 +9,9 @@ Date: 2026-01-31
     - Use current Bob beacon and belt IDs; keep loader animations without a source belt. Respect separate entity and technology settings for crating, beltboxes and miniloaders.
     - Isolate classic drill tip speeds, preserve boiler fire layers, pass crate pictures, support single and layered mini sprites, and use current Base underwater pump paths. Optional artwork is still required.
   Graphics:
+    - Use Extended Angels' own tungsten carbide icon for the item and three numbered recipes. Keep the six ground variations separate.
     - Share Extended Angels frame layouts with the standalone and Paranoidal splitters. Skip disabled bioprocessing families independently of storage.
+    - Share Mini Machines path profiles and Deadlock machine and package builders. Keep labels on ground crates but not stacks, and preserve the separate recipe arrows. Process Spaceblock mining results directly.
     - Share the library's metal variations and standalone animation splitter. Mark AAI ground pictures for matching Prismatic inserts without replacing other mods' variations.
     - Remove unused Mad Clown's artwork, retired machine patches and disconnected adapters. Declare the active powder variants directly.
     - Share Extended Angels machine, field and warehouse graphics builders. Use the original swamp and desert tree layers instead of the temperate tree in every generator.

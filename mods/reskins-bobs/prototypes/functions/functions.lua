@@ -3,172 +3,123 @@
 --
 -- See LICENSE in the project directory for license information.
 
----Mod path for Artisanal Reskins: Bob's Mods.
-reskins.bobs.directory = "__reskins-bobs__"
+local bob = reskins.bobs
+local setting = reskins.lib.settings.get_value
+bob.directory = "__reskins-bobs__"
 
----Table of colors for the three types of furnaces added by bobplates.
-reskins.bobs.furnace_tint_index = {
-	standard = reskins.lib.settings.get_value("reskins-bobs-do-custom-furnace-variants") and reskins.lib.settings.get_value("reskins-bobs-standard-furnace-color") or util.color("#ffb700"),
-	mixing = reskins.lib.settings.get_value("reskins-bobs-do-custom-furnace-variants") and reskins.lib.settings.get_value("reskins-bobs-mixing-furnace-color") or util.color("#00bfff"),
-	chemical = reskins.lib.settings.get_value("reskins-bobs-do-custom-furnace-variants") and reskins.lib.settings.get_value("reskins-bobs-chemical-furnace-color") or util.color("#f21f0c"),
+local custom_furnaces = setting("reskins-bobs-do-custom-furnace-variants")
+bob.furnace_tint_index = {
+	standard = custom_furnaces and setting("reskins-bobs-standard-furnace-color") or util.color("#ffb700"),
+	mixing = custom_furnaces and setting("reskins-bobs-mixing-furnace-color") or util.color("#00bfff"),
+	chemical = custom_furnaces and setting("reskins-bobs-chemical-furnace-color") or util.color("#f21f0c"),
 }
 
--- NUCLEAR REACTOR COLORS AND ICON COMPOSITIONS
-
--- Nuclear fuel tints
-local nuclear_tint_index = {
-	["uranium"] = util.color("#3acc0b"),
-	["thorium"] = util.color("#cca500"),
-	["deuterium-blue"] = util.color("#008ed0"),
-	["deuterium-pink"] = util.color("#d00049"),
+-- Fuel names select the icon even when color comes from the tier. Keep three
+-- independent entries, but just one uranium color when the fuel is shared.
+local reactors = require("__reskins-bobs__.prototypes.functions.reactor-tiers")
+local revamp = setting("bobmods-revamp-nuclear")
+local second_fuel, third_fuel = reactors.fuels(revamp)
+local fuel_colors = revamp and setting("reskins-bobs-do-bobrevamp-reactor-color")
+local uranium = fuel_colors and util.color("#3acc0b") or nil
+bob.nuclear_reactor_index = {
+	["nuclear-reactor"] = { name = "uranium", tint = uranium },
+	["bob-nuclear-reactor-2"] = { name = second_fuel, tint = uranium },
+	["bob-nuclear-reactor-3"] = { name = third_fuel, tint = uranium },
 }
-
--- Map fuel type to reactor entity name
-reskins.bobs.nuclear_reactor_index = {
-	["nuclear-reactor"] = { name = "uranium", tint = nuclear_tint_index["uranium"] },
-	["bob-nuclear-reactor-2"] = { name = "uranium", tint = nuclear_tint_index["uranium"] },
-	["bob-nuclear-reactor-3"] = { name = "uranium", tint = nuclear_tint_index["uranium"] },
-}
-
--- Nucelar reactors have two modes, revamped or standard; determine which we are using
-if reskins.lib.settings.get_value("bobmods-revamp-nuclear") == true then
-	-- Map fuel type to reactor entity name
-	reskins.bobs.nuclear_reactor_index["bob-nuclear-reactor-2"].name = "thorium"
-	reskins.bobs.nuclear_reactor_index["bob-nuclear-reactor-2"].tint = nuclear_tint_index["thorium"]
-
-	if reskins.lib.settings.get_value("bobmods-plates-bluedeuterium") == true then
-		reskins.bobs.nuclear_reactor_index["bob-nuclear-reactor-3"].name = "deuterium-blue"
-		reskins.bobs.nuclear_reactor_index["bob-nuclear-reactor-3"].tint = nuclear_tint_index["deuterium-blue"]
-	else
-		reskins.bobs.nuclear_reactor_index["bob-nuclear-reactor-3"].name = "deuterium-pink"
-		reskins.bobs.nuclear_reactor_index["bob-nuclear-reactor-3"].tint = nuclear_tint_index["deuterium-pink"]
-	end
-end
-
--- Permit tier-based tint lookup
-if not (reskins.lib.settings.get_value("bobmods-revamp-nuclear") and reskins.lib.settings.get_value("reskins-bobs-do-bobrevamp-reactor-color")) then
-	reskins.bobs.nuclear_reactor_index["nuclear-reactor"].tint = nil
-	reskins.bobs.nuclear_reactor_index["bob-nuclear-reactor-2"].tint = nil
-	reskins.bobs.nuclear_reactor_index["bob-nuclear-reactor-3"].tint = nil
+if revamp == true and fuel_colors then
+	bob.nuclear_reactor_index["bob-nuclear-reactor-2"].tint = util.color("#cca500")
+	bob.nuclear_reactor_index["bob-nuclear-reactor-3"].tint = util.color(third_fuel == "deuterium-blue" and "#008ed0" or "#d00049")
 end
 
 -- ROBOT PARTICLE AND DEATH ANIMATIONS
 
----Converts the directional sprite sheet to a non-directional, animated sprite sheet, for use with robot death animations.
----@param animation data.RotatedAnimation
----@param shift data.Vector
----@return data.Animation
-local function convert_rotated_animation_to_animation(animation, shift)
-	---@type data.RotatedAnimation
-	local animation_copy = util.copy(animation)
-	local layers = animation_copy.layers or { animation_copy }
-
-	for _, layer in pairs(layers) do
-		--- Extract the direction count, use it as frames.
-		layer.frame_count = layer.direction_count
-
-		--- Remove it from the returned prototype.
-		layer.direction_count = nil
-		layer.animation_speed = 1
-		layer.shift = util.add_shift(layer.shift, shift)
-	end
-
-	return animation_copy --[[@as data.Animation]]
+-- Run through the directions as animation frames. Create the reverse copy
+-- only after conversion; neither particle variant may mutate the flying robot.
+local function animate(layer, shift)
+	layer.frame_count, layer.direction_count = layer.direction_count, nil
+	layer.animation_speed = 1
+	layer.shift = util.add_shift(layer.shift, shift)
 end
 
----Sets the `run_mode` field of a given animation to `"backward"` everywhere it is required.
----@param animation data.Animation
----@return data.Animation
-local function get_reversed_animation(animation)
-	---@type data.Animation
-	local animation_copy = util.copy(animation)
-
-	--- Ensure working with an array of layers if animation was a single layer.
-	local layers = animation_copy.layers or { animation_copy }
-
-	for _, layer in pairs(layers) do
-		layer.run_mode = "backward"
+local function death_animations(source, shift)
+	local forward = util.copy(source)
+	if forward.layers then
+		for _, layer in pairs(forward.layers) do animate(layer, shift) end
+	else
+		animate(forward, shift)
 	end
-
-	return animation_copy
+	local reverse = util.copy(forward)
+	if reverse.layers then
+		for _, layer in pairs(reverse.layers) do layer.run_mode = "backward" end
+	else
+		reverse.run_mode = "backward"
+	end
+	return { forward, reverse }
 end
 
----Creates the necessary particles and animations for a flying robot's death spiral, and links it to the prototype.
----@param prototype data.CombatRobotPrototype|data.RobotWithLogisticInterfacePrototype
-function reskins.bobs.make_robot_particle(prototype)
-	local shadow_shift = { -0.75, -0.40 }
-	local animation_shift = { 0, 0 }
-
-	local particle_name = prototype.name .. "-dying-particle"
-	local native_name = prototype.type .. "-dying-particle"
-	local particles = data.raw["optimized-particle"]
-	local donor = particles[particle_name] or particles[native_name]
-
-	local animation = convert_rotated_animation_to_animation(prototype.in_motion, animation_shift)
-	local shadow_animation = convert_rotated_animation_to_animation(prototype.shadow_in_motion, shadow_shift)
-
-	---@type data.ParticlePrototype
-	local particle = {
+local function fallback_particle(prototype)
+	return {
 		type = "optimized-particle",
-		name = particle_name,
-		pictures = { animation, get_reversed_animation(animation) },
-		shadows = { shadow_animation, get_reversed_animation(shadow_animation) },
 		movement_modifier = 0.95,
 		life_time = 1000,
 		regular_trigger_effect_frequency = 2,
 		regular_trigger_effect = {
 			{
-				type = "create-trivial-smoke",
-				smoke_name = "smoke-fast",
-				starting_frame_deviation = 5,
-				probability = 0.5,
+				type = "create-trivial-smoke", smoke_name = "smoke-fast",
+				starting_frame_deviation = 5, probability = 0.5,
 			},
 			{
-				type = "create-particle",
-				particle_name = "spark-particle",
-				tail_length = 10,
-				tail_length_deviation = 5,
-				tail_width = 5,
-				probability = 0.2,
-				initial_height = 0.2,
-				initial_vertical_speed = 0.15,
-				initial_vertical_speed_deviation = 0.05,
-				speed_from_center = 0.1,
-				speed_from_center_deviation = 0.05,
+				type = "create-particle", particle_name = "spark-particle",
+				tail_length = 10, tail_length_deviation = 5, tail_width = 5,
+				probability = 0.2, initial_height = 0.2,
+				initial_vertical_speed = 0.15, initial_vertical_speed_deviation = 0.05,
+				speed_from_center = 0.1, speed_from_center_deviation = 0.05,
 				offset_deviation = { { -0.25, -0.25 }, { 0.25, 0.25 } },
 			},
 		},
 		ended_on_ground_trigger_effect = {
-			type = "create-entity",
-			entity_name = prototype.name .. "-remnants",
+			type = "create-entity", entity_name = prototype.name .. "-remnants",
 			offsets = { { 0, 0 } },
 		},
 	}
+end
 
+local function spiral(particle_name, expired)
+	return {
+		type = "create-particle", particle_name = particle_name,
+		initial_height = 1.8, initial_vertical_speed = 0,
+		frame_speed = expired and 0.5 or 1, frame_speed_deviation = 0.5,
+		speed_from_center = 0, speed_from_center_deviation = expired and 0.1 or 0.2,
+		offset_deviation = { { -0.01, -0.01 }, { 0.01, 0.01 } }, offsets = { { 0, 0.5 } },
+	}
+end
+
+---Creates the death spiral and links it to the prototype.
+---@param prototype data.CombatRobotPrototype|data.RobotWithLogisticInterfacePrototype
+function bob.make_robot_particle(prototype)
+	local particle_name = prototype.name .. "-dying-particle"
+	local native_name = prototype.type .. "-dying-particle"
+	local particles = data.raw["optimized-particle"]
+	local donor = particles[particle_name] or particles[native_name]
+	local particle
 	if donor then
 		-- The native particle also plays an impact sound. Preserve its other
 		-- effects and detach the list before retargeting the corpse for a tier.
-		local copy = util.copy(donor)
-		copy.name, copy.pictures, copy.shadows = particle_name, particle.pictures, particle.shadows
-		local ground = copy.ended_on_ground_trigger_effect or {}
+		particle = util.copy(donor)
+		local ground = particle.ended_on_ground_trigger_effect or {}
 		for _, effect in ipairs(ground.type and { ground } or ground) do
 			if effect.type == "create-entity" and effect.entity_name == prototype.type .. "-remnants" then
 				effect.entity_name = prototype.name .. "-remnants"
 			end
 		end
-		particle = copy
+	else
+		particle = fallback_particle(prototype)
 	end
+	particle.name = particle_name
+	particle.pictures = death_animations(prototype.in_motion, { 0, 0 })
+	particle.shadows = death_animations(prototype.shadow_in_motion, { -0.75, -0.40 })
 	data:extend({ particle })
 
-	local function spiral(expired)
-		return {
-			type = "create-particle", particle_name = particle_name,
-			initial_height = 1.8, initial_vertical_speed = 0,
-			frame_speed = expired and 0.5 or 1, frame_speed_deviation = 0.5,
-			speed_from_center = 0, speed_from_center_deviation = expired and 0.1 or 0.2,
-			offset_deviation = { { -0.01, -0.01 }, { 0.01, 0.01 } }, offsets = { { 0, 0.5 } },
-		}
-	end
 	-- The base flying robots already have the spiral followed by two
 	-- play-sound effects. Bob tiers inherit that list by reference or copy.
 	local dying, found = prototype.dying_trigger_effect or {}, false
@@ -178,15 +129,14 @@ function reskins.bobs.make_robot_particle(prototype)
 			effect.particle_name, found = particle_name, true
 		end
 	end
-	if not found then effects[#effects + 1] = spiral(false) end
+	if not found then effects[#effects + 1] = spiral(particle_name, false) end
 	prototype.dying_trigger_effect = effects
 	if prototype.type ~= "combat-robot" then return end
 
-	-- The laser robot has a different action when its lifetime expires. Only
-	-- replace Bob's stock visual; preserve custom deliveries and targets.
+	-- Only replace Bob's stock visual; preserve custom deliveries and targets.
 	local stock = { type = "direct", action_delivery = { type = "instant",
 		source_effects = { type = "create-entity", entity_name = "explosion" } } }
-	local expire = { type = "direct", action_delivery = { type = "instant", source_effects = spiral(true) } }
+	local expire = { type = "direct", action_delivery = { type = "instant", source_effects = spiral(particle_name, true) } }
 	local original = prototype.destroy_action
 	if not original or table.compare(stock, original) then
 		prototype.destroy_action = expire
@@ -198,345 +148,64 @@ function reskins.bobs.make_robot_particle(prototype)
 	end
 end
 
--- PIPE-RELATED PICTURE AND COVER GENERATION
-
----Returns a table of colored assembly machine style pipe pictures.
----@param tint data.Color
----@return table animation #[Types/Animation4Way](https://wiki.factorio.com/Types/Animation4Way)
-function reskins.bobs.assembly_pipe_pictures(tint)
-	return {
-		north = {
-			layers = {
-				-- Base
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-N-base-baked.png",
-					priority = "extra-high",
-					width = 71,
-					height = 38,
-					shift = util.by_pixel(2.25, 13.5),
-					scale = 0.5,
-				},
-				-- Mask
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-N-mask.png",
-					priority = "extra-high",
-					width = 71,
-					height = 38,
-					shift = util.by_pixel(2.25, 13.5),
-					tint = tint,
-					blend_mode = "additive",
-					scale = 0.5,
-				},
-			},
-		},
-		east = {
-			layers = {
-				-- Base
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-E-base-baked.png",
-					priority = "extra-high",
-					width = 42,
-					height = 76,
-					shift = util.by_pixel(-24.5, 1),
-					scale = 0.5,
-				},
-				-- Mask
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-E-mask.png",
-					priority = "extra-high",
-					width = 42,
-					height = 76,
-					shift = util.by_pixel(-24.5, 1),
-					tint = tint,
-					blend_mode = "additive",
-					scale = 0.5,
-				},
-			},
-		},
-		south = {
-			layers = {
-				-- Base
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-S-base-baked.png",
-					priority = "extra-high",
-					width = 88,
-					height = 61,
-					shift = util.by_pixel(0, -31.25),
-					scale = 0.5,
-				},
-				-- Mask
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-S-mask.png",
-					priority = "extra-high",
-					width = 88,
-					height = 61,
-					shift = util.by_pixel(0, -31.25),
-					tint = tint,
-					blend_mode = "additive",
-					scale = 0.5,
-				},
-			},
-		},
-		west = {
-			layers = {
-				-- Base
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-W-base-baked.png",
-					priority = "extra-high",
-					width = 39,
-					height = 73,
-					shift = util.by_pixel(25.75, 1.25),
-					scale = 0.5,
-				},
-				-- Mask
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-W-mask.png",
-					priority = "extra-high",
-					width = 39,
-					height = 73,
-					shift = util.by_pixel(25.75, 1.25),
-					tint = tint,
-					blend_mode = "additive",
-					scale = 0.5,
-				},
-			},
-		},
-	}
-end
-
----Returns a table of colored electric chemical furnace style pipe pictures.
----@param tint data.Color
----@return table animation #[Types/Animation4Way](https://wiki.factorio.com/Types/Animation4Way)
-function reskins.bobs.furnace_pipe_pictures(tint)
-	return {
-		north = {
-			filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/pipes/electric-furnace-pipe-N-base.png",
-			priority = "extra-high",
-			width = 70,
-			height = 26,
-			shift = util.by_pixel(2.5, 10),
-			scale = 0.5,
-		},
-		east = {
-			layers = {
-				-- Base
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/pipes/electric-furnace-pipe-E-base-baked.png",
-					priority = "extra-high",
-					width = 30,
-					height = 70,
-					shift = util.by_pixel(-20.5, 3),
-					scale = 0.5,
-				},
-				-- Mask
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/pipes/electric-furnace-pipe-E-mask.png",
-					priority = "extra-high",
-					width = 30,
-					height = 70,
-					shift = util.by_pixel(-20.5, 3),
-					tint = tint,
-					blend_mode = "additive",
-					scale = 0.5,
-				},
-			},
-		},
-		south = {
-			layers = {
-				-- Base
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/pipes/electric-furnace-pipe-S-base-baked.png",
-					priority = "extra-high",
-					width = 76,
-					height = 58,
-					shift = util.by_pixel(0.5, -30.5),
-					scale = 0.5,
-				},
-				-- Mask
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/pipes/electric-furnace-pipe-S-mask.png",
-					priority = "extra-high",
-					width = 76,
-					height = 58,
-					shift = util.by_pixel(0.5, -30.5),
-					tint = tint,
-					blend_mode = "additive",
-					scale = 0.5,
-				},
-			},
-		},
-		west = {
-			layers = {
-				-- Base
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/pipes/electric-furnace-pipe-W-base-baked.png",
-					priority = "extra-high",
-					width = 22,
-					height = 68,
-					shift = util.by_pixel(21.5, 2),
-					scale = 0.5,
-				},
-				-- Mask
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/pipes/electric-furnace-pipe-W-mask.png",
-					priority = "extra-high",
-					width = 22,
-					height = 68,
-					shift = util.by_pixel(21.5, 2),
-					tint = tint,
-					blend_mode = "additive",
-					scale = 0.5,
-				},
-			},
-		},
-	}
-end
+-- Public entry points used by the assembly and compatibility passes.
+local assembly = require("__reskins-bobs__.prototypes.functions.assembly-graphics")
+bob.assembly_pipe_pictures = assembly.assembly_pipe_pictures
+bob.furnace_pipe_pictures = assembly.furnace_pipe_pictures
 
 -- MINING DRILL FUNCTIONS
--- Apparently relying on vanilla globals can be dangerous when other mods break them
-
----Duplicate of vanilla Factorio `electric_mining_drill_smoke()` for compatibility purposes.
----@return data.Animation
-function reskins.bobs.electric_mining_drill_smoke()
-	---@type data.Animation
-	local animation = {
-		priority = "high",
-		filename = "__base__/graphics/entity/electric-mining-drill/electric-mining-drill-smoke.png",
-		line_length = 6,
-		width = 48,
-		height = 72,
-		frame_count = 30,
-		animation_speed = 0.4,
-		shift = util.by_pixel(0, 3),
-		scale = 0.5,
+-- Keep our own copies: other mods can replace the vanilla globals.
+local drill = "__base__/graphics/entity/electric-mining-drill/electric-mining-drill-"
+local function smoke(filename, width, height, x, y)
+	return {
+		priority = "high", filename = drill .. filename, line_length = 6,
+		width = width, height = height, frame_count = 30, animation_speed = 0.4,
+		shift = util.by_pixel(x, y), scale = 0.5,
 	}
-
-	return animation
 end
 
----Duplicate of vanilla Factorio `electric_mining_drill_smoke_front()` for compatibility purposes.
----@return data.Animation
-function reskins.bobs.electric_mining_drill_smoke_front()
-	---@type data.Animation
-	local animation = {
-		priority = "high",
-		filename = "__base__/graphics/entity/electric-mining-drill/electric-mining-drill-smoke-front.png",
-		line_length = 6,
-		width = 148,
-		height = 132,
-		frame_count = 30,
-		animation_speed = 0.4,
-		shift = util.by_pixel(-3, 9),
-		scale = 0.5,
-	}
-
-	return animation
+function bob.electric_mining_drill_smoke()
+	return smoke("smoke.png", 48, 72, 0, 3)
 end
 
----Duplicate of vanilla Factorio `electric_drill_animation_sequence` for compatibility purposes.
--- stylua: ignore
-reskins.bobs.electric_drill_animation_sequence = {
-	1, 1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
-	21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-	21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-	21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-	21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-	21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-	21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-	21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-	21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-	21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-	21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-	21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-	21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-	21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-	21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-	21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-	21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 1, 1
-}
-
----Duplicate of vanilla Factorio `electric_drill_animation_shadow_sequence` for compatibility purposes.
--- stylua: ignore
-reskins.bobs.electric_drill_animation_shadow_sequence = {
-	1, 1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
-	21, 21, 21, 21, 21, 21, 21, 21, 21, 21,
-	21, 21, 21, 21, 21, 21, 21, 21, 21, 21,
-	21, 21, 21, 21, 21, 21, 21, 21, 21, 21,
-	21, 21, 21, 21, 21, 21, 21, 21, 21, 21,
-	21, 21, 21, 21, 21, 21, 21, 21, 21, 21,
-	21, 21, 21, 21, 21, 21, 21, 21, 21, 21,
-	21, 21, 21, 21, 21, 21, 21, 21, 21, 21,
-	21, 21, 21, 21, 21, 21, 21, 21, 21, 21,
-	21, 21, 21, 21, 21, 21, 21, 21, 21, 21,
-	21, 21, 21, 21, 21, 21, 21, 21, 21, 21,
-	21, 21, 21, 21, 21, 21, 21, 21, 21, 21,
-	21, 21, 21, 21, 21, 21, 21, 21, 21, 21,
-	21, 21, 21, 21, 21, 21, 21, 21, 21, 21,
-	21, 21, 21, 21, 21, 21, 21, 21, 21, 21,
-	21, 21, 21, 21, 21, 21, 21, 21, 21, 21,
-	21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 1, 1
-}
-
----Duplicate of vanilla Factory `electric_mining_drill_status_leds_working_visualisation()` for compatibility purposes.
----@return data.WorkingVisualisation
-function reskins.bobs.electric_mining_drill_status_leds_working_visualisation()
-	local led_blend_mode = nil -- "additive"
-	local led_tint = { 1, 1, 1 }
-
-	---@type data.WorkingVisualisation
-	local status_leds_working_visualisation = {
-		apply_tint = "status",
-		always_draw = true,
-		north_animation = {
-			filename = "__base__/graphics/entity/electric-mining-drill/electric-mining-drill-N-light.png",
-			width = 32,
-			height = 32,
-			blend_mode = led_blend_mode,
-			tint = led_tint,
-			draw_as_glow = true,
-			shift = util.by_pixel(26, -48),
-			scale = 0.5,
-		},
-		east_animation = {
-			filename = "__base__/graphics/entity/electric-mining-drill/electric-mining-drill-E-light.png",
-			width = 32,
-			height = 34,
-			blend_mode = led_blend_mode,
-			tint = led_tint,
-			draw_as_glow = true,
-			shift = util.by_pixel(38, -32),
-			scale = 0.5,
-		},
-		south_animation = {
-			filename = "__base__/graphics/entity/electric-mining-drill/electric-mining-drill-S-light.png",
-			width = 38,
-			height = 46,
-			blend_mode = led_blend_mode,
-			tint = led_tint,
-			draw_as_glow = true,
-			shift = util.by_pixel(26, 26),
-			scale = 0.5,
-		},
-		west_animation = {
-			filename = "__base__/graphics/entity/electric-mining-drill/electric-mining-drill-W-light.png",
-			width = 32,
-			height = 34,
-			blend_mode = led_blend_mode,
-			tint = led_tint,
-			draw_as_glow = true,
-			shift = util.by_pixel(-39, -32),
-			scale = 0.5,
-		},
-	}
-
-	return status_leds_working_visualisation
+function bob.electric_mining_drill_smoke_front()
+	return smoke("smoke-front.png", 148, 132, -3, 9)
 end
 
----Duplicate of vanilla Factorio `electric_mining_drill_add_light_offsets()` for compatibility purposes.\
----Sets the north/south/east/west positions in table `t` to those of the current electric mining drill sprites.
----@param t data.WorkingVisualisation
----@return data.WorkingVisualisation --`t` with the north, east, south and west positions modified.
-local function electric_mining_drill_add_light_offsets(t)
+-- Extend, drill for fifteen cycles, then retract. While the drill head
+-- spins the shadow sheet stays on frame 21. Both sequences last 195 frames.
+local function drill_sequence(shadow)
+	local sequence = { 1, 1 }
+	for frame = 1, 20 do sequence[#sequence + 1] = frame end
+	for cycle = 1, 15 do
+		for frame = 21, 30 do sequence[#sequence + 1] = shadow and 21 or frame end
+	end
+	for frame = 21, 1, -1 do sequence[#sequence + 1] = frame end
+	sequence[#sequence + 1], sequence[#sequence + 2] = 1, 1
+	return sequence
+end
+
+bob.electric_drill_animation_sequence = drill_sequence(false)
+bob.electric_drill_animation_shadow_sequence = drill_sequence(true)
+
+function bob.electric_mining_drill_status_leds_working_visualisation()
+	local tint = { 1, 1, 1 }
+	local function led(direction, width, height, x, y)
+		return {
+			filename = drill .. direction .. "-light.png", width = width, height = height,
+			tint = tint, draw_as_glow = true, shift = util.by_pixel(x, y), scale = 0.5,
+		}
+	end
+	return {
+		apply_tint = "status", always_draw = true,
+		north_animation = led("N", 32, 32, 26, -48),
+		east_animation = led("E", 32, 34, 38, -32),
+		south_animation = led("S", 38, 46, 26, 26),
+		west_animation = led("W", 32, 34, -39, -32),
+	}
+end
+
+local function drill_light(t)
 	t.north_position = { 0.8, -1.5 }
 	t.east_position = { 1.2, -1 }
 	t.south_position = { 0.8, 0.8 }
@@ -544,13 +213,10 @@ local function electric_mining_drill_add_light_offsets(t)
 	return t
 end
 
----Duplicate of vanilla Factorio `electric_mining_drill_primary_light` for compatibility purposes.
-reskins.bobs.electric_mining_drill_primary_light = electric_mining_drill_add_light_offsets({
+bob.electric_mining_drill_primary_light = drill_light({
 	light = { intensity = 1, size = 3, color = { r = 1, g = 1, b = 1 }, minimum_darkness = 0.1 },
 })
-
----Duplicate of vanilla Factorio `electric_mining_drill_secondary_light` for compatibility purposes.
-reskins.bobs.electric_mining_drill_secondary_light = electric_mining_drill_add_light_offsets({
+bob.electric_mining_drill_secondary_light = drill_light({
 	always_draw = true,
 	apply_tint = "status",
 	light = { intensity = 0.2, size = 2, color = { r = 1, g = 1, b = 1 }, minimum_darkness = 0.1 },
