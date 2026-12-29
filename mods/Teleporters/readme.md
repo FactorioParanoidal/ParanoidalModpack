@@ -4,10 +4,4 @@
 
 --------------------------------------
 
-This mod adds teleporters you can stand on, and teleport around the world and between surfaces with.
-
-![](gallery/02.png)
-
-![](gallery/03.png)
-
-![](gallery/01.png)
+Stand on a teleporter to travel to another teleporter on the same surface or a different one.

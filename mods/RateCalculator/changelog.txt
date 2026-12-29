@@ -7,6 +7,7 @@ Date: 2026-10-15
     - Reuse entity properties during selection and the input/output list when folding saved contributions. Removing a machine still uses its original sample.
     - Reuse machine and quality names and the recipe prototype across all input and output rates for one crafter.
   Changes:
+    - Removed broken screenshot links and the example that relied on them from the README.
     - Account for outputs pinned to one quality independently of the recipe grade. Do not roll quality when the recipe forbids that effect.
     - Remove the unreferenced debug boiler definition.
     - Drop pre-port storage upgrade paths while retaining current initialization and configuration handling.

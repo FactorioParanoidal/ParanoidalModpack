@@ -74,8 +74,6 @@ After to see something use refresh in helmod to generate cache of matrix (only n
 
 Click on Open debug button
 
-![Debugger view in factorio](/math/solver_matrix.png)
-
 # Simplex code algorithm
 
 1. Prepare initial matrix `SolverMatrix.get_block_matrix(block, parameters)`

@@ -14,11 +14,7 @@ Calculate maximum production and consumption rates for the selected machines.
 
 Select some machines with the selection tool (found on the shortcut bar, or use
 the hotkey `Alt + X`) to calculate the maximum production and consumption rates
-for those machines. The rates will be displayed in the GUI:
-
-![](screenshots/gui.png)
-
-The GUI shows rates in several categories:
+for those machines. The GUI shows rates in several categories:
 
 - **Ingredients:** Materials that the machines import.
 - **Products:** Materials that the machines export.
@@ -41,11 +37,6 @@ positive (green) or neutral (white). The numbers in parenthesis next to the
 machine counts denote "net producers" i.e. how many fewer or more
 similarly-configured machines you need to build to produce the material at the
 required rate.
-
-The above screenshot shows that this yellow science set needs at least 1
-more assembler producing engine units to achieve the required input rates. It
-also shows that there is an extra assembler making low density structures that
-can safely be removed from the set.
 
 Use the dropdown to change the timescale for the measurements. Select a
 container or cargo wagon with the entity selector to scale the measurements to
@@ -71,6 +62,4 @@ can still be viewed, but cannot be edited.
 show the GUI.
 - Power input rates are not shown by default, but can be enabled in the mod
 settings.
-- Hovering over an entry will give more detailed information about that rate:
-
-![](screenshots/gui-tooltip.png)
+- Hover over an entry for more information about that rate.

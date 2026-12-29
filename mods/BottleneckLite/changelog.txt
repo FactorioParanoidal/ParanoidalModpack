@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.4.1
 Date: 2026-12-10
+  Changes:
+    - Removed two broken screenshot links from the README.
   Optimizations:
     - Rotate each indicator box only between the two position calculations.
     - Skip rotation for centred square boxes while keeping the two indicator position pairs independent.

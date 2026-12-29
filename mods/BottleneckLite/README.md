@@ -67,9 +67,3 @@ regardless of how many entities there are.
 For mod authors - if you don't want an indicator to show on your entity for
 some reason, add `bottleneck_ignore = true` to its prototype and BNL will
 ignore it.
-
-## Screenshots
-
-![](screenshots/demo-screenshot.png)
-
-![](screenshots/demo-screenshot-night.png)
