@@ -21,26 +21,32 @@ function U.inventory_changed(index)
 end
 
 -- Read current protection without advancing intoxication, wearing armor or spending module energy.
-function U.get_status(index)
-	local player = game.get_player(index)
+function U.report(player, index)
 	local character = player and player.character
-	if not (character and character.valid) then
-		return { schema_version = 1, availability = "no_character", player_index = index }
-	end
-	local data = storage.players[index] or { x = 0 }
-	local state = U.evaluate(player, data, false)
+	if not (character and character.valid) then return nil end
+	local data = storage.players[index or player.index] or { x = 0 }
+	local state, _, surface, position, pollutant = U.evaluate(player, data, false)
 	state.damage = M.damage(data.x, character.max_health, state.inhaled, state.tolerance)
-	local pollutant = character.surface.pollutant_type
-	state.schema_version, state.availability = 1, "ok"
-	state.sample_tick, state.interval_ticks = game.tick, U.INTERVAL * U.SLOTS
-	state.player_index, state.character_unit_number = index, character.unit_number
-	state.surface_index, state.pollutant = character.surface.index, pollutant and pollutant.name
-	state.chunk_x, state.chunk_y = math.floor(character.position.x / 32), math.floor(character.position.y / 32)
-	state.force_index = player.force.index
-	state.vehicle_unit_number = character.vehicle and character.vehicle.unit_number
-	state.intoxication = data.x
+	-- Only the remote reader requests the sample metadata; /toxic prints the same description.
+	if index then
+		position = position or character.position
+		local vehicle = character.vehicle
+		state.schema_version, state.availability = 1, "ok"
+		state.sample_tick, state.interval_ticks = game.tick, U.INTERVAL * U.SLOTS
+		state.player_index, state.character_unit_number = index, character.unit_number
+		state.surface_index, state.pollutant = surface.index, pollutant and pollutant.name
+		state.chunk_x, state.chunk_y = math.floor(position.x / 32), math.floor(position.y / 32)
+		state.force_index = player.force.index
+		state.vehicle_unit_number = vehicle and vehicle.unit_number
+		state.intoxication = data.x
+	end
 	state.description = Alerts.describe(state, data.x)
 	return state
+end
+
+function U.get_status(index)
+	return U.report(game.get_player(index), index)
+		or { schema_version = 1, availability = "no_character", player_index = index }
 end
 
 function U.data(index)
@@ -61,20 +67,27 @@ local function killed(player, data)
 end
 
 -- Full evaluation; `apply` = false only reads (status command, remote).
-function U.evaluate(player, data, apply)
+function U.evaluate(player, data, apply, detail)
 	local character = player.character
 	local surface = character.surface
-	local pollution = surface.pollutant_type and surface.get_pollution(character.position) or 0
+	local pollutant = surface.pollutant_type
+	local position = pollutant and character.position
+	local pollution = pollutant and surface.get_pollution(position) or 0
 	local level = Research.level(player.force)
 	local tolerance = M.tolerance(base_tolerance, level)
-	local state = Protection.evaluate(player, character, data, pollution, tolerance, level, SECONDS, apply)
+	local state = Protection.evaluate(player, character, data, pollution, tolerance, level, SECONDS, apply, detail)
 	state.zone = false
 	if state.inhaled <= tolerance and data.x > 0 then
-		state.zone = Zones.near_clean_air(character.surface, character.position)
+		-- A consuming update can trigger inventory callbacks. Never reuse a pre-write location there.
+		if apply then
+			state.zone = Zones.near_clean_air(character.surface, character.position)
+		elseif pollutant then
+			state.zone = Zones.near_clean_air(surface, position, pollutant)
+		end
 	end
 	state.rate = M.rate(state.inhaled, tolerance, state.zone)
 	state.damage = 0
-	return state, character
+	return state, character, surface, position, pollutant
 end
 
 function U.update(player)
@@ -87,7 +100,7 @@ function U.update(player)
 		data.body, data.refill_retry, data.exhausted_notice = character, nil, nil
 	end
 	if not (character and character.valid) then return end
-	local state = U.evaluate(player, data, true)
+	local state = U.evaluate(player, data, true, "tick")
 	if not (character.valid and player.valid and player.character == character) then return end
 	data.x = M.step(data.x, state.rate, SECONDS)
 	state.damage = M.damage(data.x, character.max_health, state.inhaled, state.tolerance)

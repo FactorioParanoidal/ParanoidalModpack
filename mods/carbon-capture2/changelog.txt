@@ -4,6 +4,7 @@ Version: 9.1.4
     - Split the second air filter into C1 layers while retaining its four animation repeats.
     - Split the first air filter into C1 layers while retaining its animation repeats.
     - Keep a single sampling subscription through registry rebuilds and read each machine position once per status or chunk check.
+    - Reuse the pollutant type across consecutive chunk checks on one surface until a gate changes. Keep each pollution sample independent and share the teleport and claim handler.
   Changes:
     - Remove migrations for saves from before the Factorio 2.1 port.
     - Paranoidal packaging: moved standalone regression fixtures out of the distributed mod into the local test collection.

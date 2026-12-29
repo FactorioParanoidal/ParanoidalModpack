@@ -16,25 +16,35 @@ end
 local function accessories(row)
     local e = row.entity
     local light = row.render_obj
-    if valid(light) and light.surface ~= e.surface then light.destroy() end
-    if not valid(light) then
+    local lit = valid(light)
+    if lit and light.surface ~= e.surface then
+        light.destroy()
+        lit = valid(light)
+    end
+    if not lit then
         row.render_obj = rendering.draw_light{sprite = 'utility/light_small', surface = e.surface, target = e}
     end
     local heater = row.heater
-    if valid(heater) and heater.name ~= model.heater then row.heater, heater = nil, nil end
-    if valid(heater) and (heater.surface ~= e.surface or heater.force ~= e.force or not same_position(heater.position, e.position)) then
-        heater.destroy()
-        row.heater, heater = nil, nil
+    if valid(heater) then
+        if heater.name == model.heater then
+            if heater.surface == e.surface and heater.force == e.force and same_position(heater.position, e.position) then
+                heater.temperature = 100
+                return
+            end
+            heater.destroy()
+        end
+        row.heater = nil
     end
-    if not valid(heater) and prototypes.entity[model.heater] then
-        heater = e.surface.create_entity{
-            name = model.heater, position = e.position, force = e.force,
-            preserve_ghosts_and_corpses = true, create_build_effect_smoke = false
-        }
-        row.heater = heater
-        if valid(heater) then heater.destructible = false end
+    if not prototypes.entity[model.heater] then return end
+    heater = e.surface.create_entity{
+        name = model.heater, position = e.position, force = e.force,
+        preserve_ghosts_and_corpses = true, create_build_effect_smoke = false
+    }
+    row.heater = heater
+    if valid(heater) then
+        heater.destructible = false
+        heater.temperature = 100
     end
-    if valid(heater) then heater.temperature = 100 end
 end
 
 -- The stored anchor is in W, capacity in J and half-life in seconds. Script-facing

@@ -7,6 +7,7 @@ Date: 25. 02. 2025
   Changes:
     - Update to Factorio 2.0 API
   Optimizations:
+    - Skip bridge tracking and diagonal lengths in straight-only mode. Allocate alignment lists only for poles with straight links and keep the two selection filters independent.
     - Selection tool will now only select electric poles
     - Treat long horizontal and vertical connections as straight, even across intervening poles. On a refused connection try up to three more aligned neighbors within the selected component.
     - Examine existing copper edges and sorted straight axes instead of building and sorting a distance table for every pole.

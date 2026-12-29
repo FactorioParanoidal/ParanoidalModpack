@@ -2,6 +2,7 @@
 Version: 2.0.2
 Date: 2026-09-10
   Changes:
+    - Check an unchanged light and heater only once per service visit; keep refreshing the heater temperature at the same interval.
     - Removed unused identifiers, energy and tint constants while retaining both fuel integrations.
     - Preserve replacement ownership separately from the oldest decay record. Use current output for incomplete curves, ignore repeated threshold values and leave sites with outstanding item requests alone.
     - Remove the global missing-ingredient scrubber; leave other mods’ recipes to their owners.

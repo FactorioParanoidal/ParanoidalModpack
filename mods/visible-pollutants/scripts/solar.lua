@@ -303,7 +303,8 @@ function Solar.step()
     return
   end
   local s, i = storage.solar_segment_index, storage.solar_cell_index
-  local segment, entry, updated, tick = nil, nil, {}, game.tick
+  local segment, entry, first, updated
+  local tick = game.tick
   for _ = 1, Solar.MaxUpdatesPerTick do
     if not segment then
       segment = segments[s]
@@ -311,14 +312,23 @@ function Solar.step()
       if entry and (entry.serial ~= segment.serial or not entry.surface.valid) then entry = nil end
     end
     local last = i == #segment.keys
-    if entry and service_cell(entry, segment.keys[i], last, tick) then updated[segment.surface] = entry end
+    if entry and service_cell(entry, segment.keys[i], last, tick) then
+      -- Most batches never cross a surface boundary. Defer the map until they do.
+      if not first then first = entry
+      elseif entry ~= first then
+        if not updated then updated = {}; updated[first.index] = first end
+        updated[segment.surface] = entry
+      end
+    end
     if last then
       s, i, segment = s + 1, 1, nil
       if s > #segments then storage.solar_queue_finished = true; break end
     else i = i + 1 end
   end
   storage.solar_segment_index, storage.solar_cell_index = s, i
-  for _, applied in pairs(updated) do update_solar_multiplier(applied) end
+  if updated then
+    for _, applied in pairs(updated) do update_solar_multiplier(applied) end
+  elseif first then update_solar_multiplier(first) end
 end
 
 local function recompute()

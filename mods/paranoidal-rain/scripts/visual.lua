@@ -55,7 +55,7 @@ local function player_rect(player)
     s = w * h }
 end
 
-local function rects_of(players, overlaps)
+local function rects_of(players)
   local rects, total = {}, 0
   for i = 1, #players do
     local player = players[i]
@@ -68,36 +68,36 @@ local function rects_of(players, overlaps)
       end
     end
   end
-  -- A broad phase helps multiplayer views far apart. Keep the two-player path allocation-free.
-  if overlaps and #rects >= 3 and #rects <= 64 then
-    for i = 1, #rects do rects[i].neighbors = {} end
-    for i = 1, #rects - 1 do
+  -- Two views use a direct check; large groups avoid a quadratic neighbor list.
+  -- In the broad phase, an isolated view needs neither a list nor per-drop tests.
+  local count = #rects
+  if count >= 3 and count <= 64 then
+    for i = 1, count - 1 do
       local a = rects[i]
-      for j = i + 1, #rects do
+      for j = i + 1, count do
         local b = rects[j]
         if a.x < b.x2 and b.x < a.x2 and a.y < b.y2 and b.y < a.y2 then
+          if not a.neighbors then a.neighbors = {} end
+          if not b.neighbors then b.neighbors = {} end
           a.neighbors[#a.neighbors + 1] = j
           b.neighbors[#b.neighbors + 1] = i
         end
       end
     end
   end
-  return rects, total
+  return rects, total, count == 2 or count > 64
 end
 
 -- Point inside several rectangles: keep it with probability 1/count, so overlaps are not denser.
-local function keep(rects, i, x, y)
-  local count = #rects
-  if count == 1 then return true end
+local function keep(rects, i, neighbors, x, y)
   local hits = 1
-  local neighbors = rects[i].neighbors
   if neighbors then
     for j = 1, #neighbors do
       local r = rects[neighbors[j]]
       if x >= r.x and x < r.x2 and y >= r.y and y < r.y2 then hits = hits + 1 end
     end
   else
-    for j = 1, count do
+    for j = 1, #rects do
       if j ~= i then
         local r = rects[j]
         if x >= r.x and x < r.x2 and y >= r.y and y < r.y2 then hits = hits + 1 end
@@ -142,11 +142,13 @@ local function tile_kind(name)
   local proto = prototypes.tile[name]
   kind = "splash-soil"
   if proto then
-    local layers = proto.collision_mask and proto.collision_mask.layers
+    local mask = proto.collision_mask
+    local layers = mask and mask.layers
     if layers and layers["water_tile"] then
       kind = "ripple"
-    elseif proto.mineable_properties and proto.mineable_properties.minable then
-      kind = "splash"
+    else
+      local mining = proto.mineable_properties
+      if mining and mining.minable then kind = "splash" end
     end
   end
   tile_kinds[name] = kind
@@ -175,13 +177,21 @@ local function grid_of(surface, rect)
   return g
 end
 
-local function splash(surface, g, x, y, frame)
+-- These effects take only a prototype name and a position. The engine consumes
+-- both immediately; keep scratch arguments local to one surface pass.
+local function spawn(surface, particle, name, x, y)
+  local p = particle.position
+  particle.name, p[1], p[2] = name, x, y
+  surface.create_entity(particle)
+end
+
+local function splash(surface, particle, g, x, y, frame)
   local col, row = floor((x - g.x) / g.cw), floor((y - g.y) / g.ch)
   local kind = "splash-soil"
   if col >= 0 and col < GRID_COLS and row >= 0 and row < GRID_ROWS then
     kind = g.cells[row * GRID_COLS + col + 1] or kind
   end
-  surface.create_entity { name = SPLASH_NAMES[kind][frame], position = { x, y } }
+  spawn(surface, particle, SPLASH_NAMES[kind][frame], x, y)
 end
 
 local function gust_sound(players)
@@ -245,7 +255,7 @@ end
 function M.rain(index, surface, players, strength)
   local available = begin_surface()
   if available <= 0 then return end
-  local rects, total = rects_of(players, true)
+  local rects, total, check_all = rects_of(players)
   if total <= 0 then return end
   local c = storage.cfg
   local raining = R.weather.is_raining(index)
@@ -256,9 +266,11 @@ function M.rain(index, surface, players, strength)
   local wind = wind_bucket(index, raining)
   local drop_names = DROP_NAMES[wind]
   local splash_chance = c.splashes and SPLASH_CHANCE * R.weather.stage_data(index).splash or 0
+  local particle = { position = {} }
   local n = storage.drop_index or 0
   for i = 1, #rects do
     local r = rects[i]
+    local check = check_all or r.neighbors
     local count = r.s * k
     if count < 1 then
       count = random() < count and 1 or 0
@@ -269,15 +281,15 @@ function M.rain(index, surface, players, strength)
     for _ = 1, take_budget(count) do
       local x = r.x + random() * r.w
       local y = r.y + random() * r.h
-      if keep(rects, i, x, y) then
+      if not check or keep(rects, i, r.neighbors, x, y) then
         n = n + 1
         local frame = n % 4 + 1
         local roll = random()
         local layer = roll < 0.38 and 1 or (roll < 0.82 and 2 or 3)
-        surface.create_entity { name = drop_names[frame][layer], position = { x, y } }
+        spawn(surface, particle, drop_names[frame][layer], x, y)
         if splash_chance > 0 and random() < splash_chance then
           grid = grid or grid_of(surface, r)
-          splash(surface, grid, x + random() * 1.4 - 0.7, y + random() * 1.4 - 0.7, frame)
+          splash(surface, particle, grid, x + random() * 1.4 - 0.7, y + random() * 1.4 - 0.7, frame)
         end
       end
     end
@@ -289,12 +301,14 @@ end
 
 function M.post_rain(index, surface, players, factor)
   if not storage.cfg.post_rain or factor <= 0 or begin_surface() <= 0 then return end
-  local rects, total = rects_of(players, true)
+  local rects, total, check_all = rects_of(players)
   if total <= 0 then return end
   local k = POST_DENSITY * factor
+  local particle = { position = {} }
   local n = storage.drop_index or 0
   for i = 1, #rects do
     local r = rects[i]
+    local check = check_all or r.neighbors
     local count = r.s * k
     if count < 1 then
       count = random() < count and 1 or 0
@@ -303,9 +317,9 @@ function M.post_rain(index, surface, players, factor)
     end
     for _ = 1, take_budget(count) do
       local x, y = r.x + random() * r.w, r.y + random() * r.h
-      if keep(rects, i, x, y) then
+      if not check or keep(rects, i, r.neighbors, x, y) then
         n = n + 1
-        surface.create_entity { name = PUDDLE_NAMES[n % 4 + 1], position = { x, y } }
+        spawn(surface, particle, PUDDLE_NAMES[n % 4 + 1], x, y)
       end
     end
   end

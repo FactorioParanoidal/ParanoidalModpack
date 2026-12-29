@@ -1,6 +1,9 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026-10-29
+  Optimizations:
+    - Reuse the character's location within one read-only air report. Skip spare inventory checks that cannot affect a compact reading or a quiet clean-air update. Keep personal readings live and separate from the viewed surface.
+    - Collect sensor slots only for matching combinators and reuse the section size until a slot write.
   Bugfixes:
     - Remove alerts from their actual character when switching bodies. Keep the player's accumulated dose but reset inventory-dependent warnings.
     - Both breathing modules can now use charged armor batteries at night. Only the selected module draws power in harmful air, using its own reserve last.

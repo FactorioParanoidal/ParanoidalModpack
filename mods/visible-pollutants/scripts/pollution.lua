@@ -36,13 +36,12 @@ end
 ---@param thickness number
 ---@return Color
 function Pollution.color(surface, thickness)
-  local color = storage.pollutant_color_by_surface[surface.index]
+  local index = surface.index
+  local color = storage.pollutant_color_by_surface[index]
   if color == nil then
-    color = Pollution.DefaultColor
-    if surface.pollutant_type and surface.pollutant_type.name == "spores" then
-      color = Pollution.SporeColor
-    end
-    storage.pollutant_color_by_surface[surface.index] = color
+    local pollutant = surface.pollutant_type
+    color = pollutant and pollutant.name == "spores" and Pollution.SporeColor or Pollution.DefaultColor
+    storage.pollutant_color_by_surface[index] = color
   end
   return {
     r = color.r * thickness,

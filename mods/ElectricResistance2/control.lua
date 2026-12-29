@@ -16,8 +16,8 @@ local function kw_on(surface)
   return surface.name == "nauvis" and SEASON_KW[storage.season] or BASE_KW
 end
 
-local function set_kw(resistor, kw)
-  resistor.power_usage = kw * 1000 / 60 -- joules per tick
+local function usage_on(surface)
+  return kw_on(surface) * 1000 / 60 -- joules per tick
 end
 
 -- The proxy poles of compounds and raised rails must not be billed twice.
@@ -48,7 +48,7 @@ local function retire(id)
   end
 end
 
-local function connect(id, pair)
+local function connect(id, pair, usage)
   local pole = pair.pole
   if not pole.valid then return retire(id) end
   local surface, position = pole.surface, pole.position
@@ -73,15 +73,15 @@ local function connect(id, pair)
   end
   load.destructible = false
   if load.force ~= pole.force then load.force = pole.force end
-  set_kw(load, kw_on(surface))
+  load.power_usage = usage or usage_on(surface)
 end
 
-local function track(pole)
+local function track(pole, usage)
   if storage.revision ~= REVISION or not (pole and pole.valid and pole.type == "electric-pole" and visible(pole)) then return end
   local id = script.register_on_object_destroyed(pole)
   local pair = storage.poles[id] or {pole = pole}
   storage.poles[id] = pair
-  connect(id, pair)
+  connect(id, pair, usage)
   return id
 end
 
@@ -133,17 +133,20 @@ local function resync()
     storage.revision, storage.base_kw = REVISION, BASE_KW
   end
   storage.season = nb_season()
-  local seen = {}
+  -- Only an incremental resync can leave old pairs to retire.
+  local seen = not rebuild and {}
   for _, surface in pairs(game.surfaces) do
     if rebuild then
       -- Older buffers and flow limits were fixed when the load was created.
       for _, load in pairs(surface.find_entities_filtered{name = RESISTOR}) do load.destroy() end
     end
+    local usage = usage_on(surface)
     for _, pole in pairs(surface.find_entities_filtered{type = "electric-pole"}) do
-      local id = track(pole)
-      if id then seen[id] = true end
+      local id = track(pole, usage)
+      if seen and id then seen[id] = true end
     end
   end
+  if not seen then return end
   for id in pairs(storage.poles) do
     if not seen[id] then retire(id) end
   end
@@ -151,8 +154,8 @@ end
 
 local function apply_season(surface)
   if not surface then return end
-  local kw = kw_on(surface)
-  for _, load in pairs(surface.find_entities_filtered{name = RESISTOR}) do set_kw(load, kw) end
+  local usage = usage_on(surface)
+  for _, load in pairs(surface.find_entities_filtered{name = RESISTOR}) do load.power_usage = usage end
 end
 
 script.on_init(resync)

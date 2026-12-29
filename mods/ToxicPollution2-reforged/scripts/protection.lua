@@ -239,7 +239,7 @@ end
 
 -- Evaluates the layers for `pollution` and, when `apply`, spends module energy and resource.
 -- Returns a state table for the model, the HUD and the alerts.
-function P.evaluate(player, character, data, pollution, tolerance, level, seconds, apply)
+function P.evaluate(player, character, data, pollution, tolerance, level, seconds, apply, detail)
 	local state = { pollution = pollution, tolerance = tolerance, level = level }
 
 	local vehicle = character.vehicle
@@ -342,7 +342,7 @@ function P.evaluate(player, character, data, pollution, tolerance, level, second
 			end
 			-- The last protection running out: checked only near the end (inventory scan).
 			local armor = state.armor
-			if protecting and armor.max > 0 and stack.valid_for_read and armor.wear > 0 then
+			if detail ~= "compact" and protecting and armor.max > 0 and stack.valid_for_read and armor.wear > 0 then
 				local lasts = armor.resource / armor.wear
 				if armor.resource / armor.max <= C.LAST_SHARE or lasts < C.LAST_SECONDS * 3 then
 					armor.successor = P.has_successor(player, character, stack)
@@ -355,7 +355,12 @@ function P.evaluate(player, character, data, pollution, tolerance, level, second
 	-- While protected the body breathes nothing harmful: intoxication falls as in clean air.
 	state.inhaled = protecting and 0 or reaching
 	state.filtration = M.total_filtration({ vehicle_share, module_share })
-	state.filters = state.armor and not state.armor.disposable and P.count_filters(character.get_main_inventory()) or nil
+	-- The compact API never reports spares. In harmless air only an existing
+	-- alert can need a description (see Alerts.detect / lasting / update).
+	if detail ~= "compact" and (detail ~= "tick" or data.alert or reaching > tolerance)
+		and state.armor and not state.armor.disposable then
+		state.filters = P.count_filters(character.get_main_inventory())
+	end
 	return state
 end
 

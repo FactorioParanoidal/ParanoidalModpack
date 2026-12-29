@@ -248,14 +248,18 @@ end
 function Sprite.update_sprite(e, important, winds, tick)
   local obj = e.sprite
   if not obj or not obj.valid then return end
+  -- Resolve lazily: a settled cloud with cached wind may need no surface read at all.
+  local surface
   if not e.cx then -- legacy saved update batch, possibly predating flat numeric keys
-    e = Sprite.lookup(obj.surface.index, e.key or e.cell.key)
+    surface = obj.surface
+    e = Sprite.lookup(surface.index, e.key or e.cell.key)
     if not e or e.sprite ~= obj then return end
   end
   local index = e.surface
   local direction = winds and winds[index]
   if direction == nil then
-    local d = (obj.surface.wind_orientation + 0.5) % 1 - 0.5
+    surface = surface or obj.surface
+    local d = (surface.wind_orientation + 0.5) % 1 - 0.5
     direction = d > 0 and 1 or d < 0 and -1 or 0
     if winds then winds[index] = direction end
   end
@@ -267,7 +271,8 @@ function Sprite.update_sprite(e, important, winds, tick)
   local generation = storage.cloud_sample_generation
   local fresh = e.generation ~= generation or tick - e.sample_tick >= Sprite.PollutionSampleInterval
   if fresh then
-    e.thickness, e.sample_tick, e.generation = thickness_at(obj.surface, e.cx, e.cy), tick, generation
+    surface = surface or obj.surface
+    e.thickness, e.sample_tick, e.generation = thickness_at(surface, e.cx, e.cy), tick, generation
   end
   local target = math.min(Sprite.Opacity * e.thickness, cap)
   -- Only memoize a deadband actually observed on the native tint. Fresh samples reconcile even
@@ -276,14 +281,15 @@ function Sprite.update_sprite(e, important, winds, tick)
   local alpha = obj.color.a
   if e.thickness == 0 and alpha * (1 - Sprite.BlendIn) <= Sprite.DesiredStateEpsilon then
     if e.sample_tick ~= tick then
-      e.thickness, e.sample_tick = thickness_at(obj.surface, e.cx, e.cy), tick
+      surface = surface or obj.surface
+      e.thickness, e.sample_tick = thickness_at(surface, e.cx, e.cy), tick
       target = math.min(Sprite.Opacity * e.thickness, cap)
     end
     if e.thickness == 0 then uncache(e); obj.destroy(); return end
   end
   local delta = target - alpha
   if math.abs(delta) > Sprite.DesiredStateEpsilon then
-    obj.color = Pollution.color(obj.surface, alpha * (1 - Sprite.BlendIn) + target * Sprite.BlendIn)
+    obj.color = Pollution.color(surface or obj.surface, alpha * (1 - Sprite.BlendIn) + target * Sprite.BlendIn)
     e.settled = nil
   else e.settled = target end
 end

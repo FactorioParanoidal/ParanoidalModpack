@@ -36,14 +36,14 @@ local function clean_names(pollutant)
 			names[kind] = list
 		end
 	end
-	return names[pollutant] or {}
+	return names[pollutant]
 end
 
-function Z.near_clean_air(surface, position)
-	local pollutant = surface.pollutant_type
+function Z.near_clean_air(surface, position, pollutant)
+	pollutant = pollutant or surface.pollutant_type
 	if not pollutant then return false end
 	local list = clean_names(pollutant.name)
-	if #list == 0 then return false end
+	if not list then return false end
 	local found = surface.find_entities_filtered({ position = position, radius = C.MODEL.zone_radius, name = list })
 	local working = defines.entity_status.working
 	for _, entity in pairs(found) do

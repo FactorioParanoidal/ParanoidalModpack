@@ -39,11 +39,11 @@ end
 -- One event entry point. The pollution sampler can be dormant while thunder
 -- still needs the complete generated-chunk count, including imported terrain.
 function M.on_chunk_generated(index, position)
+  local key = M.key(position)
   local notify = R.pollution.on_chunk_generated
-  if notify then notify(index, position) end
+  if notify then notify(index, position, key) end
   local seen = membership(index)
   if not seen then return end
-  local key = M.key(position)
   if not seen[key] then
     seen[key] = true
     storage.chunk_counts[index] = storage.chunk_counts[index] + 1

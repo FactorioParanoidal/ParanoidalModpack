@@ -8,6 +8,8 @@ Date: 2026-11-12
     - Research Cascade power transmission after T-80 to supply two or more separate lower-tier districts. Trunks in the total-load green zone earn up to 3/4/5 % on transit based on the share of green districts earning a bonus. Direct load still qualifies separately.
     - Publishes get_managed_interval_event after 3600 consecutive controller-measured ticks in a working green-zone district with positive non-transit consumption and net saving. Invalid samples, bypasses, loops and discontinuities reset the interval; energy formulas are unchanged.
   Optimizations:
+    - Rank load-shedding candidates only on comparison and reuse the queue index within a plan. Skip temporary sets for an unchanged empty converter list.
+    - Count primary and wired transformers during existing district passes, reuse smoothing factors for equal sample intervals and keep direct and cascade bonus checks separate.
     - Stop scanning players and transformers for the retired alt-mode text on joins, creation, removal, setup and setting changes. Keep the hidden setting and the cleanup of labels from older saves.
     - Reuse the transformer activity check within a tick and read the entity type once when handling pole and switch placement. Skip player lookups for unrelated windows and handle slider changes without reading the same tags and player twice.
     - Build the loop detector directly from transformer input groups. Skip temporary graph nodes for source-only and sink-only networks.

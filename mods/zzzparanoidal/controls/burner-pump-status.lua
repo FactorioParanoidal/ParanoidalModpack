@@ -41,9 +41,8 @@ script.on_nth_tick(60, function()
 			local energy = entity.energy
 			if energy > 0 and energy < EPSILON then
 				local burner = entity.burner
-				if burner and burner.remaining_burning_fuel == 0 and burner.inventory and burner.inventory.is_empty() then
-					entity.energy = 0
-				end
+				local inventory = burner and burner.remaining_burning_fuel == 0 and burner.inventory
+				if inventory and inventory.is_empty() then entity.energy = 0 end
 			end
 		end
 	end

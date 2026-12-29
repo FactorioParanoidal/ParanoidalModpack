@@ -4,6 +4,7 @@ Version: 1.0.0
     - Russian hardcoded player-facing text: 2 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-10-14
   Optimizations:
+    - Index turbine helpers directly by name and position during rebuilds. Allocate a list only when multiple helpers occupy the same spot.
     - Paranoidal: share the sampled output between turbines and skip building turbine status when none are registered, without changing the wind clock or season sampling.
     - Update the output ceiling and season text only when their values change.
   Bugfixes:

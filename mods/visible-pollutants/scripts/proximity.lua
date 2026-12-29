@@ -56,10 +56,12 @@ function Proximity.remove_player_storage(i)
   if storage.camera_idle_slots ~= nil then wake() end
 end
 
-function Proximity.set_selections_for_player(player)
-  local index = player.index
-  local entity = player.connected and player.surface.pollutant_type
-    and player.render_mode ~= defines.render_mode.chart and player.selected
+local function active_view(player, surface)
+  return player.connected and (surface or player.surface).pollutant_type and player.render_mode ~= defines.render_mode.chart
+end
+
+local function set_selection(player, index, active)
+  local entity = active and player.selected
   if entity and not entity.valid then entity = nil end
   local pos = entity and entity.position
   local surface = entity and entity.surface.index or nil
@@ -72,10 +74,14 @@ function Proximity.set_selections_for_player(player)
   end
 end
 
+function Proximity.set_selections_for_player(player)
+  set_selection(player, player.index, active_view(player))
+end
+
 function Proximity.add_sprites_near_player(player)
   Proximity.ensure_camera_storage()
   local index, surface = player.index, player.surface
-  local active = player.connected and surface.pollutant_type and player.render_mode ~= defines.render_mode.chart
+  local active = active_view(player, surface)
   local position = player.position -- current controller (not necessarily the character)
   local old = storage.player_cells[index]
   local key = active and Grid.key_from_map_position(position) or nil
@@ -85,7 +91,7 @@ function Proximity.add_sprites_near_player(player)
     Priority.set("position", index, surface_index, cell)
     storage.player_cells[index], storage.player_surfaces[index] = cell, surface_index
   end
-  Proximity.set_selections_for_player(player)
+  set_selection(player, index, active)
   local view = storage.player_view_requests[index]
   if not active then
     if view then storage.player_view_requests[index] = nil; wake() end

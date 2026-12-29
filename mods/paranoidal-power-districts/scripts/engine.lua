@@ -1,8 +1,6 @@
--- The update loop. Once per period (setting, 60 ticks by default) `plan` reads the network ids of all
--- transformers, groups them into districts (one district = one output network), finds bypasses, loops,
--- transit and converters, runs the automation and the load banks and queues the districts. The queue is
--- processed in equal slices on the following ticks, so every district is handled once per period and the
--- work is spread evenly over the ticks.
+-- A due plan uses the last gathered network ids, rebuilds dirty districts, then runs automation
+-- and load banks. Each tick (including the plan tick) gathers another slice before processing a
+-- queue slice. A newly observed rewire can therefore invalidate a member of the current plan.
 local S = require("shared")
 local state = require("scripts.state")
 local build = require("scripts.build")
@@ -127,6 +125,9 @@ local function automation(t, by_in, groups_of_in)
   local st = storage
   local tr = st.tr
   local seen = {}
+  -- The dispatcher replaces a force's queue on edits. Keep at most one index for this plan,
+  -- and only build it if there are at least two eligible districts to compare.
+  local ranked_queue, rank
   for net, units in pairs(by_in) do
     local m0 = tr[units[1]]
     if m0 and m0.pin and m0.pin.valid then
@@ -149,14 +150,16 @@ local function automation(t, by_in, groups_of_in)
           ns.low = ns.low or t
           if a.shed and t - ns.low >= 180 and t - (ns.act or -1e9) >= 180 then
             -- shed the next district in the queue
-            local rank = state.shed_ranks(a.queue)
             local best, first
             for _, g in ipairs(groups_of_in[net] or {}) do
               local lead = tr[g.lead]
               local ds = lead and st.dist[lead.did]
               if lead and not lead.off and not lead.shed and not (ds and ds.status == "off_circuit")
-                and state.can_shed(lead) and (not first or state.shed_before(lead, first, rank)) then
-                best, first = g, lead
+                and state.can_shed(lead) then
+                if first and ranked_queue ~= a.queue then
+                  ranked_queue, rank = a.queue, state.shed_ranks(a.queue)
+                end
+                if not first or state.shed_before(lead, first, rank) then best, first = g, lead end
               end
             end
             if best then
@@ -389,7 +392,10 @@ end
 -- Active converter networks as a set; each plan still observes rewiring and invalid entities.
 local function converter_nets()
   local st = storage
-  local previous, nets, cache = st.conv_nets, {}, {}
+  local previous = st.conv_nets
+  -- First observation and removal of the last converter still go through the set comparison.
+  if st.conv_net_count == 0 and previous and not next(st.conv) and not next(previous) then return previous end
+  local nets, cache = {}, {}
   local changed, count = previous == nil, 0
   for unit, c in pairs(st.conv) do
     if c.valid then
@@ -854,9 +860,13 @@ function M.process(g, t)
     elseif m.cond_off and not off then off = "off_circuit" end
   end
 
-  -- measure what the district drew from the outputs
-  local drate = 0
+  -- Measure the draw and count the primaries before reserve engagement.
+  local drate, prim_n, prim_ok = 0, 0, 0
   for _, m in ipairs(members) do
+    if not (m.reserve and has_auto) then
+      prim_n = prim_n + 1
+      if not m.noin then prim_ok = prim_ok + 1 end
+    end
     local dt = t - (m.lt or t)
     if dt < 1 then dt = 1 end
     local oe = m.eout.energy
@@ -887,13 +897,6 @@ function M.process(g, t)
     ds = { did = lead.did }
     st.dist[lead.did] = ds
   end
-  local prim_n, prim_ok = 0, 0
-  for _, m in ipairs(members) do
-    if not (m.reserve and has_auto) then
-      prim_n = prim_n + 1
-      if not m.noin then prim_ok = prim_ok + 1 end
-    end
-  end
   local over_long = ds.over_since and (t - ds.over_since >= 600) or false
   local engaged = has_auto and (prim_n == 0 or prim_ok == 0 or over_long)
   if engaged then
@@ -902,14 +905,21 @@ function M.process(g, t)
     engaged = true
   end
 
-  -- averages and nominal
+  -- Averages and nominal. Parallel units often share dt, except after moves or regrouping.
   local N, L, Lnow, total = 0, 0, 0, 0
+  local nowire_in, noin_all = true, true
+  local last_dt, alpha
   for _, m in ipairs(members) do
     local active = (not (m.reserve and has_auto)) or engaged
     m._active = active
+    if m.win ~= false then nowire_in = false end
+    if active and not m.noin then noin_all = false end
     local rate = m._dr / m._dt
     local x = rate * fr
-    local alpha = 1 - exp(-m._dt / S.TAU)
+    if m._dt ~= last_dt then
+      last_dt = m._dt
+      alpha = 1 - exp(-last_dt / S.TAU)
+    end
     if g.transit then
       local prev = m.total_avg or m.avg or 0
       m.total_avg = prev + (rate - prev) * alpha
@@ -934,7 +944,11 @@ function M.process(g, t)
   local lo, hi = 1 - hw, 1 + hw
   local enabled = not off and not g.loop and not g.conv and N > 0
   local zone = enabled and r >= lo and r <= hi
-  local direct_zone = enabled and direct_avg / N >= lo and direct_avg / N <= hi
+  local direct_zone = zone
+  if cascade and enabled then
+    local direct_ratio = direct_avg / N
+    direct_zone = direct_ratio >= lo and direct_ratio <= hi
+  end
   local mult = state.bonus_mult(f)
 
   -- what the district asks (read only when needed: boost research, or a district buffer that ran dry)
@@ -970,12 +984,7 @@ function M.process(g, t)
     end
   end
 
-  local nowire_in, nowire_out = true, (#members == 1 and lead.wout == false)
-  local noin_all = true
-  for _, m in ipairs(members) do
-    if m.win ~= false then nowire_in = false end
-    if m._active and not m.noin then noin_all = false end
-  end
+  local nowire_out = #members == 1 and lead.wout == false
   local status
   if nowire_in then status = "nowire_in"
   elseif nowire_out then status = "nowire_out"

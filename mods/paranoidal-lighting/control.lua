@@ -11,24 +11,25 @@ local function lamp_name(pole_name)
   local name = lamp_of[pole_name]
   if name == nil then
     name = false
-    if pole_name:sub(1, #PREFIX) == PREFIX and prototypes.entity[pole_name .. SUFFIX] then
-      name = pole_name .. SUFFIX
+    if pole_name:sub(1, #PREFIX) == PREFIX then
+      local candidate = pole_name .. SUFFIX
+      if prototypes.entity[candidate] then name = candidate end
     end
     lamp_of[pole_name] = name
   end
   return name
 end
 
-local is_lamp -- lamp name -> true
+local pole_of -- lamp name -> pole name
 local function lamp_names()
-  if not is_lamp then
-    is_lamp = {}
+  if not pole_of then
+    pole_of = {}
     for name in pairs(prototypes.get_entity_filtered({{filter = "type", type = "electric-pole"}})) do
       local lamp = lamp_name(name)
-      if lamp then is_lamp[lamp] = true end
+      if lamp then pole_of[lamp] = name end
     end
   end
-  return is_lamp
+  return pole_of
 end
 
 local retry_lamps
@@ -126,13 +127,13 @@ end
 
 -- Reconcile registrations rather than destroying and recreating an entire power grid's lamps.
 local function rebuild()
-  lamp_of, is_lamp = {}, nil
+  lamp_of, pole_of = {}, nil
   storage.lamps = storage.lamps or {}
   storage.lamp_owners, storage.lamp_retries = {}, {}
   local lamps, poles = {}, {}
-  for lamp in pairs(lamp_names()) do
+  for lamp, pole in pairs(lamp_names()) do
     lamps[#lamps + 1] = lamp
-    poles[#poles + 1] = lamp:sub(1, -#SUFFIX - 1)
+    poles[#poles + 1] = pole
   end
   local active, kept = {}, {}
   if lamps[1] then

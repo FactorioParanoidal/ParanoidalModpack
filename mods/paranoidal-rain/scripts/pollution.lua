@@ -17,8 +17,8 @@ local function swap(st, i, j)
   slots[chunks[i].key], slots[chunks[j].key] = i, j
 end
 
-local function add_chunk(st, position)
-  local key = R.chunks.key(position)
+local function add_chunk(st, position, key)
+  key = key or R.chunks.key(position)
   if st.by_pos[key] then return end
   local n = #st.chunks + 1
   st.chunks[n] = { x = position.x, y = position.y, key = key }
@@ -71,9 +71,9 @@ local function lookup(index)
   return st
 end
 
-function M.on_chunk_generated(index, position)
+function M.on_chunk_generated(index, position, key)
   local st = lookup(index)
-  if st then add_chunk(st, position) end
+  if st then add_chunk(st, position, key) end
 end
 
 function M.on_chunk_deleted(index, positions)
@@ -109,9 +109,11 @@ function M.on_tick(index, surface)
   st.quota = st.quota - desired
   local per_chunk = per_minute * desired / process
   local cleaned
+  -- Only the synchronous probes share a position. Event rows own their chunk coordinates.
+  local position = {}
   for _ = 1, process do
     local chunk = next_chunk(st)
-    local position = { x = chunk.x * 32 + 16, y = chunk.y * 32 + 16 }
+    position.x, position.y = chunk.x * 32 + 16, chunk.y * 32 + 16
     local current = surface.get_pollution(position)
     if current > 0 then
       local removed = min(current, per_chunk)

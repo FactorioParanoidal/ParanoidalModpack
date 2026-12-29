@@ -5,20 +5,26 @@ local M = {}
 
 -- Every mining drill that uses the vanilla electric drill status LEDs (vanilla, Bob's and their copies).
 local DRILL_LED = "__base__/graphics/entity/electric-mining-drill/electric-mining-drill-N-light.png"
+local LED_ANIMATIONS = {"north_animation", "east_animation", "south_animation", "west_animation"}
+local function scale_leds(set, scale)
+  local visuals = set and set.working_visualisations
+  if not visuals then return end
+  for _, visualisation in pairs(visuals) do
+    local north = visualisation.north_animation
+    if north and north.filename == DRILL_LED then
+      for _, key in ipairs(LED_ANIMATIONS) do
+        local animation = visualisation[key]
+        if animation then animation.scale = scale end
+      end
+    end
+  end
+end
+
 function M.drills()
   local scale = startup["ritnmods-bl-01"].value / 2
   for _, drill in pairs(data.raw["mining-drill"]) do
-    for _, set in pairs({drill.graphics_set, drill.wet_mining_graphics_set}) do
-      for _, visualisation in pairs(set.working_visualisations or {}) do
-        local north = visualisation.north_animation
-        if north and north.filename == DRILL_LED then
-          for _, direction in pairs({"north", "east", "south", "west"}) do
-            local animation = visualisation[direction .. "_animation"]
-            if animation then animation.scale = scale end
-          end
-        end
-      end
-    end
+    scale_leds(drill.graphics_set, scale)
+    scale_leds(drill.wet_mining_graphics_set, scale)
   end
 end
 

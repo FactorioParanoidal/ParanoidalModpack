@@ -3,6 +3,7 @@ Version: 2.0.0
 Date: 2026-10-08
   Optimizations:
     - Calculate calendar season spans directly from the integer day boundaries instead of walking the season for each query.
+    - Reuse the span for the same cycle day and year length and look up the next season directly. Calendar queries still read the live surface and applied state.
   Bugfixes:
     - Release seasonal lighting and the solar factor when Nauvis is renamed. Adopt the new clock without counting intervening ticks as days on a replacement surface.
     - Localise the debug season for each reader, including autumn. Keep the public fall identifier.

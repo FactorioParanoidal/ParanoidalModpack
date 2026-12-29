@@ -259,8 +259,16 @@ script.on_nth_tick(INTERVAL, update)
 
 ---------------------------------------------------------------------------------------------------
 -- Read-only API: solar factor for visible-pollutants, the calendar and the season for EvoUI,
--- CodexRPG, MxlChievements, Wind-Turbines-Reforged and ElectricResistance2.
+-- CodexRPG, achievements, rain, Wind-Turbines-Reforged and ElectricResistance2.
 
+local next_season = {}
+for i, key in ipairs(season.NAMES) do
+  next_season[key] = season.NAMES[i % #season.NAMES + 1]
+end
+
+-- Only the integer span is pure. Always read the current surface, applied season and
+-- solar factor again; callers get a new result even within one tick.
+local span_day, span_period, ordinal, length
 local function get_state()
   if not storage.calendar_day then return nil end
   local state = {
@@ -284,14 +292,13 @@ local function get_state()
     local day = cycle_day()
     state.cycle_day = day
     state.season = storage.season
-    state.season_day, state.season_length = season.season_span(day, storage.period)
-    -- Days until the next season starts (1 = tomorrow).
-    state.days_to_next_season = state.season_length - state.season_day + 1
-    local next_index = 1
-    for index, key in ipairs(season.NAMES) do
-      if key == storage.season then next_index = index % #season.NAMES + 1 end
+    if day ~= span_day or state.period ~= span_period then
+      ordinal, length = season.season_span(day, state.period)
+      span_day, span_period = day, state.period
     end
-    state.next_season = season.NAMES[next_index]
+    state.season_day, state.season_length = ordinal, length
+    state.days_to_next_season = length - ordinal + 1 -- 1 = tomorrow
+    state.next_season = next_season[state.season] or season.NAMES[1]
   end
   return state
 end

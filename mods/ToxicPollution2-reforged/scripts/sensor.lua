@@ -24,12 +24,13 @@ end
 
 -- Positions {section, slot} of our signal in manual sections.
 local function find_slots(behavior)
-	local slots = {}
+	local slots
 	for section_index = 1, behavior.sections_count do
 		local section = behavior.get_section(section_index)
 		if section and section.is_manual then
 			for slot = 1, section.filters_count do
 				if is_ours(section.get_slot(slot)) then
+					slots = slots or {}
 					slots[#slots + 1] = { section_index, slot }
 				end
 			end
@@ -49,15 +50,16 @@ end
 local function write(entity, behavior, slots)
 	local surface = entity.surface
 	local value = surface.pollutant_type and math.floor(surface.get_pollution(entity.position)) or 0
-	local index, section
+	local index, section, filter_count
 	for i, place in ipairs(slots) do
 		if index ~= place[1] then
 			index = place[1]
 			if index > behavior.sections_count then return false end
 			section = behavior.get_section(index)
 			if not (section and section.is_manual) then return false end
+			filter_count = section.filters_count
 		end
-		if place[2] > section.filters_count then return false end
+		if place[2] > filter_count then return false end
 		local filter = section.get_slot(place[2])
 		if not is_ours(filter) then return false end
 		if filter.min ~= value then
@@ -77,7 +79,7 @@ function S.check(entity)
 	if not unit then return end
 	local behavior = entity.get_control_behavior()
 	local slots = behavior and find_slots(behavior)
-	if not slots or #slots == 0 then
+	if not slots then
 		forget(unit)
 		return
 	end

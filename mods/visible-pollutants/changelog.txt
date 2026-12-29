@@ -12,6 +12,7 @@ Date: 2026-12-06
     - Reuse unchanged solar chunk lists and seasonal factors. Reconcile actual surface output without redundant writes; empty solar queues sleep until placement.
     - Rechart only affected pollution surfaces on ordinary configuration changes and retain compatible renders. Keep full panel registry repair.
     - Track important neighbourhoods incrementally, prove empty viewports down to the cell, and reuse each solar surface through its update batch.
+    - Reuse the active view and cloud surface within a single update. Avoid allocating a surface map for single-surface solar batches. Remove obsolete grid scans superseded by bounded viewport sweeps.
   Bugfixes:
     - Carry unfinished exposed strips over small camera pans; schedule an early sweep if four strips are not enough. Keep the global discovery and creation limits.
     - Retire old clouds and solar cells on a surface clear. Include platform-built panels, handle unscoped mask settings and refresh a renamed Nauvis even with an empty solar queue.

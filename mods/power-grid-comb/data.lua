@@ -1,3 +1,13 @@
+-- Compatibility mods can rewrite each mode's filters independently.
+local function pole_selection()
+  return {
+    border_color = { r = 0.72, g = 0.45, b = 0.2, a = 1 },
+    mode = { "buildable-type", "same-force" },
+    cursor_box_type = "entity",
+    entity_type_filters = { "electric-pole" },
+  }
+end
+
 local item = {
   type = "selection-tool",
   name = "power-grid-comb",
@@ -15,19 +25,8 @@ local item = {
   stack_size = 1,
   hidden = true,
 
-  select = {
-    border_color = { r = 0.72, g = 0.45, b = 0.2, a = 1 },
-    mode = { "buildable-type", "same-force" },
-    cursor_box_type = "entity",
-    entity_type_filters = { "electric-pole" },
-  },
-
-  alt_select = {
-    border_color = { r = 0.72, g = 0.45, b = 0.2, a = 1 },
-    mode = { "buildable-type", "same-force" },
-    cursor_box_type = "entity",
-    entity_type_filters = { "electric-pole" },
-  },
+  select = pole_selection(),
+  alt_select = pole_selection(),
 }
 
 local shortcut = {

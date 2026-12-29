@@ -91,7 +91,8 @@ for _, vehicle_type in ipairs(V.TYPES) do
 end
 
 -- 5. Clean-air zones: crafting machines whose energy source absorbs pollution (air filters, farms,
--- greenhouses). Read at runtime from mod-data.
+-- greenhouses). Keep this data-stage snapshot for compatibility. Runtime zones
+-- use the final prototypes, including later changes, for each pollutant.
 local clean = {}
 for _, machine_type in ipairs({ "assembling-machine", "furnace" }) do
 	for name, machine in pairs(data.raw[machine_type] or {}) do

@@ -28,7 +28,9 @@ local function on_selected_area(event, straight_only)
   local player = game.get_player(event.player_index)
   if not (player and player.valid) then return end
   local nodes, by_unit, columns, rows = {}, {}, {}, {}
-  local original, kept, diagonal = {}, {}, {}
+  local original, diagonal = {}, {}
+  -- Only normal combing needs a second forest to decide which bridges must stay.
+  local kept = not straight_only and {}
   for _, entity in ipairs(event.entities) do
     -- Preserve the Realistic Train Network exclusion. Ghost and external wires are never edited.
     if entity.valid and entity.type == "electric-pole" and entity.name ~= "ret-pole-wire"
@@ -36,9 +38,10 @@ local function on_selected_area(event, straight_only)
       local connector, unit = entity.get_wire_connector(COPPER, false), entity.unit_number
       if connector and connector.valid and unit and not by_unit[unit] then
         local i, pos = #nodes + 1, entity.position
-        local node = {i = i, unit = unit, copper = connector, x = pos.x, y = pos.y, aligned = {}}
+        local node = {i = i, unit = unit, copper = connector, x = pos.x, y = pos.y}
         nodes[i], by_unit[unit] = node, node
-        original[i], kept[i] = i, i
+        original[i] = i
+        if kept then kept[i] = i end
         group(columns, node.x, node)
         group(rows, node.y, node)
       end
@@ -56,12 +59,17 @@ local function on_selected_area(event, straight_only)
         join(original, a.i, b.i)
         if a.x == b.x or a.y == b.y then
           -- A long axis-aligned link stays straight even with a pole in the middle.
+          a.aligned, b.aligned = a.aligned or {}, b.aligned or {}
           a.aligned[b.i], b.aligned[a.i] = true, true
-          join(kept, a.i, b.i)
+          if kept then join(kept, a.i, b.i) end
         elseif wire.origin == nil or wire.origin == PLAYER then
-          local dx, dy = a.x - b.x, a.y - b.y
-          diagonal[#diagonal + 1] = {a = a, b = b, length2 = dx * dx + dy * dy}
-        else
+          local edge = {a = a, b = b}
+          if kept then
+            local dx, dy = a.x - b.x, a.y - b.y
+            edge.length2 = dx * dx + dy * dy
+          end
+          diagonal[#diagonal + 1] = edge
+        elseif kept then
           join(kept, a.i, b.i)
         end
       end
@@ -74,12 +82,13 @@ local function on_selected_area(event, straight_only)
   end
 
   local function line_pairs(axis, coord)
+    local function before(a, b)
+      if a[coord] == b[coord] then return a.unit < b.unit end
+      return a[coord] < b[coord]
+    end
     for _, line in pairs(axis) do
       if #line > 1 then
-        table.sort(line, function(a, b)
-          if a[coord] == b[coord] then return a.unit < b.unit end
-          return a[coord] < b[coord]
-        end)
+        table.sort(line, before)
         local last = {}
         for _, b in ipairs(line) do
           local component = root(original, b.i)
@@ -88,9 +97,9 @@ local function on_selected_area(event, straight_only)
           -- A short-reach pole or full connector need not block the rest of
           -- the line. Limit work per endpoint, not just successful additions.
           for _ = 1, LOOK_BACK do
-            if not a or a.aligned[b.i] then break end
+            if not a or (a.aligned and a.aligned[b.i]) then break end
             if a[coord] ~= b[coord] and a.copper.connect_to(b.copper, true, PLAYER) then
-              join(kept, a.i, b.i)
+              if kept then join(kept, a.i, b.i) end
               break
             end
             a = a.previous

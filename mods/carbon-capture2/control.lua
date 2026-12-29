@@ -39,19 +39,23 @@ local floor, ceil, next = math.floor, math.ceil, next
 
 local S -- storage.cc
 
-local function lair_holds(entity)
-	if not HAS_BEAST or entity.force.name ~= "the-beast" then return false end
-	-- The lair marks its own cargo separately from ordinary infected machines.
+local function status_key(entity)
 	local status = entity.custom_status
 	local label = status and status.label
-	return type(label) == "table" and label[1] == "the-beast.assimilated"
+	return type(label) == "table" and label[1] or false
+end
+
+local function lair_holds(entity, key)
+	if not HAS_BEAST or entity.force.name ~= "the-beast" then return false end
+	-- The lair marks its own cargo separately from ordinary infected machines.
+	if key == nil then key = status_key(entity) end
+	return key == "the-beast.assimilated"
 end
 
 local function apply(entity, on)
-	if lair_holds(entity) then return end
-	local status = entity.custom_status
-	local label = status and status.label
-	local ours = type(label) == 'table' and label[1] == STATUS.label[1]
+	local key = status_key(entity)
+	if lair_holds(entity, key) then return end
+	local ours = key == STATUS.label[1]
 	-- A script hold is shared, not a counted lock. Never release someone else's.
 	if entity.disabled_by_script and not ours then return end
 	entity.disabled_by_script = not on
@@ -75,20 +79,26 @@ local function flip(chunk, on)
 	end
 end
 
-local function sample(chunk)
-	-- The machines consume pollution only, never another airborne pollutant.
-	local pollutant = chunk.surface.pollutant_type
-	local pollution = pollutant and pollutant.name == 'pollution' and chunk.surface.get_pollution(chunk.pos) or 0
-	chunk.pollution, chunk.sample_tick = pollution, game.tick
+local function uses_pollution(surface)
+	local pollutant = surface.pollutant_type
+	return pollutant ~= nil and pollutant.name == "pollution"
+end
+
+local function sample(chunk, tick, enabled)
+	-- Only the pollutant type can be shared. Always sample the actual chunk.
+	if enabled == nil then enabled = uses_pollution(chunk.surface) end
+	local pollution = enabled and chunk.surface.get_pollution(chunk.pos) or 0
+	chunk.pollution, chunk.sample_tick = pollution, tick or game.tick
 	return pollution
 end
 
-local function check(chunk)
-	local pollution = sample(chunk)
+local function check(chunk, tick, enabled)
+	local pollution = sample(chunk, tick, enabled)
 	if chunk.on then
-		if pollution <= OFF_AT then flip(chunk, false) end
+		if pollution <= OFF_AT then flip(chunk, false); return true end
 	elseif pollution > ON_ABOVE then
 		flip(chunk, true)
+		return true
 	end
 end
 
@@ -182,11 +192,19 @@ end
 -- not every machine each tick. Rebind only after the dense-list slice is done.
 step = function()
 	local list, i, moved = S.list, S.cursor
-	local n = #list
+	local n, tick = #list, game.tick
+	local last_surface, enabled
 	for _ = 1, ceil(n / SLICES) do
 		if i > n then i = 1 end
 		local chunk = list[i]
-		if chunk.surface.valid then check(chunk) end
+		local surface = chunk.surface
+		if surface.valid then
+			if surface ~= last_surface then
+				last_surface, enabled = surface, uses_pollution(surface)
+			end
+			-- A flip writes to the machines. Start a new read group after it.
+			if check(chunk, tick, enabled) then last_surface = nil end
+		end
 		local entries, last = chunk.ents, chunk.last_unit
 		local unit, entity = next(entries, last and entries[last] and last or nil)
 		if not unit then unit, entity = next(entries) end
@@ -226,8 +244,8 @@ local function on_built(event)
 	if S and entity and entity.valid and entity.force_index ~= S.neutral then add(entity) end
 end
 
--- AbandonedRuins claim tool: a neutral ruins machine becomes the player's.
-local function on_force_changed(event)
+-- Teleport or claim: the machine may no longer belong to its tracked chunk.
+local function on_location_changed(event)
 	local entity = event.entity
 	if not (S and entity and entity.valid and NAME_SET[entity.name]) then return end
 	local unit = entity.unit_number
@@ -242,7 +260,7 @@ local function subscribe()
 	if not (interface and interface.get_on_entity_force_changed_event) then return end
 
 	local id = remote.call(RUINS, "get_on_entity_force_changed_event")
-	if id then script.on_event(id, on_force_changed) end
+	if id then script.on_event(id, on_location_changed) end
 end
 
 remote.add_interface("carbon-capture2", {
@@ -263,11 +281,7 @@ remote.add_interface("carbon-capture2", {
 	end,
 })
 
-script.on_event(defines.events.script_raised_teleported, function(event)
-	local entity = event.entity
-	if not (S and entity and entity.valid and NAME_SET[entity.name]) then return end
-	on_force_changed(event)
-end, FILTER)
+script.on_event(defines.events.script_raised_teleported, on_location_changed, FILTER)
 
 -- A save of 9.1.4 or earlier loaded without a configuration change (same mod version) has no
 -- storage.cc yet; storage cannot be written in on_load, so it is rebuilt on the first tick.

@@ -1,20 +1,16 @@
 -- Command /toxic (answers only the caller) and remote interface "toxic_pollution".
 local M = require("scripts.model")
 local Player = require("scripts.player")
-local Alerts = require("scripts.alerts")
 
 local I = {}
 
 local function status(player)
-	local character = player.character
-	if not (character and character.valid) then
+	local state = Player.report(player)
+	if not state then
 		player.print({ "tpr-command.no-character" })
 		return
 	end
-	local data = storage.players[player.index] or { x = 0 }
-	local state = Player.evaluate(player, data, false)
-	state.damage = M.damage(data.x, character.max_health, state.inhaled, state.tolerance)
-	player.print({ "", { "tpr-command.status" }, "\n", Alerts.describe(state, data.x) })
+	player.print({ "", { "tpr-command.status" }, "\n", state.description })
 end
 
 local function kills(player)
@@ -130,7 +126,7 @@ function I.register()
 			local player = game.get_player(player_index)
 			if not (player and player.character and player.character.valid) then return nil end
 			local data = storage.players[player_index] or { x = 0 }
-			local state = Player.evaluate(player, data, false)
+			local state = Player.evaluate(player, data, false, "compact")
 			return { pollution = state.pollution, tolerance = state.tolerance, inhaled = state.inhaled,
 				protected = state.protected, filtration = state.filtration, rate = state.rate, intoxication = data.x }
 		end,

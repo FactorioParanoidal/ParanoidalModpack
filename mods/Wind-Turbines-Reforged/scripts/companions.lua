@@ -19,32 +19,48 @@ end
 -- During configuration a single surface query replaces two searches per
 -- turbine plus one reverse lookup per helper. Unclaimed results are orphans.
 function M.index(surface)
-    local index = {}
+    local index = {parts = {}}
     for _, part in ipairs(surface.find_entities_filtered{name = M.names}) do
-        local point = part.position
-        local xs = index[part.name] or {}
-        index[part.name] = xs
-        local ys = xs[point.x] or {}
-        xs[point.x] = ys
-        local bucket = ys[point.y] or {}
-        ys[point.y] = bucket
-        bucket[#bucket + 1] = part
+        local name, point = part.name, part.position
+        local xs = index.parts[name]
+        if not xs then xs = {}; index.parts[name] = xs end
+        local ys = xs[point.x]
+        if not ys then ys = {}; xs[point.x] = ys end
+        local first = ys[point.y]
+        if not first then
+            ys[point.y] = part
+        else
+            -- Local to this rebuild. Only stacked helpers need a list; use the
+            -- exact first reference from the index, not a second entity lookup.
+            index.extra = index.extra or {}
+            local extra = index.extra[first]
+            if not extra then extra = {}; index.extra[first] = extra end
+            extra[#extra + 1] = part
+        end
     end
     return index
 end
 
 local function take(index, name, position)
-    local xs = index[name]
+    local xs = index.parts[name]
     local ys = xs and xs[position.x]
-    local bucket = ys and ys[position.y]
-    if bucket and bucket[1] then return table.remove(bucket) end
+    local first = ys and ys[position.y]
+    if not first then return end
+    local extra = index.extra and index.extra[first]
+    if extra and extra[1] then return table.remove(extra) end
+    ys[position.y] = nil
+    return first
 end
 
 function M.discard_orphans(index)
-    for _, xs in pairs(index) do
+    for _, xs in pairs(index.parts) do
         for _, ys in pairs(xs) do
-            for _, bucket in pairs(ys) do
-                for _, part in ipairs(bucket) do if part.valid then part.destroy() end end
+            for _, first in pairs(ys) do
+                local extra = index.extra and index.extra[first]
+                if first.valid then first.destroy() end
+                if extra then
+                    for _, part in ipairs(extra) do if part.valid then part.destroy() end end
+                end
             end
         end
     end
