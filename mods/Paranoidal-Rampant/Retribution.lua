@@ -1,4 +1,4 @@
--- Shared by both AI engines. Every rocket, ion cannon shot and artillery loss
+-- Every rocket, ion cannon shot and artillery loss
 -- fades linearly on its own clock and is forgotten in two hours. A steady
 -- trickle of artillery kills must not keep an old rocket alive.
 -- Event handlers just add to map.retribution; the gain is dated here.

@@ -1,4 +1,3 @@
--- Both AI generations use the same strip order, but own their pass constants.
 return function(constants)
     local size = constants.CHUNK_SIZE
     local centre = math.floor(size / 2)

@@ -1,5 +1,5 @@
 -- Vanilla/Bob nests use distinct health levels, not the Rampant tier suffix.
--- Shared by data-final-fixes and both AIs. A tie goes to the first definition
+-- Shared by data-final-fixes and control. A tie goes to the first definition
 -- in the nest, while a unit already at the top keeps its own name.
 local M = {}
 

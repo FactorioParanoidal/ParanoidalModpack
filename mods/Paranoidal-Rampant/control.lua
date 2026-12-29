@@ -11,13 +11,6 @@
 -- GNU General Public License for more details.
 
 
--- Choose before loading any AI module: both engines own the same events,
--- commands and remote interface. Only the selected one may register them.
-if require("ai-version").legacy then
-    require("legacy/control")
-    return
-end
-
 -- imports
 
 local aiAttackWave = require("libs/AIAttackWave")
@@ -2207,8 +2200,17 @@ local function onConfigChanged()
     champions.onSettingsChanged(universe)
 end
 
-local function onInit(imported)
-    if imported then
+local function onInit()
+    -- Factorio supplies the previous mod's state only when migrating from RampantFixed.
+    local migrated = storage._migrated
+    local old = migrated and migrated.RampantFixed
+    if type(old) == "table" and type(old.universe) == "table" then
+        for key, value in pairs(old) do
+            if key ~= "_migrated" then storage[key] = value end
+        end
+        migrated.RampantFixed = nil
+        log("Paranoidal-Rampant: the Rampant state of RampantFixed is taken over (storage.version " ..
+            tostring(storage.version) .. ")")
         universe = storage.universe
         GUI_Elements.clearMigratedLegacyGui()
         hookEvents()
@@ -2230,7 +2232,8 @@ script.on_event(defines.events.on_surface_cleared, function(event)
 end)
 script.on_event(defines.events.on_surface_created, onSurfaceCreated)
 
-require("ai-version").bind(onInit, onLoad)
+script.on_init(onInit)
+script.on_load(onLoad)
 script.on_event(defines.events.on_runtime_mod_setting_changed, onModSettingsChange)
 script.on_configuration_changed(function(data)
     onConfigChanged(data)
@@ -2411,7 +2414,6 @@ local function rampantAIReport(event)
         emit({"rampant-fronts.report-surface"})
         return
     end
-    emit({"rampant-colony.engine-current"})
     if universe.classicAI then emit({"rampant-fronts.report-classic"}) end
     emit("ИИ Rampant включён на " .. map.surface.name .. ", состояние " .. chatNames.state(map.state)
         .. ", тяжёлые модели " .. tostring(universe.heavyAI ~= false))
