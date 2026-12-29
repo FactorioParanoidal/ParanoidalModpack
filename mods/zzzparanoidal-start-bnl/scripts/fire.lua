@@ -554,22 +554,23 @@ local function apply_steps(rec, entity, tick)
     degrade(rec, entity, 1)
 end
 
+local function note_hazard(r, h, count)
+    r.total = r.total + count
+    if h.spec.boost and not r[h.kind] then
+        r[h.kind] = true
+        r.boost = r.boost * h.spec.boost
+    end
+end
+
 -- One pass over a burning wreck: the first hazardous cargo (virtual first), the burn speed factor
 -- of fuel and oxygen inside.
 local function survey(rec, entity)
     local r = {boost = 1, count = 0, total = 0}
-    local function note(name, count)
-        local h = hazard[name]
-        r.total = r.total + count
-        if h.spec.boost and not r[h.kind] then
-            r[h.kind] = true
-            r.boost = r.boost * h.spec.boost
-        end
-    end
-    if rec.virtual and rec.virtual.count > 0 and hazard[rec.virtual.name] then
-        r.hazard = rec.virtual.name
-        r.count = rec.virtual.count
-        note(r.hazard, r.count)
+    local v = rec.virtual
+    local first = v and v.count > 0 and hazard[v.name]
+    if first then
+        r.hazard, r.count = v.name, v.count
+        note_hazard(r, first, v.count)
     end
     local inventory = cargo(rec, entity)
     if inventory then
@@ -577,10 +578,12 @@ local function survey(rec, entity)
             local stack = inventory[i]
             if stack.valid_for_read then
                 local name = stack.name
-                if hazard[name] then
-                    note(name, stack.count)
+                local h = hazard[name]
+                if h then
+                    local count = stack.count
+                    note_hazard(r, h, count)
                     if not r.hazard then r.hazard, r.stack = name, stack end
-                    if name == r.hazard then r.count = r.count + stack.count end
+                    if name == r.hazard then r.count = r.count + count end
                 end
             end
         end
@@ -693,9 +696,11 @@ end
 
 -- Smoke over the flames, every fire tick.
 local function smoke(rec, entity)
-    local p = entity.position
-    for _, o in ipairs(rec.smoke_points or {}) do
-        entity.surface.create_trivial_smoke({name = "fire-smoke-without-glow", position = {x = p.x + o[1], y = p.y + o[2]}})
+    local points = rec.smoke_points
+    if not (points and points[1]) then return end
+    local p, surface = entity.position, entity.surface
+    for _, o in ipairs(points) do
+        surface.create_trivial_smoke({name = "fire-smoke-without-glow", position = {x = p.x + o[1], y = p.y + o[2]}})
     end
 end
 
@@ -711,9 +716,9 @@ end
 scheduler.handler("fire-afterglow", function(job, tick)
     local entity = job.entity
     if not (entity and entity.valid) or tick >= job.until_tick then return end
+    local surface, radius = entity.surface, entity.get_radius() * 0.6
     for _ = 1, 2 do
-        entity.surface.create_trivial_smoke({name = "fire-smoke-without-glow",
-            position = around(entity, entity.get_radius() * 0.6)})
+        surface.create_trivial_smoke({name = "fire-smoke-without-glow", position = around(entity, radius)})
     end
     scheduler.after(120, "fire-afterglow", job)
 end)
@@ -723,8 +728,9 @@ local function temper_tick(rec, entity, tick)
     local temper = temper_of(rec)
     local surface = entity.surface
     if temper.smoke then
+        local radius = entity.get_radius()
         for _ = 1, temper.smoke do
-            surface.create_trivial_smoke({name = "fire-smoke-without-glow", position = around(entity, entity.get_radius())})
+            surface.create_trivial_smoke({name = "fire-smoke-without-glow", position = around(entity, radius)})
         end
     end
     if temper.embers and math.random() < temper.embers.chance then
@@ -744,6 +750,14 @@ local function temper_tick(rec, entity, tick)
     return 0
 end
 
+local function consume_hazard(stack, name, remaining)
+    if not (stack and stack.valid_for_read and stack.name == name) then return 0 end
+    local count = stack.count
+    local n = math.min(remaining, count)
+    if n == count then stack.clear() else stack.count = count - n end
+    return n
+end
+
 -- Takes `units` (a number or "all") of the surveyed hazard, at most the wreck's budget of what may
 -- go off in this fire; returns its spec and the number taken.
 local function take(rec, r, units)
@@ -759,19 +773,12 @@ local function take(rec, r, units)
         v.count = v.count - taken
         if v.count <= 0 then rec.virtual = nil end
     end
-    local function consume(stack)
-        if stack and stack.valid_for_read and stack.name == r.hazard then
-            local n = math.min(units - taken, stack.count)
-            if n == stack.count then stack.clear() else stack.count = stack.count - n end
-            taken = taken + n
-        end
-    end
-    if taken < units then consume(r.stack) end
+    if taken < units then taken = taken + consume_hazard(r.stack, r.hazard, units - taken) end
     if taken < units then
         local inventory = cargo(rec, rec.entity)
         if inventory then
             for i = 1, #inventory do
-                consume(inventory[i])
+                taken = taken + consume_hazard(inventory[i], r.hazard, units - taken)
                 if taken == units then break end
             end
         end
@@ -923,9 +930,11 @@ local function burn_out(rec, entity)
     if inventory then
         for i = 1, #inventory do
             local stack = inventory[i]
-            if stack.valid_for_read and hazard[stack.name] then
-                local n = going(stack.name, stack.count)
-                if n >= stack.count then stack.clear() elseif n > 0 then stack.count = stack.count - n end
+            local name = stack.valid_for_read and stack.name
+            if hazard[name] then
+                local count = stack.count
+                local n = going(name, count)
+                if n >= count then stack.clear() elseif n > 0 then stack.count = count - n end
             end
         end
     end
@@ -1108,10 +1117,12 @@ scheduler.handler("fire-watch", function(_, tick)
             s.wrecks[reg] = nil
         elseif rec.burning then
             burning = true
-        elseif not rec.burnt and fire_near[entity.surface.index] ~= false
-            and entity.surface.count_entities_filtered({type = "fire", position = entity.position,
-            radius = entity.get_radius() + 1.5, limit = 1}) > 0 then
-            burning = M.ignite(rec) or burning
+        elseif not rec.burnt then
+            local surface = entity.surface
+            if fire_near[surface.index] ~= false and surface.count_entities_filtered({type = "fire",
+                position = entity.position, radius = entity.get_radius() + 1.5, limit = 1}) > 0 then
+                burning = M.ignite(rec) or burning
+            end
         end
     end
     if util.since_landing() < cfg.watch_until or burning then

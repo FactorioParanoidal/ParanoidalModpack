@@ -2,6 +2,8 @@
 Version: 2.0.1
 Date: 2026-11-08
   Optimizations:
+    - Cancel a player's five job types in one pass. Share the nine-chunk readiness check, preserving the placement delay and cross-surface subscriptions.
+    - Reuse cargo counts and smoke parameters per wreck, and stop scanning lab inputs once a recorder surplus is certain. Keep separate input lists when a clone needs a correction.
     - Store salvaged assembler motion as a separate C1 region.
     - For the rich vein, compare ore counts only up to the best count so far and stop at the first absent ore. Equal counts still favour the earlier ore; placement and random draws are unchanged.
   Locale:

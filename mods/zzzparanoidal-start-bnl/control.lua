@@ -145,13 +145,14 @@ script.on_load(function()
     events.refresh()
 end)
 
+-- A recycled player index must not inherit any pending personal delivery.
+local player_jobs = {
+    ["capsule-kit"] = true, ["profession-probation"] = true, ["pod-biofarm"] = true,
+    ["goals-brief-fire"] = true, ["pod-launch"] = true,
+}
 local function retire_player(index)
     if not storage.bnl then return end
-    local function owned(job) return job and job.player == index end
-    scheduler.cancel("capsule-kit", owned)
-    scheduler.cancel("profession-probation", owned)
-    scheduler.cancel("pod-biofarm", owned)
-    scheduler.cancel("goals-brief-fire", owned)
+    scheduler.cancel(player_jobs, function(job) return job and job.player == index end)
     pods.retire_biofarm(index)
     professions.retire(index)
     goals.retire(index)

@@ -57,13 +57,17 @@ function M.after(delay, kind, data)
     return M.at(game.tick + math.max(1, math.floor(delay)), kind, data)
 end
 
+-- Accept one kind or a set of kinds. Compact once, in the queue's current
+-- order (also valid before an older save's first tail_queue conversion).
 function M.cancel(kind, match)
     local q = queue()
     if not q then return end
+    local kinds = type(kind) == "table" and kind
     local n, kept, first = #q, 0, nil
     for i = 1, n do
         local job = q[i]
-        if job.kind ~= kind or (match and not match(job.data)) then
+        local selected = job.kind == kind or (kinds and kinds[job.kind])
+        if not selected or (match and not match(job.data)) then
             kept = kept + 1
             if kept ~= i then q[kept] = job end
         elseif not first or job.tick < first then

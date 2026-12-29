@@ -28,14 +28,28 @@ local function chunk_of(p)
     return math.floor(p.x / 32), math.floor(p.y / 32)
 end
 
-local function ready(surface, p)
+-- Initial placement subscribes to every missing chunk. A wake-up only
+-- needs the first gap: subscriptions to the remaining chunks already exist.
+local function ready(surface, p, waiting, id)
     local cx, cy = chunk_of(p)
+    local chunk, complete = {}, true
     for dx = -1, 1 do
         for dy = -1, 1 do
-            if not surface.is_chunk_generated({x = cx + dx, y = cy + dy}) then return false end
+            chunk.x, chunk.y = cx + dx, cy + dy
+            if not surface.is_chunk_generated(chunk) then
+                if not waiting then return false end
+                complete = false
+                local key = chunk.x .. ":" .. chunk.y
+                local list = waiting[key]
+                if not list then
+                    list = {}
+                    waiting[key] = list
+                end
+                list[#list + 1] = id
+            end
         end
     end
-    return true
+    return complete
 end
 
 local place -- forward
@@ -58,23 +72,11 @@ local function queue(surface, obj)
     obj.id = t.next_id
     obj.surface = surface.index
     t.objects[obj.id] = obj
-    local missing = false
-    local cx, cy = chunk_of(obj.position)
-    for dx = -1, 1 do
-        for dy = -1, 1 do
-            if not surface.is_chunk_generated({x = cx + dx, y = cy + dy}) then
-                missing = true
-                local key = (cx + dx) .. ":" .. (cy + dy)
-                local list = t.waiting[key]
-                if not list then
-                    list = {}
-                    t.waiting[key] = list
-                end
-                list[#list + 1] = obj.id
-            end
-        end
+    if ready(surface, obj.position, t.waiting, obj.id) then
+        place_later(obj)
+    else
+        surface.request_to_generate_chunks(obj.position, 1)
     end
-    if missing then surface.request_to_generate_chunks(obj.position, 1) else place_later(obj) end
 end
 M.queue = queue
 
@@ -244,9 +246,9 @@ local function part_drops_left()
 end
 
 local function icon_of(key, entity)
-    local part = signal("item", PART, CHECK)
     local alive = entity and entity.valid
     if key == "reactor" then
+        local part = signal("item", PART, CHECK)
         -- hot: radiation; cold: the part inside is waiting to be taken apart
         if alive then
             local rec = storage.bnl.reactor
@@ -260,7 +262,7 @@ local function icon_of(key, entity)
         if inventory and not inventory.is_empty() then return signal("item", "seedling", CHECK) end
         return CHECK
     end
-    if inventory and inventory.get_item_count(PART) > 0 then return part end
+    if inventory and inventory.get_item_count(PART) > 0 then return signal("item", PART, CHECK) end
     return CHECK
 end
 
@@ -451,18 +453,19 @@ local function on_chunk_generated(event)
     local list = t.waiting[key]
     if not list then return end
     local surface = event.surface
-    local keep = {}
+    local keep
     for _, id in ipairs(list) do
         local obj = t.objects[id]
         if obj and not obj.placing then
             if obj.surface ~= surface.index then
+                keep = keep or {}
                 keep[#keep + 1] = id
             elseif ready(surface, obj.position) then
                 place_later(obj)
             end
         end
     end
-    t.waiting[key] = keep[1] and keep or nil
+    t.waiting[key] = keep
     if not next(t.waiting) then events.refresh() end
 end
 

@@ -334,8 +334,8 @@ end)
 events.on(defines.events.on_player_changed_surface, function(event) retry_biofarm(event, false) end)
 events.on(defines.events.on_player_respawned, function(event) retry_biofarm(event, true) end)
 
+-- retire_player has already cancelled both pod-launch and pod-biofarm.
 function M.retire_biofarm(index)
-    scheduler.cancel("pod-launch", function(job) return job and job.player == index end)
     local s = state()
     if s and s.biofarm_wait then
         s.biofarm_wait[index] = nil

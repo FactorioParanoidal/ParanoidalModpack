@@ -3,7 +3,7 @@
 -- * every wreck of the start crash and the ship: x10 health, containers at least N slots (room
 --   for the ammo that cooks off in a fire, scripts/fire.lua); the ship x1.25 (config.ship_health_multiplier);
 -- * only the salvaged lab from the starliner takes the flight recorder (no other lab, also when an
---   earlier stage copied the lab inputs; this is the last data-final-fixes of the modset);
+--   earlier stage copied the lab inputs; after ic-more-qualities, before stack sizes and tooltips);
 -- * characters can hand-craft "hand-crafting" recipes (scrap recycling; Factorio 2.1 replaced the 2.0 category
 --   "recycling-or-hand-crafting" by the categories "recycling" and "hand-crafting").
 local config = require("bnl-config")
@@ -28,11 +28,14 @@ end
 local RECORDER, RECORDER_LAB = "bnl-flight-recorder", "salvaged-lab"
 for name, lab in pairs(data.raw.lab or {}) do
     local inputs = lab.inputs or {}
+    local expected = name == RECORDER_LAB and 1 or 0
     local found = 0
     for _, input in ipairs(inputs) do
-        if input == RECORDER then found = found + 1 end
+        if input == RECORDER then
+            found = found + 1
+            if found > expected then break end
+        end
     end
-    local expected = name == RECORDER_LAB and 1 or 0
     if found ~= expected then
         -- A cloned lab can still share this list with its template.
         local copy = {}
@@ -48,7 +51,7 @@ for _, character in pairs(data.raw.character or {}) do
     local categories = character.crafting_categories or {}
     local present = false
     for _, category in ipairs(categories) do
-        if category == "hand-crafting" then present = true end
+        if category == "hand-crafting" then present = true; break end
     end
     if not present then
         local copy = {table.unpack(categories)}
