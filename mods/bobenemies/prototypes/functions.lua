@@ -45,6 +45,24 @@ local bigger_spawns = settings.startup["bobmods-enemies-biggersooner"].value
 local leviathanfrequency = settings.startup["bobmods-enemies-leviathanfrequency"].value
 local default_ai = { destroy_when_commands_fail = true, allow_try_return_to_spawner = true }
 
+-- Rows in each species table are ordered by damage type, then by tier.
+-- Keep the selected rows themselves: later overrides can hold references.
+local resistance_keys = {
+  "physical_resist", "pierce_resist", "explosion_resist", "laser_resist", "fire_resist",
+  "poison_resist", "electric_resist", "acid_resist", "impact_resist", "plasma_resist",
+}
+local function select_resistances(inputs, tier, normal, high, very_high, low)
+  local result = {}
+  for i, key in ipairs(resistance_keys) do
+    local strength = inputs[key]
+    local source = strength == "high" and high or strength == "very-high" and very_high
+      or strength == "low" and low or normal
+    local row = source[i][tier]
+    if row.decrease or row.percent then result[#result + 1] = row end
+  end
+  return result
+end
+
 local biter_resistances = {
   {
     { type = "physical" },
@@ -588,43 +606,8 @@ end
 function bobmods.enemies.new_biter(inputs)
   local tier = inputs.tier or 3
   local final_scale = inputs.scale or biter_stats[tier].scale
-  local set_resistances = {
-    inputs.physical_resist or "normal",
-    inputs.pierce_resist or "normal",
-    inputs.explosion_resist or "normal",
-    inputs.laser_resist or "normal",
-    inputs.fire_resist or "normal",
-    inputs.poison_resist or "normal",
-    inputs.electric_resist or "normal",
-    inputs.acid_resist or "normal",
-    inputs.impact_resist or "normal",
-    inputs.plasma_resist or "normal",
-  }
-  local new_resistances = {}
-  local x = 0
-  for i = 1, 10 do
-    if set_resistances[i] == "high" then
-      if biter_resistances_up[i][tier].decrease or biter_resistances_up[i][tier].percent then
-        x = x + 1
-        new_resistances[x] = biter_resistances_up[i][tier]
-      end
-    elseif set_resistances[i] == "very-high" then
-      if biter_resistances_upup[i][tier].decrease or biter_resistances_upup[i][tier].percent then
-        x = x + 1
-        new_resistances[x] = biter_resistances_upup[i][tier]
-      end
-    elseif set_resistances[i] == "low" then
-      if biter_resistances_down[i][tier].decrease or biter_resistances_down[i][tier].percent then
-        x = x + 1
-        new_resistances[x] = biter_resistances_down[i][tier]
-      end
-    else
-      if biter_resistances[i][tier].decrease or biter_resistances[i][tier].percent then
-        x = x + 1
-        new_resistances[x] = biter_resistances[i][tier]
-      end
-    end
-  end
+  local new_resistances = select_resistances(inputs, tier,
+    biter_resistances, biter_resistances_up, biter_resistances_upup, biter_resistances_down)
   local biter_prototype = {
     type = "unit",
     name = inputs.name,
@@ -1246,43 +1229,8 @@ end
 function bobmods.enemies.new_spitter(inputs)
   local tier = inputs.tier or 3
   local final_scale = inputs.scale or spitter_stats[tier].scale
-  local set_resistances = {
-    inputs.physical_resist or "normal",
-    inputs.pierce_resist or "normal",
-    inputs.explosion_resist or "normal",
-    inputs.laser_resist or "normal",
-    inputs.fire_resist or "normal",
-    inputs.poison_resist or "normal",
-    inputs.electric_resist or "normal",
-    inputs.acid_resist or "normal",
-    inputs.impact_resist or "normal",
-    inputs.plasma_resist or "normal",
-  }
-  local new_resistances = {}
-  local x = 0
-  for i = 1, 10 do
-    if set_resistances[i] == "high" then
-      if spitter_resistances_up[i][tier].decrease or spitter_resistances_up[i][tier].percent then
-        x = x + 1
-        new_resistances[x] = spitter_resistances_up[i][tier]
-      end
-    elseif set_resistances[i] == "very-high" then
-      if spitter_resistances_upup[i][tier].decrease or spitter_resistances_upup[i][tier].percent then
-        x = x + 1
-        new_resistances[x] = spitter_resistances_upup[i][tier]
-      end
-    elseif set_resistances[i] == "low" then
-      if spitter_resistances_down[i][tier].decrease or spitter_resistances_down[i][tier].percent then
-        x = x + 1
-        new_resistances[x] = spitter_resistances_down[i][tier]
-      end
-    else
-      if spitter_resistances[i][tier].decrease or spitter_resistances[i][tier].percent then
-        x = x + 1
-        new_resistances[x] = spitter_resistances[i][tier]
-      end
-    end
-  end
+  local new_resistances = select_resistances(inputs, tier,
+    spitter_resistances, spitter_resistances_up, spitter_resistances_upup, spitter_resistances_down)
   local spitter_prototype = {
     type = "unit",
     name = inputs.name,
@@ -2691,43 +2639,8 @@ function bobmods.enemies.new_worm(inputs)
   local final_scale = inputs.scale or worm_stats[tier].scale
   local map_gen_scale = math.max(1, final_scale)
   local final_prepare_range = inputs.prepare_range or worm_stats[tier].prepare_range
-  local set_resistances = {
-    inputs.physical_resist or "normal",
-    inputs.pierce_resist or "normal",
-    inputs.explosion_resist or "normal",
-    inputs.laser_resist or "normal",
-    inputs.fire_resist or "normal",
-    inputs.poison_resist or "normal",
-    inputs.electric_resist or "normal",
-    inputs.acid_resist or "normal",
-    inputs.impact_resist or "normal",
-    inputs.plasma_resist or "normal",
-  }
-  local new_resistances = {}
-  local x = 0
-  for i = 1, 10 do
-    if set_resistances[i] == "high" then
-      if worm_resistances_up[i][tier].decrease or worm_resistances_up[i][tier].percent then
-        x = x + 1
-        new_resistances[x] = worm_resistances_up[i][tier]
-      end
-    elseif set_resistances[i] == "very-high" then
-      if worm_resistances_upup[i][tier].decrease or worm_resistances_upup[i][tier].percent then
-        x = x + 1
-        new_resistances[x] = worm_resistances_upup[i][tier]
-      end
-    elseif set_resistances[i] == "low" then
-      if worm_resistances_down[i][tier].decrease or worm_resistances_down[i][tier].percent then
-        x = x + 1
-        new_resistances[x] = worm_resistances_down[i][tier]
-      end
-    else
-      if worm_resistances[i][tier].decrease or worm_resistances[i][tier].percent then
-        x = x + 1
-        new_resistances[x] = worm_resistances[i][tier]
-      end
-    end
-  end
+  local new_resistances = select_resistances(inputs, tier,
+    worm_resistances, worm_resistances_up, worm_resistances_upup, worm_resistances_down)
   local worm_prototype = {
     type = "turret",
     name = inputs.name,
