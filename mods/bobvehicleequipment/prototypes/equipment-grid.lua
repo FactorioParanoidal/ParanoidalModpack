@@ -1,188 +1,37 @@
-data:extend({
-  {
-    type = "equipment-grid",
-    name = "bob-car",
-    width = 8,
-    height = 2,
-    equipment_categories = { "car", "vehicle" },
-  },
-  {
-    type = "equipment-grid",
-    name = "bob-tank",
-    width = 6,
-    height = 8,
-    equipment_categories = { "tank", "vehicle", "armoured-vehicle" },
-  },
-  {
-    type = "equipment-grid",
-    name = "bob-tank-2",
-    width = 6,
-    height = 10,
-    equipment_categories = { "tank", "vehicle", "armoured-vehicle" },
-  },
-  {
-    type = "equipment-grid",
-    name = "bob-tank-3",
-    width = 6,
-    height = 12,
-    equipment_categories = { "tank", "vehicle", "armoured-vehicle" },
-  },
+local grids = {}
+local function grid(name, width, height, categories)
+  grids[#grids + 1] = {
+    type = "equipment-grid", name = name, width = width, height = height, equipment_categories = categories,
+  }
+end
+local function suffix(tier) return tier == 1 and "" or "-" .. tier end
 
-  {
-    type = "equipment-grid",
-    name = "bob-locomotive",
-    width = 8,
-    height = 2,
-    equipment_categories = { "train", "vehicle", "locomotive" },
-  },
-  {
-    type = "equipment-grid",
-    name = "bob-cargo-wagon",
-    width = 8,
-    height = 2,
-    equipment_categories = { "train", "vehicle", "cargo-wagon" },
-  },
-  {
-    type = "equipment-grid",
-    name = "bob-wagon",
-    width = 8,
-    height = 2,
-    equipment_categories = { "train", "vehicle" },
-  },
-  {
-    type = "equipment-grid",
-    name = "bob-locomotive-2",
-    width = 8,
-    height = 3,
-    equipment_categories = { "train", "vehicle", "locomotive" },
-  },
-  {
-    type = "equipment-grid",
-    name = "bob-cargo-wagon-2",
-    width = 8,
-    height = 3,
-    equipment_categories = { "train", "vehicle", "cargo-wagon" },
-  },
-  {
-    type = "equipment-grid",
-    name = "bob-wagon-2",
-    width = 8,
-    height = 3,
-    equipment_categories = { "train", "vehicle" },
-  },
-  {
-    type = "equipment-grid",
-    name = "bob-locomotive-3",
-    width = 8,
-    height = 4,
-    equipment_categories = { "train", "vehicle", "locomotive" },
-  },
-  {
-    type = "equipment-grid",
-    name = "bob-cargo-wagon-3",
-    width = 8,
-    height = 4,
-    equipment_categories = { "train", "vehicle", "cargo-wagon" },
-  },
-  {
-    type = "equipment-grid",
-    name = "bob-wagon-3",
-    width = 8,
-    height = 4,
-    equipment_categories = { "train", "vehicle" },
-  },
+grid("bob-car", 8, 2, {"car", "vehicle"})
+for tier = 1, 3 do
+  grid("bob-tank" .. suffix(tier), 6, 6 + 2 * tier, {"tank", "vehicle", "armoured-vehicle"})
+end
+for tier = 1, 3 do
+  local id, height = suffix(tier), tier + 1
+  grid("bob-locomotive" .. id, 8, height, {"train", "vehicle", "locomotive"})
+  grid("bob-cargo-wagon" .. id, 8, height, {"train", "vehicle", "cargo-wagon"})
+  grid("bob-wagon" .. id, 8, height, {"train", "vehicle"})
+end
 
-  {
-    type = "equipment-grid",
-    name = "bob-armoured-wagon",
-    width = 10,
-    height = 4,
-    equipment_categories = { "train", "vehicle", "armoured-vehicle", "armoured-train" },
-  },
-  {
-    type = "equipment-grid",
-    name = "bob-armoured-locomotive",
-    width = 10,
-    height = 6,
-    equipment_categories = {
-      "train",
-      "vehicle",
-      "locomotive",
-      "armoured-vehicle",
-      "armoured-train",
-      "armoured-locomotive",
-    },
-  },
-  {
-    type = "equipment-grid",
-    name = "bob-armoured-cargo-wagon",
-    width = 10,
-    height = 6,
-    equipment_categories = {
-      "train",
-      "vehicle",
-      "cargo-wagon",
-      "armoured-vehicle",
-      "armoured-train",
-      "armoured-cargo-wagon",
-    },
-  },
-  {
-    type = "equipment-grid",
-    name = "bob-armoured-wagon-2",
-    width = 10,
-    height = 6,
-    equipment_categories = { "train", "vehicle", "armoured-vehicle", "armoured-train" },
-  },
-  {
-    type = "equipment-grid",
-    name = "bob-armoured-locomotive-2",
-    width = 10,
-    height = 8,
-    equipment_categories = {
-      "train",
-      "vehicle",
-      "locomotive",
-      "armoured-vehicle",
-      "armoured-train",
-      "armoured-locomotive",
-    },
-  },
-  {
-    type = "equipment-grid",
-    name = "bob-armoured-cargo-wagon-2",
-    width = 10,
-    height = 8,
-    equipment_categories = {
-      "train",
-      "vehicle",
-      "cargo-wagon",
-      "armoured-vehicle",
-      "armoured-train",
-      "armoured-cargo-wagon",
-    },
-  },
-  {
-    type = "equipment-grid",
-    name = "bob-armoured-wagon-3",
-    width = 10,
-    height = 8,
-    equipment_categories = { "train", "vehicle", "armoured-vehicle", "armoured-train" },
-  },
+-- The first generic armoured grid belongs to the Base artillery wagon.
+-- Each Bob pair precedes the generic grid for the *next* tier.
+local function armoured_wagon(tier)
+  grid("bob-armoured-wagon" .. suffix(tier), 10, 2 + 2 * tier, {"train", "vehicle", "armoured-vehicle", "armoured-train"})
+end
+armoured_wagon(1)
+for tier = 1, 2 do
+  for _, kind in ipairs({"locomotive", "cargo-wagon"}) do
+    grid("bob-armoured-" .. kind .. suffix(tier), 10, 4 + 2 * tier, {
+      "train", "vehicle", kind, "armoured-vehicle", "armoured-train", "armoured-" .. kind,
+    })
+  end
+  armoured_wagon(tier + 1)
+end
 
-  {
-    type = "equipment-grid",
-    name = "unarmed-grid",
-    width = 5,
-    height = 10,
-    equipment_categories = { "car", "unarmed-vehicle" },
-  },
-
-  {
-    type = "equipment-grid",
-    name = "boat-grid",
-    width = 6,
-    height = 12,
-    equipment_categories = { "vehicle", "armoured-vehicle", "cargo-wagon" },
-  },
-})
+grid("unarmed-grid", 5, 10, {"car", "unarmed-vehicle"})
+grid("boat-grid", 6, 12, {"vehicle", "armoured-vehicle", "cargo-wagon"})
+data:extend(grids)

@@ -34,7 +34,7 @@ local function frame(tier, plate, gear, gate)
   fixed(laser[tier + 1], "steel-plate", plate, 5, gate)
   replace(legs, "steel-plate", plate, gate)
   local mechanical = tier == 2 and "bob-cobalt-processing" or gate
-  replace(legs, "iron-gear-wheel", gear .. "-gear-wheel", mechanical)
+  if replace(legs, "iron-gear-wheel", gear .. "-gear-wheel", mechanical) then mechanical = nil end
   add(legs, gear .. "-bearing", 30, mechanical)
 end
 frame(2, "bob-aluminium-plate", "bob-cobalt-steel", "bob-aluminium-processing")
@@ -49,10 +49,17 @@ end
 
 local cpu = "bob-advanced-processing-unit"
 if items[cpu] then
-  -- Later tiers inherit the gate through their preceding equipment.
-  for tier = 4, 6 do replace(p.shield[tier], "processing-unit", cpu, cpu, "bob-energy-shield-equipment-4") end
+  -- The first accepted replacement in each line installs its shared gate.
+  -- A missing or incompatible tier must not suppress a later successful one.
+  local function upgrade(family, first, last, owner)
+    local gate = cpu
+    for tier = first, last do
+      if replace(family[tier], "processing-unit", cpu, gate, owner) then gate = nil end
+    end
+  end
+  upgrade(p.shield, 4, 6, "bob-energy-shield-equipment-4")
   replace(p.battery[5], "processing-unit", cpu, cpu, "bob-battery-equipment-5")
-  for tier = 3, 4 do replace(p.reactor[tier], "processing-unit", cpu, cpu, p.reactor[3]) end
+  upgrade(p.reactor, 3, 4, p.reactor[3])
   for _, name in ipairs({p.night[3], solar[4], p.legs[3]}) do replace(name, "processing-unit", cpu, cpu) end
   fixed(laser[6], "processing-unit", cpu, 5, cpu)
 end
