@@ -429,6 +429,7 @@ end
 local function publish(entity, viewers)
     if not entity.valid then return end
     if M.on_swapped then M.on_swapped(entity) end
+    if not entity.valid then return end -- a compound helper's build listener can remove its base
     local force, surface = entity.force, entity.surface
     for _, view in ipairs(viewers) do
         if not entity.valid or entity.force ~= force or entity.surface ~= surface then return end

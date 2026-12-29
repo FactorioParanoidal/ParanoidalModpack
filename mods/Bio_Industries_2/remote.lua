@@ -87,6 +87,12 @@ end
   }
 end
 
+local compound = require("control_compound")
 remote.add_interface("Bio_Industries_2", {
+  -- IC swaps silently. Adopt the old farm's parts before its destruction notice.
+  register_mode_farm = function(entity)
+    local spec = entity and entity.valid and compound.compounds[entity.name]
+    if spec and spec.tab == "bi_bio_farm_table" then compound.register(entity, true) end
+  end,
   milestones_preset_addons = milestones_preset_addons,
 })

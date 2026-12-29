@@ -20,6 +20,7 @@ Version: 2.0.34
     - Russian hardcoded player-facing text: 5 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 24.02.2026
   Bugfixes:
+    - Keep the pole, lamp and quality-matched panel attached to all three Bio farm tiers across IC production mode changes.
     - Apply the working sound limits per prototype to the gardens, boilers, accumulator and wooden pipe. Move the accumulator and substation distance modifiers to their sounds and drop obsolete apparent volume fields.
     - Use the recipe title for the fallback wood-to-resin recipe. Set the 2.1 fluid box flag on the two larger Bio gardens, retaining their current connections.
     - Restore the large accumulator's opening and closing sounds. Keep solar mat footsteps separate and drop the obsolete solar boiler impact lookup.

@@ -80,8 +80,14 @@ end
 modes.on_tracked = hooks.track_machine
 -- Look of defective buildings: a twin uses the silhouette of its original and is drawn after a mode switch.
 look.base_name = modes.base_name
+local bio_farms = {["bi-bio-farm"] = true, ["bi-bio-farm-2"] = true, ["bi-bio-farm-3"] = true}
 modes.on_swapped = function(entity)
     if enabled() then look.draw(entity) end
+    -- Transfer the compound without announcing a second build to unrelated listeners.
+    if bio_farms[modes.base_name(entity.name)] then
+        local bi = remote.interfaces.Bio_Industries_2
+        if bi and bi.register_mode_farm then remote.call("Bio_Industries_2", "register_mode_farm", entity) end
+    end
 end
 
 -- Paranoidal: every quality is available from the start (e.g. a quality module found in ruins).

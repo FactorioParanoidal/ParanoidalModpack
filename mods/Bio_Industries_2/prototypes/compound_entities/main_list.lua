@@ -242,9 +242,18 @@ ret.get_HE_list = function(get_complete_list)
   -- its roof panel, light and pole connection after an upgrade. Only bases whose
   -- prototype exists are used at runtime. Not added in the data stage: no new prototypes.
   if mode == 'runtime' and selected["bi-bio-farm"] then
-    for _, tier in ipairs({"bi-bio-farm-2", "bi-bio-farm-3"}) do
-      selected[tier] = table.deepcopy(selected["bi-bio-farm"])
-      selected[tier].base.name = tier
+    local function add_farm(name)
+      if not prototypes.entity[name] then return end
+      selected[name] = table.deepcopy(selected["bi-bio-farm"])
+      selected[name].base.name = name
+    end
+    for _, tier in ipairs({"bi-bio-farm", "bi-bio-farm-2", "bi-bio-farm-3"}) do
+      if tier ~= "bi-bio-farm" then add_farm(tier) end
+      -- IC twins need the same build/removal filters and configuration rescan as their base.
+      if script.active_mods["ic-more-qualities"] then
+        add_farm(tier .. "-ic-mode-careful")
+        add_farm(tier .. "-ic-mode-precise")
+      end
     end
   end
   catalogues[mode] = selected
