@@ -1,16 +1,16 @@
 local make_entity = require("data.entity")
 local make_item = require("data.item")
 local make_recipe = require("data.recipe")
-local setup_technology = require("data.tech")
 local cranes = require("cranes")
 
 -- Check the actual providers, not their preferred settings. Never leave just
 -- half a colour pair behind when a source item or recipe is missing.
 local missing, active = {}, {}
+local required = {"inserter", "item", "recipe"}
 for _, pair in ipairs(cranes) do
   if not pair[4] or mods[pair[4]] then
     active[#active + 1] = pair
-    for _, kind in ipairs({"inserter", "item", "recipe"}) do
+    for _, kind in ipairs(required) do
       if not data.raw[kind][pair[1]] then missing[#missing + 1] = kind .. "/" .. pair[1] end
     end
   end
@@ -20,6 +20,8 @@ if #missing > 0 then
   error("nco-InserterCranes: missing crane bases: " .. table.concat(missing, ", ") .. "." .. hint, 0)
 end
 
+-- Build the unlock index only for a complete catalogue, before adding any crane.
+local setup_technology = require("data.tech")
 local function register(pair, wide)
   local source, name = pair[1], pair[wide and 2 or 3]
   local forced_ips

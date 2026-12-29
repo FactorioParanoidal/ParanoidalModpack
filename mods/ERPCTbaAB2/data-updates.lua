@@ -3,20 +3,27 @@ local refits = require('prototypes.recipes.refits')
 local private_list = require('__boblibrary__/private-list')
 
 local recipes, items, technologies = data.raw.recipe, data.raw.item, data.raw.technology
-local function unlock(technology, name)
+local function unlock(technology, name, retired)
     local tech = technologies[technology]
-    if not (tech and recipes[name]) then return false end
+    if not (tech and recipes[name]) then return end
+    -- If replacing grants, build the private list as we check for an existing
+    -- unlock. Keep authored rows in place, including duplicates and metadata.
+    local effects = retired and {}
+    local granted = false
     for _, effect in ipairs(tech.effects or {}) do
-        if effect.type == 'unlock-recipe' and effect.recipe == name then return true end
+        local recipe = effect.type == 'unlock-recipe' and effect.recipe
+        if recipe == name then
+            if not retired then return end
+            granted = true
+        end
+        if retired and not retired[recipe] then effects[#effects + 1] = effect end
     end
-    local effects = private_list(tech.effects)
-    effects[#effects + 1] = {type = 'unlock-recipe', recipe = name}
+    effects = effects or private_list(tech.effects)
+    if not granted then effects[#effects + 1] = {type = 'unlock-recipe', recipe = name} end
     tech.effects = effects
-    return true
 end
 
-if refits.mining and unlock('asteroid-mining', 'random-dropship-unboxing') then
-    local tech = technologies['asteroid-mining']
+if refits.mining then
     -- Bonus cargo can be delivered directly on launch or by another refit.
     -- Retire each old unboxing independently, only for a displaced cargo.
     local retired = {['copper-dropship-unboxing'] = true, ['iron-dropship-unboxing'] = true}
@@ -32,11 +39,7 @@ if refits.mining and unlock('asteroid-mining', 'random-dropship-unboxing') then
         if payload then retain(payload.rocket_launch_products) end
         if refit then retain(refit.results) end
     end
-    local effects = {}
-    for _, effect in ipairs(tech.effects) do
-        if not (effect.type == 'unlock-recipe' and retired[effect.recipe]) then effects[#effects + 1] = effect end
-    end
-    tech.effects = effects
+    unlock('asteroid-mining', 'random-dropship-unboxing', retired)
 end
 
 local machines = data.raw['assembling-machine']

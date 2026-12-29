@@ -46,36 +46,30 @@ for _, item in pairs(data.raw.item) do
 	end
 end
 
--- recipe -> technologies unlocking it
-local unlocked_by = {}
+-- Index only producers of requested products, in recipe order. A relevant recipe
+-- gets one unlock list even when several of its products are needed.
+local producers, unlocked_by = {}, {}
+for name, recipe in pairs(data.raw.recipe) do
+	if not recipe.hidden and recipe.results and main_category(recipe) ~= "recycling" and not name:find("^empty%-.+%-barrel$") then
+		for _, r in pairs(recipe.results) do
+			if wanted[r.name] then
+				unlocked_by[name] = unlocked_by[name] or {}
+				producers[r.name] = producers[r.name] or {}
+				table.insert(producers[r.name], name)
+			end
+		end
+	end
+end
 for name, tech in pairs(T) do
 	if active(tech) then
 		for _, e in pairs(tech.effects or {}) do
-			if e.type == "unlock-recipe" then
-				unlocked_by[e.recipe] = unlocked_by[e.recipe] or {}
-				table.insert(unlocked_by[e.recipe], name)
-			end
+			local list = e.type == "unlock-recipe" and unlocked_by[e.recipe]
+			if list then list[#list + 1] = name end
 		end
 	end
 end
 
--- product -> producing recipes; products available from the start
-local producers, start = {}, {}
-for name, recipe in pairs(data.raw.recipe) do
-	if not recipe.hidden and recipe.results and main_category(recipe) ~= "recycling" and not name:find("^empty%-.+%-barrel$") then
-		local at_start = recipe.enabled ~= false and not unlocked_by[name]
-		for _, r in pairs(recipe.results) do
-			if wanted[r.name] then
-				if at_start then
-					start[r.name] = true
-				elseif unlocked_by[name] then
-					producers[r.name] = producers[r.name] or {}
-					table.insert(producers[r.name], name)
-				end
-			end
-		end
-	end
-end
+local start = {}
 for _, kind in ipairs({ "resource", "tree", "simple-entity", "fish", "plant" }) do
 	for _, e in pairs(data.raw[kind] or {}) do
 		local m = e.minable or {}
@@ -144,16 +138,20 @@ local function sources(thing)
 	if source_sets[thing] then return source_sets[thing] end
 	local out = {}
 	for _, recipe in pairs(producers[thing] or {}) do
-		for _, tech in pairs(unlocked_by[recipe] or {}) do
-			out[tech] = true
+		local unlocks = unlocked_by[recipe]
+		-- An enabled recipe with an active unlock is not a starting source.
+		if not unlocks[1] and data.raw.recipe[recipe].enabled ~= false then
+			start[thing] = true
+			return true
 		end
+		for _, tech in pairs(unlocks) do out[tech] = true end
 	end
 	if thing then source_sets[thing] = out end
 	return out
 end
 
 local added, unresolved = {}, {}
-local function require_one(tech_name, need, label)
+local function require_one(tech_name, need, subject, recipe)
 	if need == true then
 		return false
 	end
@@ -170,6 +168,7 @@ local function require_one(tech_name, need, label)
 			end
 		end
 	end
+	local label = recipe and (subject .. " in " .. recipe) or ("machine for " .. subject)
 	if not best then
 		unresolved[#unresolved + 1] = tech_name .. ": " .. label
 		return false
@@ -205,7 +204,7 @@ for pass = 1, 30 do
 				local need = sources(ing.name)
 				if need ~= true and next(need) == nil then
 					unresolved[#unresolved + 1] = tech_name .. ": no source for " .. ing.name .. " (" .. e.recipe .. ")"
-				elseif require_one(tech_name, need, ing.name .. " in " .. e.recipe) then
+				elseif require_one(tech_name, need, ing.name, e.recipe) then
 					changed = true
 				end
 			end
@@ -214,7 +213,7 @@ for pass = 1, 30 do
 				local need = machine_sources[category]
 				if not need or (need ~= true and next(need) == nil) then
 					unresolved[#unresolved + 1] = tech_name .. ": no machine for category " .. category .. " (" .. e.recipe .. ")"
-				elseif require_one(tech_name, need, "machine for " .. category) then
+				elseif require_one(tech_name, need, category) then
 					changed = true
 				end
 			end
@@ -248,8 +247,9 @@ reset()
 
 -- packs: union with the packs of the prerequisites (Yuoki technologies in depth order)
 table.sort(names, function(a, b)
-	if depth(a) ~= depth(b) then
-		return depth(a) < depth(b)
+	local da, db = depth(a), depth(b)
+	if da ~= db then
+		return da < db
 	end
 	return a < b
 end)

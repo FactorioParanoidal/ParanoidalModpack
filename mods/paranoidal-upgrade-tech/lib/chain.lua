@@ -10,9 +10,14 @@ local function fail(message, ...)
     error("paranoidal-upgrade-tech: " .. string.format(message, ...), 2)
 end
 
-local function copy_list(list)
-    local result = {}
-    for index, value in ipairs(list or {}) do result[index] = value end
+local function prerequisites_of(tier, name, previous)
+    local result, linked = {}, false
+    for index, prerequisite in ipairs(tier.prerequisites or {}) do
+        if prerequisite == name then fail("%s requires itself", name) end
+        if prerequisite == previous then linked = true end
+        result[index] = prerequisite
+    end
+    if previous and not linked then table.insert(result, 1, previous) end
     return result
 end
 
@@ -85,13 +90,7 @@ function chain.build(description)
     local previous
     for _, tier in ipairs(description.tiers) do
         local name = chain.tier_name(description, tier)
-        local prerequisites = copy_list(tier.prerequisites)
-        local linked = false
-        for _, prerequisite in ipairs(prerequisites) do
-            if prerequisite == name then fail("%s requires itself", name) end
-            if prerequisite == previous then linked = true end
-        end
-        if previous and not linked then table.insert(prerequisites, 1, previous) end
+        local prerequisites = prerequisites_of(tier, name, previous)
         local max_level
         if tier.last == "infinite" then
             max_level = "infinite"

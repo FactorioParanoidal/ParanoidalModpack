@@ -4,20 +4,24 @@ local make_layered_icon = require("data.icon")
 
 -- Index only the current sources, once, before the first crane unlock is added.
 -- Preserve the first enabled provider in the original technology order.
-local wanted, parents = {}, {}
-for _, pair in ipairs(require("cranes")) do
-	if not pair[4] or mods[pair[4]] then wanted[pair[1]] = true end
-end
-for name, tech in pairs(data.raw.technology) do
-	if tech.enabled ~= false and tech.effects then
-		for _, effect in ipairs(tech.effects) do
-			if effect.type == "unlock-recipe" and wanted[effect.recipe] then
-				parents[effect.recipe], wanted[effect.recipe] = name, nil
+local parents = {}
+local function index_parents()
+	local wanted = {}
+	for _, pair in ipairs(require("cranes")) do
+		if not pair[4] or mods[pair[4]] then wanted[pair[1]] = true end
+	end
+	for name, tech in pairs(data.raw.technology) do
+		if tech.enabled ~= false and tech.effects then
+			for _, effect in ipairs(tech.effects) do
+				if effect.type == "unlock-recipe" and wanted[effect.recipe] then
+					parents[effect.recipe], wanted[effect.recipe] = name, nil
+					if not next(wanted) then return end
+				end
 			end
 		end
-		if not next(wanted) then break end
 	end
 end
+index_parents()
 
 local function setup_crane_tech(itemName, newName)
 	local parent_tech_name = parents[itemName]

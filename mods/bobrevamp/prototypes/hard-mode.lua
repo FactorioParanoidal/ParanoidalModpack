@@ -1,14 +1,16 @@
 if bobmods.plates and settings.startup["bobmods-revamp-hardmode"].value == true then
-  local powder_drop_move = {
-    filename = "__base__/sound/item/sulfur-inventory-move.ogg",
-    volume = 0.7,
-    speed = 1.3,
-  }
-  local powder_pick = {
-    filename = "__base__/sound/item/landfill-inventory-pickup.ogg",
-    volume = 0.6,
-    speed = 1.2,
-  }
+  local powder = require("prototypes.powder")()
+  local function electrolyse(id, input, water, hydrogen)
+    local name = "bob-" .. id
+    return {
+      type = "recipe", name = name, icon = "__bobrevamp__/graphics/icons/" .. id .. ".png", icon_size = 32,
+      subgroup = "bob-fluid-electrolysis", order = "b[fluid-chemistry]-b[" .. id .. "]",
+      categories = {"bob-electrolysis"}, enabled = false, auto_recycle = false, energy_required = 1,
+      ingredients = {{type = "item", name = input, amount = 1}, {type = "fluid", name = "water", amount = water}},
+      main_product = name, allow_decomposition = false,
+      results = {{type = "item", name = name, amount = 1}, {type = "fluid", name = "bob-hydrogen", amount = hydrogen}},
+    }
+  end
 
   data:extend({
     {
@@ -48,32 +50,8 @@ if bobmods.plates and settings.startup["bobmods-revamp-hardmode"].value == true 
       },
       weight = 1000,
     },
-    {
-      type = "item",
-      name = "bob-sodium-chlorate",
-      icon = "__bobrevamp__/graphics/icons/sodium-chlorate.png",
-      icon_size = 32,
-      subgroup = "bob-resource-chemical",
-      order = "f[sodium-chlorate]",
-      stack_size = 200,
-      drop_sound = powder_drop_move,
-      inventory_move_sound = powder_drop_move,
-      pick_sound = powder_pick,
-      weight = 500,
-    },
-    {
-      type = "item",
-      name = "bob-sodium-perchlorate",
-      icon = "__bobrevamp__/graphics/icons/sodium-perchlorate.png",
-      icon_size = 32,
-      subgroup = "bob-resource-chemical",
-      order = "f[sodium-perchlorate]",
-      stack_size = 200,
-      drop_sound = powder_drop_move,
-      inventory_move_sound = powder_drop_move,
-      pick_sound = powder_pick,
-      weight = 500,
-    },
+    powder("sodium-chlorate", 32, 200, 500),
+    powder("sodium-perchlorate", 32, 200, 500),
 
     {
       type = "recipe",
@@ -103,50 +81,8 @@ if bobmods.plates and settings.startup["bobmods-revamp-hardmode"].value == true 
       allow_productivity = true,
     },
 
-    {
-      type = "recipe",
-      name = "bob-sodium-chlorate",
-      icon = "__bobrevamp__/graphics/icons/sodium-chlorate.png",
-      icon_size = 32,
-      subgroup = "bob-fluid-electrolysis",
-      order = "b[fluid-chemistry]-b[sodium-chlorate]",
-      categories = {"bob-electrolysis"},
-      enabled = false,
-      auto_recycle = false,
-      energy_required = 1,
-      ingredients = {
-        { type = "item", name = "bob-salt", amount = 1 },
-        { type = "fluid", name = "water", amount = 30 },
-      },
-      main_product = "bob-sodium-chlorate",
-      results = {
-        { type = "item", name = "bob-sodium-chlorate", amount = 1 },
-        { type = "fluid", name = "bob-hydrogen", amount = 60 },
-      },
-      allow_decomposition = false,
-    },
-    {
-      type = "recipe",
-      name = "bob-sodium-perchlorate",
-      icon = "__bobrevamp__/graphics/icons/sodium-perchlorate.png",
-      icon_size = 32,
-      subgroup = "bob-fluid-electrolysis",
-      order = "b[fluid-chemistry]-b[sodium-perchlorate]",
-      categories = {"bob-electrolysis"},
-      enabled = false,
-      auto_recycle = false,
-      energy_required = 1,
-      ingredients = {
-        { type = "item", name = "bob-sodium-chlorate", amount = 1 },
-        { type = "fluid", name = "water", amount = 10 },
-      },
-      main_product = "bob-sodium-perchlorate",
-      results = {
-        { type = "item", name = "bob-sodium-perchlorate", amount = 1 },
-        { type = "fluid", name = "bob-hydrogen", amount = 20 },
-      },
-      allow_decomposition = false,
-    },
+    electrolyse("sodium-chlorate", "bob-salt", 30, 60),
+    electrolyse("sodium-perchlorate", "bob-sodium-chlorate", 10, 20),
     {
       type = "recipe",
       name = "bob-carbon-dioxide",

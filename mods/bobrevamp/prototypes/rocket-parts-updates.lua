@@ -25,14 +25,14 @@ end
 
 -- Only set the Revamp rows. Preserve separately installed components, e.g.
 -- the advanced processor, and do not leave half a silo bill on a failed merge.
-local fixed = {
-  {"set", item("steel-plate", 500)}, {"set", item("concrete", 200)}, {"set", item("pipe", 50)},
-  {"set", item("processing-unit", 50)}, {"set", item("electric-engine-unit", 100)},
-  {"add", item("low-density-structure", 50)}, {"add", item(tiles, 100)},
-}
 local heat = active(shield) and routes.produces(tiles, "item")
 if heat and raw.technology[silo] then
-  if patch(silo, fixed) then
+  local silo_changed = raw.recipe[silo] and patch(silo, {
+    {"set", item("steel-plate", 500)}, {"set", item("concrete", 200)}, {"set", item("pipe", 50)},
+    {"set", item("processing-unit", 50)}, {"set", item("electric-engine-unit", 100)},
+    {"add", item("low-density-structure", 50)}, {"add", item(tiles, 100)},
+  })
+  if silo_changed then
     replace(silo, "pipe", "bob-titanium-pipe")
     if not space and raw.item["bob-nitinol-alloy"] and active("bob-nitinol-processing") then
       gated(silo, "steel-plate", "bob-nitinol-alloy", silo, "bob-nitinol-processing")
@@ -50,7 +50,10 @@ if heat and raw.technology[silo] then
   if not space and raw.item["bob-tungsten-pipe"] then parts[1] = {"add", item("bob-tungsten-pipe", 30)}
   elseif raw.item["bob-titanium-pipe"] then parts[1] = {"add", item("bob-titanium-pipe", 10)} end
   parts[#parts + 1] = {"add", item(tiles, 10)}
-  if patch(part, parts) or pad then tech.add_prerequisite(silo, shield) end
+  -- Each bill can succeed independently. Always try the part, even if the
+  -- silo or pad already secured the heat shield prerequisite.
+  local part_changed = patch(part, parts)
+  if not silo_changed and (part_changed or pad) then tech.add_prerequisite(silo, shield) end
 end
 if heat then
   gated(tiles, "steel-plate", "bob-silicon-nitride", shield, "bob-ceramics", "steel-processing")

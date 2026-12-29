@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.0
+  Optimizations:
+    - Check the random dropship unlock and retire displaced ore grants in one pass over the mining technology's effects.
   Changes:
     - Accept planetary and station samples of any item subtype in Bob's lab outside Paranoidal. The pack still uses its dedicated data centre.
     - Removed the unused light variant of the random dropship icon.

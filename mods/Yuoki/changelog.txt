@@ -8,6 +8,7 @@ Date: 2026-10-24
     - Split another 11 machine and generator sheets into C1 layers, revise two generator pairs and clean the DNA splicer and special factory sheets.
     - Paranoidal: split machine, farm, generator and science animations into fixed frames and compact C1 motion regions.
     - Reuse producer technology sets across prerequisite passes while recalculating ancestors after each added edge.
+    - Limit unlock lists to recipes producing a requested ingredient or machine. Build prerequisite labels only for new links and diagnostics.
   Bugfixes:
     - Drop obsolete apparent volume fields from the underground drill and radar sounds, keeping the original samples and volumes.
     - Identify carbon-capture2 in the missing CW-air-filtering-3 diagnostic without changing the technology tree or mod load order.
