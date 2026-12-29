@@ -260,20 +260,12 @@ function chunkPropertyUtils.getEnemySpawnersCount(map, chunk)
     return (map.chunkToNests[chunk] or 0) + (map.chunkToHives[chunk] or 0)
 end
 
-function chunkPropertyUtils.getRetreatTick(map, chunk)
-    return map.chunkToRetreats[chunk] or 0
-end
-
 function chunkPropertyUtils.getRallyTick(map, chunk)
     return map.chunkToRallys[chunk] or 0
 end
 
 function chunkPropertyUtils.setRallyTick(map, chunk, tick)
     map.chunkToRallys[chunk] = tick
-end
-
-function chunkPropertyUtils.setRetreatTick(map, chunk, tick)
-    map.chunkToRetreats[chunk] = tick
 end
 
 function chunkPropertyUtils.setResourceGenerator(map, chunk, resourceGenerator)

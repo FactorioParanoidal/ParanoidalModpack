@@ -33,7 +33,7 @@ local OVERDAMAGEPROTECTION_THRESHOLD = constants.OVERDAMAGEPROTECTION_THRESHOLD
 local calculateValuesForLevels = mathUtils.calculateValuesForLevels
 local addTrigger_effect = biterUtils.addTrigger_effect
 
-local blockableStreams = false
+
 
 local function recalculateTableForEffectiveLevel(attributeTable, tierSet, precision, specPrecisionTable, ignoredAttributes)
 	if not precision then precision = 4 end
@@ -57,7 +57,7 @@ local makeSticker = stickerUtils.makeSticker
 local makeAtomicBlast = bombUtils.makeAtomicBlast
 local makeLaser = beamUtils.makeLaser
 local createAttackBall = acidBall.createAttackBall
-local createSpitFire = acidBall.createSpitFire
+
 local createRangedAttack = biterUtils.createRangedAttack
 local createMeleeAttack = biterUtils.createMeleeAttack
 local createMeleeVampiricAttack = biterUtils.createMeleeVampiricAttack
@@ -1723,48 +1723,22 @@ local function buildAttack(faction, template)
                     }
             end
         elseif (attack == "stream") then
-			if blockableStreams then		-- alternative attack
-				template.attackModifiers = {damage = 2, fireDamage = 1}
-				template.attackType = "projectile"
-				template.addon[#template.addon+1] = streamAttackNumeric
-				template.attackGenerator = function (attack)
-					return createRangedAttack(attack,
-											  createSpitFire(attack),
-											  (template.attackAnimation and template.attackAnimation(attack.scale,
-																									 attack.tint,
-																									 attack.tint2)) or nil)	
-					end																				 
-			else
-				template.addon[#template.addon+1] = streamAttackNumeric
-				template.attackGenerator = function (attack)
-					return createStreamAttack(attack,
-                                          createAttackFlame(attack),
-                                          (template.attackAnimation and template.attackAnimation(attack.scale,
-                                                                                                 attack.tint,
-                                                                                                 attack.tint2)) or nil)
-				end
+			template.addon[#template.addon+1] = streamAttackNumeric
+			template.attackGenerator = function (attack)
+				return createStreamAttack(attack,
+                                      createAttackFlame(attack),
+                                      (template.attackAnimation and template.attackAnimation(attack.scale,
+                                                                                             attack.tint,
+                                                                                             attack.tint2)) or nil)
 			end
         elseif (attack == "lowDamageStream") then
-			if blockableStreams then		-- alternative attack
-				template.attackModifiers = {damage = 2, fireDamage = 1}
-				template.attackType = "projectile"
-				template.addon[#template.addon+1] = lowDamageStreamAttackNumeric
-				template.attackGenerator = function (attack)
-					return createRangedAttack(attack,
-											  createSpitFire(attack),
-											  (template.attackAnimation and template.attackAnimation(attack.scale,
-																									 attack.tint,
-																									 attack.tint2)) or nil)	
-					end																				 
-			else
-				template.addon[#template.addon+1] = lowDamageStreamAttackNumeric
-				template.attackGenerator = function (attack)
-					return createStreamAttack(attack,
-                                          createAttackFlame(attack),
-                                          (template.attackAnimation and template.attackAnimation(attack.scale,
-                                                                                                 attack.tint,
-                                                                                                 attack.tint2)) or nil)
-				end
+			template.addon[#template.addon+1] = lowDamageStreamAttackNumeric
+			template.attackGenerator = function (attack)
+				return createStreamAttack(attack,
+                                      createAttackFlame(attack),
+                                      (template.attackAnimation and template.attackAnimation(attack.scale,
+                                                                                             attack.tint,
+                                                                                             attack.tint2)) or nil)
 			end
 			
         elseif (attack == "beam") then
@@ -1886,25 +1860,12 @@ local function buildAttack(faction, template)
                         attributes.variation .. "-t" .. attributes.effectiveLevel .. "-drone-rampant"
                 end	
 			elseif (attack[1] == "flame") then 		-- + !КДА 2021.11
-				if blockableStreams then	-- alternative attack
-					template.attackModifiers = {range = (attack[2] or 0), damage = (attack[3] or 1)*4, fireDamage = (attack[3] or 1) * 0.2}
-					template.attackType = "projectile"
-					template.addon[#template.addon+1] = streamAttackNumeric
-					template.attackGenerator = function (attack)
-						return createRangedAttack(attack,
-												  createSpitFire(attack,  data.raw["stream"]["flamethrower-fire-stream"].particle, data.raw["stream"]["flamethrower-fire-stream"].shadow),
-												  (template.attackAnimation and template.attackAnimation(attack.scale,
-																										 attack.tint,
-																										 attack.tint2)) or nil)	
-						end																				 
-				else
-					template.attackGenerator = function(attributes)
-						return makeflamerAtack(attributes.range+attack[2] 	--or 0)
-								, attributes.damage * (attack[3] or 1)
-								, (template.attackAnimation and template.attackAnimation(attributes.scale,
+				template.attackGenerator = function(attributes)
+					return makeflamerAtack(attributes.range+attack[2] 	--or 0)
+							, attributes.damage * (attack[3] or 1)
+							, (template.attackAnimation and template.attackAnimation(attributes.scale,
 																										 attributes.tint,
 																										 attributes.tint2)) or nil)	--range, damage, animation
-					end
 				end
 			elseif (attack[1] == "spawnSpit") then
 				template.spawningAttributes={spawnName = attack[2], spawnStep = attack[3] or 1, spawnCounts = attack[4] or 1, entitySuffix = ((attack[5] and ("-".. attack[5])) or "")}
@@ -2130,64 +2091,6 @@ local function buildUnitSpawnerTemplate(faction, incomingTemplate, unitSets, cap
 
     return template
 end
-
--- local function buildHiveTemplate(faction, incomingTemplate, unitSets)
-    -- local template = deepcopy(incomingTemplate)
-
-    -- template.name = faction.type .. "-" .. template.name
-    -- template.tint = faction.tint
-    -- template.tint2 = faction.tint2
-
-    -- template.faction = faction.type
-    -- template.unitName = incomingTemplate.name
-
-    -- template.evolutionFunction = function (tier)
-        -- if (tier == 0) then
-            -- return 0
-        -- else
-            -- return math.min(faction.evo + ((tier - 2) * 0.10), 0.92)
-        -- end
-    -- end
-
-    -- template.explosion = faction.type
-    -- template.addon = {}
-
-    -- checkForAddons(template)
-
-    -- template.resistances = {}
-
-   -- local unitSet = {}
-
-    -- -- local unitVariations = settings.startup["rampantFixed--newEnemyVariations"].value
-
-    -- for t=1,10 do
-        -- for i=1,#template.buildSets do
-            -- local buildSet = template.buildSets[i]
-            -- if (buildSet[2] <= t) and (t <= buildSet[3]) then
-                -- local activeUnitSet = unitSets[buildSet[1]][t]
-                -- local unitSetTier = unitSet[t]
-                -- if unitSetTier then
-                    -- for b=1,#activeUnitSet do
-                        -- unitSetTier[#unitSetTier+1] = activeUnitSet[b]
-                    -- end
-                -- else
-                    -- unitSet[t] = deepcopy(activeUnitSet)
-                -- end
-            -- end
-        -- end
-        -- -- while (#unitSet[t] > unitVariations) do
-        -- --     table.remove(unitSet, math.random(#unitSet[t]))
-        -- -- end
-    -- end
-
-    -- template.unitSet = unitSet
-
-    -- if template.drops then
-        -- template.drops = makeLootTables(template)
-    -- end
-
-    -- return template
--- end
 
 local function generateSpawnerProxyTemplate(name, health, result_units)
     return {

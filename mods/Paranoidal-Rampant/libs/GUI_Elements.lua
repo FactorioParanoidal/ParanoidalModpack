@@ -192,14 +192,6 @@ local function surfaceStatusClick(guiElement)
 	end	
 end
 
-local function surfaceStatusCaption(surfaceIgnored)
-	if surfaceIgnored then
-		return {"description.rampantFixed--surfaceIgnored_True"}
-	else
-		return {"description.rampantFixed--surfaceIgnored_False"}			
-	end	
-end
-
 local function create_surfaceIteraction_frame(player)
 	local gui = player.gui.screen
 	local universe = storage.universe

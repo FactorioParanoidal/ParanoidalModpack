@@ -826,13 +826,6 @@ local function onDeath(event)
 					if cause and cause.valid and (cause.type == "character") and aiBrain.heavyScriptsAllowed(universe) then
 						enrageBitersInRange(map, cause.position, getChunkByPosition(map, cause.position), tick)
 					end
-                    -- if artilleryBlast and cause and cause.valid then
-                        -- retreatUnits(chunk,
-                                     -- cause,
-                                     -- map,
-                                     -- tick,
-                                     -- RETREAT_SPAWNER_GRAB_RADIUS)
-                    -- end
                 end
             else
                 local entityUnitNumber = entity.unit_number

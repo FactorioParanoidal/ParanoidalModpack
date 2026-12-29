@@ -6,74 +6,14 @@ local task = require("SquadTask")
 
 -- imports
 
-local mapUtils = require("MapUtils")
 local constants = require("Constants")
-local chunkPropertyUtils = require("ChunkPropertyUtils")
 require("__Paranoidal-Rampant__/config")
 
 -- constants
 
-local SQUAD_RETREATING = constants.SQUAD_RETREATING
 local SQUAD_GUARDING = constants.SQUAD_GUARDING
 
--- imported functions
-
-local getSquadsOnChunk = chunkPropertyUtils.getSquadsOnChunk
-
-local getNeighborChunks = mapUtils.getNeighborChunks
-
 -- module code
-
-function unitGroupUtils.findNearbyRetreatingSquad(map, chunk)
-
-    for _,squad in pairs(getSquadsOnChunk(map, chunk)) do
-        local unitGroup = squad.group
-        if (squad.status == SQUAD_RETREATING) and unitGroup and unitGroup.valid then
-            return squad
-        end
-    end
-
-    local neighbors = getNeighborChunks(map, chunk.x, chunk.y)
-
-    for i=1,#neighbors do
-        local neighbor = neighbors[i]
-        if neighbor ~= -1 then
-            for _,squad in pairs(getSquadsOnChunk(map, neighbor)) do
-                local unitGroup = squad.group
-                if (squad.status == SQUAD_RETREATING) and unitGroup and unitGroup.valid then
-                    return squad
-                end
-            end
-        end
-    end
-    return nil
-end
-
-function unitGroupUtils.findNearbySquad(map, chunk)
-
-    for _,squad in pairs(getSquadsOnChunk(map, chunk)) do
-        local unitGroup = squad.group
-        if unitGroup and unitGroup.valid then
-            return squad
-        end
-    end
-
-    local neighbors = getNeighborChunks(map, chunk.x, chunk.y)
-
-    for i=1,#neighbors do
-        local neighbor = neighbors[i]
-        if neighbor ~= -1 then
-            for _,squad in pairs(getSquadsOnChunk(map, neighbor)) do
-                local unitGroup = squad.group
-                if unitGroup and unitGroup.valid then
-                    return squad
-                end
-            end
-        end
-    end
-
-    return nil
-end
 
 function unitGroupUtils.createSquad(position, map, group, settlers)
     local unitGroup = group or task.create(map, position)

@@ -201,44 +201,4 @@ function poison.createFireClouds(fireCloudNumeric)
 	end	
 end
 
--- -----------------------
--- function poison.createPoisonProjectile()
-  -- {
-    -- type = "projectile",
-    -- name = "poison-Projectile",
-    -- flags = {"not-on-map"},
-    -- acceleration = 0.005,
-    -- action =
-    -- {
-      -- {
-        -- type = "direct",
-        -- action_delivery =
-        -- {
-          -- type = "instant",
-          -- target_effects =
-          -- {
-            -- {
-              -- type = "create-smoke",
-              -- show_in_tooltip = true,
-              -- entity_name = "poison-cloud",
-              -- initial_height = 0
-            -- },
-            -- {
-              -- type = "create-particle",
-              -- particle_name = "poison-capsule-metal-particle",
-              -- repeat_count = 8,
-              -- initial_height = 1,
-              -- initial_vertical_speed = 0.1,
-              -- initial_vertical_speed_deviation = 0.05,
-              -- offset_deviation = {{-0.1, -0.1}, {0.1, 0.1}},
-              -- speed_from_center = 0.05,
-              -- speed_from_center_deviation = 0.01
-            -- }
-          -- }
-        -- }
-      -- }
-    -- },
--- end	
- ------------------------
-
 return poison

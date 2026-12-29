@@ -18,7 +18,6 @@ local mLog10 = math.log10
 
 local mRandom = math.random
 local mFloor = math.floor
-local mAbs = math.abs
 
 -- module code
 
@@ -54,20 +53,8 @@ local function gaussian(mean, deviation, low, high, random)
     return math.max(low, math.min(mean, high))
 end
 
-function mathUtils.gaussianRandom(mean, std_dev)
-    return gaussian(mean, std_dev, -math.huge, math.huge, mRandom)
-end
-
 function mathUtils.gaussianRandomRange(mean, std_dev, min, max)
     return gaussian(mean, std_dev, min, max, mRandom)
-end
-
-function mathUtils.gaussianRandomRG(mean, std_dev, rg)
-    return gaussian(mean, std_dev, -math.huge, math.huge, rg)
-end
-
-function mathUtils.gaussianRandomRangeRG(mean, std_dev, min, max, rg)
-    return gaussian(mean, std_dev, min, max, rg)
 end
 
 function mathUtils.euclideanDistanceNamed(p1, p2)
@@ -80,20 +67,6 @@ function mathUtils.euclideanDistancePoints(x1, y1, x2, y2)
     local xs = x1 - x2
     local ys = y1 - y2
     return ((xs * xs) + (ys * ys)) ^ 0.5
-end
-
-function mathUtils.mahattenDistancePoints(x1, y1, x2, y2)
-    local xs = x1 - x2
-    local ys = y1 - y2
-    return mAbs(xs) + mAbs(ys)
-end
-
-function mathUtils.distortPosition(position, size)
-    local xDistort = mathUtils.gaussianRandomRange(1, 0.5, 0, 2) - 1
-    local yDistort = mathUtils.gaussianRandomRange(1, 0.5, 0, 2) - 1
-    position.x = position.x + (xDistort * size)
-    position.y = position.y + (yDistort * size)
-    return position
 end
 
 -- + !КДА 2021.11 for SwarmUtils

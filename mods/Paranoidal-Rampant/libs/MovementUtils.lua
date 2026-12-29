@@ -7,7 +7,6 @@ local movementUtils = {}
 
 local constants = require("Constants")
 local mapUtils = require("MapUtils")
-local mathUtils = require("MathUtils")
 local pheromoneUtils = require("PheromoneUtils")
 local field = require("FieldTactics")
 local attackScores = require("ScoreChunks")
@@ -26,26 +25,12 @@ local getNeighborChunks = mapUtils.getNeighborChunks
 local tableRemove = table.remove
 local tableInsert = table.insert
 
-local distortPosition = mathUtils.distortPosition
-
 -- module code
 
 function movementUtils.findMovementPosition(surface, position)
     local pos = position
     pos = surface.find_non_colliding_position("chunk-scanner-squad-movement-rampant", pos, 10, 2, false)
     return pos
-end
-
-function movementUtils.findMovementPositionEntity(entityName, surface, position)
-    local pos = position
-    pos = surface.find_non_colliding_position(entityName, pos, 5, 4, true)
-    return pos
-end
-
-function movementUtils.findMovementPositionDistort(surface, position)
-    local pos = position
-    pos = surface.find_non_colliding_position("chunk-scanner-squad-movement-rampant", pos, 10, 2, false)
-    return distortPosition(pos, 8)
 end
 
 function movementUtils.addMovementPenalty(squad, chunk)
