@@ -1,0 +1,4 @@
+---------------------------------------------------------------------------------------------------
+Version: 0.2.0
+  Optimizations:
+    - Read each chest's inventory mode once, including generated WideChests shapes. Keep special and opt-out modes unchanged.

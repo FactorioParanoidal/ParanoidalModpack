@@ -14,7 +14,8 @@ local function collect(player, event)
                 local key = (ghost and 'g:' or 'r:') .. name
                 local group = by_key[key]
                 if not group then
-                    group = {ghost = ghost, choose = Shapes.choose(family), columns = {}, xs = {}}
+                    group = {ghost = ghost, choose = Shapes.choose(family), max_area = family.ordered[1].area,
+                        columns = {}, xs = {}}
                     by_key[key] = group
                     groups[#groups + 1] = group
                 end
@@ -38,7 +39,11 @@ local function collect(player, event)
     end
     for _, group in ipairs(groups) do
         table.sort(group.xs)
-        for _, x in ipairs(group.xs) do table.sort(group.columns[x].ys) end
+        for _, x in ipairs(group.xs) do
+            local column = group.columns[x]
+            table.sort(column.ys)
+            column.remaining = #column.ys -- upper bound: ambiguous cells stay excluded
+        end
     end
     return groups
 end
@@ -48,39 +53,43 @@ end
 local function best_rectangle(group)
     local best, best_area, best_exact = nil, 1, false
     local last_x, widths, starts = {}, {}, {}
-    local stack = {}
-    for _, x in ipairs(group.xs) do
-        local column = group.columns[x]
-        local top, last_y = 0, nil
-        local function close(stop, width)
-            local start = stop
-            while top > 0 and stack[top] > width do
-                local w = stack[top]
-                start = starts[top]
-                top = top - 1
-                local h = stop - start
-                if w * h >= best_area then
-                    local shape, exact = group.choose(w, h)
-                    if shape and (shape.area > best_area or (shape.area == best_area and exact and not best_exact)) then
-                        best_area, best_exact = shape.area, exact
-                        best = {x = x - shape.w + 1, y = start, shape = shape}
-                    end
+    local stack, top = {}, 0
+    local function close(x, stop, width)
+        local start = stop
+        while top > 0 and stack[top] > width do
+            local w = stack[top]
+            start = starts[top]
+            top = top - 1
+            local h = stop - start
+            if w * h >= best_area then
+                local shape, exact = group.choose(w, h)
+                if shape and (shape.area > best_area or (shape.area == best_area and exact and not best_exact)) then
+                    best_area, best_exact = shape.area, exact
+                    best = {x = x - shape.w + 1, y = start, shape = shape}
                 end
             end
-            if width > 0 and (top == 0 or stack[top] < width) then
-                top = top + 1
-                stack[top], starts[top] = width, start
-            end
         end
-        for _, y in ipairs(column.ys) do
-            if column.cells[y] then
-                if last_y and y ~= last_y + 1 then close(last_y + 1, 0) end
-                local w = last_x[y] == x - 1 and widths[y] + 1 or 1
-                last_x[y], widths[y], last_y = x, w, y
-                close(y, w)
-            end
+        if width > 0 and (top == 0 or stack[top] < width) then
+            top = top + 1
+            stack[top], starts[top] = width, start
         end
-        if last_y then close(last_y + 1, 0) end
+    end
+    for _, x in ipairs(group.xs) do
+        local column = group.columns[x]
+        if column.remaining > 0 then
+            local last_y
+            for _, y in ipairs(column.ys) do
+                if column.cells[y] then
+                    if last_y and y ~= last_y + 1 then close(x, last_y + 1, 0) end
+                    local w = last_x[y] == x - 1 and widths[y] + 1 or 1
+                    last_x[y], widths[y], last_y = x, w, y
+                    close(x, y, w)
+                end
+            end
+            if last_y then close(x, last_y + 1, 0) end -- drains the stack before the next column
+            -- A later exact fit can beat a fallback of the same area, but never an exact maximum.
+            if best_exact and best_area == group.max_area then return best end
+        end
     end
     return best
 end
@@ -96,7 +105,9 @@ local function merge(event)
             if not rect then break end
             local shape, sources = rect.shape, {}
             for x = rect.x, rect.x + shape.w - 1 do
-                local cells = group.columns[x].cells
+                local column = group.columns[x]
+                column.remaining = column.remaining - shape.h
+                local cells = column.cells
                 for y = rect.y, rect.y + shape.h - 1 do
                     sources[#sources + 1], cells[y] = cells[y], nil
                 end

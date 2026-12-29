@@ -4,12 +4,14 @@ local Wires = {}
 local red, green = defines.wire_connector_id.circuit_red, defines.wire_connector_id.circuit_green
 local player_origin = defines.wire_origin.player
 
-local function external_edges(sources)
+local function external_edges(sources, single)
     local members = {}
     for _, source in ipairs(sources) do members[source.unit_number or source] = true end
     local edges, colors, networks, seen = {}, {}, {}, {}
     for _, source in ipairs(sources) do
         for id, connector in pairs(source.get_wire_connectors(false)) do
+            -- Collection is read-only. Check each source connector, not each peer on it.
+            local checked = false
             for _, connection in ipairs(connector.connections) do
                 local target = connection.target
                 if not (target and target.valid) then return end
@@ -22,7 +24,8 @@ local function external_edges(sources)
                     -- distinguishes wire origins, even for the same pair of endpoints.
                     -- One merged connector cannot represent two independent
                     -- live networks of the same colour. Do not short them.
-                    if #sources > 1 and source.type ~= 'entity-ghost' then
+                    if not checked and #sources > 1 and source.type ~= 'entity-ghost' then
+                        checked = true
                         local network = source.get_circuit_network(id)
                         if network and network.valid then
                             local number = network.network_id
@@ -36,7 +39,8 @@ local function external_edges(sources)
                     endpoints[target] = origins
                     if not origins[origin] then
                         origins[origin] = true
-                        edges[#edges + 1] = {id = id, origin = origin, target = target, position = owner.position}
+                        edges[#edges + 1] = {id = id, origin = origin, target = target,
+                            position = not single and owner.position or nil}
                     end
                     if not colors[id] or origin == player_origin then colors[id] = origin end
                 end
@@ -66,7 +70,8 @@ local function link_grid(targets, height, id, origin)
 end
 
 function Wires.attach(sources, targets, height)
-    local edges, colors = external_edges(sources)
+    local single = #targets == 1
+    local edges, colors = external_edges(sources, single)
     if not edges then return false, colors end
     if #edges == 0 then return true end
     local nodes = {}
@@ -74,17 +79,27 @@ function Wires.attach(sources, targets, height)
         nodes[id] = link_grid(targets, height, id, origin)
         if not nodes[id] then return false end
     end
-    local positions = {}
-    for i, entity in ipairs(targets) do positions[i] = entity.position end
+    local positions
+    if not single then
+        positions = {}
+        for i, entity in ipairs(targets) do positions[i] = entity.position end
+    end
     for _, edge in ipairs(edges) do
         if not edge.target.valid then return false end
-        local closest, distance
-        for i, p in ipairs(positions) do
-            local node = nodes[edge.id][i]
-            local dx, dy = p.x - edge.position.x, p.y - edge.position.y
-            local d = dx * dx + dy * dy
-            if (not distance or d < distance) and (edge.origin ~= player_origin or node.can_wire_reach(edge.target)) then
-                closest, distance = node, d
+        local candidates = nodes[edge.id]
+        local closest
+        if single then
+            closest = candidates[1]
+            if edge.origin == player_origin and not closest.can_wire_reach(edge.target) then return false end
+        else
+            local distance
+            for i, p in ipairs(positions) do
+                local node = candidates[i]
+                local dx, dy = p.x - edge.position.x, p.y - edge.position.y
+                local d = dx * dx + dy * dy
+                if (not distance or d < distance) and (edge.origin ~= player_origin or node.can_wire_reach(edge.target)) then
+                    closest, distance = node, d
+                end
             end
         end
         if not join(closest, edge.target, edge.origin) then return false end

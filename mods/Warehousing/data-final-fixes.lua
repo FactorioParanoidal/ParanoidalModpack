@@ -15,16 +15,18 @@ for _, row in ipairs(bill.ingredients) do
     if not name or seen[name] or type(amount) ~= 'number' or amount <= 0 then return end
     seen[name] = true
 end
-local unit = table.deepcopy(bill)
-if unit.count and not unit.count_formula then
-    if type(unit.count) ~= 'number' or unit.count < 1 or unit.count % 1 ~= 0 or unit.count >= 2 ^ 63 then return end
-    unit.count = math.floor(unit.count * 2)
-elseif not unit.count and type(unit.count_formula) == 'string' and unit.count_formula ~= '' then
+local count, formula = bill.count, bill.count_formula
+if count and not formula then
+    if type(count) ~= 'number' or count < 1 or count % 1 ~= 0 or count >= 2 ^ 63 then return end
+    count = math.floor(count * 2)
+elseif not count and type(formula) == 'string' and formula ~= '' then
     -- The unnumbered source starts at level 1, while the destination ends in -2.
     -- Substitute only the level variable, never the first letter of log2 or another name.
-    local cost = unit.count_formula:gsub('%f[%a_][lL]%f[^%w_]', '(1)')
-    unit.count_formula = '2*(' .. cost .. ')'
+    local cost = formula:gsub('%f[%a_][lL]%f[^%w_]', '(1)')
+    formula = '2*(' .. cost .. ')'
 else
     return
 end
+local unit = table.deepcopy(bill)
+unit.count, unit.count_formula = count, formula
 target.unit = unit

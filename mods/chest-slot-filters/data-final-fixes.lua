@@ -1,6 +1,8 @@
 local function enable_filters(chest)
+  if not chest then return end
   -- Upgrade barred inventories without overriding special or opt-out modes.
-  if chest and (chest.inventory_type == nil or chest.inventory_type == "with_bar") then
+  local mode = chest.inventory_type
+  if mode == nil or mode == "with_bar" then
     chest.inventory_type = "with_filters_and_bar"
   end
 end

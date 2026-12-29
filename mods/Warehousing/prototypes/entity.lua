@@ -32,9 +32,9 @@ local geometry = {
     }
 }
 
+local function off() return {filename = '__core__/graphics/empty.png', size = 1} end
+local function shift(p) return {p[1] / 32, p[2] / 32} end
 local function connector(g)
-    local function off() return {filename = '__core__/graphics/empty.png', size = 1} end
-    local function shift(p) return {p[1] / 32, p[2] / 32} end
     return {
         points = table.deepcopy(g.points),
         sprites = {
@@ -98,7 +98,7 @@ local function building(family, variant)
         entity.logistic_mode = mode
         entity.robot_door = {
             animation = art(family.name, g, mode, true), animation_sound = sounds.logistics_chest_open,
-            location_offset = table.deepcopy(g.landing), opened_duration = 7
+            location_offset = {g.landing[1], g.landing[2]}, opened_duration = 7
         }
         entity.max_logistic_slots = variant.request_slots
         entity.trash_inventory_size = variant.trash

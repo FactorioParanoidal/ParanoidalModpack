@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.0
 Date: 2024.11.20
+  Optimizations:
+    - Find fallback chest unlocks in one technology pass when standard technologies are missing. Leave already correct icons untouched.
   Changes:
     - Removed the empty, unreferenced item fixes file. Chest icon updates remain in data-final-fixes.
     - Paranoidal: define all six mini variants once. Keep mining, placement and recipe products tied to the mini item, not the donor chest or a donor layer stack.

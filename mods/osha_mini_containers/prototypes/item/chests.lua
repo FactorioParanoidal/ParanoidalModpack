@@ -30,6 +30,25 @@ local function unlock(technology, name)
     return true
 end
 
+-- Build this index only for overhauls missing a standard unlock. This file
+-- adds mini recipes, never the full-size unlocks used as keys here.
+local donors
+local function donor_technologies(base)
+    if not donors then
+        donors = {}
+        for _, spec in ipairs(variants) do donors[spec.base] = {} end
+        for _, tech in pairs(data.raw.technology) do
+            if tech.effects then
+                for _, effect in pairs(tech.effects) do
+                    local list = effect.type == 'unlock-recipe' and donors[effect.recipe]
+                    if list and list[#list] ~= tech then list[#list + 1] = tech end
+                end
+            end
+        end
+    end
+    return donors[base]
+end
+
 for _, spec in ipairs(variants) do
     local item = copy('item', spec)
     item.place_result, item.subgroup = spec.id, subgroup
@@ -60,14 +79,9 @@ for _, spec in ipairs(variants) do
     if not unlocked then
         -- Do not grant early access if an overhaul retired both normal unlocks.
         -- Follow the full-size chest's actual unlocks instead, if any remain.
-        for _, tech in pairs(data.raw.technology) do
-            for _, effect in pairs(tech.effects or {}) do
-                if effect.type == 'unlock-recipe' and effect.recipe == spec.base then
-                    unlock(tech, spec.id)
-                    unlocked = true
-                    break
-                end
-            end
+        for _, tech in ipairs(donor_technologies(spec.base)) do
+            unlock(tech, spec.id)
+            unlocked = true
         end
         if not unlocked then log('OSHA Mini Containers: no unlock for ' .. spec.id) end
     end
