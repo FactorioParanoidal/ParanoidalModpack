@@ -32,7 +32,7 @@ function M.retain_stock(entity, payload, reason)
 	game.print{"mod-gui.memory-stock-conflict", id}
 end
 
--- Fluid amounts below this are treated as empty (float dust of remove/insert).
+-- Native fluid exchange and manual reset tolerance; not a balance write-off.
 M.epsilon = 0.001
 
 M.power_setting = "memory-unit-power-usage"

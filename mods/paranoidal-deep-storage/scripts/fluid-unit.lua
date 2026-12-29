@@ -174,7 +174,7 @@ function M.forget(unit_number, unit_data, lost)
 	parts.release(unit_data)
 	shared.destroy_render(unit_data.text)
 	shared.destroy_render(unit_data.animation)
-	if lost and unit_data.item and (unit_data.count or 0) > EPSILON then
+	if lost and unit_data.item and (unit_data.count or 0) > 0 then
 		log(string.format("fluid memory unit %s disappeared without an event: lost %s x %s",
 			unit_number, unit_data.count, unit_data.item))
 	end
@@ -275,9 +275,9 @@ function M.update(unit_data, unit_number, force, service)
 	if amount > EPSILON and buffer_temperature and buffer_temperature - unit_data.temperature > TEMPERATURE_EPSILON then
 		amount, buffer_temperature = cool_owned_buffer(unit_data, entity, amount, buffer_temperature)
 	end
-	if unit_data.count < EPSILON and (unit_data.count ~= 0 or unit_data.residual) then
-		unit_data.count, unit_data.residual = 0, nil
-	end
+	-- The exchange threshold is not a write-off. A positive remainder can
+	-- accumulate into a transferable amount or leave with a mined tank.
+	if unit_data.count < 0 then unit_data.count, unit_data.residual = 0, nil end
 
 	observe(unit_data, amount, amount > EPSILON and buffer_temperature or nil, force, service)
 end
@@ -363,10 +363,10 @@ end
 -- Early observation may already have banked fluid on the destination.
 -- Decide identity and both words of the sum before mutating that balance.
 local function merge_clone(unit, source)
-	local occupied = unit.count > EPSILON
+	local occupied = unit.count > 0
 	local count, low = reading.merge_volume(unit.count, unit.residual, source.count, source.residual)
 	if not count or (occupied and unit.item ~= source.item) then
-		if source.count > EPSILON then
+		if source.count > 0 then
 			shared.retain_stock(unit.entity, {name=source.item, temperature=source.temperature,
 				count=source.count, pds_fluid_residual=source.residual}, "cloned fluid conflicts with the destination balance")
 		end
@@ -374,7 +374,7 @@ local function merge_clone(unit, source)
 	end
 	local temperature = source.temperature
 	if occupied and unit.temperature then
-		temperature = source.count > EPSILON and temperature and math.min(temperature, unit.temperature) or unit.temperature
+		temperature = source.count > 0 and temperature and math.min(temperature, unit.temperature) or unit.temperature
 	end
 	unit.count, unit.residual = count, low
 	M.lock(unit, source.item, temperature)
@@ -408,7 +408,7 @@ function M.pack(unit_data, entity, buffer)
 	-- redistributes the remaining segment on removal; never pack that residue.
 	M.pre_mined(unit_data)
 	local item, temperature, count = unit_data.item, unit_data.temperature, unit_data.count or 0
-	if not (item and count > EPSILON) then return end
+	if not (item and count > 0) then return end
 
 	temperature = temperature or prototypes.fluid[item].default_temperature
 	shared.pack_mined(entity, buffer, {
