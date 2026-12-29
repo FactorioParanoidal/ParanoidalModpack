@@ -20,13 +20,6 @@ local kill_multiplier = {
 	["electric-turret"] = startup["heroturrets-setting-electric-turret-kill-multiplier"].value,
 	["artillery-turret"] = startup["heroturrets-setting-artillery-turret-kill-multiplier"].value,
 }
--- Types whose kills raise the rank.
-local ranks_up = {
-	["ammo-turret"] = true,
-	["fluid-turret"] = true,
-	["electric-turret"] = true,
-	["artillery-turret"] = startup["heroturrets-allow-artillery-turrets"].value,
-}
 local exact_counter = startup["heroturrets-kill-counter"].value == "Exact"
 local damage_counter = startup["heroturrets-damage-counter"].value == "On"
 local rank_by_damage = startup["heroturrets-allow-damage"].value == "Enabled"
@@ -92,6 +85,29 @@ for name in pairs(prototypes.get_entity_filtered({{filter = "type", type = TURRE
 	end
 end
 M.ranked = ranked
+
+-- All inputs are startup values. The death being handled counts as one kill;
+-- the placement floor below deliberately uses the unadjusted requirement.
+local promotions = {}
+if next(ladders) then
+	for _, kind in ipairs(TURRET_TYPES) do
+		if kind ~= "artillery-turret" or startup["heroturrets-allow-artillery-turrets"].value then
+			local multiplier = kill_multiplier[kind]
+			local kills, damage = {}, rank_by_damage and {} or nil
+			local next_gate = true
+			for i = 1, top_rank do
+				kills[i] = kill_table[i] * multiplier - 1
+				if damage then
+					damage[i] = damage_table[i] * multiplier
+					-- A custom damage ladder can jump over a more expensive rank.
+					-- Kills-only always retains the original next-rank gate.
+					if i > 1 and (kills[i] < kills[i-1] or damage[i] < damage[i-1]) then next_gate = false end
+				end
+			end
+			promotions[kind] = {kills = kills, damage = damage, next_gate = next_gate}
+		end
+	end
+end
 
 -- Runtime-global settings, read lazily and refreshed on change (same on every peer).
 local allow_ghost_rank, allow_blueprint_rank
@@ -430,18 +446,20 @@ M.replace_turret = replace_turret
 -- Events
 ---------------------------------------------------------------------------------------------------
 -- Beta 8: the highest rank whose threshold (x type multiplier, minus the kill being counted) is met.
-local function check_rank(turret, multiplier)
+local function check_rank(turret, thresholds)
 	local name = turret.name
 	local info = ranked[name]
 	local current = info and info.rank or 0
 	if current >= top_rank then return end
 	local ladder = ladders[info and info.base or name]
 	if not ladder then return end
+	local need_kills, need_damage = thresholds.kills, thresholds.damage
 	local kills = turret.kills
-	if not rank_by_damage and kills < kill_table[current + 1] * multiplier - 1 then return end
-	local damage = rank_by_damage and turret.damage_dealt or 0
-	for rank = top_rank, current + 1, -1 do
-		if kills >= kill_table[rank] * multiplier - 1 or (rank_by_damage and damage >= damage_table[rank] * multiplier) then
+	local damage = need_damage and turret.damage_dealt or 0
+	local first = current + 1
+	if thresholds.next_gate and kills < need_kills[first] and (not need_damage or damage < need_damage[first]) then return end
+	for rank = top_rank, first, -1 do
+		if kills >= need_kills[rank] or (need_damage and damage >= need_damage[rank]) then
 			local target = ladder[rank]
 			if target then
 				replace_turret(turret, target, true)
@@ -454,8 +472,8 @@ end
 local function on_entity_died(event)
 	local cause = event.cause
 	if cause and cause.valid then
-		local turret_type = cause.type
-		if ranks_up[turret_type] then check_rank(cause, kill_multiplier[turret_type]) end
+		local thresholds = promotions[cause.type]
+		if thresholds then check_rank(cause, thresholds) end
 	end
 	-- A dying ranked turret: keep its priority targets for the base-turret ghost.
 	local entity = event.entity
@@ -549,9 +567,10 @@ local function on_built(event)
 	local entity = event.entity
 	if not (entity and entity.valid) then return end
 	if replacing[entity.unit_number] then return end
-	local info = ranked[entity.name]
-	if exact_counter and (info or ladders[entity.name]) then
-		local tags = exact_tags(event, entity.name)
+	local name = entity.name
+	local info = ranked[name]
+	if exact_counter and (info or ladders[name]) then
+		local tags = exact_tags(event, name)
 		if tags then
 			entity.kills = math.min(MAX_COUNTER, math.floor(tags.kills))
 			if damage_counter and valid_count(tags.damage_dealt) then entity.damage_dealt = tags.damage_dealt end

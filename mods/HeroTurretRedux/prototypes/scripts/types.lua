@@ -48,6 +48,16 @@ local function find_item(name)
     end
 end
 
+local function recycling_recipe(recipe)
+    if recipe.category == 'recycling' then return true end
+    if recipe.categories then
+        for _,kind in ipairs(recipe.categories) do
+            if kind == 'recycling' then return true end
+        end
+    end
+    return false
+end
+
 local function candidates()
     local list, unnamed = {}, {}
     -- Snapshot before extending data.raw so that no rank becomes a new base.
@@ -70,10 +80,8 @@ local function candidates()
     -- use a self-recycling recipe as evidence that the turret is craftable.
     if next(unnamed) then
         for _,recipe in pairs(data.raw.recipe) do
-            local recycling = recipe.category == 'recycling'
-            for _,kind in ipairs(recipe.categories or {}) do if kind == 'recycling' then recycling = true; break end end
-            if not recycling then
-                for _,p in ipairs(recipe.results or {}) do
+            if recipe.results and not recycling_recipe(recipe) then
+                for _,p in ipairs(recipe.results) do
                     local entry = unnamed[p.name]
                     if entry and (p.type or 'item') == 'item' then
                         entry.recipe, unnamed[p.name] = recipe, nil
@@ -152,15 +160,21 @@ local function adjust(entity, factor)
         entity.turn_after_shooting_cooldown = math.min(180, math.max(10, entity.turn_after_shooting_cooldown / factor.firerate))
     end
 end
-local function make_rank(base, item, rank, title, enabled)
-    local prefix = 'hero-turret-' .. rank .. '-for-'
+-- Only the strings are shared. Captions, icons, weapons and drops still
+-- belong to their own base/rank combination.
+local labels = {}
+for i,title in ipairs(names) do
+    labels[i] = {prefix='hero-turret-' .. i .. '-for-', suffix=' ' .. title, order=string.format('[%02d]', i)}
+end
+local function make_rank(base, item, rank, label, enabled)
+    local prefix = label.prefix
     local name = prefix .. base.name
-    local caption = utils.get_name_for(item, '', ' ' .. title, base)
+    local caption = utils.get_name_for(item, '', label.suffix, base)
     local product = {
         type='item', name=prefix .. item.name, localised_name=caption,
         localised_description=item.localised_description or base.localised_description,
         icons=badges.icons(item, rank), subgroup='hero_subgroup',
-        order=(item.order or '[') .. item.name .. ']' .. string.format('[%02d]', rank),
+        order=(item.order or '[') .. item.name .. ']' .. label.order,
         place_result=enabled and (prefix .. item.place_result) or item.place_result,
         stack_size=item.stack_size, weight=item.weight, hidden_in_factoriopedia=true, hidden=hide_rank,
     }
@@ -194,7 +208,7 @@ for _,entry in ipairs(candidates()) do
             base.minable = table.deepcopy(base.minable)
             set_drop(base, tagged(item, base))
         end
-        for i,title in ipairs(names) do make_rank(base, item, i, title, enabled) end
+        for i,label in ipairs(labels) do make_rank(base, item, i, label, enabled) end
     end
 end
 weapons.finish()

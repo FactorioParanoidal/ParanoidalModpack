@@ -1,6 +1,8 @@
 ﻿---------------------------------------------------------------------------------------------------
 Version: 1.0.38
   Optimizations:
+    - Prepare promotion thresholds per turret type at load. Keep the original jump rules for unsorted custom ranks and the separate kill floor on placement.
+    - Prepare rank label fragments once and skip recipes without results when resolving unnamed turret recipes.
     - Build rank bonus indexes only for technologies with turret attack effects. Keep live item lookup while reusing the ordered item types.
   Bugfixes:
     - Limit fluid rollback to actual withdrawals and the segment shortfall. Guard both bodies during destruction, stop on a changed owner or site, and keep unconfirmed native magazines for manual reconciliation.
