@@ -66,7 +66,8 @@ local function build_index()
   -- Known producer candidates, not a proof of progression or bootstrap reachability.
   local producible = index.producible
   local function add_results(results)
-    for _, result in pairs(results or {}) do
+    if not results then return end
+    for _, result in pairs(results) do
       if type(result) == "table" then
         local name = result.name or result[1]
         local amount = result.amount or math.max(result.amount_min or 0, result.amount_max or result[2] or 1)
@@ -88,17 +89,21 @@ local function build_index()
       end
     end
   end
-  for _, prototype in pairs(index.entity) do
+  -- Both name indexes are complete. Collect placement and production facts
+  -- together, using only the selected prototype when names overlap.
+  index.placeable = {}
+  for name, prototype in pairs(index.entity) do
     if prototype.fixed_recipe then fixed[prototype.fixed_recipe] = true end
-  end
-  for name, recipe in pairs(data.raw.recipe or {}) do
-    -- Hidden fixed/service recipes are kept; merely disabled legacy recipes are not evidence.
-    if recipe.enabled ~= false or unlocked[name] or fixed[name] then
-      add_results(recipe.results)
-      if recipe.result then producible.item[recipe.result] = true end
+    local by = prototype.placeable_by
+    if by then
+      if by.item then
+        if util.available(index.item[by.item]) then index.placeable[name] = true end
+      else
+        for _, option in ipairs(by) do
+          if util.available(index.item[option.item]) then index.placeable[name] = true; break end
+        end
+      end
     end
-  end
-  for _, prototype in pairs(index.entity) do
     local minable = prototype.minable
     if minable then
       if minable.result then producible.item[minable.result] = true end
@@ -109,30 +114,23 @@ local function build_index()
       if box and box.filter then producible.fluid[box.filter] = true end
     end
   end
+  for name, recipe in pairs(data.raw.recipe or {}) do
+    -- Hidden fixed/service recipes are kept; merely disabled legacy recipes are not evidence.
+    if recipe.enabled ~= false or unlocked[name] or fixed[name] then
+      add_results(recipe.results)
+      if recipe.result then producible.item[recipe.result] = true end
+    end
+  end
   for _, prototype in pairs(index.item) do
+    if type(prototype.place_result) == "string" and not prototype.hidden then
+      index.placeable[prototype.place_result] = true
+    end
     if prototype.burnt_result then producible.item[prototype.burnt_result] = true end
     if prototype.spoil_result then producible.item[prototype.spoil_result] = true end
     add_results(prototype.rocket_launch_products)
   end
   for _, tile in pairs(data.raw.tile or {}) do
     if tile.fluid then producible.fluid[tile.fluid] = true end
-  end
-
-  -- Entities that a player can place: some item places them.
-  index.placeable = {}
-  for _, prototype in pairs(index.item) do
-    if type(prototype.place_result) == "string" and not prototype.hidden then
-      index.placeable[prototype.place_result] = true
-    end
-  end
-  for name, prototype in pairs(index.entity) do
-    local by = prototype.placeable_by
-    if by then
-      if by.item then by = {by} end
-      for _, option in ipairs(by) do
-        if util.available(index.item[option.item]) then index.placeable[name] = true end
-      end
-    end
   end
 end
 

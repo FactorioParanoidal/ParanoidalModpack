@@ -1,37 +1,15 @@
---local mod_gui = require("mod-gui")
---local playercolor = game.players[event.player_index].color
+local skills = require("scripts.skills")
+local ICONPATH = "__paranoidal-CodexRPG__/graphics/"
 
-ICONPATH = "__paranoidal-CodexRPG__/graphics/"
-
-local attributesList = {
-  "LV_Health_Bonus",
-  "LV_Armor_Bonus",
-  "LV_Damage_Bonus",
-  "LV_Damage_Critical",
-  "LV_Run_Speed",
-  "LV_Craft_Speed",
-  "LV_Mining_Speed",
-  "LV_Inv_Bonus",
-  "LV_InvTrash_Bonus",
-  "LV_Robot_Bonus",
-  "LV_Reach_Dist",  
-}
-
-function createSprite(att)
-  local p = {}
-  p.type = "sprite"
-  p.name = att .. "_sprite"
-  p.filename = ICONPATH .. att .. "_icon.png"
-  --p.priority = "extra-high-no-scale"
-  p.width = 128
-  p.height = 128
-  p.scale = 0.5
-
-  data:extend({p})
-end
-
-for a=1,#attributesList do
-  createSprite(attributesList[a])
+for _, skill in ipairs(skills) do
+  data:extend({{
+    type = "sprite",
+    name = skill.name .. "_sprite",
+    filename = ICONPATH .. skill.name .. "_icon.png",
+    width = 128,
+    height = 128,
+    scale = 0.5,
+  }})
 end
 data:extend({
   {

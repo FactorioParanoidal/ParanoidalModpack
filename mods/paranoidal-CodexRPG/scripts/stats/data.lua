@@ -978,20 +978,21 @@ function STEP.tech(job, force)
 			local researched = t.researched
 			if researched or t.enabled then
 				a.tech_total = a.tech_total + 1
+				local packs = tech_packs(name)
 				local open = true
-				for _, pack in ipairs(tech_packs(name)) do
+				for _, pack in ipairs(packs) do
 					if not reached[pack] then open = false break end
 				end
 				if open then
 					a.tier_total = a.tier_total + 1
 					if researched then a.tier_done = a.tier_done + 1 end
 				end
-			end
-			if researched then
-				a.tech_done = a.tech_done + 1
-				local cost = t.research_unit_count * #tech_packs(name)
-				ops = ops + 1
-				if cost > a.tech_top_cost then a.tech_top_cost, a.tech_top = cost, name end
+				if researched then
+					a.tech_done = a.tech_done + 1
+					local cost = t.research_unit_count * #packs
+					ops = ops + 1
+					if cost > a.tech_top_cost then a.tech_top_cost, a.tech_top = cost, name end
+				end
 			end
 		end
 		job.i = job.i + 1
@@ -1074,15 +1075,15 @@ local function sample_network(a, pending, remaining)
 		ops = ops + 2
 	end
 	query.category, query.precision_index = "input", P5
-	while ops < remaining do
+	while true do
 		local name = next(pending.inputs, pending.last_input)
 		if not name then break end
+		if ops >= remaining then return ops end
 		pending.last_input = name
 		query.name = name
 		pending.use[name] = es.get_flow_count(query)
 		ops = ops + 1
 	end
-	if next(pending.inputs, pending.last_input) then return ops end
 	for name, value in pairs(pending.now) do add(a.power_now, name, value) end
 	for name, value in pairs(pending.hour) do add(a.power_hour, name, value) end
 	for name, value in pairs(pending.use) do add(a.power_use, name, value) end

@@ -32,6 +32,11 @@ local function each(entries, fn)
   for _, entry in ipairs(entries) do fn(entry) end
 end
 
+-- Use only for a common value and recipient already established by the event.
+local function progress_all(entries, core, scope, value)
+  for _, entry in ipairs(entries) do core.progress(scope, entry, value) end
+end
+
 local function entity_names(spec)
   return selection.names(prototypes.entity, spec)
 end
@@ -71,7 +76,7 @@ trackers["electric-kills"] = {
       local force = event.force or (cause and cause.valid and cause.force)
       if not (force and force.valid and #force.players > 0 and force.is_enemy(entity.force)) then return end
       local total = add(core.force_data(force.index), "electric_kills")
-      each(entries, function(entry) core.progress(force, entry, total) end)
+      progress_all(entries, core, force, total)
     end,
   },
   filters = {on_entity_died = function()
@@ -105,8 +110,7 @@ trackers["handcraft"] = {
       local stack = event.item_stack
       if not (stack and stack.valid_for_read) then return end
       local total = add(core.player_data(event.player_index), "crafted", stack.count)
-      local player = player_of(event)
-      each(entries, function(entry) core.progress(player, entry, total) end)
+      progress_all(entries, core, player_of(event), total)
     end,
   },
 }
@@ -118,11 +122,11 @@ trackers["handcraft-variety"] = {
       if not (stack and stack.valid_for_read) then return end
       local data = core.player_data(event.player_index)
       data.crafted_kinds = data.crafted_kinds or {}
-      if data.crafted_kinds[stack.name] then return end
-      data.crafted_kinds[stack.name] = true
+      local name = stack.name
+      if data.crafted_kinds[name] then return end
+      data.crafted_kinds[name] = true
       local total = add(data, "crafted_kind_count")
-      local player = player_of(event)
-      each(entries, function(entry) core.progress(player, entry, total) end)
+      progress_all(entries, core, player_of(event), total)
     end,
   },
 }
@@ -179,9 +183,9 @@ trackers["owner-facts"] = {
           local data = core.force_data(force.index)
           data.owner_facts = data.owner_facts or {}
           data.owner_facts[own_source] = true
-          each(entries, function(entry)
+          for _, entry in ipairs(entries) do
             if entry.params.source == own_source then core.progress(force, entry, 1) end
-          end)
+          end
         end
       end
     end
@@ -210,11 +214,11 @@ trackers["workshop"] = {
       local data = core.force_data(force.index)
       local total = add(data, "repaired", amount)
       if target == 0 then add(data, "normalized_repairs", amount) end
-      each(entries, function(entry)
+      for _, entry in ipairs(entries) do
         local value = total
         if entry.params.normalized then value = data.normalized_repairs end
         core.progress(force, entry, value)
-      end)
+      end
     end}
   end,
 }
@@ -432,7 +436,7 @@ trackers["teleport"] = {
       local destination = game.get_surface(event.destination_surface_index)
       if not (source and destination) or core.is_sandbox_surface(source) or core.is_sandbox_surface(destination) then return end
       local total = add(core.player_data(player.index), "teleports")
-      each(entries, function(entry) core.progress(player, entry, total) end)
+      progress_all(entries, core, player, total)
     end}
   end,
 }
@@ -443,7 +447,7 @@ trackers["speed"] = {
       local vehicle = player.physical_vehicle
       if not core.player_in_sandbox(player) and vehicle and vehicle.valid and vehicle.type == "car" then
         local kmh = math.abs(vehicle.speed) * 216
-        each(entries, function(entry) core.progress(player, entry, kmh) end)
+        progress_all(entries, core, player, kmh)
       end
     end
   end},
@@ -462,7 +466,7 @@ trackers["robot-crash"] = {
       local robot = event.robot
       if not (robot and robot.valid and robot.type == "logistic-robot") then return end
       local total = add(core.world(), "robot_crashes")
-      each(entries, function(entry) core.progress("world", entry, total) end)
+      progress_all(entries, core, "world", total)
     end}
   end,
 }
@@ -601,7 +605,7 @@ trackers["nights"] = {
     local passed = turns + math.floor(now - 0.5) - math.floor(last - 0.5)
     if passed > 0 then
       local total = add(world, "nights", passed)
-      each(entries, function(entry) core.progress("world", entry, total) end)
+      progress_all(entries, core, "world", total)
     end
   end},
 }
@@ -611,7 +615,7 @@ trackers["evolution"] = {
     local enemy, surface = game.forces.enemy, main_surface()
     if not (enemy and surface) then return end
     local percent = enemy.get_evolution_factor(surface) * 100
-    each(entries, function(entry) core.progress("world", entry, percent) end)
+    progress_all(entries, core, "world", percent)
   end},
 }
 
@@ -619,7 +623,9 @@ trackers["night-build"] = {
   events = {
     on_built_entity = function(event, entries, core)
       local entity = event.entity
-      if not entity.valid or entity.type == "entity-ghost" or entity.type == "tile-ghost" then return end
+      if not entity.valid then return end
+      local kind = entity.type
+      if kind == "entity-ghost" or kind == "tile-ghost" then return end
       local surface = entity.surface
       if surface.always_day then return end
       local time = surface.daytime
@@ -627,7 +633,7 @@ trackers["night-build"] = {
       local player = player_of(event)
       if not player then return end
       local total = add(core.player_data(player.index), "night_builds")
-      each(entries, function(entry) core.progress(player, entry, total) end)
+      progress_all(entries, core, player, total)
     end,
   },
 }
@@ -680,10 +686,12 @@ trackers["rso"] = {
 local function silo_force(event)
   local silo, rocket = event.rocket_silo, event.rocket
   -- MIRV is a ballistic weapon, not a space launch; the silo may already be gone.
-  if silo and silo.valid and silo.name == "ballistic-missile-silo" then return end
-  if rocket and rocket.valid and rocket.name == "ballistic-missile-silo-rocket" then return end
-  if silo and silo.valid then return silo.force end
-  if rocket and rocket.valid then return rocket.force end
+  if silo and not silo.valid then silo = nil end
+  if silo and silo.name == "ballistic-missile-silo" then return end
+  if rocket and not rocket.valid then rocket = nil end
+  if rocket and rocket.name == "ballistic-missile-silo-rocket" then return end
+  if silo then return silo.force end
+  if rocket then return rocket.force end
 end
 
 -- Orders snapshot the attached pod. Only its departure earns the captured goals.
@@ -720,7 +728,7 @@ trackers["launches"] = {
       if not force then return end
       -- The native force total includes other surfaces and cannot prove launch provenance.
       local total = add(core.force_data(force.index), "launches")
-      each(entries, function(entry) core.progress(force, entry, total) end)
+      progress_all(entries, core, force, total)
     end,
   },
 }
@@ -731,7 +739,7 @@ trackers["launch-rate"] = {
       local force = silo_force(event)
       if not force then return end
       local recent = rockets.count(core.force_data(force.index), event.tick, true)
-      each(entries, function(entry) core.progress(force, entry, recent) end)
+      progress_all(entries, core, force, recent)
     end,
   },
 }
@@ -773,7 +781,7 @@ trackers["deaths"] = {
       local player = player_of(event)
       if not player then return end
       local deaths = add(core.player_data(player.index), "tracked_deaths")
-      each(entries, function(entry) core.progress(player, entry, deaths) end)
+      progress_all(entries, core, player, deaths)
     end,
   },
 }
@@ -841,7 +849,7 @@ trackers["rpg-level"] = {
     if not has_remote("RPG", "get_on_player_level_up") then return nil end
     return {[remote.call("RPG", "get_on_player_level_up")] = function(event, entries, core)
       local player, level = player_of(event), tonumber(event.player_level)
-      if player and level then each(entries, function(entry) core.progress(player, entry, level) end) end
+      if player and level then progress_all(entries, core, player, level) end
     end}
   end,
 }
@@ -855,7 +863,7 @@ trackers["rpg-attribute"] = {
       local data = core.player_data(player.index)
       data.rpg_attributes = data.rpg_attributes or {}
       local total = add(data.rpg_attributes, event.attribute)
-      each(entries, function(entry) core.progress(player, entry, total) end)
+      progress_all(entries, core, player, total)
     end}
   end,
 }
@@ -981,7 +989,7 @@ trackers["rename"] = {
       local player = player_of(event)
       if not player then return end
       local total = add(core.player_data(player.index), "renames")
-      each(entries, function(entry) core.progress(player, entry, total) end)
+      progress_all(entries, core, player, total)
     end,
   },
 }
@@ -1005,7 +1013,7 @@ trackers["belt-reverse"] = {
       local player = player_of(event)
       if not (player and player.force.index == event.force_index and positive(event.length)) then return end
       local total = add(core.player_data(player.index), "reverses")
-      each(entries, function(entry) core.progress(player, entry, total) end)
+      progress_all(entries, core, player, total)
     end}
   end,
 }
@@ -1027,7 +1035,7 @@ trackers["chunks"] = {
       end
       if type(n) ~= "number" or n <= 0 or n > #event.positions or n % 1 ~= 0 then return end
       local total = add(core.world(), "deleted_chunks", n)
-      each(entries, function(entry) core.progress("world", entry, total) end)
+      progress_all(entries, core, "world", total)
     end,
   },
 }

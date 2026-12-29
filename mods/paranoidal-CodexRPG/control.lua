@@ -9,10 +9,8 @@ local stats_gui = require("scripts.stats.gui")
 local premium = require("scripts.premium.premium")
 stats.set_announcer(stats_gui.announce)
 stats.set_done_handler(stats_gui.on_snapshot)
-require "particles"
---local modsprites = require("prototypes.sprites")
+local skills = require("scripts.skills")
 local format_number = util.format_number
-local stg_critical_interval = 1.5
 
 -- Blueprint Sandboxes: изучение и действия в песочнице не дают опыта.
 -- Full — отдельная сила bpsb-sb-*, None — общая сила на поверхности bpsb-lab-*.
@@ -49,36 +47,10 @@ end
 
 
 
-function Log(what)
-helpers.write_file("myrpg.log", serpent.block(what), true)
-end
-
-
 local colors = {
-	white = {r = 1, g = 1, b = 1},
-	black = {r = 0, g = 0, b = 0},
-	darkgrey = {r = 0.25, g = 0.25, b = 0.25},
-	grey = {r = 0.5, g = 0.5, b = 0.5},
-	lightgrey = {r = 0.75, g = 0.75, b = 0.75},
-
-	red = {r = 1, g = 0, b = 0},
-	darkred = {r = 0.5, g = 0, b = 0},
 	lightred = {r = 1, g = 0.5, b = 0.5},
-	green = {r = 0, g = 1, b = 0},
-	darkgreen = {r = 0, g = 0.5, b = 0},
-	lightgreen = {r = 0.5, g = 1, b = 0.5},
-	blue = {r = 0, g = 0, b = 1},
-	darkblue = {r = 0, g = 0, b = 0.5},
-	lightblue = {r = 0.5, g = 0.5, b = 1},
-
-	orange = {r = 1, g = 0.55, b = 0.1},
 	yellow = {r = 1, g = 1, b = 0},
-	pink = {r = 1, g = 0, b = 1},
-	purple = {r = 0.6, g = 0.1, b = 0.6},
-	brown = {r = 0.6, g = 0.4, b = 0.1},
 }
-
---prototypes.sprites.charxpmod_space_suit.layers[2].tint = {1,0,0,0.5}
 
 
 -- CUSTOM EVENT HANDLING --
@@ -91,8 +63,9 @@ local on_player_level_up = script.generate_event_name() --uint
 
 -- Flying-text entities were removed in 2.0; keep the text visible to all viewers.
 local function flying_text(surface, position, text, color)
+	local index = surface.index
 	for _, viewer in pairs(game.connected_players) do
-		if viewer.surface_index == surface.index then
+		if viewer.surface_index == index then
 			viewer.create_local_flying_text{surface=surface, position=position, text=text, color=color}
 		end
 	end
@@ -260,19 +233,8 @@ function XPModSetup()
 storage.handle_respawn = storage.handle_respawn or {}
 storage.last_critical_effect_from = storage.last_critical_effect_from or {}
 
-storage.Player_Attributes = {
-	"LV_Health_Bonus",
-	"LV_Armor_Bonus",
-	"LV_Damage_Bonus",
-	"LV_Damage_Critical",
-	"LV_Run_Speed",
-	"LV_Craft_Speed",
-	"LV_Mining_Speed",
-	"LV_Inv_Bonus",
-	"LV_InvTrash_Bonus",
-	"LV_Robot_Bonus",
-	"LV_Reach_Dist",	
-	}
+storage.Player_Attributes = {}
+for i, skill in ipairs(skills) do storage.Player_Attributes[i] = skill.name end
 
 storage.setting_allow_xp_by_tech   =  true	
 storage.setting_allow_xp_by_kill   =  true	
@@ -326,49 +288,11 @@ if storage.CharXPMOD == nil then
 ResetXPTables()
 
 
-local mySettingsrpg = {
-	charxpmod_LV_Health_Bonus = {
-	  value = 10, 
-	},
-	charxpmod_LV_Armor_Bonus = {
-	  value = 1, 
-	},
-	charxpmod_LV_Run_Speed = {
-	  value = 3, 
-	},
-	charxpmod_LV_Damage_Bonus = {
-		value = 2, 
-	  },
-	  charxpmod_LV_Damage_Critical = {
-		value = 1, 
-	  },
-	  charxpmod_LV_Craft_Speed = {
-		value = 5, 
-	  },
-	  charxpmod_LV_Mining_Speed = {
-		value = 5, 
-	  },
-	  charxpmod_LV_Reach_Dist = {
-		value = 1, 
-	  },
-	  charxpmod_LV_Inv_Bonus = {
-		value = 1, 
-	  },
-	  charxpmod_LV_InvTrash_Bonus = {
-		value = 1, 
-	  },
-	  charxpmod_LV_Robot_Bonus = {
-		value = 1, 
-	  },
-	 
-  }
-
 storage.RPG_Bonus = {}
-	for k=1,#storage.Player_Attributes do
-		local attrib = storage.Player_Attributes[k]
-		storage.RPG_Bonus[attrib]= mySettingsrpg ["charxpmod_"..attrib].value
-		storage.personalxp[attrib] = storage.personalxp[attrib] or {}
-		end
+for _, skill in ipairs(skills) do
+	storage.RPG_Bonus[skill.name] = skill.bonus
+	storage.personalxp[skill.name] = storage.personalxp[skill.name] or {}
+end
 	
 storage.personal_kill_units = storage.personal_kill_units or {}
 storage.personal_kill_spawner = storage.personal_kill_spawner or {}
@@ -531,32 +455,28 @@ function XP_PlayerLv_upd()
 end
 
 
-function XP_Time_upd(only_force)
- 	for name, force in pairs (game.forces) do
-	if (not only_force or only_force == force) and name~='neutral' and name~='enemy' then
+local function update_play_time(name, force)
+	if name == 'neutral' or name == 'enemy' then return end
 	-- The character page also reaches this path. Repair a partial force
 	-- without turning an average calculation into a team progress reset.
 	if storage.XP_AVG_PLAYTIME[name] == nil or storage.XP_MAX_PLAYTIME[name] == nil then
 		SetForceValues(name, true)
 	end
-	local PT
-	local TT=0
-	local QP=0
-
-		for p, PL in pairs (force.players) do 
-			PT = PL.online_time
-			if PT > storage.XP_AVG_PLAYTIME[name]/20 then  -- a player time count for avg if he has at least 5% of the avg time
-				TT = TT + PT
-				QP = QP + 1
-				end
-
-			if storage.XP_MAX_PLAYTIME[name] < PT then
-				storage.XP_MAX_PLAYTIME[name] = PT
-				end
-			end
-	if QP>0 then storage.XP_AVG_PLAYTIME[name] = TT/QP end
+	local threshold = storage.XP_AVG_PLAYTIME[name] / 20
+	local total, count = 0, 0
+	for _, player in pairs(force.players) do
+		local time = player.online_time
+		if time > threshold then
+			total, count = total + time, count + 1
+		end
+		if storage.XP_MAX_PLAYTIME[name] < time then storage.XP_MAX_PLAYTIME[name] = time end
 	end
-	end
+	if count > 0 then storage.XP_AVG_PLAYTIME[name] = total / count end
+end
+
+function XP_Time_upd(only_force)
+	if only_force then return update_play_time(only_force.name, only_force) end
+	for name, force in pairs(game.forces) do update_play_time(name, force) end
 end
 
 
@@ -1026,14 +946,14 @@ end)
 
 
 
-function GetXPByKill(entity,killer,force)
+local function award_kill(entity, killer, force, base_health)
 if is_sandbox_force(force) or (entity and entity.valid and is_sandbox_surface(entity.surface)) then return end
 if force then
 if storage.setting_allow_xp_by_kill then
 if not storage.last_overkill or (storage.last_overkill and storage.last_overkill~=entity) then
 
 if entity and entity.valid then
-local XP = entity.prototype.get_max_health()
+local XP = base_health or entity.prototype.get_max_health()
 local player , plname
 
 if killer and killer.valid then 
@@ -1105,22 +1025,18 @@ local force=event.force  -- force that kill
 local killer = event.cause and event.cause.valid and event.cause or nil
 
 
---if event.entity.force.name == 'enemy' and force~='neutral' and force~='enemy' then --aliens
-if killer and storage.kills_units[force.name] and event.entity.force~=game.forces.neutral then
-	if event.entity.prototype and event.entity.prototype.get_max_health() > 0 and (not force.get_friend(event.entity.force)) then
-
-		if killer.type=='car' then
-			local occupant = killer.get_driver() or killer.get_passenger()
-			if occupant and occupant.valid then killer = occupant end
-		end
-		GetXPByKill(event.entity,killer,force)
-		end
+if not storage.kills_units[force.name] or event.entity.force == game.forces.neutral then return end
+local base_health
+if killer then
+	local prototype = event.entity.prototype
+	base_health = prototype and prototype.get_max_health()
+	if not prototype or base_health <= 0 or force.get_friend(event.entity.force) then return end
+	if killer.type == 'car' then
+		local occupant = killer.get_driver() or killer.get_passenger()
+		if occupant and occupant.valid then killer = occupant end
 	end
-
-if not killer then
-   if storage.kills_units[force.name] and event.entity.force~=game.forces.neutral then
-   GetXPByKill(event.entity,killer,force)
-   end end
+end
+award_kill(event.entity, killer, force, base_health)
 
 end,
  {{filter = "type", type = "unit"}, {filter = "type", type = "unit-spawner"}, 
@@ -1130,98 +1046,6 @@ end,
 		{filter = "type", type = "fluid-turret"}, {filter = "type", type = "turret"}, 
 		{filter = "type", type = "character"}}
 		) -- event filters 
-
-
-
-function create_crithit_effect(entity,level,damage)
-if string.find(entity.type, 'unit') or entity.type == 'character' or entity.type == 'turret' then
-	create_blood_particles(entity.surface, 300+level*10, entity.position,2+level/10)
-	create_guts_particles(entity.surface, 40 + level*2, entity.position,2+level/10)
-	else
-	create_remnants_particles(entity.surface, level, entity.position,1+level/10)
-	end
-entity.surface.play_sound{path='utility/axe_fighting',position=entity.position,volume_modifier=1}
-if storage.setting_print_critical then
-flying_text(entity.surface, entity.position, math.ceil(damage), colors.red)
-end
-end
-
-local crit = false
-if crit == true then 
--- damage bonus,  criticals , natural armor
-script.on_event(defines.events.on_entity_damaged, function(event)
-local entity = event.entity
-local damage_type = event.damage_type
-local original_damage_amount = event.original_damage_amount
-local cause = event.cause
-
-
-if cause and cause.valid and entity and entity.valid and entity.health>0 and damage_type and original_damage_amount then
-	
-	-- NATURAL ARMOR
-	if event.final_damage_amount>0 and entity.type == 'character' then
-		local player = entity.player
-		if player and player.valid then
-			local armor_lv = storage.personalxp.LV_Armor_Bonus[player.name]
-			if armor_lv>0 then
-				local bonus = (storage.RPG_Bonus.LV_Armor_Bonus * armor_lv)
-				local recover = event.final_damage_amount*bonus/100
-				entity.health = entity.health + recover
-				end
-			end
-		end
-
-	-- DAMAGE BONUS 
-	if cause.type == 'character' and damage_type.name~='poison' and damage_type.name~='cold' then
-		local player = cause.player
-		if player and player.valid then
-		local dmg_lv = storage.personalxp.LV_Damage_Bonus[player.name]	
-		local critical_lv = storage.personalxp.LV_Damage_Critical[player.name]
-		local new_damage = original_damage_amount
-		if dmg_lv>0 then
-			local bonus = 1+ (storage.RPG_Bonus.LV_Damage_Bonus * dmg_lv/100)
-			new_damage = original_damage_amount * bonus
-			end
-		
-		-- CRITICAL HITS
-		if critical_lv>0 and (string.find(entity.type, 'unit') or string.find(entity.type, 'turret') or entity.type=='car' 
-			or entity.type=='character' or entity.type=='spider-vehicle')  then
-		local proba = 100
-		if damage_type.name=='fire' then proba=proba*60 end --because damage per tick
-		if math.random(proba)<=critical_lv * storage.RPG_Bonus['LV_Damage_Critical'] then
-			new_damage = math.ceil(new_damage * (5 + critical_lv/2))
-			
-			if (not storage.last_critical_effect_from[player.name]) or storage.last_critical_effect_from[player.name]+60*stg_critical_interval<game.tick then
-				storage.last_critical_effect_from[player.name]=game.tick 
-				create_crithit_effect(entity,critical_lv,new_damage)
-				end
-			end
-			end
-		
-		if new_damage > original_damage_amount then 
-			local dif = new_damage - original_damage_amount
-			if entity.health < dif then  -- give kill xp to player because the extra damage will kill entity
-				GetXPByKill(entity,cause,cause.force)
-				storage.last_overkill = event.entity
-				end
-			if entity.valid then 
-				entity.health = entity.health + event.final_damage_amount
-				entity.damage(new_damage,player.force,damage_type.name)	-- this fires the event again	
-				end
-			end
-		end
-		end
-	
-	end
-	
-
-end,  {{filter = "type", type = "unit"}, {filter = "type", type = "unit-spawner"}, 
-		{filter = "type", type = "wall"}, {filter = "type", type = "gate"}, {filter = "type", type = "spider-vehicle"},
-		{filter = "type", type = "car"},{filter = "type", type = "electric-turret"}, 
-		{filter = "type", type = "artillery-turret"}, {filter = "type", type = "ammo-turret"},  
-		{filter = "type", type = "fluid-turret"}, {filter = "type", type = "turret"}, 
-		{filter = "type", type = "character"}}) -- event filters 
-end
 
 
 

@@ -77,6 +77,7 @@ function S.step(job, force, surface, budget, begin_network, sample_network)
         if not ops then job.reset = true; return false end
         if work.iterator then return false end
     end
+    local surface_index -- Only within this step, never carried across ticks.
     while ops + 6 <= budget do
         if work.network then
             local cost, sampled = sample_network(a, work.network, budget - ops)
@@ -101,12 +102,14 @@ function S.step(job, force, surface, budget, begin_network, sample_network)
             else
                 work.i = work.i + 1
                 ops = ops + 3
-                if pole.valid and pole.force == force and pole.surface_index == surface.index
-                    and count_cell(a, work.strips[#work.strips], pole) then
-                    local id = pole.electric_network_id
-                    if id and not work.seen[id] then
-                        work.network = begin_network(pole, id)
-                        ops = ops + 3
+                if pole.valid and pole.force == force then
+                    surface_index = surface_index or surface.index
+                    if pole.surface_index == surface_index and count_cell(a, work.strips[#work.strips], pole) then
+                        local id = pole.electric_network_id
+                        if id and not work.seen[id] then
+                            work.network = begin_network(pole, id)
+                            ops = ops + 3
+                        end
                     end
                 end
             end
