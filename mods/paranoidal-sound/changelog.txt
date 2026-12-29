@@ -7,6 +7,8 @@ Version: 9.0.0
 Date: 2026-11-07
   Bugfixes:
     - Separate conflicting wheel-clatter selections when rolling stock shares a sound wrapper, retaining the locomotive trigger used by BatteryElectricTrain.
+  Optimizations:
+    - Select railway samples before building the engine, wheel and brake sounds. Reuse matching clatter selections and skip unused variation lists. No audio files or input bindings changed.
   Changes:
     - Remove the obsolete apparent volume field from the retained tracks-noise effect, keeping its ID, clips and playback volume.
     - Removed the unused private tree-leaf variation table. Retained all four audio files as alternatives.

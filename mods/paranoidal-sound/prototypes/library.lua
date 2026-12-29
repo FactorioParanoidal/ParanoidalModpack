@@ -62,7 +62,6 @@ return {
     tank_mg_sound = variants("__paranoidal-sound__/sound/immersive/cyclic/classic/tank-mg-shot-%d.ogg", 9, 0.58),
     throwing_sound = variants("__paranoidal-sound__/sound/immersive/fight/throw-projectile-%d.ogg", 6, 0.4),
     train_brakes_screech_sound = variants("__paranoidal-sound__/sound/immersive/train/train-brake-screech-%d.ogg", 3, 0.3),
-    train_brakes_sound = variants("__paranoidal-sound__/sound/immersive/train/train-breaks-%d.ogg", 5, 0.3),
     train_door_close_sound = {
         {filename = "__base__/sound/train-door-close.ogg", volume = 0.4},
         {filename = "__paranoidal-sound__/sound/immersive/train/train-door-close-2.ogg", volume = 0.4},
@@ -71,7 +70,4 @@ return {
         {filename = "__base__/sound/train-door-open.ogg", volume = 0.4},
         {filename = "__paranoidal-sound__/sound/immersive/train/train-door-open-2.ogg", volume = 0.4},
     },
-    train_drive_tie_sound = variants("__paranoidal-sound__/sound/immersive/train/train-tie-%d.ogg", 6, 0.6),
-    train_engine_working_sound = {deactivate_sound = variants("__paranoidal-sound__/sound/immersive/train/train-engine-stop-%d.ogg", 2, 0.5), match_speed_to_activity = true, sound = variants("__paranoidal-sound__/sound/immersive/train/train-engine-%d.ogg", 3, 0.5)},
-    train_wagon_working_sound = {match_speed_to_activity = true, sound = variants("__paranoidal-sound__/sound/immersive/train/train-wheels-%d.ogg", 2, 0.4)},
 }

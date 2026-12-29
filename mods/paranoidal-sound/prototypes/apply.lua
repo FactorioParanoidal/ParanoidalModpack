@@ -27,10 +27,11 @@ raw.capsule.grenade.capsule_action.attack_parameters.ammo_type.action[2].action_
 assign("fire", "crash-site-fire-flame fire-flame fire-flame-on-tree", "working_sound", sounds.fire_flame_sound)
 raw.reactor["nuclear-reactor"].working_sound.sound = sounds.nuclear_reactor_sound
 
+local trains = require("prototypes.trains")
 local locomotive, cargo = raw.locomotive.locomotive, raw["cargo-wagon"]["cargo-wagon"]
 locomotive.close_sound, locomotive.open_sound = sounds.train_door_close_sound, sounds.train_door_open_sound
-locomotive.working_sound, cargo.working_sound = sounds.train_engine_working_sound, sounds.train_wagon_working_sound
-replace_sound_effects(locomotive.stop_trigger, sounds.train_brakes_sound, sounds.train_brakes_screech_sound)
+locomotive.working_sound, cargo.working_sound = trains.engine, trains.cargo
+replace_sound_effects(locomotive.stop_trigger, trains.brakes, sounds.train_brakes_screech_sound)
 for _, kind in ipairs{"straight-rail", "half-diagonal-rail", "curved-rail-a", "curved-rail-b"} do
     raw[kind][kind].walking_sound = sounds.rail_walk_over_sound
 end

@@ -9,6 +9,7 @@ Version: 8.1.32
     - Apply predecessor costs on a single private ingredient list. Keep the original fallback for missing parts, slot-sensitive upgrades and later full price replacements.
     - Read mixer IDs and pollution from Remelting. Copy furnace icons only for their final targets, keeping the pack's own colours and late upgrade checks.
     - Define the six Bio Industries upgrades once for machines, items and recipes. Share family layouts while retaining independent ports, sounds and animation layers.
+    - Use one locomotive reskin helper with separate smoke profiles, electric sheet geometry and braking sounds.
     - Copy old Bob icon layers only for normalization, resolve ore replacements once per source, and reuse technology marker geometry and the chemical card registry.
     - Share machine sheet layouts with MilesBobsExpansion2 and Reskins, and read Bob's artwork aliases from the Reskins library. Keep the pack-specific casting animation, legacy centrifuge sheets and late artwork resolution.
     - Skip compound icon lookups for unrelated files and repeated visits to shared graphics. Build sheet diagnostics only on validation failure; keep the late split after IC previews.

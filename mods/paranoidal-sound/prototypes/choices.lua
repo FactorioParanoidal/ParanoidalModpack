@@ -1,15 +1,11 @@
-local immersive = require("prototypes.library")
+local variants = require("prototypes.variants")
 local trains = require("prototypes.trains")
 local raw = data.raw
 local function selected(name, source)
     return settings.startup["paranoidal-sound-" .. name].value == source
 end
 local function epic(prefix)
-    local sounds = {}
-    for i = 1, 3 do
-        sounds[i] = {filename = "__paranoidal-sound__/sound/epic/" .. prefix .. i .. ".ogg", volume = 0.6}
-    end
-    return sounds
+    return variants("__paranoidal-sound__/sound/epic/" .. prefix .. "%d.ogg", 3, 0.6)
 end
 for _, row in ipairs{
     {"pistol", "gun", "pistol", "light-gunshot-"},
@@ -31,32 +27,22 @@ raw["electric-turret"]["laser-turret"].attack_parameters.sound = epic("laser-")
 
 local locomotive, cargo = raw.locomotive.locomotive, raw["cargo-wagon"]["cargo-wagon"]
 locomotive.sound_minimum_speed = 0.1
-if selected("train-engine", "newtrainsfx2") then locomotive.working_sound.sound = trains.locomotive_engine end
-if selected("cargo-wheels", "newtrainsfx2") then cargo.working_sound.sound = trains.working_sound end
-if selected("train-brakes", "newtrainsfx2") then
-    -- Preserve smoke and the separate Immersive brake squeal; only replace the main braking sound.
-    for _, effect in ipairs(locomotive.stop_trigger) do
-        if effect.type == "play-sound" then
-            effect.sound.variations = {trains.breaks_sound}
-            break
-        end
-    end
-end
--- Assign the locomotive first: BatteryElectricTrain intentionally shares its trigger.
+-- Assign the locomotive first so any shallow copies follow its choice.
 -- Detach only a conflicting wagon, whether the whole trigger or just its sound is aliased.
 local tie_choices = {}
 local function set_ties(prototype, samples)
     local trigger = prototype.drive_over_tie_trigger
     local previous = tie_choices[trigger.sound]
-    if previous and previous ~= samples then
+    if previous == samples then return end
+    if previous then
         trigger = table.deepcopy(trigger)
         prototype.drive_over_tie_trigger = trigger
     end
     tie_choices[trigger.sound] = samples
     trigger.sound.variations = samples
 end
-set_ties(locomotive, selected("locomotive-ties", "newtrainsfx2") and trains.stuk_sounds or immersive.train_drive_tie_sound)
-set_ties(cargo, selected("cargo-ties", "newtrainsfx2") and trains.stuk_sounds or immersive.train_drive_tie_sound)
+set_ties(locomotive, trains.locomotive_ties)
+set_ties(cargo, trains.cargo_ties)
 -- These have no Immersive alternative in the old mods, so they are not fake two-way choices.
 -- Base aliases the fluid and artillery working sounds. The fluid-wagon
 -- wheel replacement is not an implicit change to artillery wheel noise.

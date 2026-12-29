@@ -1,26 +1,14 @@
 local items = data.raw["item"]
 
-local fuel_value_cache = {}
-local function get_fuel_value(name)
-	local value = fuel_value_cache[name]
-
-	if not value then
-		value = util.parse_energy(items[name.."-full"].fuel_value)
-		fuel_value_cache[name] = value
-	end
-
-	return value
-end
-
 local battery_capacity = 4000000
 
 local packs = require("prototypes.pack-tiers")
 
-local function MakeBatteryRecipe(name, level)
+local function MakeBatteryRecipe(name, level, energy)
 	local item_name = name.."-empty"
 
 	local ingr = {
-		{type = "item", name = "battery",     amount = math.max(1, math.floor(get_fuel_value(name) / battery_capacity + 0.9))},
+		{type = "item", name = "battery",     amount = math.max(1, math.floor(energy / battery_capacity + 0.9))},
 		{type = "item", name = "steel-plate", amount = 2 * level},
 	}
 	-- Recipe patches must not mutate ingredients shared with a different tier.
@@ -41,7 +29,7 @@ end
 
 local charging_power = util.parse_energy(data.raw["furnace"][name_chg1].energy_usage) * 60 -- parse_energy() returns consumption per tick, so multiply with 60
 
-local function MakeChargingRecipe(name)
+local function MakeChargingRecipe(name, energy)
 	local item_name = name.."-full"
 
 	return {
@@ -49,7 +37,7 @@ local function MakeChargingRecipe(name)
 		name = item_name,
 		categories = {name_cat_recipe_chg},
 		enabled = false,
-		energy_required = math.max(1, math.ceil(get_fuel_value(name) / charging_power / settings.startup[setting_charging_efficiency].value)),
+		energy_required = math.max(1, math.ceil(energy / charging_power / settings.startup[setting_charging_efficiency].value)),
 		ingredients = {{type = "item", name = name.."-empty", amount = 1}},
 		results = {{type = "item", name = item_name, amount = 1}},
 		allow_decomposition = false,
@@ -134,18 +122,17 @@ data:extend({
 	MakeTertiaryChargerRecipe(name_chg3, name_chg3t),
 })
 
-local function register_packs(build)
-	local recipes = {}
-	for tier, pack in ipairs(packs) do recipes[tier] = build(pack.name, tier) end
-	data:extend(recipes)
-end
-register_packs(MakeBatteryRecipe)
-register_packs(MakeChargingRecipe)
-
-if settings.startup[setting_recycling].value then
-	local function MakeRecyclingRecipe(name, level)
-
-		return {
+-- Use the rounded value published on each full item, not the unrounded fuel estimate.
+-- Build by tier, but publish in the original order: empty, full, then optional recycling.
+local empty, full = {}, {}
+local recycling = settings.startup[setting_recycling].value and {} or nil
+for level, pack in ipairs(packs) do
+	local name = pack.name
+	local energy = util.parse_energy(items[name.."-full"].fuel_value)
+	empty[level] = MakeBatteryRecipe(name, level, energy)
+	full[level] = MakeChargingRecipe(name, energy)
+	if recycling then
+		recycling[level] = {
 			type = "recipe",
 			name = name.."-recycling",
 			icon = graphics_path..name.."-recycling-icon.png",
@@ -156,7 +143,7 @@ if settings.startup[setting_recycling].value then
 			enabled = false,
 			energy_required = 5*level,
 			ingredients = {{type = "item", name = name.."-empty", amount = 1}},
-			results = {{type = "item", name = "battery", amount = math.floor(get_fuel_value(name) / battery_capacity * 0.9)}},
+			results = {{type = "item", name = "battery", amount = math.floor(energy / battery_capacity * 0.9)}},
 			hide_from_stats = true,
 			allow_as_intermediate = false, -- don't allow as intermediate, hand-crafting not allowed anyway (fixes incompatibility with Industrial Revolution 2)
 			allow_decomposition = false,
@@ -165,6 +152,7 @@ if settings.startup[setting_recycling].value then
 			main_product = "",
 		}
 	end
-
-	register_packs(MakeRecyclingRecipe)
 end
+data:extend(empty)
+data:extend(full)
+if recycling then data:extend(recycling) end

@@ -65,8 +65,19 @@ end
 -- The empty-pack recipe spends one battery per 4 MJ. Bound the energy and
 -- its cost together if another mod has enlarged the fuel inventory or stacks.
 local maximum_energy = 65535 * 4000000
-local function FullFuel(infuel, output)
-	local requested = settings.startup[setting_capacity_multiplier].value * vanilla_stacks * infuel.stack_size * util.parse_energy(infuel.fuel_value)
+local function FullFuel(pack)
+	local output = pack.name
+	local fuel = data.raw.item[pack.source]
+	local value = fuel and fuel.fuel_value and fuel.stack_size and util.parse_energy(fuel.fuel_value)
+	local stack, acceleration, speed
+	if value and value > 0 then
+		stack, acceleration, speed = fuel.stack_size, fuel.fuel_acceleration_multiplier, fuel.fuel_top_speed_multiplier
+	else
+		log("BatteryElectricTrain: missing or non-combustible '"..pack.source.."'; using the base fuel reference.")
+		value = util.parse_energy(pack.value)
+		stack, acceleration, speed = pack.stack, pack.acceleration, pack.speed
+	end
+	local requested = settings.startup[setting_capacity_multiplier].value * vanilla_stacks * stack * value
 	local energy = math.max(1, math.min(requested, maximum_energy))
 	if requested > maximum_energy then log("BatteryElectricTrain: limiting " .. output .. " to the recipe amount range") end
 	return {
@@ -77,35 +88,14 @@ local function FullFuel(infuel, output)
 		burnt_result	= output.."-empty",
 		fuel_categories	= {name_cat_fuel_battery},
 		fuel_value	= string.format("%.0fJ", energy),
-		fuel_acceleration_multiplier = infuel.fuel_acceleration_multiplier,
-		fuel_top_speed_multiplier    = infuel.fuel_top_speed_multiplier,
+		fuel_acceleration_multiplier = acceleration,
+		fuel_top_speed_multiplier    = speed,
 		stack_size	= 1,
 		subgroup	= name_group_batteries,
 		order		= "b",
 	}
 end
 
-local items = data.raw["item"]
-
-local function AddFuel(input, output, fval, mulacc, multop, stacksize)
-	local infuel = items[input]
-
-	if not (infuel and infuel.fuel_value and infuel.stack_size and util.parse_energy(infuel.fuel_value) > 0) then
-		log("BatteryElectricTrain: missing or non-combustible '"..input.."'; using the base fuel reference.")
-		infuel = {
-			fuel_value = fval,
-			fuel_acceleration_multiplier = mulacc,
-			fuel_top_speed_multiplier = multop,
-			stack_size = stacksize,
-		}
-	end
-
-	data:extend({
-		EmptyFuel(output),
-		FullFuel(infuel, output),
-	})
-end
-
 for _, pack in ipairs(require("prototypes.pack-tiers")) do
-	AddFuel(pack.source, pack.name, pack.value, pack.acceleration, pack.speed, pack.stack)
+	data:extend({EmptyFuel(pack.name), FullFuel(pack)})
 end

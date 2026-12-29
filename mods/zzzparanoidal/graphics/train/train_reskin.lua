@@ -1,211 +1,109 @@
---локомотив мк1
+-- Each reskin owns its tables: later mods copy these locomotives and can
+-- change the wheel or smoke layers independently. Keep the 128 views in order.
+local function reskin(locomotive, rotated)
+	locomotive.pictures = { rotated = rotated }
+	locomotive.wheels = {
+		rotated = {
+			priority = "very-low",
+			width = 1,
+			height = 1,
+			direction_count = 1,
+			filenames = { "__base__/graphics/entity/train-wheel/train-wheel-1.png" },
+			line_length = 1,
+			lines_per_file = 1,
+		},
+	}
+	locomotive.water_reflection = nil
+	locomotive.allow_manual_color = false
+end
+
+local function diesel(locomotive, files, frequency, height, y)
+	reskin(locomotive, {
+		priority = "very-low",
+		width = 512,
+		height = 512,
+		direction_count = 128,
+		filenames = files,
+		line_length = 4,
+		lines_per_file = 4,
+		shift = { 0, -1.125 },
+		scale = 0.5,
+	})
+	locomotive.energy_source.smoke[1] = {
+		name = "train-smoke",
+		deviation = { 0.3, 0.3 },
+		frequency = frequency,
+		position = { 0, y },
+		starting_frame = 0,
+		starting_frame_deviation = 60,
+		height = height,
+		height_deviation = 0.5,
+		starting_vertical_speed = 0.2,
+		starting_vertical_speed_deviation = 0.1,
+	}
+end
+
+local locomotives = data.raw.locomotive
 if settings.startup["res_loc_1"].value then
-	data.raw.locomotive.locomotive.pictures = {
-		rotated = {
-			priority = "very-low",
-			width = 512,
-			height = 512,
-			direction_count = 128,
-			filenames = {
-				"__zzzparanoidal__/graphics/train/t1/se_cbl_sheet-0.png",
-				"__zzzparanoidal__/graphics/train/t1/se_cbl_sheet-1.png",
-				"__zzzparanoidal__/graphics/train/t1/se_cbl_sheet-2.png",
-				"__zzzparanoidal__/graphics/train/t1/se_cbl_sheet-3.png",
-				"__zzzparanoidal__/graphics/train/t1/se_cbl_sheet-4.png",
-				"__zzzparanoidal__/graphics/train/t1/se_cbl_sheet-5.png",
-				"__zzzparanoidal__/graphics/train/t1/se_cbl_sheet-6.png",
-				"__zzzparanoidal__/graphics/train/t1/se_cbl_sheet-7.png",
-			},
-			line_length = 4,
-			lines_per_file = 4,
-			shift = { 0, -1.125 },
-			scale = 0.5,
-		},
-	}
-	-------------------------------------------------------------------------------------------------
-	data.raw.locomotive.locomotive.wheels = {
-		rotated = {
-			priority = "very-low",
-			width = 1,
-			height = 1,
-			direction_count = 1,
-			filenames = { "__base__/graphics/entity/train-wheel/train-wheel-1.png" },
-			line_length = 1,
-			lines_per_file = 1,
-		},
-	}
-	-------------------------------------------------------------------------------------------------
-	data.raw.locomotive.locomotive.water_reflection = nil
-	-------------------------------------------------------------------------------------------------
-	data.raw.locomotive.locomotive.allow_manual_color = false
-	-------------------------------------------------------------------------------------------------
-	data.raw.locomotive.locomotive.energy_source.smoke[1] = {
-		name = "train-smoke",
-		deviation = { 0.3, 0.3 },
-		frequency = 300,
-		position = { 0, -2.75 },
-		starting_frame = 0,
-		starting_frame_deviation = 60,
-		height = 3,
-		height_deviation = 0.5,
-		starting_vertical_speed = 0.2,
-		starting_vertical_speed_deviation = 0.1,
-	}
+	diesel(locomotives.locomotive, {
+		"__zzzparanoidal__/graphics/train/t1/se_cbl_sheet-0.png",
+		"__zzzparanoidal__/graphics/train/t1/se_cbl_sheet-1.png",
+		"__zzzparanoidal__/graphics/train/t1/se_cbl_sheet-2.png",
+		"__zzzparanoidal__/graphics/train/t1/se_cbl_sheet-3.png",
+		"__zzzparanoidal__/graphics/train/t1/se_cbl_sheet-4.png",
+		"__zzzparanoidal__/graphics/train/t1/se_cbl_sheet-5.png",
+		"__zzzparanoidal__/graphics/train/t1/se_cbl_sheet-6.png",
+		"__zzzparanoidal__/graphics/train/t1/se_cbl_sheet-7.png",
+	}, 300, 3, -2.75)
 end
---###############################################################################################
---локомотив мк2
 if settings.startup["res_loc_2"].value then
-	data.raw.locomotive["bob-locomotive-2"].pictures = {
-		rotated = {
-			priority = "very-low",
-			width = 512,
-			height = 512,
-			scale = 0.5,
-			direction_count = 128,
-			filenames = {
-				"__zzzparanoidal__/graphics/train/t2/se_wt580of_sheet-0.png",
-				"__zzzparanoidal__/graphics/train/t2/se_wt580of_sheet-1.png",
-				"__zzzparanoidal__/graphics/train/t2/se_wt580of_sheet-2.png",
-				"__zzzparanoidal__/graphics/train/t2/se_wt580of_sheet-3.png",
-				"__zzzparanoidal__/graphics/train/t2/se_wt580of_sheet-4.png",
-				"__zzzparanoidal__/graphics/train/t2/se_wt580of_sheet-5.png",
-				"__zzzparanoidal__/graphics/train/t2/se_wt580of_sheet-6.png",
-				"__zzzparanoidal__/graphics/train/t2/se_wt580of_sheet-7.png",
-			},
-			line_length = 4,
-			lines_per_file = 4,
-			shift = { 0, -1.125 },
-		},
-	}
-	-------------------------------------------------------------------------------------------------
-	data.raw.locomotive["bob-locomotive-2"].wheels = {
-		rotated = {
-			priority = "very-low",
-			width = 1,
-			height = 1,
-			direction_count = 1,
-			filenames = { "__base__/graphics/entity/train-wheel/train-wheel-1.png" },
-			line_length = 1,
-			lines_per_file = 1,
-		},
-	}
-	-------------------------------------------------------------------------------------------------
-	data.raw.locomotive["bob-locomotive-2"].water_reflection = nil
-	-------------------------------------------------------------------------------------------------
-	data.raw.locomotive["bob-locomotive-2"].allow_manual_color = false
-	-------------------------------------------------------------------------------------------------
-	data.raw.locomotive["bob-locomotive-2"].energy_source.smoke[1] = {
-		name = "train-smoke",
-		deviation = { 0.3, 0.3 },
-		frequency = 200,
-		position = { 0, -2.75 },
-		starting_frame = 0,
-		starting_frame_deviation = 60,
-		height = 2,
-		height_deviation = 0.5,
-		starting_vertical_speed = 0.2,
-		starting_vertical_speed_deviation = 0.1,
-	}
+	diesel(locomotives["bob-locomotive-2"], {
+		"__zzzparanoidal__/graphics/train/t2/se_wt580of_sheet-0.png",
+		"__zzzparanoidal__/graphics/train/t2/se_wt580of_sheet-1.png",
+		"__zzzparanoidal__/graphics/train/t2/se_wt580of_sheet-2.png",
+		"__zzzparanoidal__/graphics/train/t2/se_wt580of_sheet-3.png",
+		"__zzzparanoidal__/graphics/train/t2/se_wt580of_sheet-4.png",
+		"__zzzparanoidal__/graphics/train/t2/se_wt580of_sheet-5.png",
+		"__zzzparanoidal__/graphics/train/t2/se_wt580of_sheet-6.png",
+		"__zzzparanoidal__/graphics/train/t2/se_wt580of_sheet-7.png",
+	}, 200, 2, -2.75)
 end
---###############################################################################################
---локомотив мк3
 if settings.startup["res_loc_3"].value then
-	data.raw.locomotive["bob-locomotive-3"].pictures = {
-		rotated = {
-			priority = "very-low",
-			width = 512,
-			height = 512,
-			scale = 0.5,
-			direction_count = 128,
-			filenames = {
-				"__zzzparanoidal__/graphics/train/t3/LOK_D1_sheet-0.png",
-				"__zzzparanoidal__/graphics/train/t3/LOK_D1_sheet-1.png",
-				"__zzzparanoidal__/graphics/train/t3/LOK_D1_sheet-2.png",
-				"__zzzparanoidal__/graphics/train/t3/LOK_D1_sheet-3.png",
-				"__zzzparanoidal__/graphics/train/t3/LOK_D1_sheet-4.png",
-				"__zzzparanoidal__/graphics/train/t3/LOK_D1_sheet-5.png",
-				"__zzzparanoidal__/graphics/train/t3/LOK_D1_sheet-6.png",
-				"__zzzparanoidal__/graphics/train/t3/LOK_D1_sheet-7.png",
-			},
-			line_length = 4,
-			lines_per_file = 4,
-			shift = { 0, -1.125 },
-		},
-	}
-	-------------------------------------------------------------------------------------------------
-	data.raw.locomotive["bob-locomotive-3"].wheels = {
-		rotated = {
-			priority = "very-low",
-			width = 1,
-			height = 1,
-			direction_count = 1,
-			filenames = { "__base__/graphics/entity/train-wheel/train-wheel-1.png" },
-			line_length = 1,
-			lines_per_file = 1,
-		},
-	}
-	-------------------------------------------------------------------------------------------------
-	data.raw.locomotive["bob-locomotive-3"].water_reflection = nil
-	-------------------------------------------------------------------------------------------------
-	data.raw.locomotive["bob-locomotive-3"].allow_manual_color = false
-	-------------------------------------------------------------------------------------------------
-	data.raw.locomotive["bob-locomotive-3"].energy_source.smoke[1] = {
-		name = "train-smoke",
-		deviation = { 0.3, 0.3 },
-		frequency = 100,
-		position = { 0, 0 },
-		starting_frame = 0,
-		starting_frame_deviation = 60,
-		height = 3,
-		height_deviation = 0.5,
-		starting_vertical_speed = 0.2,
-		starting_vertical_speed_deviation = 0.1,
-	}
+	diesel(locomotives["bob-locomotive-3"], {
+		"__zzzparanoidal__/graphics/train/t3/LOK_D1_sheet-0.png",
+		"__zzzparanoidal__/graphics/train/t3/LOK_D1_sheet-1.png",
+		"__zzzparanoidal__/graphics/train/t3/LOK_D1_sheet-2.png",
+		"__zzzparanoidal__/graphics/train/t3/LOK_D1_sheet-3.png",
+		"__zzzparanoidal__/graphics/train/t3/LOK_D1_sheet-4.png",
+		"__zzzparanoidal__/graphics/train/t3/LOK_D1_sheet-5.png",
+		"__zzzparanoidal__/graphics/train/t3/LOK_D1_sheet-6.png",
+		"__zzzparanoidal__/graphics/train/t3/LOK_D1_sheet-7.png",
+	}, 100, 3, 0)
 end
---###############################################################################################
---электричка
-local electric = data.raw.locomotive["bet-locomotive"]
+
+local electric = locomotives["bet-locomotive"]
 if not electric then return end
 if settings.startup["res_loc_e"].value then
-	electric.pictures = {
-		rotated = {
-			priority = "very-low",
-			width = 256,
-			height = 256,
-			direction_count = 128,
-			filenames = {
-				"__zzzparanoidal__/graphics/train/electric/kurts_sheet-0.png",
-				"__zzzparanoidal__/graphics/train/electric/kurts_sheet-1.png",
-			},
-			line_length = 8,
-			lines_per_file = 8,
-			shift = { 0.42, -1.125 },
+	reskin(electric, {
+		priority = "very-low",
+		width = 256,
+		height = 256,
+		direction_count = 128,
+		filenames = {
+			"__zzzparanoidal__/graphics/train/electric/kurts_sheet-0.png",
+			"__zzzparanoidal__/graphics/train/electric/kurts_sheet-1.png",
 		},
-	}
-	-------------------------------------------------------------------------------------------------
-	electric.wheels = {
-		rotated = {
-			priority = "very-low",
-			width = 1,
-			height = 1,
-			direction_count = 1,
-			filenames = { "__base__/graphics/entity/train-wheel/train-wheel-1.png" },
-			line_length = 1,
-			lines_per_file = 1,
-		},
-	}
-	-------------------------------------------------------------------------------------------------
-	electric.water_reflection = nil
-	-------------------------------------------------------------------------------------------------
-	electric.allow_manual_color = false
+		line_length = 8,
+		lines_per_file = 8,
+		shift = { 0.42, -1.125 },
+	})
 end
--------------------------------------------------------------------------------------------------
---поправка громкости звука двигателя
+
+-- BET's engine and brakes are independent of the optional visual reskin.
 electric.working_sound = table.deepcopy(electric.working_sound or {})
 electric.working_sound.sound = { filename = "__BatteryElectricTrain__/sounds/bet-locomotive.ogg", volume = 0.8 }
 electric.working_sound.deactivate_sound = { filename = "__BatteryElectricTrain__/sounds/bet-locomotive-deactivate.ogg", volume = 0.8 }
--------------------------------------------------------------------------------------------------
---убираем "тормозной пар" но оставляем звук
+-- Убираем «тормозной пар», но оставляем звук.
 electric.stop_trigger = {
 	{
 		type = "play-sound",
@@ -219,4 +117,3 @@ electric.stop_trigger = {
 		},
 	},
 }
---###############################################################################################
