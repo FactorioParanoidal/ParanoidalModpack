@@ -2,6 +2,7 @@
 Version: 2.3.3
 Date: 2026-01-03
   Bugfixes:
+    - Correct the Tier 5 default colour in the English and Catalan setting descriptions to 46, 229, 92. The colour itself is unchanged.
     - Resolve inherited recipe icon sources using the primary product and its type. Keep a working recipe icon when a composite is missing sources.
     - Compare version components numerically, order applicable migration steps and show localised update notices only when crossing their release.
     - Track actual missing-suite recommendations separately from installed mods, retaining the per-save, admin and debug chat rules.

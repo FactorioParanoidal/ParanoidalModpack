@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 8.1.32
   Changes:
+    - Clarify that the grow lights checkbox does not control greenhouse or bio farm lighting in this version. The setting and its saved value are unchanged.
     - Document which chemistry, metallurgy and graphics inputs the full 2.1.24 build uses despite optional manifest entries.
     - Resolve MFerrari infantry corpse labels from the character corpse list instead of scanning all units.
     - Resolve induction furnace body frames from the shared port layout and only copy retained shadows for standard views.

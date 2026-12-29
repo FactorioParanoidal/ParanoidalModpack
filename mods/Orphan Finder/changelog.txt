@@ -2,6 +2,7 @@
 Version: 1.2.2
 Date: 25. 01. 2025
   Locale:
+    - Corrected the English spelling of the find-orphans control label.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
   Changes:
     - Use Control+Shift+O by default so searching for orphans does not change a Bob's inserter drop range.
