@@ -5,6 +5,7 @@ Date: 2024-10-28
     - Share the directional scan across seven turret animation states. Check the fifth nesting level itself and skip missing optional prototypes.
     - Reuse the animation scan list and log one summary instead of a line per source. Keep mask diagnostics separate.
   Graphics:
+    - Removed the old thumbnail backup. The mod list still uses thumbnail.png.
     - Keep the original Warden textures instead of redirecting them to unshipped masks. Retain the stronger runtime paint and vehicle remnants.
     - Removed the retired inventory icon override and its three unused Spidertron PNGs. The vehicle mask pass is unchanged.
     - Process each shared layer list once per operation and intensity, including turret bases reached through both the explicit and generic animation paths.

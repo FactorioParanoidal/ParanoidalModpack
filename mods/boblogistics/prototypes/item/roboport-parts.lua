@@ -29,7 +29,7 @@ data:extend({
   {
     type = "item",
     name = "bob-roboport-antenna-1",
-    icon = "__boblogistics__/graphics/icons/roboport-antenna.png",
+    icon = "__boblibrary__/graphics/icons/roboport-antenna.png",
     icon_size = 32,
     subgroup = "bob-roboport-parts-antenna",
     order = "b[roboport-antenna-1]",
@@ -42,7 +42,7 @@ data:extend({
   {
     type = "item",
     name = "bob-roboport-antenna-2",
-    icon = "__boblogistics__/graphics/icons/roboport-antenna-2.png",
+    icon = "__boblibrary__/graphics/icons/roboport-antenna-2.png",
     icon_size = 32,
     subgroup = "bob-roboport-parts-antenna",
     order = "b[roboport-antenna-2]",
@@ -55,7 +55,7 @@ data:extend({
   {
     type = "item",
     name = "bob-roboport-antenna-3",
-    icon = "__boblogistics__/graphics/icons/roboport-antenna-3.png",
+    icon = "__boblibrary__/graphics/icons/roboport-antenna-3.png",
     icon_size = 32,
     subgroup = "bob-roboport-parts-antenna",
     order = "b[roboport-antenna-3]",
@@ -68,7 +68,7 @@ data:extend({
   {
     type = "item",
     name = "bob-roboport-antenna-4",
-    icon = "__boblogistics__/graphics/icons/roboport-antenna-4.png",
+    icon = "__boblibrary__/graphics/icons/roboport-antenna-4.png",
     icon_size = 32,
     subgroup = "bob-roboport-parts-antenna",
     order = "b[roboport-antenna-4]",
@@ -84,7 +84,7 @@ data:extend({
   {
     type = "item",
     name = "bob-roboport-chargepad-1",
-    icon = "__boblogistics__/graphics/icons/roboport-chargepad.png",
+    icon = "__boblibrary__/graphics/icons/roboport-chargepad.png",
     icon_size = 32,
     subgroup = "bob-roboport-parts-charge",
     order = "b[roboport-chargepad-1]",
@@ -97,7 +97,7 @@ data:extend({
   {
     type = "item",
     name = "bob-roboport-chargepad-2",
-    icon = "__boblogistics__/graphics/icons/roboport-chargepad-2.png",
+    icon = "__boblibrary__/graphics/icons/roboport-chargepad-2.png",
     icon_size = 32,
     subgroup = "bob-roboport-parts-charge",
     order = "b[roboport-chargepad-2]",
@@ -110,7 +110,7 @@ data:extend({
   {
     type = "item",
     name = "bob-roboport-chargepad-3",
-    icon = "__boblogistics__/graphics/icons/roboport-chargepad-3.png",
+    icon = "__boblibrary__/graphics/icons/roboport-chargepad-3.png",
     icon_size = 32,
     subgroup = "bob-roboport-parts-charge",
     order = "b[roboport-chargepad-3]",
@@ -123,7 +123,7 @@ data:extend({
   {
     type = "item",
     name = "bob-roboport-chargepad-4",
-    icon = "__boblogistics__/graphics/icons/roboport-chargepad-4.png",
+    icon = "__boblibrary__/graphics/icons/roboport-chargepad-4.png",
     icon_size = 32,
     subgroup = "bob-roboport-parts-charge",
     order = "b[roboport-chargepad-4]",

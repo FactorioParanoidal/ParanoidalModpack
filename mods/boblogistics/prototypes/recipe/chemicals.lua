@@ -2,7 +2,7 @@ data:extend({
   {
     type = "recipe",
     name = "bob-oil-processing",
-    icon = "__boblogistics__/graphics/icons/bob-oil-processing.png",
+    icon = "__boblibrary__/graphics/icons/bob-oil-processing.png",
     icon_size = 64,
     subgroup = "fluid-recipes",
     order = "a[oil-processing]-c[bob-oil-processing]",

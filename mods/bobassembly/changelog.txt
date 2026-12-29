@@ -4,6 +4,7 @@ Date: 01. 06. 2026
   Locale:
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
   Graphics:
+    - Use Bob's Library for the shared electric furnace mask, tower and frozen tower layers and the two furnace research overlays.
     - Removed six unused furnace sheets and four obsolete assembler and chemical technology icons. Active masks, towers and frozen layers are unchanged.
     - Paranoidal: Recompress four PNGs losslessly, including three assembling machine shadow sheets.
     - Paranoidal: replaced 3 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.

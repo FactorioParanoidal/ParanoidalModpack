@@ -2,11 +2,15 @@ local raw = data.raw
 if not (raw.fluid["bob-hydrogen"] and raw.fluid["bob-oxygen"] and raw.fluid["bob-nitrogen"]) then return end
 local hard = settings.startup["bobmods-revamp-hardmode"].value
 local icons = "__bobrevamp__/graphics/icons/"
+local function gas_icon(id)
+  if id == "nitrogen-dioxide" then return "__boblibrary__/graphics/icons/nitrogen-dioxide.png" end
+  return icons .. id .. ".png"
+end
 local function gas(name, id, boiling, base, flow, temperature, order)
   -- In particular Space Age can already own ammonia and Plates supplies NO2.
   if raw.fluid[name] then return end
   local fluid = {
-    type = "fluid", name = name, icon = icons .. id .. ".png", icon_size = 64,
+    type = "fluid", name = name, icon = gas_icon(id), icon_size = 64,
     subgroup = "fluid", order = "a[fluid]-g[" .. (order or id) .. "]",
     default_temperature = temperature or 15, max_temperature = 100, heat_capacity = "1kJ",
     base_color = base, flow_color = flow, gas_temperature = boiling,
@@ -32,7 +36,7 @@ local function synthesis(name, id, ingredients, amount, water, palette, order)
   local results = {fluid(name, amount)}
   if water then results[2] = fluid("water", water) end
   data:extend({{
-    type = "recipe", name = name, icon = icons .. id .. ".png", icon_size = 64,
+    type = "recipe", name = name, icon = gas_icon(id), icon_size = 64,
     order = "b[fluid-chemistry]-b[" .. (order or id) .. "]", energy_required = 1,
     categories = {"chemistry"}, subgroup = "fluid-recipes", enabled = false,
     ingredients = ingredients, results = results, main_product = name, crafting_machine_tint = palette,

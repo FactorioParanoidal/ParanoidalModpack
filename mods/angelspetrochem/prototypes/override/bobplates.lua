@@ -137,8 +137,7 @@ if mods["bobplates"] or mods["bobelectronics"] then
     angelsmods.functions.hide("angels-solid-resin")
     move_item("bob-resin", "angels-petrochem-solids", "a[petrochem-solids]-b[resin]")
 
-    local resin_icon = mods["bobplates"] and "__bobplates__/graphics/icons/resin.png"
-      or "__bobelectronics__/graphics/icons/resin.png"
+    local resin_icon = "__boblibrary__/graphics/icons/resin.png"
     OV.patch_recipes({
       {
         name = "angels-solid-resin",
@@ -183,8 +182,7 @@ if mods["bobplates"] or mods["bobelectronics"] then
     move_item("bob-rubber", "angels-petrochem-solids", "a[petrochem-solids]-c[rubber]-a")
     OV.disable_recipe("bob-rubber")
 
-    local rubber_icon = mods["bobplates"] and "__bobplates__/graphics/icons/rubber.png"
-      or "__bobelectronics__/graphics/icons/rubber.png"
+    local rubber_icon = "__boblibrary__/graphics/icons/rubber.png"
 
     OV.patch_recipes({
       {

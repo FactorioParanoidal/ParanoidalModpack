@@ -33,8 +33,7 @@ end
 local liquification = data.raw.recipe["angels-bio-resin-resin-liquification"]
 if liquification and resin.icon then
 	for _, layer in pairs(liquification.icons or {}) do
-		if layer.icon == "__bobplates__/graphics/icons/resin.png"
-			or layer.icon == "__bobelectronics__/graphics/icons/resin.png" then
+		if layer.icon == "__boblibrary__/graphics/icons/resin.png" then
 			-- Сохраняем размер и положение маленького ингредиента в составной иконке.
 			layer.scale = (layer.scale or 1) * (layer.icon_size or 32) / (resin.icon_size or 64)
 			layer.icon, layer.icon_size = resin.icon, resin.icon_size or 64

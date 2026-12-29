@@ -165,7 +165,7 @@ data:extend({
   {
     type = "recipe",
     name = "bob-synthetic-wood",
-    icon = "__bobplates__/graphics/icons/synthetic-wood.png",
+    icon = "__boblibrary__/graphics/icons/synthetic-wood.png",
     icon_size = 32,
     categories = {"chemistry"},
     subgroup = "bob-resource-chemical",

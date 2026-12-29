@@ -150,7 +150,7 @@ data:extend({
         icon_size = 256,
       },
       {
-        icon = "__bobplates__/graphics/icons/technology/chemistry.png",
+        icon = "__boblibrary__/graphics/icons/technology/chemistry.png",
         icon_size = 64,
         scale = 1,
         shift = { -48, -48 },
@@ -186,7 +186,7 @@ data:extend({
         icon_size = 256,
       },
       {
-        icon = "__bobplates__/graphics/icons/technology/chemistry.png",
+        icon = "__boblibrary__/graphics/icons/technology/chemistry.png",
         icon_size = 64,
         scale = 1,
         shift = { -32, -32 },
@@ -217,7 +217,7 @@ data:extend({
   {
     type = "technology",
     name = "bob-alloy-processing",
-    icon = "__bobplates__/graphics/icons/technology/alloy-processing.png",
+    icon = "__boblibrary__/graphics/icons/technology/alloy-processing.png",
     icon_size = 128,
     prerequisites = {
       "automation-science-pack",
@@ -251,7 +251,7 @@ data:extend({
         icon_size = 256,
       },
       {
-        icon = "__bobplates__/graphics/icons/technology/alloy-processing.png",
+        icon = "__boblibrary__/graphics/icons/technology/alloy-processing.png",
         icon_size = 128,
         scale = 0.5,
         shift = { -48, -48 },
@@ -287,7 +287,7 @@ data:extend({
         icon_size = 256,
       },
       {
-        icon = "__bobplates__/graphics/icons/technology/alloy-processing.png",
+        icon = "__boblibrary__/graphics/icons/technology/alloy-processing.png",
         icon_size = 128,
         scale = 0.5,
         shift = { -32, -32 },

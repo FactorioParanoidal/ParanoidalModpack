@@ -28,7 +28,7 @@ data:extend({
   {
     type = "item",
     name = "bob-resin",
-    icon = "__bobplates__/graphics/icons/resin.png",
+    icon = "__boblibrary__/graphics/icons/resin.png",
     icon_size = 32,
     subgroup = "bob-resource",
     order = "f[bob-resin]",
@@ -51,7 +51,7 @@ data:extend({
   {
     type = "item",
     name = "bob-rubber",
-    icon = "__bobplates__/graphics/icons/rubber.png",
+    icon = "__boblibrary__/graphics/icons/rubber.png",
     icon_size = 32,
     subgroup = "bob-resource",
     order = "f[bob-rubber]",
@@ -100,7 +100,7 @@ data:extend({
   {
     type = "item",
     name = "bob-silicon-wafer",
-    icon = "__bobplates__/graphics/icons/silicon-wafer.png",
+    icon = "__boblibrary__/graphics/icons/silicon-wafer.png",
     icon_size = 32,
     subgroup = "bob-resource",
     order = "f[bob-silicon-wafer]",
@@ -172,7 +172,7 @@ data:extend({
   {
     type = "item",
     name = "bob-gas-canister",
-    icon = "__bobplates__/graphics/icons/gas-canister.png",
+    icon = "__boblibrary__/graphics/icons/cylinder/gas-canister.png",
     icon_size = 32,
     subgroup = "intermediate-product",
     order = "a[basic-intermediates]-d[bob-gas-canister]",
@@ -195,7 +195,7 @@ data:extend({
   {
     type = "item",
     name = "bob-empty-canister",
-    icon = "__bobplates__/graphics/icons/empty-canister.png",
+    icon = "__boblibrary__/graphics/icons/cylinder/empty-canister.png",
     icon_size = 32,
     subgroup = "intermediate-product",
     order = "a[basic-intermediates]-d[bob-fluid-canister]",

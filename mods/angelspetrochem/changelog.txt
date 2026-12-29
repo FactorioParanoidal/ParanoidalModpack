@@ -7,6 +7,7 @@ Version: 2.0.3
     - Isolate base turret fuel changes and avoid duplicated oil entries. Keep additional mining products, extra enriched-fuel inputs and other machines' crafting categories.
   Optimizations:
     - Skip the introduction and air filtering tips in Paranoidal, where their entire category is removed.
+    - Reference the shared resin and rubber icons from Bob's Library when integrating Plates or Electronics.
     - Define metal catalyst inputs together, retaining the platinum, regular and special vanilla choices and the timing of the chemistry prerequisites.
     - Register electrolysers, air filters, advanced chemical plants, separators and steam crackers from tier definitions. Keep their 32-pixel icons, separate pipe and mirror pictures, emissions and sound distances.
     - Build both gas refinery families from tier and orientation data, preserving separate shadow and fluid layouts. Reuse shared pipe pictures and use core blanks for the inline tank.

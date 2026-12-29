@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.34
   Graphics:
+    - Drop the redundant liquid air file in mod_bobangels. The fluid and recipe use the separate Bio Farm icon.
     - Skip four overwritten ash icon assignments in the optional Py integration. Both recipes keep their distinct 64 px icons.
     - Removed three duplicate fertilizer icons. The fluids and both recipes already use the same two originals.
     - Removed retired rail ties and icons along with superseded artillery sheets and weapon icons.

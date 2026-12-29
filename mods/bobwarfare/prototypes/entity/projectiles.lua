@@ -130,7 +130,7 @@ data:extend({
       priority = "high",
     },
     shadow = {
-      filename = "__bobwarfare__/graphics/entities/projectiles/acid-projectile-shadow.png",
+      filename = "__base__/graphics/entity/acid-projectile/projectile-shadow.png",
       line_length = 5,
       width = 28,
       height = 16,
@@ -182,7 +182,7 @@ data:extend({
       priority = "high",
     },
     shadow = {
-      filename = "__bobwarfare__/graphics/entities/projectiles/acid-projectile-shadow.png",
+      filename = "__base__/graphics/entity/acid-projectile/projectile-shadow.png",
       line_length = 5,
       width = 28,
       height = 16,
@@ -234,7 +234,7 @@ data:extend({
       priority = "high",
     },
     shadow = {
-      filename = "__bobwarfare__/graphics/entities/projectiles/acid-projectile-shadow.png",
+      filename = "__base__/graphics/entity/acid-projectile/projectile-shadow.png",
       line_length = 5,
       width = 28,
       height = 16,
@@ -286,7 +286,7 @@ data:extend({
       priority = "high",
     },
     shadow = {
-      filename = "__bobwarfare__/graphics/entities/projectiles/acid-projectile-shadow.png",
+      filename = "__base__/graphics/entity/acid-projectile/projectile-shadow.png",
       line_length = 5,
       width = 28,
       height = 16,

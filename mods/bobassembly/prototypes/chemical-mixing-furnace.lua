@@ -212,7 +212,7 @@ then
               scale = 0.5,
             },
             {
-              filename = "__bobassembly__/graphics/entity/electric-furnace/electric-furnace-mask.png",
+              filename = "__boblibrary__/graphics/entity/electric-furnace/electric-furnace-mask.png",
               tint = { r = 0.5, g = 0.15, b = 0.7 },
               priority = "high",
               width = 69,
@@ -221,7 +221,7 @@ then
               shift = util.by_pixel(7.5, 12),
             },
             {
-              filename = "__bobassembly__/graphics/entity/electric-furnace/electric-furnace-chemical-tower.png",
+              filename = "__boblibrary__/graphics/entity/electric-furnace/electric-furnace-chemical-tower.png",
               width = 239,
               height = 219,
               priority = "high",
@@ -317,7 +317,7 @@ then
               scale = 0.5,
             },
             {
-              filename = "__bobassembly__/graphics/entity/electric-furnace/electric-furnace-mask.png",
+              filename = "__boblibrary__/graphics/entity/electric-furnace/electric-furnace-mask.png",
               tint = { r = 0.15, g = 0.7, b = 0.15 },
               priority = "high",
               width = 69,
@@ -326,7 +326,7 @@ then
               shift = util.by_pixel(7.5, 12),
             },
             {
-              filename = "__bobassembly__/graphics/entity/electric-furnace/electric-furnace-chemical-tower.png",
+              filename = "__boblibrary__/graphics/entity/electric-furnace/electric-furnace-chemical-tower.png",
               width = 239,
               height = 219,
               priority = "high",
@@ -362,13 +362,13 @@ then
           icon = "__base__/graphics/technology/advanced-material-processing-2.png",
         },
         {
-          icon = "__bobassembly__/graphics/icons/technology/chemistry.png",
+          icon = "__boblibrary__/graphics/icons/technology/chemistry.png",
           icon_size = 64,
           scale = 1,
           shift = { -32, -32 },
         },
         {
-          icon = "__bobassembly__/graphics/icons/technology/alloy-processing.png",
+          icon = "__boblibrary__/graphics/icons/technology/alloy-processing.png",
           icon_size = 128,
           scale = 0.5,
           shift = { 32, -32 },
@@ -408,13 +408,13 @@ then
           icon = "__base__/graphics/technology/advanced-material-processing-2.png",
         },
         {
-          icon = "__bobassembly__/graphics/icons/technology/chemistry.png",
+          icon = "__boblibrary__/graphics/icons/technology/chemistry.png",
           icon_size = 64,
           scale = 1,
           shift = { -32, -32 },
         },
         {
-          icon = "__bobassembly__/graphics/icons/technology/alloy-processing.png",
+          icon = "__boblibrary__/graphics/icons/technology/alloy-processing.png",
           icon_size = 128,
           scale = 0.5,
           shift = { 32, -32 },
@@ -466,7 +466,7 @@ then
             shift = { 0.0234375, 0.1796875 },
           },
           {
-            filename = "__bobassembly__/graphics/entity/electric-furnace/electric-furnace-chemical-tower-frozen.png",
+            filename = "__boblibrary__/graphics/entity/electric-furnace/electric-furnace-chemical-tower-frozen.png",
             width = 239,
             height = 219,
             priority = "high",
@@ -485,7 +485,7 @@ then
             shift = { 0.0234375, 0.1796875 },
           },
           {
-            filename = "__bobassembly__/graphics/entity/electric-furnace/electric-furnace-chemical-tower-frozen.png",
+            filename = "__boblibrary__/graphics/entity/electric-furnace/electric-furnace-chemical-tower-frozen.png",
             width = 239,
             height = 219,
             priority = "high",

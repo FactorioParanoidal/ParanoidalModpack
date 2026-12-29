@@ -13,8 +13,8 @@ local profiles = {
 local function suffix(tier) return tier == 1 and "" or "-" .. tier end
 local function art(profile, kind, tier)
   local root = profile.root
-  if kind == "robot" then return root .. "icons/construction-robot-" .. tier .. ".png", 32 end
-  if kind ~= "port" then return root .. "icons/roboport-" .. kind .. suffix(tier) .. ".png", 32 end
+  if kind == "robot" then return "__boblibrary__/graphics/icons/construction-robot-" .. tier .. ".png", 32 end
+  if kind ~= "port" then return "__boblibrary__/graphics/icons/roboport-" .. kind .. suffix(tier) .. ".png", 32 end
   if profile == profiles.vehicle then return root .. "equipment/vehicle-roboport-equipment" .. suffix(tier) .. ".png", 64 end
   if tier == 2 then return "__base__/graphics/equipment/personal-roboport-mk2-equipment.png", 128 end
   return root .. "icons/technology/personal-roboport-mk" .. tier .. "-equipment.png", 128

@@ -95,7 +95,7 @@ if not mods["bobwarfare"] then
     {
       type = "armor",
       name = "bob-power-armor-mk3",
-      icon = "__bobequipment__/graphics/icons/power-armor-mk3.png",
+      icon = "__boblibrary__/graphics/icons/power-armor-mk3.png",
       icon_size = 32,
       factoriopedia_simulation = { init = make_armor("bob-power-armor-mk3") },
       resistances = {
@@ -166,7 +166,7 @@ if not mods["bobwarfare"] then
     {
       type = "armor",
       name = "bob-power-armor-mk4",
-      icon = "__bobequipment__/graphics/icons/power-armor-mk4.png",
+      icon = "__boblibrary__/graphics/icons/power-armor-mk4.png",
       icon_size = 32,
       factoriopedia_simulation = { init = make_armor("bob-power-armor-mk4") },
       resistances = {
@@ -237,7 +237,7 @@ if not mods["bobwarfare"] then
     {
       type = "armor",
       name = "bob-power-armor-mk5",
-      icon = "__bobequipment__/graphics/icons/power-armor-mk5.png",
+      icon = "__boblibrary__/graphics/icons/power-armor-mk5.png",
       icon_size = 32,
       factoriopedia_simulation = { init = make_armor("bob-power-armor-mk5") },
       resistances = {
@@ -356,7 +356,7 @@ if not mods["bobwarfare"] then
     {
       type = "technology",
       name = "bob-power-armor-3",
-      icon = "__bobequipment__/graphics/icons/technology/power-armor-mk3.png",
+      icon = "__boblibrary__/graphics/icons/technology/power-armor-mk3.png",
       icon_size = 64,
       prerequisites = {
         "efficiency-module-2",
@@ -386,7 +386,7 @@ if not mods["bobwarfare"] then
     {
       type = "technology",
       name = "bob-power-armor-4",
-      icon = "__bobequipment__/graphics/icons/technology/power-armor-mk4.png",
+      icon = "__boblibrary__/graphics/icons/technology/power-armor-mk4.png",
       icon_size = 64,
       prerequisites = {
         "bob-power-armor-3",
@@ -416,7 +416,7 @@ if not mods["bobwarfare"] then
     {
       type = "technology",
       name = "bob-power-armor-5",
-      icon = "__bobequipment__/graphics/icons/technology/power-armor-mk5.png",
+      icon = "__boblibrary__/graphics/icons/technology/power-armor-mk5.png",
       icon_size = 64,
       prerequisites = {
         "bob-power-armor-4",

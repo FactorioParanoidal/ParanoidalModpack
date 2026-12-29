@@ -2,7 +2,7 @@ data:extend({
   {
     type = "fluid",
     name = "bob-ferric-chloride-solution",
-    icon = "__bobelectronics__/graphics/icons/ferric-chloride-solution.png",
+    icon = "__boblibrary__/graphics/icons/ferric-chloride-solution.png",
     icon_size = 32,
     subgroup = "fluid",
     default_temperature = 25,
@@ -16,7 +16,7 @@ data:extend({
   {
     type = "recipe",
     name = "bob-ferric-chloride-solution",
-    icon = "__bobelectronics__/graphics/icons/ferric-chloride-solution.png",
+    icon = "__boblibrary__/graphics/icons/ferric-chloride-solution.png",
     icon_size = 32,
     subgroup = "fluid-recipes",
     order = "b[fluid-chemistry]-a[bob-ferric-chloride-solution]",
@@ -43,7 +43,7 @@ data:extend({
   {
     type = "recipe",
     name = "bob-coal-cracking",
-    icon = "__bobelectronics__/graphics/icons/coal-cracking.png",
+    icon = "__boblibrary__/graphics/icons/coal-cracking.png",
     icon_size = 32,
     subgroup = "fluid-recipes",
     order = "a[oil-processing]-c[coal-cracking]",
@@ -71,7 +71,7 @@ data:extend({
   {
     type = "recipe",
     name = "bob-oil-processing",
-    icon = "__bobelectronics__/graphics/icons/bob-oil-processing.png",
+    icon = "__boblibrary__/graphics/icons/bob-oil-processing.png",
     icon_size = 64,
     subgroup = "fluid-recipes",
     order = "a[oil-processing]-c[bob-oil-processing]",

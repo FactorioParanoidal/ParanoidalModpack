@@ -2,6 +2,7 @@
 Version: 2.1.0
 Date: 01. 06. 2026
   Graphics:
+    - Use Bob's Library for beam sheets, modular roboport parts and the fallback power armour icons.
     - Removed 17 unused equipment and robot graphics, including the retired sixth personal battery tier. Active equipment and technology icons are unchanged.
     - Paranoidal: Recompress the laser beam end sheet losslessly.
   Bugfixes:

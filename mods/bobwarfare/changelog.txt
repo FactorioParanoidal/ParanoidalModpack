@@ -14,6 +14,8 @@ Date: 01. 06. 2026
     - Explain the Paranoidal idle-drain override for the base laser turret and Bob's laser turrets in English and Russian.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
   Graphics:
+    - Share laser beam sheets and power armour item and research icons through Bob's Library.
+    - Use the Base acid projectile shadow directly for all four shotgun variants, keeping frame sizes and offsets.
     - Share the identical laser robot capsule image between the item and its projectile. Kept the separate shadow.
     - Removed 38 unused robot, projectile, drone, armor and weapon images. Existing robot and ammunition layers are unchanged.
     - Paranoidal: Recompress two further PNGs losslessly, including a laser turret shadow sheet.

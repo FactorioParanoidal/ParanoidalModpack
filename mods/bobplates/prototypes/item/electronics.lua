@@ -30,7 +30,7 @@ data:extend({
   {
     type = "produce-per-hour-achievement",
     name = "bob-computer-age-1",
-    icon = "__bobplates__/graphics/icons/achievement/bob-computer-age-1.png",
+    icon = "__boblibrary__/graphics/icons/achievement/bob-computer-age-1.png",
     icon_size = 128,
     item_product = "bob-advanced-processing-unit",
     amount = 250,
@@ -39,7 +39,7 @@ data:extend({
   {
     type = "produce-per-hour-achievement",
     name = "bob-computer-age-2",
-    icon = "__bobplates__/graphics/icons/achievement/bob-computer-age-2.png",
+    icon = "__boblibrary__/graphics/icons/achievement/bob-computer-age-2.png",
     icon_size = 128,
     item_product = "bob-advanced-processing-unit",
     amount = 500,
@@ -48,7 +48,7 @@ data:extend({
   {
     type = "produce-per-hour-achievement",
     name = "bob-computer-age-3",
-    icon = "__bobplates__/graphics/icons/achievement/bob-computer-age-3.png",
+    icon = "__boblibrary__/graphics/icons/achievement/bob-computer-age-3.png",
     icon_size = 128,
     item_product = "bob-advanced-processing-unit",
     amount = 2500,

@@ -12,6 +12,7 @@ Date: 06. 06. 2026
     - Share the research and ingredient paths of portable roboports with Personal Equipment while retaining vehicle-specific quantities.
     - Generate vehicle ports and parts with the shared equipment constructors. Reuse existing laser beams and the plasma damage type when another provider has registered them.
   Graphics:
+    - Use the shared beam sheets and portable roboport component icons from Bob's Library.
     - Removed 29 unused vehicle equipment images. Kept the fission variants and all four plasma turret graphics, including the higher-numbered sheets for tiers 1 and 2.
     - Paranoidal: Recompress seven PNGs losslessly.
     - Paranoidal: Trim the unused rows of the plasma projectile texture atlas without moving its source rectangles.

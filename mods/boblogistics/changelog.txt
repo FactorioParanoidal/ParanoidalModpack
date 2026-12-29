@@ -12,6 +12,7 @@ Date: 01. 06. 2026
     - Refresh the standalone inserter panel for connected force members on research changes and reconcile offline players when they join.
     - Filter long inserter replacements when Bob's Adjustable Inserters handles positioning, recheck validity after position changes and clear deleted player preferences.
   Graphics:
+    - Reuse the Library's construction robot tiers 1–4, antenna, charging pad and oil processing icons. Tier 5 and logistic robots keep their own icons.
     - Build independent valve layers from one template and reuse the identical iron pipe images. Arrow positions, tints and frozen variants are unchanged.
     - Removed 35 unused inserter, chest, roboport, GUI and technology images. Retained the active bulk inserter layers and all robot variants.
     - Removed the unused stone and nitinol pipe graphics, old stone pipe names and unused pipe sheets. Kept the restored ceramic pipes.

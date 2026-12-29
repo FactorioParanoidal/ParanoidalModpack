@@ -91,7 +91,7 @@ data:extend({
   {
     type = "armor",
     name = "bob-power-armor-mk3",
-    icon = "__bobwarfare__/graphics/icons/power-armor-mk3.png",
+    icon = "__boblibrary__/graphics/icons/power-armor-mk3.png",
     icon_size = 32,
     factoriopedia_simulation = { init = make_armor("bob-power-armor-mk3") },
     resistances = {
@@ -171,7 +171,7 @@ data:extend({
   {
     type = "armor",
     name = "bob-power-armor-mk4",
-    icon = "__bobwarfare__/graphics/icons/power-armor-mk4.png",
+    icon = "__boblibrary__/graphics/icons/power-armor-mk4.png",
     icon_size = 32,
     factoriopedia_simulation = { init = make_armor("bob-power-armor-mk4") },
     resistances = {
@@ -251,7 +251,7 @@ data:extend({
   {
     type = "armor",
     name = "bob-power-armor-mk5",
-    icon = "__bobwarfare__/graphics/icons/power-armor-mk5.png",
+    icon = "__boblibrary__/graphics/icons/power-armor-mk5.png",
     icon_size = 32,
     factoriopedia_simulation = { init = make_armor("bob-power-armor-mk5") },
     resistances = {

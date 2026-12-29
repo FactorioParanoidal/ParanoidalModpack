@@ -217,7 +217,7 @@ if settings.startup["bobmods-revamp-oil"].value == true then
           name = "bob-void-sour-gas",
           icons = {
             {
-              icon = "__bobrevamp__/graphics/icons/void.png",
+              icon = "__boblibrary__/graphics/icons/void.png",
               icon_size = 64,
               scale = 0.5,
             },

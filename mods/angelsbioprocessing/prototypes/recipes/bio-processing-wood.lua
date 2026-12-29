@@ -587,7 +587,7 @@ data:extend({
     main_product = "angels-liquid-resin",
     allow_productivity = true,
     icons = angelsmods.functions.create_viscous_liquid_recipe_icon(nil, { { 255, 225, 155 }, { 255, 225, 155 } }, {
-      mods["bobplates"] and { "__bobplates__/graphics/icons/resin.png", 32 } or "angels-solid-resin",
+      mods["bobplates"] and { "__boblibrary__/graphics/icons/resin.png", 32 } or "angels-solid-resin",
     }),
     crafting_machine_tint = angelsmods.functions.get_recipe_tints({
       "angels-liquid-resin",

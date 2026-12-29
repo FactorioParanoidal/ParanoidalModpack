@@ -6,6 +6,7 @@ Version: 2.0.0
     - Share the eight ground variations of raw and crushed ores with Refining. Keep separate tints per variation.
     - Provide one resource builder for Refining and standalone Infinite Ores, plus the shared ore particle and sheet descriptors. Loading the graphics pack alone registers no prototypes.
   Graphics:
+    - Remove duplicate 32 px bauxite, chrome, manganese, platinum, rutile and zinc ore icons. Smelting owns the originals used by its ores and by the conditional sorting overlays.
     - Split the thermal drill sheet into a static body and a 248 x 78 motion region. Supply one cleaned idle sheet for flotation cells instead of the previous pair.
     - Retire four recipe overlays now drawn by the refining simulations.
     - Paranoidal: replace full motion sheets for clarifying, sorting, flotation cell idle and salination with C1 regions.

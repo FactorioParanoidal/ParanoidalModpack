@@ -4,6 +4,7 @@ Date: 04.06.2026
   Locale:
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
   Graphics:
+    - Drop the unused local ore 4 icon. Infinite ores inherit the parent's artwork through the resource builder.
     - Paranoidal build: removed 70 unused entity images (25,612,742 bytes). Angel's Refining loads first and supplies the resource builder, so this mod's standalone fallback graphics are not used in the modpack. Icons, resource generation, yields and prototype IDs are unchanged; this trimmed copy targets the full Paranoidal modset, not standalone use.
   Changes:
     - Share infinite deposit inputs without sharing mutable placement data. Keep separate parent IDs, products and mining fluids for Base, Angel, Bob, Py, Yuoki and Tenemut. Skip the second noise rewrite when the first cannot pair.

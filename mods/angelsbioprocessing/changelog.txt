@@ -3,6 +3,7 @@ Version: 2.0.3
 Date: 01.06.2026
   Optimizations:
     - Skip registration of the nine Bioprocessing tips filtered out by Paranoidal, without changing standalone tutorials.
+    - Use the shared Bob's Library resin icon for resin liquefaction with Plates. Keep the Angel's fallback.
     - Build algae farms by tier and register other biological machines in their original batches. Keep furnace inventories, recipe tints, fluid orders, connector sharing and productivity exceptions distinct.
     - Share crystal grades and research gates between yield modules, Base modules and optional Bob processors without merging their override passes.
     - Share sheet geometry with the late pack converter, keeping standalone refugium layers at prototype creation.

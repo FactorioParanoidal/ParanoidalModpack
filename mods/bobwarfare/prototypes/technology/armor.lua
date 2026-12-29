@@ -2,7 +2,7 @@ data:extend({
   {
     type = "technology",
     name = "bob-power-armor-3",
-    icon = "__bobwarfare__/graphics/icons/technology/power-armor-mk3.png",
+    icon = "__boblibrary__/graphics/icons/technology/power-armor-mk3.png",
     icon_size = 64,
     prerequisites = {
       "efficiency-module-2",
@@ -33,7 +33,7 @@ data:extend({
   {
     type = "technology",
     name = "bob-power-armor-4",
-    icon = "__bobwarfare__/graphics/icons/technology/power-armor-mk4.png",
+    icon = "__boblibrary__/graphics/icons/technology/power-armor-mk4.png",
     icon_size = 64,
     prerequisites = {
       "bob-power-armor-3",
@@ -64,7 +64,7 @@ data:extend({
   {
     type = "technology",
     name = "bob-power-armor-5",
-    icon = "__bobwarfare__/graphics/icons/technology/power-armor-mk5.png",
+    icon = "__boblibrary__/graphics/icons/technology/power-armor-mk5.png",
     icon_size = 64,
     prerequisites = {
       "bob-power-armor-4",

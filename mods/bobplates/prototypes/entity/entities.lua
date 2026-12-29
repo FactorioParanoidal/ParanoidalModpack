@@ -568,7 +568,7 @@ data:extend({
             shift = { 0.0234375, 0.1796875 },
           },
           {
-            filename = "__bobplates__/graphics/entity/electric-furnace/electric-furnace-mask.png",
+            filename = "__boblibrary__/graphics/entity/electric-furnace/electric-furnace-mask.png",
             frame_count = 1,
             width = 69,
             height = 68,
@@ -577,7 +577,7 @@ data:extend({
             tint = { r = 0.7, g = 0.25, b = 0.25 },
           },
           {
-            filename = "__bobplates__/graphics/entity/electric-furnace/electric-furnace-chemical-tower.png",
+            filename = "__boblibrary__/graphics/entity/electric-furnace/electric-furnace-chemical-tower.png",
             width = 239,
             height = 219,
             priority = "high",
@@ -837,7 +837,7 @@ data:extend({
             shift = { 0.0234375, 0.1796875 },
           },
           {
-            filename = "__bobplates__/graphics/entity/electric-furnace/electric-furnace-mask.png",
+            filename = "__boblibrary__/graphics/entity/electric-furnace/electric-furnace-mask.png",
             frame_count = 1,
             width = 69,
             height = 68,
@@ -929,7 +929,7 @@ data:extend({
 })
 
 table.insert(data.raw.furnace["electric-furnace"].graphics_set.animation.layers, 2, {
-  filename = "__bobplates__/graphics/entity/electric-furnace/electric-furnace-mask.png",
+  filename = "__boblibrary__/graphics/entity/electric-furnace/electric-furnace-mask.png",
   tint = { r = 0.8, g = 0.8, b = 0.2 },
   priority = "high",
   width = 69,
@@ -1278,7 +1278,7 @@ if feature_flags["freezing"] then
           shift = { 0.0234375, 0.1796875 },
         },
         {
-          filename = "__bobplates__/graphics/entity/electric-furnace/electric-furnace-chemical-tower-frozen.png",
+          filename = "__boblibrary__/graphics/entity/electric-furnace/electric-furnace-chemical-tower-frozen.png",
           width = 239,
           height = 219,
           priority = "high",

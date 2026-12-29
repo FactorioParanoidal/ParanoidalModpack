@@ -3,7 +3,7 @@ if settings.startup["bobmods-plates-groundwater"].value == true then
     {
       type = "recipe",
       name = "bob-lithia-water",
-      icon = "__bobplates__/graphics/icons/lithia-water.png",
+      icon = "__bobores__/graphics/icons/lithia-water.png",
       icon_size = 32,
       subgroup = "bob-fluid-pump",
       order = "b[fluid-chemistry]-b[bob-lithia-water]",
@@ -252,7 +252,7 @@ data:extend({
   {
     type = "recipe",
     name = "bob-nitrogen-dioxide",
-    icon = "__bobplates__/graphics/icons/nitrogen-dioxide.png",
+    icon = "__boblibrary__/graphics/icons/nitrogen-dioxide.png",
     icon_size = 64,
     subgroup = "fluid-recipes",
     order = "b[fluid-chemistry]-b[bob-nitrogen-dioxide]",
@@ -324,7 +324,7 @@ data:extend({
   {
     type = "recipe",
     name = "bob-ferric-chloride-solution",
-    icon = "__bobplates__/graphics/icons/ferric-chloride-solution.png",
+    icon = "__boblibrary__/graphics/icons/ferric-chloride-solution.png",
     icon_size = 32,
     subgroup = "fluid-recipes",
     order = "b[fluid-chemistry]-a[bob-ferric-chloride-solution]",
@@ -449,7 +449,7 @@ data:extend({
   {
     type = "recipe",
     name = "bob-oil-processing",
-    icon = "__bobplates__/graphics/icons/bob-oil-processing.png",
+    icon = "__boblibrary__/graphics/icons/bob-oil-processing.png",
     icon_size = 64,
     subgroup = "fluid-recipes",
     order = "a[oil-processing]-c[bob-oil-processing]",
@@ -471,7 +471,7 @@ data:extend({
   {
     type = "recipe",
     name = "bob-coal-cracking",
-    icon = "__bobplates__/graphics/icons/coal-cracking.png",
+    icon = "__boblibrary__/graphics/icons/coal-cracking.png",
     icon_size = 32,
     subgroup = "fluid-recipes",
     order = "a[oil-processing]-c[coal-cracking]",

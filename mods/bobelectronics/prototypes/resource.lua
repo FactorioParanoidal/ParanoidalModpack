@@ -2,7 +2,7 @@ data:extend({
   {
     type = "item",
     name = "bob-resin",
-    icon = "__bobelectronics__/graphics/icons/resin.png",
+    icon = "__boblibrary__/graphics/icons/resin.png",
     icon_size = 32,
     subgroup = "bob-resource",
     order = "f[bob-resin]",
@@ -66,7 +66,7 @@ data:extend({
   {
     type = "item",
     name = "bob-rubber",
-    icon = "__bobelectronics__/graphics/icons/rubber.png",
+    icon = "__boblibrary__/graphics/icons/rubber.png",
     icon_size = 32,
     subgroup = "bob-resource",
     order = "f[bob-rubber]",
@@ -108,7 +108,7 @@ data:extend({
   {
     type = "recipe",
     name = "bob-synthetic-wood",
-    icon = "__bobelectronics__/graphics/icons/synthetic-wood.png",
+    icon = "__boblibrary__/graphics/icons/synthetic-wood.png",
     icon_size = 32,
     subgroup = "bob-resource",
     localised_name = { "recipe-name.bob-synthetic-wood" },
@@ -134,7 +134,7 @@ if not data.raw.item["bob-silicon-wafer"] and data.raw.item["bob-silicon-plate"]
     {
       type = "item",
       name = "bob-silicon-wafer",
-      icon = "__bobelectronics__/graphics/icons/silicon-wafer.png",
+      icon = "__boblibrary__/graphics/icons/silicon-wafer.png",
       icon_size = 32,
       subgroup = "bob-resource",
       order = "f[bob-silicon-wafer]",

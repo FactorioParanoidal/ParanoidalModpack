@@ -12,7 +12,7 @@ if settings.startup["bobmods-assembly-furnaces"].value == true and data.raw.furn
           scale = 0.5,
         },
         {
-          filename = "__bobassembly__/graphics/entity/electric-furnace/electric-furnace-mask.png",
+          filename = "__boblibrary__/graphics/entity/electric-furnace/electric-furnace-mask.png",
           tint = tint,
           priority = "high",
           width = 69,
