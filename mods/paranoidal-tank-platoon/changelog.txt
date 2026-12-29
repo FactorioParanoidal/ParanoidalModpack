@@ -1,5 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.0.0
+  Optimizations:
+    - Build each tank family from one name per tier, parse shared grid sizes once and emit upgrade ingredients directly.
+    - Avoid duplicate destination slot and grid reads while copying loadouts. Recheck newly installed equipment after player events.
   Bugfixes:
     - Keep undelivered equipment and fuel in the save instead of clearing a whole stack after a partial or failed drop. Stop copying from a replaced character or vehicle after equipment events. Report rejected cargo filters and clarify filter copying in both setting descriptions.
     - Vehicle loadout copying leaves tagged and labelled items untouched instead of recreating them without their payload.

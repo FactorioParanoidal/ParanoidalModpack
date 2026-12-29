@@ -1,8 +1,11 @@
 -- Builds a 2.1 recipe from compact Beta 8 data: ingredients {name, amount[, "fluid"]}.
 return function(spec)
   local ingredients = {}
-  for index, ingredient in ipairs(spec.ingredients) do
-    ingredients[index] = {type = ingredient[3] or "item", name = ingredient[1], amount = ingredient[2]}
+  if spec.upgrade_from then
+    ingredients[1] = {type = "item", name = spec.upgrade_from, amount = 1}
+  end
+  for _, ingredient in ipairs(spec.ingredients) do
+    ingredients[#ingredients + 1] = {type = ingredient[3] or "item", name = ingredient[1], amount = ingredient[2]}
   end
   return {
     type = "recipe",

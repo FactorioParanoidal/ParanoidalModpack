@@ -19,6 +19,7 @@ Version: 8.1.32
     - Share turret target counts across simultaneous panel redraws. Keep each player's ordered watch and filters separate; reuse its displayed preset state in the picker.
     - Read loader ownership by a single unit number, avoid reassigning existing state on idle ticks and allocate inspection tracking only when needed.
     - Sort resource names once for all automatic drill filters. Reuse drill bounds during registration and avoid repeated reads on resource depletion and burner pump fuel checks.
+    - Keep the original MIRV template until the final per-variant copies instead of copying each discarded effect.
     - Track recipe category usage during the legacy branch scan, revisiting only branch candidates after removal. Skip empty trigger branches and reuse the owner already found for each technology effect.
     - Merge each Miles assembler's original, electronics and Bob Mk 6 crafting categories into one private list in their original order.
     - Resolve recipe menu placement in one selection pass per product and collect linked page conflicts without sorting all placement items or wrapping every prototype.

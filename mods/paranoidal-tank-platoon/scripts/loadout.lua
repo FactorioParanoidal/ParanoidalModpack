@@ -32,12 +32,15 @@ end
 -- a fresh stack (which would recharge magazines and repair damaged items).
 local function fill_slot(template, slot, ctx)
   local name, quality = template.name, template.quality.name
-  if unsupported(template) or not slot or (slot.valid_for_read and
-      (slot.name ~= name or slot.quality.name ~= quality or unsupported(slot))) then
-    ctx.failed[name] = true
-    return
+  if unsupported(template) or not slot then ctx.failed[name] = true; return end
+  local start = 0
+  if slot.valid_for_read then
+    if slot.name ~= name or slot.quality.name ~= quality or unsupported(slot) then
+      ctx.failed[name] = true
+      return
+    end
+    start = slot.count
   end
-  local start = slot.valid_for_read and slot.count or 0
   local need = template.count - start
   if need <= 0 then return end
   local id = {name = name, quality = quality}
@@ -137,7 +140,8 @@ local function copy_grid(source, target, ctx)
           ctx.failed[item.name] = true
         else
           local placed = target.get(pos)
-          if placed then
+          local existing = placed ~= nil
+          if existing then
             -- get() also finds an overlapping piece with a different origin.
             local origin = placed.position
             if origin.x ~= pos.x or origin.y ~= pos.y or placed.name ~= equipment.name
@@ -149,7 +153,8 @@ local function copy_grid(source, target, ctx)
             if not current(ctx) or not source.valid or not target.valid then break end
           end
           if placed and placed.valid and equipment.valid and ctx.main.valid and not placed.to_be_removed
-              and not equipment.to_be_removed and target.get(pos) == placed then
+              -- Only install can raise an event that replaces a matching piece.
+              and not equipment.to_be_removed and (existing or target.get(pos) == placed) then
             local from, to = equipment.burner, placed.burner
             if from and to then copy_inventory(from.inventory, to.inventory, ctx) end
           end

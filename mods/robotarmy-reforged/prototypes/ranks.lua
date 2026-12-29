@@ -56,14 +56,13 @@ local function number(value)
 end
 
 --- Characteristics shown in the item and entity tooltips (and Factoriopedia).
-local function tooltip(unit, kind, rank)
+local function tooltip(unit, kind, rank, amount, damage_type)
   local a = unit.attack_parameters
   local fields = {
     {name = {"robotarmy-tooltip.health"}, value = number(unit.max_health), order = 1},
     {name = {"robotarmy-tooltip.range"}, value = number(a.range), order = 3},
     {name = {"robotarmy-tooltip.speed"}, value = {"robotarmy-tooltip.speed-value", number(unit.movement_speed * 60)}, order = 4},
   }
-  local amount, damage_type = first_damage(a.ammo_type and a.ammo_type.action, 0)
   if amount then
     fields[#fields + 1] = {
       name = {"robotarmy-tooltip.attack"},
@@ -137,10 +136,13 @@ for _, d in pairs(shared.droids) do
   local base = data.raw.unit[d.unit]
   if base and (not d.external or data.raw.recipe[d.deploy]) then
     tool_filters[#tool_filters + 1] = d.unit
+    -- All ranks copy the same action. Only the modifier and cooldown vary in the attack field.
+    local ammo = base.attack_parameters.ammo_type
+    local amount, damage_type = first_damage(ammo and ammo.action, 0)
     if not d.external then
       -- The item tooltip already shows the fields of its place_result: the unit copy is for tooltips
       -- (item and selection), the item copy only for Factoriopedia, so every line is shown once.
-      base.custom_tooltip_fields = tooltip(base, d.unit, 0)
+      base.custom_tooltip_fields = tooltip(base, d.unit, 0, amount, damage_type)
       local item = data.raw.item[d.unit]
       if item then
         item.custom_tooltip_fields = util.table.deepcopy(base.custom_tooltip_fields)
@@ -161,7 +163,7 @@ for _, d in pairs(shared.droids) do
       u.hidden = true
       u.order = (base.order or "") .. "-r" .. r
       grow(u, d.growth or {health = 0.1, damage = 0.1}, r)
-      u.custom_tooltip_fields = tooltip(u, d.unit, r)
+      u.custom_tooltip_fields = tooltip(u, d.unit, r, amount, damage_type)
       new[#new + 1] = u
       tool_filters[#tool_filters + 1] = u.name
     end

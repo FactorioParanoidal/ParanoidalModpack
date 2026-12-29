@@ -238,7 +238,6 @@ end
 
 -- Barrel axis in the world.
 local function gun_pivot(entity, p)
-  p = p or entity.position
   local shift = GUN_SHIFT[direction_name(entity)]
   return p.x + shift[1], p.y + shift[2]
 end
@@ -270,12 +269,12 @@ end
 local function draw(rec, tier, c)
   local entity = rec.entity
   if rec.render and rec.render.valid then rec.render.destroy() end
-  local shift = GUN_SHIFT[direction_name(entity)]
   rec.dir = entity.direction
+  local direction = DIRECTIONS[rec.dir] or "north"
   rec.render = rendering.draw_animation({
-    animation = tier.extension[direction_name(entity)],
+    animation = tier.extension[direction],
     animation_speed = 0,
-    target = { entity = entity, offset = shift },
+    target = { entity = entity, offset = GUN_SHIFT[direction] },
     surface = entity.surface,
     render_layer = RENDER_LAYER,
   })
@@ -393,9 +392,9 @@ end
 
 -- Remove a fire/cloud with steam; effects = puffs already made in this pass.
 local function neutralize(surface, entity, effects)
-  local position = entity.position
+  local position = effects < MAX_EFFECTS and entity.position
   entity.destroy()
-  if effects < MAX_EFFECTS then
+  if position then
     surface.create_trivial_smoke({ name = STEAM,
       position = { position.x + math.random() - 0.5, position.y + math.random() - 0.5 } })
   end
@@ -403,12 +402,10 @@ local function neutralize(surface, entity, effects)
 end
 
 -- A jet from the muzzle at the current barrel orientation.
-local function shoot(rec, position)
-  local entity = rec.entity
-  local px, py = gun_pivot(entity)
-  local phi = (rec.orientation - 0.25) * 2 * math.pi
+local function shoot(surface, px, py, orientation, position)
+  local phi = (orientation - 0.25) * 2 * math.pi
   local from = { x = px + math.cos(phi) * TIP_REACH, y = py + (math.sin(phi) * TIP_REACH - TIP_HEIGHT) * PROJECTION }
-  entity.surface.create_entity({ name = STREAM, position = from, source_position = from, target_position = position })
+  surface.create_entity({ name = STREAM, position = from, source_position = from, target_position = position })
 end
 
 local function aim(px, py, orientation, target)
@@ -564,6 +561,7 @@ local function step(rec, tier, c)
   if rec.surface ~= surface.index then rec.queue = {}; return false end
   local queue = rec.queue
   local target = queue[1]
+  if not target then return false end
   -- Water was charged for the service cycle, as when a target is put out by another jet.
   -- A queued point is not permission to shoot outside the current zone after a move.
   local tp = turret.position
@@ -578,7 +576,7 @@ local function step(rec, tier, c)
   if math.abs(diff) <= g.rotation_speed then
     rec.orientation = desired
     show(rec, tier, c)
-    shoot(rec, target)
+    shoot(surface, px, py, rec.orientation, target)
     table.remove(queue, 1)
     rec.hold = g.hold
   else

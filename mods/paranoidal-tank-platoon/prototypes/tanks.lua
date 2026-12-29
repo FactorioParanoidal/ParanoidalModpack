@@ -32,8 +32,7 @@ local function icons(spec, tier)
   return list
 end
 
-local function entity(spec, tier, values)
-  local name = shared.tank_name(spec.class, tier)
+local function entity(spec, tier, values, name)
   local tank = table.deepcopy(base_tank)
   tank.name = name
   tank.icon = nil
@@ -92,8 +91,7 @@ local function entity(spec, tier, values)
   return tank
 end
 
-local function item(spec, tier)
-  local name = shared.tank_name(spec.class, tier)
+local function item(spec, tier, name)
   local tank_item = table.deepcopy(data.raw["item-with-entity-data"]["tank"])
   tank_item.name = name
   tank_item.icon = nil
@@ -106,36 +104,35 @@ local function item(spec, tier)
   return tank_item
 end
 
-local function grid(spec, tier)
-  local width, height = shared.grid_size(tier)
+local function grid(spec, name, size)
   return {
     type = "equipment-grid",
-    name = shared.tank_name(spec.class, tier) .. "-equipment-grid",
-    width = math.max(width + spec.grid.width_add, 0),
-    height = math.max(height + spec.grid.height_add, 0),
+    name = name .. "-equipment-grid",
+    width = math.max(size.width + spec.grid.width_add, 0),
+    height = math.max(size.height + spec.grid.height_add, 0),
     equipment_categories = {"armor", "vehicle", "armoured-vehicle", "tank"}
   }
 end
 
-local function tank_recipe(spec, tier, values)
-  local ingredients = {}
-  if tier > 0 then
-    table.insert(ingredients, {shared.tank_name(spec.class, tier - 1), 1})
-  end
-  for _, ingredient in ipairs(values.recipe.ingredients) do
-    ingredients[#ingredients + 1] = ingredient
-  end
-  return recipe({name = shared.tank_name(spec.class, tier), time = values.recipe.time, ingredients = ingredients})
+local sizes = {}
+for _, tier in ipairs(shared.tiers) do
+  local width, height = shared.grid_size(tier)
+  sizes[tier] = {width = width, height = height}
 end
 
 local prototypes = {}
 for _, spec in ipairs(specs) do
+  -- Enabled tiers always start at zero and cannot skip MK1.
+  local previous
   for _, tier in ipairs(shared.tiers) do
+    local name = shared.tank_name(spec.class, tier)
     local values = spec.tiers[tier]
-    table.insert(prototypes, entity(spec, tier, values))
-    table.insert(prototypes, item(spec, tier))
-    table.insert(prototypes, grid(spec, tier))
-    table.insert(prototypes, tank_recipe(spec, tier, values))
+    table.insert(prototypes, entity(spec, tier, values, name))
+    table.insert(prototypes, item(spec, tier, name))
+    table.insert(prototypes, grid(spec, name, sizes[tier]))
+    table.insert(prototypes, recipe({name = name, upgrade_from = previous,
+      time = values.recipe.time, ingredients = values.recipe.ingredients}))
+    previous = name
   end
 end
 data:extend(prototypes)

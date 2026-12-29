@@ -143,8 +143,8 @@ local function update_flight(s, unit)
         s.flying[unit], row.target, row.flying_rocket, row.launch_y = nil, nil, nil, nil
         return
     end
-    row.flying_rocket = rocket
-    row.launch_y = row.launch_y or silo.position.y
+    if not row.flying_rocket then row.flying_rocket = rocket end
+    if not row.launch_y then row.launch_y = silo.position.y end
     if rocket.position.y >= row.launch_y - VANISH_HEIGHT then return end
     s.flying[unit] = nil
     local pod = rocket.attached_cargo_pod
@@ -156,12 +156,19 @@ end
 tick = function()
     local s = state()
     local copies, shots = s.copied_proxies, s.post_shot
-    s.copied_proxies, s.post_shot = nil, nil
-    for _, proxy in pairs(copies or {}) do if valid(proxy) then proxy.destroy() end end
+    -- Detach both queues before destroying anything: callbacks may add work
+    -- for the next tick. Flight alone needs neither queue.
+    if copies then s.copied_proxies = nil end
+    if shots then s.post_shot = nil end
+    if copies then
+        for _, proxy in pairs(copies) do if valid(proxy) then proxy.destroy() end end
+    end
     -- Check ammo *after* the engine has accounted for the shot. During a
     -- script effect the last round may or may not still be in the stack.
-    for id, launcher in pairs(shots or {}) do
-        if valid(launcher) and not s.launchers[id] and launcher.get_item_count(AMMO) == 0 then launcher.destroy() end
+    if shots then
+        for id, launcher in pairs(shots) do
+            if valid(launcher) and not s.launchers[id] and launcher.get_item_count(AMMO) == 0 then launcher.destroy() end
+        end
     end
     for unit in pairs(s.flying) do update_flight(s, unit) end
     subscriptions()

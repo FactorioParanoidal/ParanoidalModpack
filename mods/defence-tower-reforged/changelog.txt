@@ -11,6 +11,7 @@ Date: 2026-10-21
     - Recheck shield ownership before a repair beam fires. Skip unaffordable targets without charging for zero healing. Track moved and cloned buildings in their new chunks.
     - Bound extreme upgrade formula results to the research unit counter and report shield stats from the capped buffer and input.
   Optimizations:
+    - Reuse the target health and repair pack readings within one beam attempt. Recheck health after healing and the tool before the next target.
     - Order reserve donors only for a split shield payment. Avoid building temporary damage lists in hot chunks and skip the full target purge when enabling shields.
   Locale:
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.

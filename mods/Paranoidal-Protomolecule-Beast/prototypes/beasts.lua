@@ -211,18 +211,19 @@ local function breathe(layers)
   end
 end
 
-local function base_file(path)
-  return path:match("[^/]+$") or path
+-- Lights and smoke aren't part of its body. Only check the file's own name:
+-- a directory (or mod) containing "light" doesn't make every layer a light.
+local function light_file(path)
+  if type(path) ~= "string" then return false end
+  local name = path:match("[^/]+$") or path
+  return name:find("smoke", 1, true) ~= nil or name:find("-light", 1, true) ~= nil
 end
 
--- Lights and smoke aren't part of its body. By the file's own name, as plain text: a pattern "-light" matched "light"
--- anywhere in the path, which dropped every layer of a mod with "light" in its name.
 local function is_light(layer)
-  if layer.draw_as_light then return true end
-  for _, file in pairs{layer.filename, type(layer.filenames) == "table" and layer.filenames[1] or nil, type(layer.stripes) == "table" and type(layer.stripes[1]) == "table" and layer.stripes[1].filename or nil} do
-    if type(file) == "string" and (base_file(file):find("smoke", 1, true) or base_file(file):find("-light", 1, true)) then return true end
-  end
-  return false
+  if layer.draw_as_light or light_file(layer.filename) then return true end
+  if type(layer.filenames) == "table" and light_file(layer.filenames[1]) then return true end
+  local stripe = type(layer.stripes) == "table" and layer.stripes[1]
+  return type(stripe) == "table" and light_file(stripe.filename)
 end
 
 -- Every layer of a sprite that isn't itself made of layers, in drawing order.
@@ -1290,17 +1291,18 @@ local function body_of(group, source)
   return animation and {animation = animation, shadow_animation = silhouette(animation)} or nil
 end
 
--- A collision box as {{left, top}, {right, bottom}}, which a prototype may also give as named fields.
-local function plain_box(box)
-  if not box then return {{-0.4, -0.4}, {0.4, 0.4}} end
+-- Measure without constructing a collision box for every candidate. A
+-- prototype may use named fields for the corners, the coordinates or both.
+local function bounds(box)
+  if not box then return -0.4, -0.4, 0.4, 0.4 end
   local left_top, right_bottom = box.left_top or box[1], box.right_bottom or box[2]
-  return {{left_top.x or left_top[1], left_top.y or left_top[2]}, {right_bottom.x or right_bottom[1], right_bottom.y or right_bottom[2]}}
+  return left_top.x or left_top[1], left_top.y or left_top[2], right_bottom.x or right_bottom[1], right_bottom.y or right_bottom[2]
 end
 
 -- How many tiles across its longer side is.
 local function size_of(source)
-  local box = plain_box(source.collision_box)
-  local width, height = box[2][1] - box[1][1], box[2][2] - box[1][2]
+  local left, top, right, bottom = bounds(source.collision_box)
+  local width, height = right - left, bottom - top
   return math.max(1, math.ceil(math.max(width, height) - 0.01))
 end
 
@@ -1308,7 +1310,8 @@ end
 local made = {sources = {}, creatures = {}}
 
 local function make_compound(group, source, inserter_name, legs, graphics_set)
-  local box = plain_box(source.collision_box)
+  local left, top, right, bottom = bounds(source.collision_box)
+  local box = {{left, top}, {right, bottom}}
   local name = shared.compound_name(group, source.name, inserter_name)
   made.creatures[name] = {group = group.name, source = source.name, legs = legs}
   local params =
@@ -1401,9 +1404,9 @@ for _, group in pairs(shared.compounds) do
   end
 end
 
-local function group_for(source)
+local function group_for(source, size)
   local name = shared.group_for_type[source.type]
-  if name == "pylon" and size_of(source) > 1 then name = "big-pylon" end
+  if name == "pylon" and size > 1 then name = "big-pylon" end
   return shared.group_by_name(name)
 end
 
@@ -1415,8 +1418,8 @@ for _, type in pairs(shared.source_types) do
       if base and data.raw[type][base] then
         aliases[name] = base
       else
-        local group = group_for(source)
         local size = size_of(source)
+        local group = group_for(source, size)
         if group and (group.train or size <= shared.max_lifted_size) then
           local legs = group.legs + ((not group.train and size >= shared.big_size) and shared.big_extra_legs or 0)
           add_source(group, source, legs, false)

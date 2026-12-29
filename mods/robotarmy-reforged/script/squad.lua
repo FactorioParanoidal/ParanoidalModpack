@@ -566,13 +566,12 @@ end
 ------------------------------------------------------------------------------------------
 -- Integrity: members that dropped out of the unit group
 
-local function try_teleport(squad, group, soldier)
+local function try_teleport(squad, group, soldier, soldier_position)
   if not cache.teleport then return false end
   local surface_index = squad.surface_index
   local group_position = group.position
   local radius = config.PLAYER_VIEW_RADIUS
-  if util.seen_by_player(surface_index, soldier.position, radius)
-    or util.seen_by_player(surface_index, group_position, radius) then
+  if util.seen_by_player(surface_index, soldier_position, radius, group_position) then
     return false
   end
   local target = squad.surface.find_non_colliding_position(soldier.name, group_position, config.TELEPORT_SEARCH_RADIUS, 1)
@@ -654,6 +653,7 @@ function Squad.validate(squad)
 
   local group_id = group.unique_id
   local far = config.UNITGROUP_FAILURE_DISTANCE
+  local far2 = far * far
   local surface_index = squad.surface_index
   for unit_number, soldier in pairs(squad.members) do
     if not soldier.valid then
@@ -663,10 +663,11 @@ function Squad.validate(squad)
     else
       local commandable = soldier.commandable
       local parent = commandable and commandable.parent_group
-      local far_away = distance2(position, soldier.position) > far * far
+      local soldier_position = soldier.position
+      local far_away = distance2(position, soldier_position) > far2
       if not (parent and parent.valid and parent.unique_id == group_id) then
         if far_away then
-          if not try_teleport(squad, group, soldier)
+          if not try_teleport(squad, group, soldier, soldier_position)
             and not kick_out(squad, fd, unit_number, soldier, position) then
             group.add_member(soldier)
             wander = true -- the whole squad waits for this soldier
@@ -678,7 +679,7 @@ function Squad.validate(squad)
           squad.readd[unit_number] = now
         end
       elseif far_away then
-        try_teleport(squad, group, soldier)
+        try_teleport(squad, group, soldier, soldier_position)
       end
     end
     if squad.deleted then return nil, false end

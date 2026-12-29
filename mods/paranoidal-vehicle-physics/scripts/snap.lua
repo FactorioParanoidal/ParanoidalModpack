@@ -84,9 +84,9 @@ function M.tick()
       if abs(vehicle.speed) <= 0.03 then
         data.ticks = 0
       else
-        local o = vehicle.orientation
-        if data.unit ~= vehicle.unit_number or abs(delta(o, data.last)) >= 0.001 then
-          data.ticks, data.unit = 0, vehicle.unit_number
+        local o, unit = vehicle.orientation, vehicle.unit_number
+        if data.unit ~= unit or abs(delta(o, data.last)) >= 0.001 then
+          data.ticks, data.unit = 0, unit
         elseif data.ticks > 1 then
           o = (o + correction(o, data.amount) * 0.2) % 1
           vehicle.orientation = o

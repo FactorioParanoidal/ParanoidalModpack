@@ -171,11 +171,12 @@ local function car_step(unit, car, tick)
   -- A scripted transfer may omit script_raised_teleported. Never interpolate
   -- back across a map, or interpret a change of surface as a collision.
   local reach = max(2, 2 * abs(speed), 2 * abs(car.last_speed))
-  if (car.surface_index and car.surface_index ~= surface.index) or mx * mx + my * my > reach * reach then
+  local surface_index = surface.index
+  if (car.surface_index and car.surface_index ~= surface_index) or mx * mx + my * my > reach * reach then
     start(e)
     return
   end
-  car.surface_index = surface.index
+  car.surface_index = surface_index
   local airborne = flycar(e.name)
   if speed == 0 and car.last_speed ~= 0 and not airborne then
     if car.last_pos and e.teleport(car.last_pos) then pos = e.position end

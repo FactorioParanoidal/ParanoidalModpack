@@ -100,10 +100,9 @@ local function idle(a)
   return not order or order.type == cmd.wander
 end
 
-local function recall_order(e, r)
-  local a = e.commandable
-  local order = a and a.command
-  return a and not a.distraction_command and order and order.type == cmd.go_to_location and order.destination
+local function recall_order(a, r)
+  local order = a.command
+  return not a.distraction_command and order and order.type == cmd.go_to_location and order.destination
     and U.dist2(order.destination, r.to) < 1 and order.radius == 10
 end
 
@@ -140,12 +139,13 @@ function Q.recruit(c, cfg)
     local id, a = e.unit_number, e.commandable
     if (reserved and reserved[id]) or not a or a.parent_group then return end
     local r = f.recalls and f.recalls[id]
-    if not idle(a) and not (r and recall_order(e, r)) then return end
+    local free = idle(a)
+    if not free and not (r and recall_order(a, r)) then return end
     if U.dist2(e.position, g.position) <= ABSORB_RANGE2 then
       g.add_member(e)
       f.count = f.count + 1
       if r then f.recalls[id] = nil end
-    elseif collect and idle(a) then
+    elseif collect and free then
       strays = strays or {}
       strays[#strays + 1] = e
     end
@@ -162,8 +162,8 @@ function Q.recruit(c, cfg)
   local count, pending = P.unit_count(c), 0
   for id, r in pairs(f.recalls or {}) do
     local e = r.e
-    if forces.owns(c, e) and c.units.index[id] and e.commandable and not e.commandable.parent_group
-      and r.until_tick > game.tick and recall_order(e, r) then pending = pending + 1
+    local a = forces.owns(c, e) and c.units.index[id] and e.commandable
+    if a and not a.parent_group and r.until_tick > game.tick and recall_order(a, r) then pending = pending + 1
     else f.recalls[id] = nil end
   end
   local missing = launch_size(c, f) - f.count - pending - math.max(0, cfg.unit_limit - count)
@@ -254,10 +254,7 @@ end
 
 local function recoverable(e, force, surface)
   if not e.valid or e.force ~= force or e.surface ~= surface then return false end
-  local a = e.commandable
-  if not a or a.parent_group or a.distraction_command then return false end
-  local order = a.command
-  return not order or order.type == cmd.wander
+  return idle(e.commandable)
 end
 
 local function send_home(c, e, level)
@@ -302,9 +299,10 @@ function Q.retreat(c, w, level, reason)
     for _, e in ipairs(w.raid_members) do
       -- Detached fighters are still part of the raid. Track them for the arrival
       -- check, but let them finish their distraction before attempting a recall.
-      if e.valid and e.force == force and e.surface == surface and e.commandable and not e.commandable.parent_group then
+      local a = e.valid and e.force == force and e.surface == surface and e.commandable
+      if a and not a.parent_group then
         survivors[#survivors + 1] = e
-        if recoverable(e, force, surface) then send_home(c, e, level) end
+        if idle(a) then send_home(c, e, level) end
       end
     end
     w.return_members = survivors
@@ -328,8 +326,9 @@ local function poll_return(c, surface, w, level, ended)
   local force = forces.get()
   local members = {}
   for _, e in ipairs(w.return_members or {}) do
-    if e.valid and e.surface == surface and e.force == force and e.commandable then
-      local owner = e.commandable.parent_group
+    local a = e.valid and e.surface == surface and e.force == force and e.commandable
+    if a then
+      local owner = a.parent_group
       if not owner or owner == g then members[#members + 1] = e end
     end
   end
@@ -372,7 +371,7 @@ local function rejoin(c, w, surface, g, members, level)
       local a = e.commandable
       local group = a and a.parent_group
       local keep = not group or group == g
-      if not group and recoverable(e, force, surface) then
+      if not group and idle(a) then
         w.rejoined = w.rejoined or {}
         local id = e.unit_number
         if not w.rejoined[id] and U.dist2(e.position, origin) <= REJOIN_RANGE2 then
@@ -465,13 +464,16 @@ local function poll(c, surface, w)
   end
   -- Track one real member, not the group's predicted position. Replacing the witness is not motion.
   local witness = w.witness
-  local changed_witness = not (forces.owns(c, witness) and w.witness_pos and witness.commandable
-    and witness.commandable.parent_group == g)
+  local commandable = forces.owns(c, witness) and w.witness_pos and witness.commandable
+  local changed_witness = not (commandable and commandable.parent_group == g)
   if changed_witness then
     witness = members[1]
     w.witness, w.witness_pos = witness, witness.position
-  elseif U.dist2(witness.position, w.witness_pos) >= 4 then
-    w.witness_pos, w.progress_tick = witness.position, game.tick
+  else
+    local position = witness.position
+    if U.dist2(position, w.witness_pos) >= 4 then
+      w.witness_pos, w.progress_tick = position, game.tick
+    end
   end
   if w.phase ~= "retreat" then
     if not w.raid_members then w.raid_members = members end -- lazy upgrade of a live saved raid

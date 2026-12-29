@@ -12,6 +12,7 @@ Date: 2026-12-23
     - Keep a second incoming spark if the first route goes stale. Respect its own arrival time and receiving box without scheduling duplicate burns.
     - Suppress a second explosion if damage callbacks kill the overheating tank. Recheck the tank's site and owner before killing it, and keep blast damage and ignition on the original surface.
   Optimizations:
+    - Reuse the muzzle pivot when firing, skip position reads for empty jet queues and stop fetching puff coordinates after the steam effect limit.
     - Use one pending-work check per scheduler tick for both subscription and cleanup, including delayed explosions.
     - Reuse the port list for the return check and onward spread. Skip visited targets before reading their fuel, and calculate fuse damage without reading radius settings or allocating a settings table.
     - Handle water jet hits through a dedicated event. Avoid position reads when no turret is active, inventory scans for protected pops and a temporary tank list for area dousing.

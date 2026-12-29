@@ -16,7 +16,10 @@ local offsets = {
   ["spider-vehicle"] = {initial = {0, -1.58}, trail = {0, -1.7}, flash = {0, -1.58}, big = true},
 }
 
-local function profile(entity)
+local function live_profile(entity)
+  if not (entity and entity.valid) then return end
+  local health = entity.health
+  if not health or health <= 0 then return end
   local kind = entity.type
   if kind == "car" and vehicles.tank(entity.name) then return offsets.tank end
   return offsets[kind]
@@ -34,8 +37,10 @@ end
 
 local function remove_effect(record)
   local effect = record.effect
-  if effect and effect.valid then effect.destroy() end
+  local active = effect and effect.valid
+  if active then effect.destroy() end
   record.effect = nil
+  return active
 end
 
 -- Never mutate storage during on_load. Synchronize active effects on writable changes only.
@@ -58,15 +63,17 @@ local function smoke(entity, spec, first)
 end
 
 function M.hit(event)
+  if event.original_damage_amount <= 0 then return end
   local e = event.entity
-  if not (e and e.valid and e.health and e.health > 0 and e.unit_number) or event.original_damage_amount <= 0 then return end
-  local spec = profile(e)
+  local spec = live_profile(e)
   if not spec then return end
+  local unit = e.unit_number
+  if not unit then return end
   local grid = e.grid
   if not grid then return end
   local shield = grid.shield
   if shield < 0.1 or shield == grid.max_shield then return end
-  local unit, tick = e.unit_number, event.tick
+  local tick = event.tick
   local record = storage.shields[unit]
   if not record then
     record = {entity = e}
@@ -74,8 +81,7 @@ function M.hit(event)
   end
   if alternate then
     if not record.trail and record.tick and tick - record.tick <= 5 then return true end
-    local repeat_hit = record.effect and record.effect.valid
-    remove_effect(record)
+    local repeat_hit = remove_effect(record)
     record.trail = nil
     local name = spec.big and "shield-effect-alternate-big" or "shield-effect-alternate"
     record.effect = e.surface.create_entity{
@@ -93,7 +99,7 @@ end
 function M.tick(tick)
   for unit, record in pairs(storage.shields) do
     local e, fx = record.entity, record.effect
-    local spec = e.valid and e.health and e.health > 0 and profile(e)
+    local spec = live_profile(e)
     local age = tick - (record.tick or 0)
     if not spec then
       remove_effect(record)

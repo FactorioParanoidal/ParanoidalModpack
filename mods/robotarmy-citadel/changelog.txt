@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.1.0
 Date: 2026.11.26
+  Optimizations:
+    - Sort resistance types once per droid family, keeping independent values for every armour mark and focus. Reuse local unit IDs, commandable references and witness positions during checks without changing squad orders.
   Changes:
     - Track the city frontier in discovery order, keep eight site candidates and consume queued jobs by head and tail. Retain the queue on loss of the campaign surface.
     - Check current module, force and surface ownership for foundries, key buildings, hubs and squads. Do not clear ground stacks, vehicles or character corpses as neutral terrain.

@@ -25,13 +25,12 @@ local MAIN = defines.inventory.character_main
 local TRASH = defines.inventory.character_trash
 
 -- Derived from prototypes only (identical on every peer); rebuilt after each load.
-local items, filters, ores
+local filters, ores
 
 local function resolve()
-	items, filters = {}, {}
+	filters = {}
 	for _, name in ipairs(ITEM_NAMES) do
 		if prototypes.item[name] then
-			items[#items + 1] = name
 			filters[#filters + 1] = { name = name } -- no quality: matches every quality
 		end
 	end
@@ -47,32 +46,32 @@ local function carries(inventory, filter)
 	return inventory ~= nil and inventory.get_item_count_filtered(filter) > 0
 end
 
-local function count_sources(player, character)
+local function carried_sources(player, character)
+	if not filters[1] then return 0 end
+	local cursor = player.cursor_stack
+	local held = cursor and cursor.valid_for_read and cursor.name or nil
+	if not filters[2] and held == filters[1].name then return 1 end
 	local main = character.get_inventory(MAIN)
 	local trash = character.get_inventory(TRASH)
 	-- One empty check instead of a separate filtered query for every missing kind.
-	if trash and #items > 1 and trash.is_empty() then trash = nil end
-	local cursor = player.cursor_stack
-	local held = cursor and cursor.valid_for_read and cursor.name or nil
-	local sources = 0
-	for index = 1, #items do
+	if trash and filters[2] and trash.is_empty() then trash = nil end
+	local count = 0
+	for index = 1, #filters do
 		local filter = filters[index]
-		if held == items[index] or carries(main, filter) or (trash and carries(trash, filter)) then
-			sources = sources + 1
+		if held == filter.name or carries(main, filter) or (trash and carries(trash, filter)) then
+			count = count + 1
 		end
 	end
-	if ores then
-		local position = character.position
-		local x, y = position.x, position.y
-		if character.surface.count_entities_filtered({
-			area = { { x - ORE_RADIUS, y - ORE_RADIUS }, { x + ORE_RADIUS, y + ORE_RADIUS } },
-			name = ores,
-			limit = 1,
-		}) > 0 then
-			sources = sources + 1
-		end
-	end
-	return sources
+	return count
+end
+
+local function near_ore(surface, position)
+	local x, y = position.x, position.y
+	return surface.count_entities_filtered({
+		area = { { x - ORE_RADIUS, y - ORE_RADIUS }, { x + ORE_RADIUS, y + ORE_RADIUS } },
+		name = ores,
+		limit = 1,
+	}) > 0
 end
 
 -- The public key space includes several emissions from one building. The
@@ -134,18 +133,25 @@ remote.add_interface("radioactive_damage", {
 })
 
 -- Dose rate of the area sources at a character (damage per second) and whether one is heard.
-local function area_dose(character, sources)
+local function area_dose(surface, position, sources)
 	local dps, heard = 0, false
-	local surface, position = character.surface, character.position
+	-- Consecutive keys may describe different emissions from one building.
+	-- Reuse only the distance, never the radii, dose or order of addition.
+	local previous, d2
 	for id, source in pairs(sources) do
 		local entity = source.entity
 		if not entity.valid then
 			forget_source(id, source.registration)
-		elseif entity.surface == surface then
-			local p = entity.position
-			local dx, dy = p.x - position.x, p.y - position.y
-			local d2 = dx * dx + dy * dy
-			if d2 <= source.hear_radius * source.hear_radius then
+		else
+			if entity ~= previous then
+				previous, d2 = entity, nil
+				if entity.surface == surface then
+					local p = entity.position
+					local dx, dy = p.x - position.x, p.y - position.y
+					d2 = dx * dx + dy * dy
+				end
+			end
+			if d2 and d2 <= source.hear_radius * source.hear_radius then
 				heard = true
 				if d2 <= source.radius * source.radius then dps = dps + source.dps end
 			end
@@ -166,18 +172,23 @@ local function geiger(player, rate)
 end
 
 local function irradiate(event)
-	if not items then resolve() end
+	if not filters then resolve() end
 	if storage.sources and not storage.source_keys then index_sources() end
 	local sources = storage.sources
 	if sources and next(sources) == nil then sources = nil end
-	if #items == 0 and not ores and not sources then return end
+	if not filters[1] and not ores and not sources then return end
 	local click = event.tick % GEIGER_PERIOD == 0
 	for _, player in pairs(game.connected_players) do
 		local character = player.character
 		if character and character.valid then
-			local count = (#items > 0 or ores) and count_sources(player, character) or 0
+			local count = carried_sources(player, character)
 			local dps, heard = 0, false
-			if sources then dps, heard = area_dose(character, sources) end
+			if ores or sources then
+				-- Complete one character's sample before any damage callbacks.
+				local surface, position = character.surface, character.position
+				if ores and near_ore(surface, position) then count = count + 1 end
+				if sources then dps, heard = area_dose(surface, position, sources) end
+			end
 			if click and (count > 0 or heard) then geiger(player, count * ITEM_DPS + dps) end
 			for _ = 1, count do
 				character.damage(DAMAGE, DAMAGE_FORCE, DAMAGE_TYPE)

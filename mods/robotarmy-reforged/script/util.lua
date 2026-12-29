@@ -67,12 +67,15 @@ function util.leader(squad)
   end
 end
 
---- Whether a connected player on that surface is close enough to see the position.
-function util.seen_by_player(surface_index, position, radius)
+--- Test both ends of a proposed teleport in one pass, before moving the unit.
+function util.seen_by_player(surface_index, position, radius, other_position)
   local r2 = radius * radius
   for _, player in pairs(game.connected_players) do
-    if player.surface_index == surface_index and util.distance2(player.position, position) < r2 then
-      return true
+    if player.surface_index == surface_index then
+      local p = player.position
+      if util.distance2(p, position) < r2 or (other_position and util.distance2(p, other_position) < r2) then
+        return true
+      end
     end
   end
   return false

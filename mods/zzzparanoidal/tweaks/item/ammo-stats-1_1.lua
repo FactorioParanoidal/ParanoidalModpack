@@ -466,9 +466,9 @@ if mirv_templates_ready() then
 		local area = effect.type == "nested-result" and effect.action and effect.action[1]
 		local delivery = area and area.action_delivery
 		if delivery and delivery.projectile and string.match(delivery.projectile, "^mirv%-nuke%-projectile%d+$") then
-			template = table.deepcopy(effect)
+			-- Keep the earliest matching row by reference. Only the emitted variants mutate copies.
+			template = table.remove(effects, index)
 			position = index
-			table.remove(effects, index)
 		end
 	end
 	if template then

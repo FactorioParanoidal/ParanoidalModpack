@@ -42,10 +42,10 @@ end
 
 function P.add_unit(c, e)
   if not forces.owns(c, e) then return end
-  local u = c.units
-  if u.index[e.unit_number] then return end
-  u.list[#u.list + 1] = {e = e, n = e.unit_number}
-  u.index[e.unit_number] = #u.list
+  local u, id = c.units, e.unit_number
+  if u.index[id] then return end
+  u.list[#u.list + 1] = {e = e, n = id}
+  u.index[id] = #u.list
 end
 
 function P.remove_unit(c, unit_number)
@@ -96,10 +96,12 @@ function P.has_producer(c)
 end
 
 function P.add_foundry(c, e, module_key, kind)
-  if not forces.key(c, c.modules[module_key], e) or c.foundry_index[e.unit_number] then return end
-  c.foundries[#c.foundries + 1] = {e = e, n = e.unit_number, m = module_key, kind = kind,
+  if not forces.key(c, c.modules[module_key], e) then return end
+  local id = e.unit_number
+  if c.foundry_index[id] then return end
+  c.foundries[#c.foundries + 1] = {e = e, n = id, m = module_key, kind = kind,
     next = game.tick + 60 + U.random_int(c, 600)}
-  c.foundry_index[e.unit_number] = #c.foundries
+  c.foundry_index[id] = #c.foundries
 end
 
 function P.remove_foundry(c, unit_number)

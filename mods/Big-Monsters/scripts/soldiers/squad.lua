@@ -75,11 +75,16 @@ end
 function squad.treat(op)
   local medic = op.medic
   if not valid(medic) then return end
+  local position
   for _, member in ipairs(op.members) do
     local e = member.entity
-    if valid(e) and e ~= medic and close(medic.position,e.position,10) then
-      local max = e.prototype.get_max_health(e.quality)
-      if e.health < max then e.health = math.min(max,e.health+max*0.08); return end
+    if valid(e) and e ~= medic then
+      position = position or medic.position
+      if close(position,e.position,10) then
+        local max = e.prototype.get_max_health(e.quality)
+        local health = e.health
+        if health < max then e.health = math.min(max,health+max*0.08); return end
+      end
     end
   end
 end

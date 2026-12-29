@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.0.0
 Date: 2026. 10. 15
+  Optimizations:
+    - Share one character position between ore and area checks. Reuse the distance for consecutive emissions from the same entity and skip unnecessary inventory lookups without merging hits.
   Bugfixes:
     - Retire all keyed area sources upon destruction even without a player nearby. Stop the damage sequence if a handler changes the player's character.
   Graphics:

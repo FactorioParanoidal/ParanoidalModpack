@@ -116,8 +116,12 @@ end
 local function find_pack(inventory, slot)
   for i = slot, #inventory do
     local stack = inventory[i]
-    if stack.valid_for_read and stack.is_repair_tool and pack_speed(stack) > 0 and stack.durability > 0 then
-      return stack, i
+    if stack.valid_for_read and stack.is_repair_tool then
+      local speed = pack_speed(stack)
+      if speed > 0 then
+        local remaining = stack.durability
+        if remaining > 0 then return stack, i, speed, remaining end
+      end
     end
   end
 end
@@ -687,11 +691,11 @@ local function update(T)
   local found, no_pack, fired = false, false, 0
 
   for k, e in pairs(targets) do
-    local missing
+    local before, missing
     if e.valid and e.surface == surface and e.force == force and not shielded(e, e.name) then
-      local health = e.health
-      if health and health > 0 then
-        local m = e.max_health - health
+      before = e.health
+      if before and before > 0 then
+        local m = e.max_health - before
         if m > 0 then
           local p = e.position
           if abs(p.x - x) <= r and abs(p.y - y) <= r then missing = m end
@@ -703,21 +707,22 @@ local function update(T)
       targets[k] = nil
     else
       found = true
-      if not (stack and stack.valid_for_read) then
-        stack, slot = find_pack(T.inventory, slot)
+      -- Reuse the slot probe only for this target. The last beam may have spent a tool.
+      local speed, remaining
+      if stack and stack.valid_for_read then
+        speed, remaining = pack_speed(stack), stack.durability
+      else
+        stack, slot, speed, remaining = find_pack(T.inventory, slot)
         if not stack then no_pack = true break end
       end
-      local speed = pack_speed(stack)
       local wanted = min(missing, shot)
       -- One beam spends at most the front tool. Drain a limiting tool exactly, not
       -- a rounded health delta divided back by speed (double durability, float HP).
-      local remaining = stack.durability
       local durability = min(remaining, wanted / speed)
       local heal = min(wanted, durability * speed)
       local cost = heal * ENERGY_PER_HP
       if energy <= 0 then break end
       if energy < cost then goto next_target end -- a smaller repair may still fit
-      local before = e.health
       e.health = before + heal
       local gained = e.health - before
       if gained <= 0 then

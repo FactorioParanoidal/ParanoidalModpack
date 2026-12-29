@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026.10.25
+  Optimizations:
+    - Check both ends of a stray droid's proposed teleport in one player pass. Resolve the base attack once per droid kind when generating rank tooltips.
   Changes:
     - Avoid ordering a new droid to join twice when its squad has to rebuild a lost unit group. All owned members still rejoin before the group starts moving.
     - Stop the nearest-squad search at the first eligible group exactly at the target position.

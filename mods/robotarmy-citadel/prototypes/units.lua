@@ -9,7 +9,7 @@ local TINT = {r = 1.0, g = 0.42, b = 0.38}
 local MAP = {r = 0.85, g = 0.15, b = 0.15}
 local RESIST_TYPES = {}
 for t in pairs(S.focus_of_damage) do
-  if data.raw["damage-type"][t] then RESIST_TYPES[#RESIST_TYPES + 1] = t end
+  if data.raw["damage-type"][t] then RESIST_TYPES[t] = true end
 end
 local MAX_RESIST = 85
 -- Base signal icon of a resistance focus on the unit icon (lower left); balanced has none.
@@ -19,25 +19,30 @@ local function in_focus(focus, damage_type)
   return focus ~= "balanced" and S.focus_of_damage[damage_type] == focus
 end
 
-local function resistances(base, mark, focus)
-  local by_type, out = {}, {}
-  for _, r in pairs(base or {}) do
-    local copy = G.copy(r)
-    copy.decrease, copy.percent = copy.decrease or 0, copy.percent or 0
-    by_type[r.type] = copy
-  end
-  if mark > 0 then
-    for _, t in pairs(RESIST_TYPES) do
-      local r = by_type[t] or {type = t, decrease = 0, percent = 0}
-      local add = S.mark_resist * mark + (in_focus(focus, t) and S.focus_resist * mark or 0)
-      r.percent = math.max(r.percent, math.min(MAX_RESIST, r.percent + add))
-      if t == "physical" or t == "explosion" then r.decrease = r.decrease + mark end
-      by_type[t] = r
+-- Sort once per family. A false entry is an available damage type added only by armour.
+local function resistance_builder(base)
+  local by_type, types = {}, {}
+  for _, r in pairs(base or {}) do by_type[r.type] = r end
+  for t in pairs(RESIST_TYPES) do if not by_type[t] then by_type[t] = false end end
+  for t in pairs(by_type) do types[#types + 1] = t end
+  table.sort(types)
+  return function(mark, focus)
+    local out = {}
+    for _, t in ipairs(types) do
+      local source = by_type[t]
+      if source or mark > 0 then
+        local r = source and G.copy(source) or {type = t}
+        r.decrease, r.percent = r.decrease or 0, r.percent or 0
+        if mark > 0 and RESIST_TYPES[t] then
+          local add = S.mark_resist * mark + (in_focus(focus, t) and S.focus_resist * mark or 0)
+          r.percent = math.max(r.percent, math.min(MAX_RESIST, r.percent + add))
+          if t == "physical" or t == "explosion" then r.decrease = r.decrease + mark end
+        end
+        out[#out + 1] = r
+      end
     end
+    return out
   end
-  for _, r in pairs(by_type) do out[#out + 1] = r end
-  table.sort(out, function(a, b) return a.type < b.type end)
-  return out
 end
 
 --- Private family template; never tint the source mod's unit or double-tint shared layers.
@@ -65,13 +70,13 @@ local function family(base)
   return u
 end
 
-local function variant(u, base, kind, mark, focus)
+local function variant(u, base, kind, mark, focus, resistances)
   u.name = S.unit_name(kind, mark, focus)
   u.order = "z[replicators]-" .. u.name
   u.hidden_in_factoriopedia = mark > 0
   u.max_health = base.max_health * (1 + S.mark_health * mark)
   u.healing_per_tick = (base.healing_per_tick or 0) + mark * 0.5 / 60
-  u.resistances = resistances(base.resistances, mark, focus)
+  u.resistances = resistances(mark, focus)
   local droid_name = base.localised_name and G.copy(base.localised_name) or {"entity-name." .. kind}
   if mark == 0 then
     u.localised_name = {"entity-name.replicator-unit", droid_name}
@@ -96,11 +101,12 @@ local list = {}
 for _, kind in pairs(S.kinds) do
   local base = data.raw.unit[kind]
   if base then
-    local first = variant(family(base), base, kind, 0, "balanced")
+    local resistances = resistance_builder(base.resistances)
+    local first = variant(family(base), base, kind, 0, "balanced", resistances)
     list[#list + 1] = first
     for mark = 1, S.marks do
       for _, focus in pairs(S.focuses) do
-        list[#list + 1] = variant(G.copy(first), base, kind, mark, focus)
+        list[#list + 1] = variant(G.copy(first), base, kind, mark, focus, resistances)
       end
     end
   else

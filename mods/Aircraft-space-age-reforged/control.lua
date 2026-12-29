@@ -15,8 +15,11 @@ local function restrict(force, prior)
   for _, name in ipairs(combat) do
     local technology = force.technologies[name]
     if technology then
-      if prior and not technology.enabled then prior[name] = true end
-      if technology.enabled then technology.enabled = false end
+      if technology.enabled then
+        technology.enabled = false
+      elseif prior then
+        prior[name] = true
+      end
     end
   end
 end

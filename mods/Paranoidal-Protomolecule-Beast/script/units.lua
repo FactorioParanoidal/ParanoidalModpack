@@ -920,21 +920,25 @@ local function think(record)
   local target = record.attack == "rock" and outbreak.may_fight() and find_player_entity(entity, throw_radius)
   if target then throw_rock(record, target) end
   -- Again if it's back to doing nothing, as its way there can fail, and then it'd stand there waiting for good.
-  if rally and (record.rallying ~= rally.unit_number or not commandable.command or commandable.command.type == defines.command.wander) then
-    record.rallying = rally.unit_number
-    local _, group = lifted_as(rally.name)
-    approach(entity, rally, reach_of(group))
+  if rally then
+    local number = rally.unit_number
+    local command = record.rallying == number and commandable.command
+    if not command or command.type == defines.command.wander then
+      record.rallying = number
+      local _, group = lifted_as(rally.name)
+      approach(entity, rally, reach_of(group))
+    end
     return
   end
-  if not rally then record.rallying = nil end
+  record.rallying = nil
   -- A unit with no orders is given a wander by the game, so that counts as having nothing to do. Nor is there anything more
   -- to do to something it's infected, which is its own now.
   local command = commandable.command
-  local finished = command and command.type == defines.command.attack and command.target and command.target.valid and command.target.unit_number and infection.is_infected(command.target)
+  local finished = command and command.type == defines.command.attack and infection.is_infected(command.target)
   if command and command.type ~= defines.command.wander and not finished then return end
-  if rally then return end
   -- Early in an outbreak it keeps out of fights.
-  if not given_up(record) and outbreak.may_fight() then
+  local ready = not given_up(record)
+  if ready and outbreak.may_fight() then
     local sight = attack_sight[record.attack]
     local victim = (sight and find_player_entity(entity, sight)) or entity.surface.find_nearest_enemy{position = entity.position, max_distance = wander_radius, force = force_name}
     if victim then
@@ -949,7 +953,7 @@ local function think(record)
         return
       end
     end
-  elseif not given_up(record) then
+  elseif ready then
     local prey = find_prey(entity, wander_radius)
     if prey and not in_vain(record, prey) then
       commandable.set_command{type = defines.command.go_to_location, destination = prey, radius = 3, distraction = defines.distraction.none}

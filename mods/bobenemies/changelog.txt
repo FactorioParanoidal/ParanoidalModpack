@@ -11,6 +11,7 @@ Version: 2.1.0
     - Discard pending artifact radar strips from before a surface clear without rescheduling other surfaces or marking newly placed items.
   Optimizations:
     - Build ordered artifact drops from faction and tier rules, retaining separate rolls and the piercing behemoth biter limit. Select resistances without a per-enemy options array.
+    - Reuse the chunk search result for bases and allocate the retired flag list only when a flag is removed. Keep bases before worms, quality rolls and territory tie rules unchanged.
     - Index territory flags in local spatial buckets and advance the saved radar FIFO by cursor. Skip enemy handlers and population scans under external enemy management.
   Compatibility:
     - Paranoidal: the Rampant new enemies check (stop_all) follows the rename of RampantFixed to Paranoidal-Rampant.

@@ -115,17 +115,26 @@ function M.chunk(event)
   local found = surface.find_entities_filtered{area = event.area, name = generated, force = "enemy"}
   if not found[1] then return end
   local state = storage.bobmods.enemies
-  local bases, turrets = {}, {}
-  for _, entity in ipairs(found) do
-    local list = vanilla[entity.name] and bases or turrets
-    list[#list + 1] = entity
+  -- Compact bases into the already visited part of the result array. Classify
+  -- everything before raising build events: a listener may remove a later unit.
+  local bases, turrets = 0, nil
+  for i, entity in ipairs(found) do
+    if vanilla[entity.name] then
+      bases = bases + 1
+      if bases ~= i then found[bases] = entity end
+    else
+      turrets = turrets or {}
+      turrets[#turrets + 1] = entity
+    end
   end
-  local point = (bases[1] or turrets[1]).position
+  local point = found[1].position -- first base, or first turret when there are no bases
   local evo = game.forces.enemy.get_evolution_factor(surface)
-  local flag = territories.near(state.faction_flags, point, 96, bases[1] and 64 or nil)
+  local flag = territories.near(state.faction_flags, point, 96, bases > 0 and 64 or nil)
     or factions.determine(state, point, event.tick, evo)
-  for _, entity in ipairs(bases) do spawner(state, entity, flag, evo) end
-  for _, entity in ipairs(turrets) do worm(state, entity, flag, evo) end
+  for i = 1, bases do spawner(state, found[i], flag, evo) end
+  if turrets then
+    for _, entity in ipairs(turrets) do worm(state, entity, flag, evo) end
+  end
 end
 function M.arrived(event)
   local builder = event.group

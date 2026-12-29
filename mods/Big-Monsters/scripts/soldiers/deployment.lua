@@ -2,6 +2,7 @@
 -- occupied chunks is not a frontier: follow the lane to the generated rim.
 local deployment = {}
 local directions = {{1,0}, {0,1}, {-1,0}, {0,-1}}
+local offsets = {0,128,-128}
 local frontier = {'wall','gate','ammo-turret','electric-turret','fluid-turret','artillery-turret',
   'radar','roboport','mining-drill','furnace','assembling-machine','boiler','generator','lab','rocket-silo'}
 local weak = {'radar','electric-pole','accumulator','roboport','generator'}
@@ -59,11 +60,23 @@ local function pick_target(op, origin, d, rim)
   end
 end
 
+-- Probe the same tile positions as advance(..., distance, 0), rounding
+-- only after the offset. The query consumes the chunk coordinates immediately.
+local function find_rim(surface, origin, d)
+  local chunk = {}
+  for i = 1, 160 do
+    local distance = 32*i
+    chunk.x = math.floor((origin.x+d[1]*distance)/32)
+    chunk.y = math.floor((origin.y+d[2]*distance)/32)
+    if not surface.is_chunk_generated(chunk) then return i-1 end
+  end
+  return 160
+end
+
 local function lane(op, base, d, side)
   local s = op.surface
   local origin = advance(base,d,0,side)
-  local rim = 0
-  while rim < 160 and generated(s,advance(origin,d,32*(rim+1),0)) do rim = rim+1 end
+  local rim = find_rim(s,origin,d)
   -- A capped probe did not find the outside. Never extrapolate past it.
   if rim < 10 or rim == 160 then return end
   local target = pick_target(op,origin,d,rim)
@@ -97,7 +110,7 @@ function deployment.choose(op)
   if op.report and lane(op,op.report.position,op.report.direction,0) then return true end
   local origin = op.silo and op.silo.position or op.force.get_spawn_position(op.surface)
   local start = math.random(4)
-  for _, offset in ipairs({0,128,-128}) do
+  for _, offset in ipairs(offsets) do
     for i = 0, 3 do
       if lane(op,origin,directions[(start+i)%4+1],offset) then return true end
     end

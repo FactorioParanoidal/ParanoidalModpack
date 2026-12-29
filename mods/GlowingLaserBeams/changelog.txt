@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.0.5
+  Optimizations:
+    - Register colour settings together. Check the entire beam layout before copying it and read each RGB channel once while keeping independent layer tints.
   Locale:
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
   Changes:

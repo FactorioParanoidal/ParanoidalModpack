@@ -24,9 +24,8 @@ local beams = {
   "bullet-beam-yellow",
   "bullet-beam-yellow-faint",
 }
-for _, beam  in pairs(beams) do
-  data:extend({
-    {
+for index, beam in ipairs(beams) do
+    beams[index] = {
       type = "explosion",
       name = beam,
       flags = {"not-on-map", "placeable-off-grid"},
@@ -39,16 +38,17 @@ for _, beam  in pairs(beams) do
       animations =
       {
         {
-        filename = "__bullet-trails__/graphics/entity/projectile/"..beam..".png",
-        priority = "extra-high",
-        width = 7,
-        height = 90,
-        frame_count = 5,
+          filename = "__bullet-trails__/graphics/entity/projectile/"..beam..".png",
+          priority = "extra-high",
+          width = 7,
+          height = 90,
+          frame_count = 5,
         }
       },
       light = {intensity = 0.1, size = 2},
       smoke = "smoke-fast",
       smoke_count = 1,
       smoke_slow_down_factor = 1
-    }})
+    }
 end
+data:extend(beams)

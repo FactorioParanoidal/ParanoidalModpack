@@ -16,28 +16,29 @@ local function add_trail(ammo_type, trail_name)
   if not actions then return end
   -- Prefer an actual impact over a separate muzzle-flash delivery. A bullet
   -- that has only source effects keeps the original fallback delivery.
-  local first, hit, existing
+  local first, hit
   for _, action in ipairs(actions.type and {actions} or actions) do
     local deliveries = action.action_delivery
     if action.type == "direct" and deliveries then
       for _, delivery in ipairs(deliveries.type and {deliveries} or deliveries) do
         if delivery.type == "instant" then
           first = first or delivery
-          local effects = delivery.target_effects or {}
-          for _, effect in ipairs(effects.type and {effects} or effects) do
-            hit = hit or delivery
-            if effect.type == "create-explosion" and effect.entity_name
-              and effect.entity_name:sub(1, 12) == "bullet-beam-" then
-              existing = existing or effect
+          local effects = delivery.target_effects
+          if effects then
+            for _, effect in ipairs(effects.type and {effects} or effects) do
+              hit = hit or delivery
+              if effect.type == "create-explosion" and effect.entity_name
+                and effect.entity_name:sub(1, 12) == "bullet-beam-" then
+                effect.entity_name = trail_name
+                return
+              end
             end
           end
         end
       end
     end
   end
-  if existing then
-    existing.entity_name = trail_name
-  elseif first then
+  if first then
     local delivery = hit or first
     local effects = delivery.target_effects or {}
     if effects.type then effects = {effects} end
@@ -53,8 +54,10 @@ for name, ammo in pairs(data.raw.ammo) do
     -- magazine, not the shared donor or the last prototype in pairs().
     local forms = table.deepcopy(ammo.ammo_type)
     ammo.ammo_type = forms
-    for _, form in ipairs(forms[1] and forms or {forms}) do
-      add_trail(form, trail)
+    if forms[1] then
+      for _, form in ipairs(forms) do add_trail(form, trail) end
+    else
+      add_trail(forms, trail)
     end
   end
 end

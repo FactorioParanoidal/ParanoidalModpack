@@ -130,9 +130,10 @@ local function data()
 end
 
 local function next_spread_tick(entity)
+  local kind = entity.type
   local delay = spread_delay
-  if belts[entity.type] or entity.type == "wall" then delay = belt_spread_delay end
-  if entity.type == "mining-drill" then delay = drill_spread_delay end
+  if belts[kind] or kind == "wall" then delay = belt_spread_delay end
+  if kind == "mining-drill" then delay = drill_spread_delay end
   return game.tick + config.spread_ticks(math.random(delay.min, delay.max))
 end
 
@@ -194,16 +195,14 @@ local function grow_streaks(state)
   for i = #list, 1, -1 do
     local entry = list[i]
     local growth = (game.tick - entry.started) / creep_growth_time
-    if not (entry.streak.valid and entry.entity.valid) or growth >= 1 then
-      if entry.streak.valid and entry.entity.valid then
-        entry.streak.y_scale = 1
-        entry.streak.target = streak_target(entry.entity, 1)
-      end
-      list[i], first = false, i
-    else
-      entry.streak.y_scale = growth
-      entry.streak.target = streak_target(entry.entity, growth)
+    local valid = entry.streak.valid and entry.entity.valid
+    local done = growth >= 1
+    if valid then
+      local scale = done and 1 or growth
+      entry.streak.y_scale = scale
+      entry.streak.target = streak_target(entry.entity, scale)
     end
+    if not valid or done then list[i], first = false, i end
   end
   if first then compact(list, first) end
 end
@@ -261,8 +260,9 @@ local function copper_neighbours(entity, result)
 end
 
 function infection.is_infected(entity)
-  if not (entity and entity.valid and entity.unit_number) then return false end
-  local record = data().by_unit_number[entity.unit_number]
+  local number = entity and entity.valid and entity.unit_number
+  if not number then return false end
+  local record = data().by_unit_number[number]
   return record ~= nil and record.entity == entity and not record.cured
 end
 
@@ -484,8 +484,7 @@ local function add_neighbours(result, neighbours)
 end
 
 -- By position rather than by what's connected, as these don't change when the force does.
-local function is_over(position, entity)
-  local box = entity.bounding_box
+local function is_over(position, box)
   local margin = 0.3
   return position.x >= box.left_top.x - margin and position.x <= box.right_bottom.x + margin
     and position.y >= box.left_top.y - margin and position.y <= box.right_bottom.y + margin
@@ -493,8 +492,10 @@ end
 
 local function connected_inserters(entity, result)
   local inserters = entity.surface.find_entities_filtered{position = entity.position, radius = 4 + entity.get_radius(), type = "inserter"}
+  local box
   for _, inserter in pairs(inserters) do
-    if is_over(inserter.pickup_position, entity) or is_over(inserter.drop_position, entity) then
+    box = box or entity.bounding_box
+    if is_over(inserter.pickup_position, box) or is_over(inserter.drop_position, box) then
       result[#result + 1] = inserter
     end
   end
@@ -711,7 +712,8 @@ local function check_recovering(state)
     elseif game.tick >= entry.tick then
       list[i], first = false, i
       for _, target in pairs(targets_seen_as(entry.entity, game.forces["the-beast"])) do
-        if target.valid and target.unit_number and state.by_unit_number[target.unit_number] then
+        local number = target.valid and target.unit_number
+        if number and state.by_unit_number[number] then
           infection.infect(entry.entity)
           break
         end

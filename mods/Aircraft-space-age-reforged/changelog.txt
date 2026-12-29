@@ -6,6 +6,8 @@ Version: 9.0.0
     - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
     - Russian hardcoded player-facing text: 6 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-11-11
+  Optimizations:
+    - Build hidden aircraft guns with independent particle and sound tables, without copying sound templates. Read each combat technology state once when recording existing restrictions.
   Major Features:
     - Aircraft Reforged: renamed to Aircraft-space-age-reforged and rebuilt for Factorio 2.1.24. Existing aircraft, item, recipe, equipment, technology and AircraftRealism sprite IDs are retained.
   Changes:

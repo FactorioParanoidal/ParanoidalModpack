@@ -5,6 +5,7 @@ Date: 2026-12-27
     - Separate carriage storage, deployment and return from rail layout and routing. Existing depot records keep their format.
     - Correct a typo in the Russian railway junction alert.
   Optimizations:
+    - Measure candidate buildings without copying their collision boxes. Reuse the box for nearby inserters and read a rallying unit's current command at most once per decision.
     - Compact batches of expired infection effects and recovery checks without repeatedly shifting the queue. Keep the same check order and delays.
     - Skip empty train checks, index creature groups and avoid copying whole unit lists to find a carrier or assemble a raid.
   Bugfixes:

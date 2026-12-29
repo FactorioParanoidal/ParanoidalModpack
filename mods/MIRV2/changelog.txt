@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.1.0
 Date: 05. 11. 2026
+  Optimizations:
+    - Skip absent cleanup queues during missile flight and fill legacy flight fields only when missing.
   Bugfixes:
     - Reject malformed target coordinates and non-numeric launch offsets in mirv.call_nuke before requesting chunks or creating the target. Keep both supported map position formats.
   Locale:

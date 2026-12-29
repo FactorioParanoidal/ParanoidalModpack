@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.2
+  Optimizations:
+    - Reuse the chunk coordinates within each expedition frontier search and read the medic's position once per treatment pass. Keep the same probes, order and healing limits.
   Bugfixes:
     - Apply the existing piercing resistance of all five mother, energy and strong biterzilla tiers and the volcano even when Bob registers the damage type later. Preserve existing resistance entries.
     - Close raid cameras when a player leaves the force so they cannot chart locations for another team.

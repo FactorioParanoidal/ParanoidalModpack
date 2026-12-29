@@ -1,19 +1,39 @@
 local aircraft = require("shared.aircraft")
 local ICONPATH = aircraft.path .. "graphics/icons/"
-local heavygunshotsounds = {
-  variations = {
-    { filename = "__base__/sound/fight/heavy-gunshot-1.ogg", volume = 0.8 },
-    { filename = "__base__/sound/fight/heavy-gunshot-2.ogg", volume = 0.8 },
-    { filename = "__base__/sound/fight/heavy-gunshot-3.ogg", volume = 0.8 },
-    { filename = "__base__/sound/fight/heavy-gunshot-4.ogg", volume = 0.8 }
+
+local function gun(name, icon, order, attack)
+  return {
+    type = "gun", name = name, icon = "__base__/graphics/icons/" .. icon .. ".png", icon_size = 64,
+    hidden = true, subgroup = "gun", order = order, attack_parameters = attack, stack_size = 1
   }
-}
-local flamethrowersounds = {
-  begin_sound = { { filename = "__base__/sound/fight/flamethrower-start.ogg", volume = 0.7 } },
-  middle_sound = { { filename = "__base__/sound/fight/flamethrower-mid.ogg", volume = 0.7 } },
-  end_sound = { { filename = "__base__/sound/fight/flamethrower-end.ogg", volume = 0.7 } } }
-local rocketlaunchersound = { {filename = "__base__/sound/fight/rocket-launcher.ogg", volume = 0.7 } }
-local tankcannonsound = { { filename = "__base__/sound/fight/tank-cannon.ogg", volume = 1 } }
+end
+
+-- Each weapon owns its sound, particle and position tables. Other mods may
+-- edit a single weapon without affecting the rest of the aircraft family.
+local function machine_gun(name, spec)
+  local variations = {}
+  for i = 1, 4 do
+    variations[i] = {filename = "__base__/sound/fight/heavy-gunshot-" .. i .. ".ogg", volume = 0.8}
+  end
+  local order = "a[basic-clips]-c[" .. (spec.order_as or name) .. "]"
+  return gun(name, "submachine-gun", order, {
+    type = "projectile", ammo_category = "bullet", cooldown = spec.cooldown,
+    movement_slow_down_factor = spec.slowdown, projectile_creation_distance = 0.65, range = spec.range,
+    shell_particle = {
+      name = "shell-particle", direction_deviation = 0.1, speed = spec.shell_speed, speed_deviation = 0.03,
+      center = {0, 0}, creation_distance = -0.6875, starting_frame_speed = 0.4, starting_frame_speed_deviation = 0.1
+    },
+    sound = {variations = variations}
+  })
+end
+
+local function rocket_launcher(name, cooldown, range)
+  return gun(name, "rocket-launcher", "e[" .. name .. "]", {
+    type = "projectile", ammo_category = "rocket", movement_slow_down_factor = 0.9, cooldown = cooldown,
+    projectile_creation_distance = 0.6, range = range, projectile_center = {-0.17, 0},
+    sound = {{filename = "__base__/sound/fight/rocket-launcher.ogg", volume = 0.7}}
+  })
+end
 
 local planes = {}
 for i, spec in ipairs(aircraft.aircraft) do
@@ -27,181 +47,28 @@ data:extend(planes)
 
 data:extend({
 -----------------------------------------------WEAPONS----------------------------------------------------
-  { -- Aircraft machine gun
-    type = "gun",
-    name = "aircraft-machine-gun",
-    icon = "__base__/graphics/icons/submachine-gun.png",
-    icon_size = 64,
-    hidden = true,
-    subgroup = "gun",
-    order = "a[basic-clips]-c[aircraft-machine-gun]",
-    attack_parameters =
-    {
-      type = "projectile",
-      ammo_category = "bullet",
-      cooldown = 3,
-      movement_slow_down_factor = 0.5,
-      shell_particle =
-      {
-        name = "shell-particle",
-        direction_deviation = 0.1,
-        speed = 0.1,
-        speed_deviation = 0.03,
-        center = {0, 0},
-        creation_distance = -0.6875,
-        starting_frame_speed = 0.4,
-        starting_frame_speed_deviation = 0.1
-      },
-      projectile_creation_distance = 0.65,
-      range = 30,
-      sound = table.deepcopy(heavygunshotsounds),
-    },
-    stack_size = 1
-  },
-  { -- Aircraft rocket launcher
-    type = "gun",
-    name = "aircraft-rocket-launcher",
-    icon = "__base__/graphics/icons/rocket-launcher.png",
-    icon_size = 64,
-    hidden = true,
-    subgroup = "gun",
-    order = "e[aircraft-rocket-launcher]",
-    attack_parameters =
-    {
-      type = "projectile",
-      ammo_category = "rocket",
-      movement_slow_down_factor = 0.9,
-      cooldown = 30,
-      projectile_creation_distance = 0.6,
-      range = 35,
-      projectile_center = {-0.17, 0},
-      sound = table.deepcopy(rocketlaunchersound),
-    },
-    stack_size = 1
-  },
-  { -- Cargo plane machine gun
-    type = "gun",
-    name = "cargo-plane-machine-gun",
-    icon = "__base__/graphics/icons/submachine-gun.png",
-    icon_size = 64,
-    hidden = true,
-    subgroup = "gun",
-    order = "a[basic-clips]-c[cargo-plane-machine-gun]",
-    attack_parameters =
-    {
-      type = "projectile",
-      ammo_category = "bullet",
-      cooldown = 3.5,
-      movement_slow_down_factor = 0.8,
-      shell_particle =
-      {
-        name = "shell-particle",
-        direction_deviation = 0.1,
-        speed = 0.1,
-        speed_deviation = 0.03,
-        center = {0, 0},
-        creation_distance = -0.6875,
-        starting_frame_speed = 0.4,
-        starting_frame_speed_deviation = 0.1
-      },
-      projectile_creation_distance = 0.65,
-      range = 15,
-      sound = table.deepcopy(heavygunshotsounds),
-    },
-    stack_size = 1
-  },
-  { -- Aircraft cannon
-    type = "gun",
-    name = "aircraft-cannon",
-    icon = "__base__/graphics/icons/tank-cannon.png",
-    icon_size = 64,
-    hidden = true,
-    subgroup = "gun",
-    order = "z[tank]-a[cannon]",
-    attack_parameters =
-    {
-      type = "projectile",
-      ammo_category = "cannon-shell",
-      cooldown = 40.0,
-      movement_slow_down_factor = 0.2,
-      projectile_creation_distance = 1.6,
-      projectile_center = {-0.15625, -0.07812},
-      range = 50,
-      sound = tankcannonsound,
-    },
-    stack_size = 1
-  },
-  { -- Flying Fortress machine gun
-    type = "gun",
-    name = "flying-fortress-machine-gun",
-    icon = "__base__/graphics/icons/submachine-gun.png",
-    icon_size = 64,
-    hidden = true,
-    subgroup = "gun",
-    order = "a[basic-clips]-c[aircraft-machine-gun]",
-    attack_parameters = {
-      type = "projectile",
-      ammo_category = "bullet",
-      cooldown = 2.5,
-      movement_slow_down_factor = 0.2,
-      shell_particle = {
-        name = "shell-particle",
-        direction_deviation = 0.1,
-        speed = 0.8,
-        speed_deviation = 0.03,
-        center = {0, 0},
-        creation_distance = -0.6875,
-        starting_frame_speed = 0.4,
-        starting_frame_speed_deviation = 0.1
-      },
-      projectile_creation_distance = 0.65,
-      range = 40,
-      sound = heavygunshotsounds,
-    },
-    stack_size = 1
-  },
-  { -- Flying Fortress rocket launcher
-    type = "gun",
-    name = "flying-fortress-rocket-launcher",
-    icon = "__base__/graphics/icons/rocket-launcher.png",
-    icon_size = 64,
-    hidden = true,
-    subgroup = "gun",
-    order = "e[flying-fortress-rocket-launcher]",
-    attack_parameters = {
-      type = "projectile",
-      ammo_category = "rocket",
-      movement_slow_down_factor = 0.9,
-      cooldown = 20,
-      projectile_creation_distance = 0.6,
-      range = 50,
-      projectile_center = {-0.17, 0},
-      sound = rocketlaunchersound,
-    },
-    stack_size = 1
-  },
-  { -- Napalm launcher
-    type = "gun",
-    name = "napalm-launcher",
-    icon = "__base__/graphics/icons/flamethrower.png",
-    icon_size = 64,
-    hidden = true,
-    subgroup = "gun",
-    order = "e[napalm-launcher]",
-    attack_parameters = {
-      type = "stream",
-      ammo_category = "flamethrower",
-      cooldown = 0.5,
-      movement_slow_down_factor = 0.6,
-      projectile_creation_distance = 0.6,
-      gun_barrel_length = 0.8,
-      gun_center_shift = { 0, -1 },
-      range = 25,
-      min_range = 3,
-      cyclic_sound = flamethrowersounds,
-    },
-    stack_size = 1
-  },
+  machine_gun("aircraft-machine-gun", {cooldown = 3, slowdown = 0.5, shell_speed = 0.1, range = 30}),
+  rocket_launcher("aircraft-rocket-launcher", 30, 35),
+  machine_gun("cargo-plane-machine-gun", {cooldown = 3.5, slowdown = 0.8, shell_speed = 0.1, range = 15}),
+  gun("aircraft-cannon", "tank-cannon", "z[tank]-a[cannon]", {
+    type = "projectile", ammo_category = "cannon-shell", cooldown = 40, movement_slow_down_factor = 0.2,
+    projectile_creation_distance = 1.6, projectile_center = {-0.15625, -0.07812}, range = 50,
+    sound = {{filename = "__base__/sound/fight/tank-cannon.ogg", volume = 1}}
+  }),
+  machine_gun("flying-fortress-machine-gun", {
+    cooldown = 2.5, slowdown = 0.2, shell_speed = 0.8, range = 40, order_as = "aircraft-machine-gun"
+  }),
+  rocket_launcher("flying-fortress-rocket-launcher", 20, 50),
+  gun("napalm-launcher", "flamethrower", "e[napalm-launcher]", {
+    type = "stream", ammo_category = "flamethrower", cooldown = 0.5, movement_slow_down_factor = 0.6,
+    projectile_creation_distance = 0.6, gun_barrel_length = 0.8, gun_center_shift = {0, -1},
+    range = 25, min_range = 3,
+    cyclic_sound = {
+      begin_sound = {{filename = "__base__/sound/fight/flamethrower-start.ogg", volume = 0.7}},
+      middle_sound = {{filename = "__base__/sound/fight/flamethrower-mid.ogg", volume = 0.7}},
+      end_sound = {{filename = "__base__/sound/fight/flamethrower-end.ogg", volume = 0.7}}
+    }
+  }),
 -----------------------------------------------AMMO----------------------------------------------------
   { -- High explosive cannon shell
     type = "ammo",
