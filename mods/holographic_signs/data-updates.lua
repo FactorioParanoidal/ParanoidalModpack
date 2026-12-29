@@ -1,3 +1,6 @@
+local pixel_art = data.raw['mod-data'] and data.raw['mod-data']['ppa-pixel-requests']
+if pixel_art then pixel_art.data.signals = true end
+
 local lamp, sign = data.raw.technology.lamp, data.raw.recipe.hs_holo_sign
 if lamp and sign then
     sign.enabled = false

@@ -135,6 +135,9 @@ function M.clear_filter(unit_data)
 	end
 end
 
+local sprite_path = script.active_mods["Paranoidal-PixelArt"] and require("__Paranoidal-PixelArt__/sprite")
+	or function(kind, name) return kind .. "/" .. name end
+
 -- Alt-mode icon of the stored item (and its quality) above the amount.
 function M.update_icon(unit_data)
 	shared.destroy_render(unit_data.icon)
@@ -145,7 +148,7 @@ function M.update_icon(unit_data)
 	if not item or not shared.indicators_enabled() then return end
 	local entity = unit_data.entity
 	unit_data.icon = rendering.draw_sprite {
-		sprite = "item/" .. item,
+		sprite = sprite_path("item", item),
 		target = {entity = entity, offset = {0, -0.9}},
 		surface = entity.surface,
 		x_scale = 1.25,

@@ -1,0 +1,12 @@
+---------------------------------------------------------------------------------------------------
+Version: 1.0.0
+Date: 2026-12-28
+  Bugfixes:
+    - Fit oversized world icons such as biomass and enriched uranium into one slot. Scale the artwork and all offsets together; do not size the icon by the transparent margins of floating badges.
+    - Refresh Factorissimo copy ghosts as well as standing buildings when switching the catalogue on or off. Use the ghost's own identity even when no building was destroyed.
+    - Avoid a second Alt icon for the physical buffer behind Deep Storage's total and quality indicator.
+  Optimizations:
+    - Reuse ordered artwork before allocating sprite descriptors and release build-only indexes after registration. Distinguish omitted tint channels from explicit zeros.
+  Graphics:
+    - Register shared world sprites with filtered minification and no linear magnification. Consumers keep their existing render objects, modes and layout.
+    - Read the pack's shared BobIcons strips directly. Leave native Alt icons and custom dark-background artwork to the item owners.

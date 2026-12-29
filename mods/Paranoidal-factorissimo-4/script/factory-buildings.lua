@@ -93,7 +93,38 @@ local function highest_factory_id()
     return highest
 end
 
-factorissimo.on_event(factorissimo.events.on_init(), function()
+local function copy_source(ghost, tags)
+    local source = tags and tags.id and storage.factories[tags.id]
+    if source and source.built and source.force == ghost.force then return source end
+end
+
+-- Ghost overlays have no saved IDs: the engine removes them with the ghost,
+-- or earlier if a sprite prototype disappears. Find the targets, not just
+-- the surviving sprites. Never clear another factory's indicators or ports.
+local function refresh_copy_ghosts()
+    local targets = {}
+    for _, surface in pairs(game.surfaces) do
+        for _, ghost in pairs(surface.find_entities_filtered{type = "entity-ghost", ghost_type = BUILDING_TYPE}) do
+            if has_layout(ghost.ghost_name) then
+                local source = copy_source(ghost, ghost.tags)
+                -- ghost_unit_number belongs to the destroyed building and is nil for blueprint copies.
+                if source then targets[ghost.unit_number] = {ghost = ghost, source = source} end
+            end
+        end
+    end
+    if not next(targets) then return end
+    for _, object in pairs(rendering.get_all_objects(script.mod_name)) do
+        if object.type == "sprite" and object.only_in_alt_mode and object.render_layer == "entity-info-icon" then
+            local entity = object.target.entity
+            if entity and entity.valid and entity.type == "entity-ghost" and targets[entity.unit_number] then
+                object.destroy()
+            end
+        end
+    end
+    for _, entry in pairs(targets) do factorissimo.update_overlay(entry.source, entry.ghost) end
+end
+
+factorissimo.on_event(factorissimo.events.on_init(), function(changes)
     storage.last_floor_reset = nil
     -- List of all factories
     storage.factories = storage.factories or {}
@@ -111,6 +142,7 @@ factorissimo.on_event(factorissimo.events.on_init(), function()
 
     -- Live buildings are registered so that their binding is dropped in on_object_destroyed;
     -- bindings of buildings that no longer exist are removed here.
+    local refresh_art = changes and (script.active_mods["Paranoidal-PixelArt"] or changes.mod_changes["Paranoidal-PixelArt"])
     local by_entity = storage.factories_by_entity
     for unit_number, factory in pairs(by_entity) do
         local building = factory.building
@@ -123,8 +155,12 @@ factorissimo.on_event(factorissimo.events.on_init(), function()
         if factory.built and building and building.valid then
             by_entity[building.unit_number] = factory
             script.register_on_object_destroyed(building)
+            if refresh_art and (factory.inside_overlay_controller or factory.outside_overlay_displays) then
+                factorissimo.update_overlay(factory, nil, true)
+            end
         end
     end
+    if refresh_art and next(by_entity) then refresh_copy_ghosts() end
 end)
 
 -- RECURSION TECHNOLOGY --
@@ -2147,10 +2183,8 @@ factorissimo.on_event(factorissimo.events.on_built(), function(event)
             tags.factorissimo_ticket = nil
             entity.tags = tags
         end
-        local copied_from_factory = storage.factories[tags.id]
-        if copied_from_factory and copied_from_factory.built and copied_from_factory.force == entity.force then
-            factorissimo.update_overlay(copied_from_factory, entity)
-        end
+        local copied_from_factory = copy_source(entity, tags)
+        if copied_from_factory then factorissimo.update_overlay(copied_from_factory, entity) end
     end
 end, factorissimo.join_filters(building_filters, factorissimo.ghost_filters {BUILDING_TYPE}))
 

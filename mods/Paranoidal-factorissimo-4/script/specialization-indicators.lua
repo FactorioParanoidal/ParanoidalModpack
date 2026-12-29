@@ -22,9 +22,20 @@ function M.workshop_sprite(index, tier)
     return prefix .. rows[index] .. "-" .. tier
 end
 
-function M.station_sprite(tier, mechanical)
+local pixel_art = script.active_mods["Paranoidal-PixelArt"] and require("__Paranoidal-PixelArt__/sprite")
+local function station_item(tier, mechanical)
     local item = mechanical and "y-meg-s" or steam_engine_items[tier]
-    return "item/" .. (prototypes.item[item] and item or steam_engine_items[1])
+    return prototypes.item[item] and item or steam_engine_items[1]
+end
+
+-- The dispatcher's GUI uses the native icon, not the world sprite.
+function M.station_sprite(tier, mechanical)
+    return "item/" .. station_item(tier, mechanical)
+end
+
+local function station_world_sprite(tier, mechanical)
+    if pixel_art then return pixel_art("item", station_item(tier, mechanical)) end
+    return M.station_sprite(tier, mechanical)
 end
 
 local function destroy(row)
@@ -63,7 +74,7 @@ local function create(factory, i)
         right_bottom = {entity = marker, offset = {width, height}},
     }
     local icon = rendering.draw_sprite {
-        sprite = station and "item/steam-engine" or M.workshop_sprite(i, 0), tint = inactive_icon_color,
+        sprite = station and station_world_sprite(1, false) or M.workshop_sprite(i, 0), tint = inactive_icon_color,
         surface = surface, forces = {force}, target = {entity = marker, offset = {1.15 - width, 0}},
         x_scale = icon_scale, y_scale = icon_scale, render_layer = "entity-info-icon",
     }
@@ -199,6 +210,7 @@ function M.station_caption(fuel, ecology, power, mechanical, premium)
     return text
 end
 
+local station_schema = pixel_art and "pixel:" or ""
 function M.update_station(factory, state, station)
     state.rows = state.rows or {}
     local tier = station and math.max(station.fuel, station.ecology, station.power) or 0
@@ -210,9 +222,9 @@ function M.update_station(factory, state, station)
     local row = ensure_row(factory, state.rows, 3)
     if not row then return end
     local prefix_key = station.mechanical and "mf-" or "station-"
-    local signature = prefix_key .. tostring(station.premium) .. ":" .. station.fuel .. ":" .. station.ecology .. ":" .. station.power
+    local signature = station_schema .. prefix_key .. tostring(station.premium) .. ":" .. station.fuel .. ":" .. station.ecology .. ":" .. station.power
     if row.signature == signature then return end
-    row.icon.sprite, row.icon.color, row.text.color = M.station_sprite(tier, station.mechanical), {1, 1, 1, 1}, font_color
+    row.icon.sprite, row.icon.color, row.text.color = station_world_sprite(tier, station.mechanical), {1, 1, 1, 1}, font_color
     row.text.text = M.station_caption(station.fuel, station.ecology, station.power, station.mechanical, station.premium)
     row.signature = signature
     field(row, 1, {locale .. prefix_key .. "name"}, {locale .. prefix_key .. "description"})

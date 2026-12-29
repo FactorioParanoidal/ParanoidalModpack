@@ -23,11 +23,24 @@ function M.clear(data)
     remove(data, 'maptag')
 end
 
-local function sprite(icon)
+local function sprite_path(icon)
     if not (icon and icon.name) then return end
     local kind = icon.type == 'virtual' and 'virtual-signal' or icon.type or 'item'
-    local path = kind .. '/' .. icon.name
-    if helpers.is_valid_sprite_path(path) then return path end
+    return kind .. '/' .. icon.name
+end
+
+-- Only the projected signal uses world art. Rich text, chart tags and images
+-- supplied by a remote provider keep their original sprite paths.
+local projection_path = sprite_path
+if script.active_mods['Paranoidal-PixelArt'] then
+    local resolve = require('__Paranoidal-PixelArt__/sprite')
+    projection_path = function(icon)
+        if icon and icon.name then return resolve(icon.type, icon.name) end
+    end
+end
+
+local function valid_sprite(path)
+    if type(path) == 'string' and helpers.is_valid_sprite_path(path) then return path end
 end
 
 local function rich_icon(icon)
@@ -35,7 +48,7 @@ local function rich_icon(icon)
     if (icon.type or 'item') == 'item' and icon.quality then
         return '[item=' .. icon.name .. ',quality=' .. icon.quality .. ']'
     end
-    local image = sprite(icon)
+    local image = valid_sprite(sprite_path(icon))
     return image and '[img=' .. image .. ']' or ''
 end
 
@@ -125,10 +138,11 @@ local function apply_valid(data, entity, memo)
     local text, icon, image, scale = data.text or '', data.icon
     if data.input then
         local value, dynamic_icon
-        value, dynamic_icon, image, scale = inputs.read(data, entity, entity.force, memo, charge.read, sprite)
+        value, dynamic_icon, image, scale = inputs.read(data, entity, entity.force, memo, charge.read, projection_path)
+        -- Remote inputs can invalidate the sign or supply an arbitrary image.
         if not entity.valid then M.clear(data); return end
         text, icon = interpolate(text, value), dynamic_icon or icon
-        if image and (type(image) ~= 'string' or not helpers.is_valid_sprite_path(image)) then image = nil end
+        if image then image = valid_sprite(image) end
     end
     local caption = rich_icon(icon) .. text
     draw_caption(data, entity, caption)

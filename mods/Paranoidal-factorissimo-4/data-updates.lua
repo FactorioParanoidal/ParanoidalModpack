@@ -13,6 +13,9 @@ local function blank()
     }
 end
 
+local pixel_art = data.raw["mod-data"] and data.raw["mod-data"]["ppa-pixel-requests"]
+if pixel_art then pixel_art.data.signals = true end
+
 -- Register before IC compiles its production/handcraft policy in final fixes.
 local normal = data.raw["mod-data"] and data.raw["mod-data"]["ic-normal-result"]
 if normal then

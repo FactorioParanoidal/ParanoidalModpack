@@ -1,0 +1,17 @@
+{
+  "name": "Paranoidal-PixelArt",
+  "version": "1.0.0",
+  "title": "Paranoidal Pixel Art",
+  "author": "FactorioParanoidal",
+  "factorio_version": "2.1",
+  "description": "Enlarges world icons for Factorissimo, Deep Storage and Holographic Signs without smoothing the pixels. Keeps filtered downscaling when zooming out.",
+  "dependencies": [
+    "base >= 2.1.24",
+    "? Paranoidal-factorissimo-4",
+    "? paranoidal-deep-storage",
+    "? holographic_signs",
+    "? zzzparanoidal",
+    "? ic-more-qualities",
+    "? paranoidal-stack-sizes"
+  ]
+}

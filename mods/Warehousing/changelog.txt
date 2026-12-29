@@ -3,6 +3,8 @@ Version: 1.0.3
 Date: 2024-12-10
   Optimizations:
     - Group recipe unlocks in one pass, validate research costs before copying and compute shared surface bounds once. Keep independent placement and robot-door data for each building.
+  Graphics:
+    - Use the same item icons as the rest of the pack for enlarged Alt contents, without requesting a separate copy from Paranoidal Pixel Art.
   Changes:
     - Removed the unused local version string from the control script. The mod version is still defined in info.json.
     - Paranoidal: share family sizes, logistic modes, request limits, trash slots and research tiers across item, recipe, entity and unlock generation. Keep the two linked buildings editor-only.

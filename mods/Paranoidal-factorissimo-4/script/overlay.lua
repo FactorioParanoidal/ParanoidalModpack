@@ -67,11 +67,11 @@ local function build_display_upgrade(factory)
 end
 factorissimo.build_display_upgrade = build_display_upgrade
 
-local sprite_path_translation = {
-    virtual = "virtual-signal",
-}
+local sprite_path = script.active_mods["Paranoidal-PixelArt"] and require("__Paranoidal-PixelArt__/sprite")
+    or function(kind, name) return (kind == "virtual" and "virtual-signal" or kind or "item") .. "/" .. name end
+
 local function draw_overlay_sprite(signal, target_entity, offset, scale, id_table)
-    local sprite_name = (sprite_path_translation[signal.type] or signal.type or "item") .. "/" .. signal.name
+    local sprite_name = sprite_path(signal.type, signal.name)
     if target_entity.valid then
         local sprite_data = {
             sprite = sprite_name,
@@ -100,7 +100,7 @@ local function draw_overlay_sprite(signal, target_entity, offset, scale, id_tabl
         local quality = signal.quality and prototypes.quality[signal.quality]
         if quality and not quality.hidden and quality.level > 0 then
             table.insert(id_table, rendering.draw_sprite {
-                sprite = "quality/" .. quality.name,
+                sprite = sprite_path("quality", quality.name),
                 target = {
                     entity = target_entity,
                     offset = {offset[1] - 0.25 * scale, offset[2] + 0.25 * scale},
@@ -192,8 +192,8 @@ local function clear_overlay(factory)
 end
 
 --- Draws the display-upgrade icons on the factory building, or onto `draw_onto` (a ghost of a copy).
---- The icons on the building are redrawn only when the controller settings or the building changed.
-local function update_overlay(factory, draw_onto)
+--- A configuration change can replace the sprite without changing the signal.
+local function update_overlay(factory, draw_onto, refresh_art)
     if not factory.layout then return end
     local controller = factory.inside_overlay_controller
     local icons, signature
@@ -215,11 +215,12 @@ local function update_overlay(factory, draw_onto)
     end
 
     signature = signature or ""
-    if factory.overlay_signature == signature and factory.outside_overlay_displays then return end
+    local unchanged = factory.overlay_signature == signature and factory.outside_overlay_displays
+    if unchanged and not refresh_art then return end
     clear_overlay(factory)
     if icons and icons[1] then draw_overlay_icons(factory, icons, building, factory.outside_overlay_displays) end
     factory.overlay_signature = signature
-    factorissimo.dispatch_changed(factory, "icons")
+    if not unchanged then factorissimo.dispatch_changed(factory, "icons") end
 end
 factorissimo.update_overlay = update_overlay
 

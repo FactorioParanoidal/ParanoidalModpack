@@ -4,6 +4,7 @@ Version: 2.0.9
     - Russian hardcoded player-facing text: 3 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2025-08-26
   Graphics:
+    - Use optional Paranoidal Pixel Art for projected signal images without changing captions, remote images or map tags.
     - thumbnail.png is redrawn at 144x144 after the old smaller picture: text and simple shapes are drawn again, the rest is resampled and sharpened.
   Bugfixes:
     - Remove the obsolete generic impact sound lookup from the sign prototype.
