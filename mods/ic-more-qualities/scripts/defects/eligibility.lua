@@ -3,23 +3,24 @@
 -- are treated as white intermediates: no defect roll, positive quality removed.
 local M = {}
 M.mod_data_name = "ic-defects-classification"
-local cache
+local finished_cache, no_defect_cache
+
+-- Reading .data materialises both sets. Keep them from the same conversion.
+local function load_classification()
+    local mod_data = prototypes.mod_data[M.mod_data_name]
+    local data = mod_data and mod_data.data
+    finished_cache = data and data.finished or {}
+    no_defect_cache = data and data.no_defect or {}
+end
 
 function M.finished()
-    if not cache then
-        local mod_data = prototypes.mod_data[M.mod_data_name]
-        cache = mod_data and mod_data.data.finished or {}
-    end
-    return cache
+    if not finished_cache then load_classification() end
+    return finished_cache
 end
 
 -- Finished products that never get defects (weapons, ammo, turrets unless enabled by setting).
-local no_defect_cache
 function M.no_defect()
-    if not no_defect_cache then
-        local mod_data = prototypes.mod_data[M.mod_data_name]
-        no_defect_cache = mod_data and mod_data.data.no_defect or {}
-    end
+    if not no_defect_cache then load_classification() end
     return no_defect_cache
 end
 
@@ -36,7 +37,7 @@ end
 
 -- Deterministic prototype-derived cache; rebuilt after load/configuration.
 function M.reset()
-    cache = nil
+    finished_cache = nil
     no_defect_cache = nil
     normal_result_cache = nil
 end

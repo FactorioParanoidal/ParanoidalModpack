@@ -61,8 +61,11 @@ M.state = state
 -- Player-placeable entities only: hidden technical machines of other mods, Creative Mod test sources, the
 -- refinement workshop (own logic) and the relics of the legendary ruins (AbandonedRuins-paranoidal,
 -- "pd-relic-*": they never add defects) are left alone.
-function M.trackable(entity)
-    if not (entity and entity.valid and M.kinds[entity.type] and entity.unit_number) then return false end
+local function trackable_identity(entity)
+    if not (entity and entity.valid) then return end
+    local entity_type = entity.type
+    local id = M.kinds[entity_type] and entity.unit_number
+    if not id then return end
     local name = entity.name
     local result = trackable_names[name]
     if result == nil then
@@ -71,7 +74,11 @@ function M.trackable(entity)
             and not name:find("^pd%-relic%-")
         trackable_names[name] = result
     end
-    return result
+    if result then return id, entity_type, name end
+end
+
+function M.trackable(entity)
+    return trackable_identity(entity) ~= nil
 end
 
 local function copy(value)
@@ -84,25 +91,26 @@ end
 -- Starts tracking an entity that can need handling, or moves the next look of a tracked one forward.
 -- delay: ticks until the first look (default 1), false during registry rebuild.
 function M.track(entity, source, delay)
-    if not M.trackable(entity) then return end
+    local id, entity_type, name = trackable_identity(entity)
+    if not id then return end
     local s = state()
-    local id = entity.unit_number
     local tick = delay ~= false and game.tick + math.max(1, delay or 1)
     local existing = s.records[id]
     if existing and existing.entity.valid then
         if tick then wheel.advance(s.buckets, existing, tick, game.tick) end
         return
     end
-    local kind = M.kinds[entity.type]
+    local kind = M.kinds[entity_type]
     if kind == "drill" then
         if not model.is_defect(entity.quality.name) then return end
-    elseif not compiled.machine(entity).relevant then
+    elseif not compiled.machine(entity, name).relevant then
         return
     end
-    local record = {id = id, entity = entity, kind = kind, name = entity.name, type = entity.type,
+    local record = {id = id, entity = entity, kind = kind, name = name, type = entity_type,
         force_index = entity.force_index}
     -- A clone copies the machine state: keep the decision of its running craft or cycle.
-    local previous = source and source.valid and source.unit_number and s.records[source.unit_number]
+    local source_id = source and source.valid and source.unit_number
+    local previous = source_id and s.records[source_id]
     if previous and previous.kind == kind then
         if kind == "drill" then
             record.cycle = drill.clone_cycle(previous, entity)
@@ -152,12 +160,13 @@ function M.rescan()
     s.levels = nil
     for id, record in pairs(s.records) do
         local entity = record.entity
-        if not M.trackable(entity) or (record.kind == "drill" and not model.is_defect(entity.quality.name))
-            or (record.kind == "crafter" and not compiled.machine(entity).relevant) then
+        local unit, entity_type, name = trackable_identity(entity)
+        if not unit or (record.kind == "drill" and not model.is_defect(entity.quality.name))
+            or (record.kind == "crafter" and not compiled.machine(entity, name).relevant) then
             s.records[id] = nil
         else
             record.speed, record.multiplier, record.drain = nil, nil, nil
-            record.name, record.type, record.force_index = entity.name, entity.type, entity.force_index
+            record.name, record.type, record.force_index = name, entity_type, entity.force_index
         end
     end
     surface_search(function(entity) M.track(entity, nil, false) end)
@@ -386,9 +395,10 @@ function M.register(enabled, context, events, discovery)
                 for _, player in pairs(game.connected_players) do
                     if player.opened_gui_type == defines.gui_type.entity then
                         local entity = player.opened
-                        local record = entity and entity.valid and entity.unit_number and s.records[entity.unit_number]
+                        local unit = entity and entity.valid and entity.unit_number
+                        local record = unit and s.records[unit]
                         if record then wheel.advance(s.buckets, record, tick + 1, tick)
-                        elseif entity and entity.valid and M.kinds[entity.type] then M.track(entity) end
+                        else M.track(entity) end
                     end
                 end
             end

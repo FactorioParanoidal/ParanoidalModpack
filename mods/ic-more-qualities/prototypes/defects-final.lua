@@ -71,21 +71,25 @@ M.exempt_groups = {
     {name = "roboports", entity_types = {"roboport"}},
 }
 
-local function group_matches(raw, group, kind, name, item)
-    for _, listed in ipairs(group.items or {}) do
-        if listed == name then return true end
-    end
-    for _, item_type in ipairs(group.item_types or {}) do
-        if item_type == kind then return true end
-    end
-    if group.equipment and item.place_as_equipment_result then return true end
-    local result = item.place_result
-    if result then
-        for _, entity_type in ipairs(group.entity_types or {}) do
-            if raw[entity_type] and raw[entity_type][result] then return true end
+-- Build from this pass's prototypes. The first matching group owns the
+-- diagnostic count, even when several selectors match the same item.
+local function group_lookup(raw)
+    local items, types, placed, equipment = {}, {}, {}
+    for index, group in ipairs(M.exempt_groups) do
+        for _, name in ipairs(group.items or {}) do items[name] = items[name] or index end
+        for _, kind in ipairs(group.item_types or {}) do types[kind] = types[kind] or index end
+        if group.equipment and not equipment then equipment = index end
+        for _, kind in ipairs(group.entity_types or {}) do
+            for name, entity in pairs(raw[kind] or {}) do
+                if entity then placed[name] = placed[name] or index end
+            end
         end
     end
-    return false
+    return function(kind, name, item)
+        local index = math.min(items[name] or math.huge, types[kind] or math.huge,
+            placed[item.place_result] or math.huge, item.place_as_equipment_result and equipment or math.huge)
+        if index < math.huge then return index end
+    end
 end
 
 -- Paranoidal (user decision 2026-10-18): the logistic science pack technology requires quality control 10,
@@ -172,11 +176,6 @@ function M.after_gate_items(raw, gate)
     return result
 end
 
-local function defect_tier(name)
-    local tier = type(name) == "string" and name:match("^ic%-defect%-([1-5])$")
-    return tier and tonumber(tier)
-end
-
 local function sorted_keys(map)
     local list = {}
     for key in pairs(map) do list[#list + 1] = key end
@@ -224,6 +223,15 @@ end
 -- Defect penalty: 1/m energy (and pollution) for every crafting machine.
 -- Machines that previously ignored quality keep exactly 1 for all other qualities.
 function M.machine_energy(raw)
+    -- Share only the inputs. Each machine still owns its multiplier dictionary.
+    local ordinary, defects, penalties = {}, {}, {}
+    for name in pairs(raw.quality or {}) do
+        if not model.is_defect(name) then ordinary[#ordinary + 1] = name end
+    end
+    for tier = 1, 5 do
+        defects[tier] = model.quality_name(-tier)
+        penalties[tier] = 1 / model.multiplier(-tier)
+    end
     local changed = 0
     for _, kind in ipairs(M.crafting_machine_types) do
         for _, machine in pairs(raw[kind] or {}) do
@@ -236,14 +244,11 @@ function M.machine_energy(raw)
                     for name, value in pairs(original) do dictionary[name] = value end
                 else
                     machine.quality_affects_energy_usage = true
-                    for name in pairs(raw.quality) do
-                        if not defect_tier(name) then dictionary[name] = 1 end
-                    end
+                    for _, name in ipairs(ordinary) do dictionary[name] = 1 end
                 end
-                for tier = 1, 5 do
-                    local key = "ic-defect-" .. tier
+                for tier, key in ipairs(defects) do
                     -- An explicit owner factor wins, notably for Bio gardens.
-                    dictionary[key] = original and original[key] or 1 / model.multiplier(-tier)
+                    dictionary[key] = original and original[key] or penalties[tier]
                 end
                 machine.energy_usage_quality_multiplier = dictionary
             end
@@ -268,8 +273,8 @@ function M.poles(raw, supply, wire)
         pole.maximum_wire_distance = math.max(0, base_wire - wire)
     end
     for name, quality in pairs(raw.quality) do
-        local tier = defect_tier(name)
-        if tier then
+        local tier = -model.grade_of(name)
+        if tier > 0 then
             quality.electric_pole_supply_area_distance_bonus = supply * (5 - tier) / 5
             quality.electric_pole_wire_reach_bonus = wire * (5 - tier) / 5
         else
@@ -431,16 +436,14 @@ function M.apply(raw, options)
     end
     report[#report + 1] = "IC defects: Paranoidal upgrade chains without defects (tanks, fuel cells, chargers, memory units, hazmat suit, factory buildings, Flow Control pipes): "
         .. chain_items
-    local group_counts = {}
+    local group_counts, group_of = {}, group_lookup(raw)
     for _, kind in ipairs(classify.item_types) do
         for name, item in pairs(raw[kind] or {}) do
             if finished[name] and not no_defect[name] then
-                for index, group in ipairs(M.exempt_groups) do
-                    if group_matches(raw, group, kind, name, item) then
-                        no_defect[name] = true
-                        group_counts[index] = (group_counts[index] or 0) + 1
-                        break
-                    end
+                local index = group_of(kind, name, item)
+                if index then
+                    no_defect[name] = true
+                    group_counts[index] = (group_counts[index] or 0) + 1
                 end
             end
         end

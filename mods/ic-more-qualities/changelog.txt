@@ -11,6 +11,8 @@ Date: 2026. 10. 14
     - Define both construction bills before recycling and add the workshop and control post unlocks at Burner mechanics, with a fallback for games without that technology.
     - Keep unrelated research effects and their shared lists intact when retiring quality unlocks. Separate recycling from normal production in the ingredient rules.
   Optimizations:
+    - Index defect exemptions by their first matching group and compute the quality energy factors once per pass. Keep each machine's own overrides.
+    - Read both classification sets together and reuse the machine identity during tracking and rescans. Wake deadlines and craft decisions are unchanged.
     - Index entity names once per silhouette build and reuse direction comparisons. Restrict placement lists to crafting machines and parse base power once per twin pair.
     - Share circuit layouts and sample connector availability once per workshop or post visit. Reuse readings within an idle workshop check.
     - Read force indices directly and skip crafting-state queries for unwatched recipes without outstanding decisions outside recyclers.
