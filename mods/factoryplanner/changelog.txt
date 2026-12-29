@@ -22,6 +22,10 @@ Date: 23. 10. 2026
   Optimizations:
     - When generating planner prototypes, distinguish empty module-category filters without counting every allowed category.
   Locale:
+    - Restored action labels in Spanish, Korean and Brazilian Portuguese and the French export prompt. Removed the old tutorial, Recipe Book messages and help for retired commands.
+    - Matched translated factory, floor and solver labels to the current controls and parameters. Removed obsolete interface strings and corrected blueprint, component and logistics tooltips.
+    - Restore the Russian arguments for throughput, rockets, solver choices and missing machines in the mod's own dictionary. Distinguish product and ingredient targets, wagon types and fuel requirements.
+    - Correct the sides of the Gaussian solver's selection list in eight languages. When choices conflict, show the number of candidates instead of asking the player to remove zero or a negative number of items.
     - Removed old mod setting labels superseded by the preferences dialog in Spanish, Korean and Brazilian Portuguese, along with the sections left empty.
     - Russian hardcoded player-facing text: 12 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.

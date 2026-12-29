@@ -132,15 +132,16 @@ local function refresh_solver_bar(player)
     end
 
     if floor.linear_dependence_data and next(floor.linear_dependence_data.linearly_dependent_free_items) then
-        local num_needed_restricted_items = #floor.linear_dependence_data.linearly_dependent_free_items
-        local num_items_to_remove = num_needed_restricted_items - num_needed_free_items
-
-        label_error.caption = {"fp.error_message", {"fp.info_label", {"fp.remove_unrestricted_items", num_items_to_remove, {"fp.pl_item", num_items_to_remove}}}}
-        label_error.tooltip = {"fp.remove_unrestricted_items_tt", num_items_to_remove, {"fp.pl_item", num_items_to_remove}}
+        -- The solver reports a target total, not a removal count. Each click re-solves the floor.
+        local candidates = floor.linear_dependence_data.linearly_dependent_free_items
+        local count = #candidates
+        local noun = {"fp.pl_item", count}
+        label_error.caption = {"fp.error_message", {"fp.info_label", {"fp.remove_unrestricted_items", count, noun}}}
+        label_error.tooltip = {"fp.remove_unrestricted_items_tt", count, noun}
         solver_frame.visible = true
 
         local flow_unrestricted = solver_flow.add{type="flow", direction="horizontal"}
-        build_unrestricted_item_buttons(flow_unrestricted, "unrestricted", "default", floor.linear_dependence_data.linearly_dependent_free_items)
+        build_unrestricted_item_buttons(flow_unrestricted, "unrestricted", "default", candidates)
     elseif num_needed_free_items ~= 0 then
         local needs_choice = floor.linear_dependence_data and #floor.linear_dependence_data.allowed_free_items > 0 or false
 
