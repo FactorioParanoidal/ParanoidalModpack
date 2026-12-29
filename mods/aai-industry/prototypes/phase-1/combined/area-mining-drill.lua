@@ -1689,7 +1689,8 @@ local function scale_recursive(table, scale)
       table.scale = (table.scale or 1) * scale
     elseif k == "shift" then
       table[k] = {v[1]*scale, v[2]*scale + 4/32}
-    elseif type(v) == "table" then
+    elseif type(v) == "table" and k ~= "frame_sequence" then
+      -- Shared numeric frame indices have no geometry to scale.
       scale_recursive(v, scale)
     end
   end
@@ -1707,15 +1708,9 @@ local function table_shift(table, shift)
   end
 end
 
-for _, table in pairs({amd.circuit_connector[1].points, amd.circuit_connector[1].sprites}) do
-  table_shift(table, {-0.5,-1.5}) -- N
-end
-for _, table in pairs({amd.circuit_connector[2].points, amd.circuit_connector[2].sprites}) do
-  table_shift(table, {0.65,-0.55}) -- E
-end
-for _, table in pairs({amd.circuit_connector[3].points, amd.circuit_connector[3].sprites}) do
-  table_shift(table, {1-1.5,-0.1}) -- S
-end
-for _, table in pairs({amd.circuit_connector[4].points, amd.circuit_connector[4].sprites}) do
-  table_shift(table, {-0.58,-0.4}) -- W
+-- North, east, south, west. Points and sprites use the same offset.
+for direction, shift in ipairs({{-0.5, -1.5}, {0.65, -0.55}, {-0.5, -0.1}, {-0.58, -0.4}}) do
+  local connector = amd.circuit_connector[direction]
+  if connector.points then table_shift(connector.points, shift) end
+  if connector.sprites then table_shift(connector.sprites, shift) end
 end

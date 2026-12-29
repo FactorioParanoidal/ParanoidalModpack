@@ -26,12 +26,24 @@ function M.conditional_modify(spec)
   return prototype
 end
 
-function M.add_fuel_category(burner, category)
-  local list = burner.fuel_categories or {"chemical"}
-  if M.table_contains(list, category) then return end
+-- Return a detached list only when the burner is eligible and needs a change.
+local default_fuel = {"chemical"}
+function M.expanded_fuel_categories(list, category, required)
+  list = list or default_fuel
+  local eligible = not required
+  for _, value in pairs(list) do
+    if value == category then return end
+    if value == required then eligible = true end
+  end
+  if not eligible then return end
   local copy = table.deepcopy(list)
   copy[#copy + 1] = category
-  burner.fuel_categories = copy
+  return copy
+end
+
+function M.add_fuel_category(burner, category)
+  local expanded = M.expanded_fuel_categories(burner.fuel_categories, category)
+  if expanded then burner.fuel_categories = expanded end
 end
 
 function M.technology_icon_xx(xx, path, size)

@@ -2,6 +2,7 @@
 Version: 0.6.16
 Date: 27. 02. 2026
   Optimizations:
+    - Check burner fuel compatibility and existing categories in one pass. Skip numeric frame lists when scaling the wide drill and share connector offsets by direction.
     - Drop obsolete impact sound references from the area drill and the Dectorio wall integration.
     - Removed an unused burner turbine sprite table and unused data utility bindings without changing module loading.
     - Removed the second identical conditional ingredient assignment for ore-sorting-facility. The compatibility rule and amounts are unchanged.

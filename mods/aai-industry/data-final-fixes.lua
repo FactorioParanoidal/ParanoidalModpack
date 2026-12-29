@@ -53,13 +53,13 @@ end
 local function processed_fuel(prototype, field)
   local burner = prototype[field]
   if not burner or burner.type ~= "burner" then return end
-  local list = burner.fuel_categories
-  if list and (not util.table_contains(list, "chemical") or util.table_contains(list, "processed-chemical")) then return end
+  local categories = util.expanded_fuel_categories(burner.fuel_categories, "processed-chemical", "chemical")
+  if not categories then return end
   -- Only replace the changed list. Other burner fields (including connectors
   -- and smoke) are borrowed unchanged; never mutate the original source.
   local copy = {}
   for key, value in pairs(burner) do copy[key] = value end
-  util.add_fuel_category(copy, "processed-chemical")
+  copy.fuel_categories = categories
   prototype[field] = copy
 end
 if raw["fuel-category"]["processed-chemical"] then

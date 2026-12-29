@@ -44,7 +44,12 @@ local function furnace(tier)
     module_slots = tier.slots, icon_draw_specification = {shift = {0, -0.55}},
     use_mirroring = true, graphics_set = graphics(tier.name, false), graphics_set_flipped = graphics(tier.name, true),
   }
-  for _, key in ipairs(shared) do entity[key] = table.deepcopy(vanilla[key]) end
+  for _, key in ipairs(shared) do
+    -- Core deepcopy allocates a traversal map even for scalar fields.
+    local value = vanilla[key]
+    if type(value) == "table" then value = table.deepcopy(value) end
+    entity[key] = value
+  end
   if tier.slots > 0 then
     entity.allowed_effects = {"consumption", "speed", "pollution", "quality"}
     entity.icons_positioning = {{inventory_index = defines.inventory.crafter_modules, shift = {0, 0.2}}}

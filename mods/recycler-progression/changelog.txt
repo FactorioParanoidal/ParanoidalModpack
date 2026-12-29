@@ -4,6 +4,8 @@ Date: 12.10.2026
   Changes:
     - Define the tier chain once for machines, items, construction and research. Keep the final Recycler IDs and the early tiers' output position.
     - Give each tier its own connector, collision and sound tables and use the matching offsets on mirrored overlays.
+  Optimizations:
+    - Skip deep-copy setup for scalar fields inherited from the Recycler while keeping all nested tables private to each tier.
   Locale:
     - Clarified expected ingredient returns, self-recycling and scrap in all four machine descriptions.
   Bugfixes:
