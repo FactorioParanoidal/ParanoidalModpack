@@ -51,15 +51,17 @@ else
   end
 end
 
-bobmods.lib.tech.add_recipe_unlock("advanced-circuit", "bob-electronic-components")
-bobmods.lib.tech.add_recipe_unlock("advanced-circuit", "bob-phenolic-board")
-bobmods.lib.tech.add_recipe_unlock("advanced-circuit", "bob-circuit-board")
-bobmods.lib.tech.add_recipe_unlock("advanced-circuit", "advanced-circuit") --to re-add if it was removed in previous mod
-
-bobmods.lib.tech.add_recipe_unlock("processing-unit", "bob-integrated-electronics")
-bobmods.lib.tech.add_recipe_unlock("processing-unit", "bob-fibreglass-board")
-bobmods.lib.tech.add_recipe_unlock("processing-unit", "bob-superior-circuit-board")
-bobmods.lib.tech.add_recipe_unlock("processing-unit", "processing-unit")
+-- Copy an owner's effects at most once for a complete family. Strict mode
+-- commits nothing on a missing recipe: preserve individual diagnostics and
+-- any surviving unlocks in partial installations or with an older library.
+local function unlock(owner, recipes)
+  local tech = bobmods.lib.tech
+  if tech.add_recipe_unlocks and tech.add_recipe_unlocks(owner, recipes, true) then return end
+  for _, name in ipairs(recipes) do tech.add_recipe_unlock(owner, name) end
+end
+-- Also restore the main recipe if another mod has removed its effect.
+unlock("advanced-circuit", { "bob-electronic-components", "bob-phenolic-board", "bob-circuit-board", "advanced-circuit" })
+unlock("processing-unit", { "bob-integrated-electronics", "bob-fibreglass-board", "bob-superior-circuit-board", "processing-unit" })
 
 if data.raw.recipe["bob-gilded-copper-cable"] then
   bobmods.lib.tech.add_recipe_unlock("bob-advanced-processing-unit", "bob-gilded-copper-cable")
@@ -77,9 +79,7 @@ data.raw.technology["processing-unit"].icon_size = 128
 bobmods.lib.tech.remove_recipe_unlock("oil-processing", "solid-fuel-from-petroleum-gas")
 bobmods.lib.tech.remove_recipe_unlock("advanced-oil-processing", "solid-fuel-from-light-oil")
 bobmods.lib.tech.remove_recipe_unlock("advanced-oil-processing", "solid-fuel-from-heavy-oil")
-bobmods.lib.tech.add_recipe_unlock("flammables", "solid-fuel-from-petroleum-gas")
-bobmods.lib.tech.add_recipe_unlock("flammables", "solid-fuel-from-light-oil")
-bobmods.lib.tech.add_recipe_unlock("flammables", "solid-fuel-from-heavy-oil")
+unlock("flammables", { "solid-fuel-from-petroleum-gas", "solid-fuel-from-light-oil", "solid-fuel-from-heavy-oil" })
 
 -- Base game updates
 

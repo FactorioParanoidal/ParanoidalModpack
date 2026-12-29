@@ -10,6 +10,19 @@ end
 local upgraded = labs["bob-lab-2"]
 if upgraded and labs.lab and labs.lab.inputs then
   local inputs = table.deepcopy(upgraded.inputs or {})
-  for _, name in ipairs(labs.lab.inputs) do bobmods.lib.safe_insert(inputs, name) end
+  -- Index the copy, not the source: preserve every pre-existing entry and
+  -- the first occurrence of each new ItemID, even for shared input lists.
+  local present = {}
+  for _, name in pairs(inputs) do
+    if type(name) == "string" then present[name] = true end
+  end
+  for _, name in ipairs(labs.lab.inputs) do
+    if type(name) ~= "string" then
+      bobmods.lib.safe_insert(inputs, name)
+    elseif not present[name] then
+      inputs[#inputs + 1] = name
+      present[name] = true
+    end
+  end
   upgraded.inputs = inputs
 end

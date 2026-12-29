@@ -1,9 +1,6 @@
 -- Presets for Milestones mod
 local function milestones_preset_addons()
-  local grouped_milestones = {}
-
-  -- Kills
-  grouped_milestones["kills"] = {
+  local milestones = {
     { type = "group", name = "Resources" },
     { type = "item", name = "bob-basic-circuit-board", quantity = 1 },
     { type = "item", name = "bob-basic-circuit-board", quantity = 1000, next = "x10", hidden = true },
@@ -16,13 +13,6 @@ local function milestones_preset_addons()
     { type = "item", name = "bob-advanced-processing-unit", quantity = 1 },
     { type = "item", name = "bob-advanced-processing-unit", quantity = 100, next = "x10", hidden = true },
   }
-
-  local milestones = {}
-  for group_name, group_milestones in pairs(grouped_milestones) do
-    for _, milestone in pairs(group_milestones) do
-      table.insert(milestones, milestone)
-    end
-  end
 
   return {
     ["Bob's Electronics"] = {

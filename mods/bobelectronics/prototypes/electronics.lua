@@ -1,720 +1,180 @@
-local electronic_part_drop_move = {
-  filename = "__base__/sound/item/wire-inventory-move.ogg",
-  volume = 0.8,
-}
-local electronic_part_pick = {
-  filename = "__base__/sound/item/wire-inventory-pickup.ogg",
-  volume = 0.6,
-}
+-- Each pair is published at its original data-stage boundary. Keep optional
+-- Assembly categories and material substitutions in data-updates.
+local icons = "__bobelectronics__/graphics/icons/"
+local function item(name, amount) return { type = "item", name = name, amount = amount } end
+local function fluid(name, amount) return { type = "fluid", name = name, amount = amount } end
 
-local electronic_board_drop_move = {
-  filename = "__base__/sound/item/electric-small-inventory-move.ogg",
-  volume = 1,
-}
-local electronic_board_pick = {
-  filename = "__base__/sound/item/electric-small-inventory-pickup.ogg",
-  volume = 0.7,
-}
+local function register(name, product, recipe, yield, ...)
+  product.type, product.name, product.stack_size = "item", name, 200
+  product.icon = icons .. product.icon .. ".png"
+  recipe.type, recipe.name, recipe.enabled = "recipe", name, false
+  recipe.results = { item(name, yield) }
+  data:extend({ product, recipe, ... })
+end
+
+local function sound(id, volume, speed)
+  return { filename = "__base__/sound/item/" .. id .. ".ogg", volume = volume, speed = speed }
+end
+local wire_move = sound("wire-inventory-move", 0.8)
+local wire_pick = sound("wire-inventory-pickup", 0.6)
+local circuit_move = sound("electric-small-inventory-move", 1)
+local circuit_pick = sound("electric-small-inventory-pickup", 0.7)
+
+local function part(name, product, recipe, yield)
+  product.subgroup = "bob-electronic-components"
+  product.drop_sound, product.inventory_move_sound, product.pick_sound = wire_move, wire_move, wire_pick
+  recipe.allow_decomposition, recipe.allow_productivity = false, true
+  register(name, product, recipe, yield)
+end
 
 if data.raw.item["bob-tin-plate"] then
-  data:extend({
-    {
-      type = "item",
-      name = "bob-tinned-copper-cable",
-      icon = "__bobelectronics__/graphics/icons/tinned-copper-cable.png",
-      subgroup = "bob-electronic-components",
-      order = "0-a1[bob-tinned-copper-cable]",
-      stack_size = 200,
-      drop_sound = electronic_part_drop_move,
-      inventory_move_sound = electronic_part_drop_move,
-      pick_sound = electronic_part_pick,
-      weight = 312.5,
-    },
-
-    {
-      type = "recipe",
-      name = "bob-tinned-copper-cable",
-      categories = {"crafting"},
-      enabled = false,
-      ingredients = {
-        { type = "item", name = "copper-cable", amount = 3 },
-        { type = "item", name = "bob-tin-plate", amount = 1 },
-      },
-      results = { { type = "item", name = "bob-tinned-copper-cable", amount = 3 } },
-      allow_decomposition = false,
-      allow_productivity = true,
-    },
-  })
+  part("bob-tinned-copper-cable", {
+    icon = "tinned-copper-cable", order = "0-a1[bob-tinned-copper-cable]", weight = 312.5,
+  }, {
+    categories = { "crafting" }, ingredients = { item("copper-cable", 3), item("bob-tin-plate", 1) },
+  }, 3)
 end
-
-data:extend({
-  {
-    type = "item",
-    name = "bob-insulated-cable",
-    icon = "__bobelectronics__/graphics/icons/insulated-cable.png",
-    subgroup = "bob-electronic-components",
-    order = "0-a2[bob-insulated-cable]",
-    stack_size = 200,
-    drop_sound = electronic_part_drop_move,
-    inventory_move_sound = electronic_part_drop_move,
-    pick_sound = electronic_part_pick,
-    weight = 500,
-  },
-
-  {
-    type = "recipe",
-    name = "bob-insulated-cable",
-    categories = {"crafting"},
-    enabled = false,
-    ingredients = {
-      { type = "item", name = "copper-cable", amount = 2 },
-      { type = "item", name = "bob-rubber", amount = 1 },
-    },
-    results = { { type = "item", name = "bob-insulated-cable", amount = 2 } },
-    allow_decomposition = false,
-    allow_productivity = true,
-  },
-})
-
+part("bob-insulated-cable", {
+  icon = "insulated-cable", order = "0-a2[bob-insulated-cable]", weight = 500,
+}, {
+  categories = { "crafting" }, ingredients = { item("copper-cable", 2), item("bob-rubber", 1) },
+}, 2)
 if data.raw.item["bob-gold-plate"] then
-  data:extend({
-    {
-      type = "item",
-      name = "bob-gilded-copper-cable",
-      icon = "__bobelectronics__/graphics/icons/gilded-copper-cable.png",
-      subgroup = "bob-electronic-components",
-      order = "0-a3[bob-gilded-copper-cable]",
-      stack_size = 200,
-      drop_sound = electronic_part_drop_move,
-      inventory_move_sound = electronic_part_drop_move,
-      pick_sound = electronic_part_pick,
-      weight = 500,
-    },
-
-    {
-      type = "recipe",
-      name = "bob-gilded-copper-cable",
-      categories = {"advanced-crafting"},
-      enabled = false,
-      ingredients = {
-        { type = "item", name = "copper-cable", amount = 3 },
-        { type = "item", name = "bob-gold-plate", amount = 1 },
-      },
-      results = { { type = "item", name = "bob-gilded-copper-cable", amount = 3 } },
-      allow_decomposition = false,
-      allow_productivity = true,
-    },
-  })
+  part("bob-gilded-copper-cable", {
+    icon = "gilded-copper-cable", order = "0-a3[bob-gilded-copper-cable]", weight = 500,
+  }, {
+    categories = { "advanced-crafting" }, ingredients = { item("copper-cable", 3), item("bob-gold-plate", 1) },
+  }, 3)
 end
-
 if data.raw.item["bob-solder-alloy"] then
-  data:extend({
-    {
-      type = "item",
-      name = "bob-solder",
-      icon = "__bobelectronics__/graphics/icons/solder.png",
-      icon_size = 64,
-      subgroup = "bob-electronic-components",
-      order = "0-a4[solder]",
-      stack_size = 200,
-      drop_sound = electronic_part_drop_move,
-      inventory_move_sound = electronic_part_drop_move,
-      pick_sound = electronic_part_pick,
-      weight = 1000,
-    },
-
-    {
-      type = "recipe",
-      name = "bob-solder",
-      categories = {"crafting"},
-      energy_required = 2,
-      enabled = false,
-      auto_recycle = false,
-      ingredients = {
-        { type = "item", name = "bob-solder-alloy", amount = 4 },
-        { type = "item", name = "bob-resin", amount = 1 },
-      },
-      results = { { type = "item", name = "bob-solder", amount = 5 } },
-      allow_decomposition = false,
-      allow_productivity = true,
-    },
-  })
+  part("bob-solder", {
+    icon = "solder", icon_size = 64, order = "0-a4[solder]", weight = 1000,
+  }, {
+    categories = { "crafting" }, energy_required = 2, auto_recycle = false,
+    ingredients = { item("bob-solder-alloy", 4), item("bob-resin", 1) },
+  }, 5)
 end
 
-data:extend({
-  {
-    type = "item",
-    name = "bob-basic-electronic-components",
-    icon = "__bobelectronics__/graphics/icons/basic-electronic-components.png",
-    icon_size = 128,
-    subgroup = "bob-electronic-components",
-    order = "0-b1[basic-electronic-components]",
-    stack_size = 200,
-    drop_sound = electronic_part_drop_move,
-    inventory_move_sound = electronic_part_drop_move,
-    pick_sound = electronic_part_pick,
-    weight = 250,
-  },
+part("bob-basic-electronic-components", {
+  icon = "basic-electronic-components", icon_size = 128, order = "0-b1[basic-electronic-components]", weight = 250,
+}, {
+  categories = { "advanced-crafting" }, energy_required = 2,
+  ingredients = { item("copper-cable", 2), item("coal", 1) },
+}, 5)
+part("bob-electronic-components", {
+  icon = "electronic-components", icon_size = 128, order = "0-b2[electronic-components]", weight = 250,
+}, {
+  categories = { "advanced-crafting" }, energy_required = 3.5,
+  ingredients = { item("copper-cable", 3), item("plastic-bar", 1) },
+}, 5)
+part("bob-integrated-electronics", {
+  icon = "integrated-electronics", icon_size = 128, order = "0-b3[integrated-electronics]", weight = 250,
+}, {
+  categories = { "crafting-with-fluid" }, energy_required = 5,
+  ingredients = { item("copper-cable", 4), item("plastic-bar", 1), fluid("sulfuric-acid", 5) },
+}, 5)
+part("bob-processing-electronics", {
+  icon = "cpu", icon_size = 128, order = "0-b4[cpu]", weight = 500,
+}, {
+  categories = { "crafting-with-fluid" }, energy_required = 7,
+  ingredients = { item("copper-cable", 5), item("plastic-bar", 1), fluid("sulfuric-acid", 10) },
+}, 5)
 
-  {
-    type = "recipe",
-    name = "bob-basic-electronic-components",
-    categories = {"advanced-crafting"},
-    energy_required = 2,
-    enabled = false,
-    ingredients = {
-      { type = "item", name = "copper-cable", amount = 2 },
-      { type = "item", name = "coal", amount = 1 },
-    },
-    results = { { type = "item", name = "bob-basic-electronic-components", amount = 5 } },
-    allow_decomposition = false,
-    allow_productivity = true,
-  },
-})
-
-data:extend({
-  {
-    type = "item",
-    name = "bob-electronic-components",
-    icon = "__bobelectronics__/graphics/icons/electronic-components.png",
-    icon_size = 128,
-    subgroup = "bob-electronic-components",
-    order = "0-b2[electronic-components]",
-    stack_size = 200,
-    drop_sound = electronic_part_drop_move,
-    inventory_move_sound = electronic_part_drop_move,
-    pick_sound = electronic_part_pick,
-    weight = 250,
-  },
-
-  {
-    type = "recipe",
-    name = "bob-electronic-components",
-    categories = {"advanced-crafting"},
-    energy_required = 3.5,
-    enabled = false,
-    ingredients = {
-      { type = "item", name = "copper-cable", amount = 3 },
-      { type = "item", name = "plastic-bar", amount = 1 },
-    },
-    results = { { type = "item", name = "bob-electronic-components", amount = 5 } },
-    allow_decomposition = false,
-    allow_productivity = true,
-  },
-})
-
-data:extend({
-  {
-    type = "item",
-    name = "bob-integrated-electronics",
-    icon = "__bobelectronics__/graphics/icons/integrated-electronics.png",
-    icon_size = 128,
-    subgroup = "bob-electronic-components",
-    order = "0-b3[integrated-electronics]",
-    stack_size = 200,
-    drop_sound = electronic_part_drop_move,
-    inventory_move_sound = electronic_part_drop_move,
-    pick_sound = electronic_part_pick,
-    weight = 250,
-  },
-
-  {
-    type = "recipe",
-    name = "bob-integrated-electronics",
-    categories = {"crafting-with-fluid"},
-    energy_required = 5,
-    enabled = false,
-    ingredients = {
-      { type = "item", name = "copper-cable", amount = 4 },
-      { type = "item", name = "plastic-bar", amount = 1 },
-      { type = "fluid", name = "sulfuric-acid", amount = 5 },
-    },
-    results = { { type = "item", name = "bob-integrated-electronics", amount = 5 } },
-    allow_decomposition = false,
-    allow_productivity = true,
-  },
-})
-
-data:extend({
-  {
-    type = "item",
-    name = "bob-processing-electronics",
-    icon = "__bobelectronics__/graphics/icons/cpu.png",
-    icon_size = 128,
-    subgroup = "bob-electronic-components",
-    order = "0-b4[cpu]",
-    stack_size = 200,
-    drop_sound = electronic_part_drop_move,
-    inventory_move_sound = electronic_part_drop_move,
-    pick_sound = electronic_part_pick,
-    weight = 500,
-  },
-
-  {
-    type = "recipe",
-    name = "bob-processing-electronics",
-    categories = {"crafting-with-fluid"},
-    energy_required = 7,
-    enabled = false,
-    ingredients = {
-      { type = "item", name = "copper-cable", amount = 5 },
-      { type = "item", name = "plastic-bar", amount = 1 },
-      { type = "fluid", name = "sulfuric-acid", amount = 10 },
-    },
-    results = { { type = "item", name = "bob-processing-electronics", amount = 5 } },
-    allow_decomposition = false,
-    allow_productivity = true,
-  },
-})
-
-data:extend({
-  {
-    type = "item",
-    name = "bob-wooden-board",
-    icon = "__bobelectronics__/graphics/icons/wooden-board.png",
-    icon_size = 64,
+-- Unlike the components, boards have independent sound definitions (even
+-- move and drop). The substrate sets the pitch, not the finished board tier.
+local wood = { move = 0.7, pick = 0.8 }
+local phenolic = { move = 0.7, pick = 0.8, speed = 0.85 }
+local fibreglass = { move = 0.85, pick = 0.85, speed = 1.6 }
+local function board(icon, order, weight, material)
+  return {
+    icon = icon, icon_size = 64, order = order .. "[" .. icon .. "]", weight = weight,
     subgroup = "bob-boards",
-    order = "c-a1[wooden-board]",
-    stack_size = 200,
-    drop_sound = {
-      filename = "__base__/sound/item/wood-inventory-move.ogg",
-      volume = 0.7,
-    },
-    inventory_move_sound = {
-      filename = "__base__/sound/item/wood-inventory-move.ogg",
-      volume = 0.7,
-    },
-    pick_sound = {
-      filename = "__base__/sound/item/wood-inventory-pickup.ogg",
-      volume = 0.8,
-    },
-    weight = 250,
-  },
+    drop_sound = sound("wood-inventory-move", material.move, material.speed),
+    inventory_move_sound = sound("wood-inventory-move", material.move, material.speed),
+    pick_sound = sound("wood-inventory-pickup", material.pick, material.speed),
+  }
+end
 
-  {
-    type = "recipe",
-    name = "bob-wooden-board",
-    categories = {"crafting"},
-    enabled = false,
-    auto_recycle = false,
-    ingredients = {
-      { type = "item", name = "wood", amount = 1 },
-    },
-    results = { { type = "item", name = "bob-wooden-board", amount = 2 } },
-    allow_productivity = true,
+register("bob-wooden-board", board("wooden-board", "c-a1", 250, wood), {
+  categories = { "crafting" }, auto_recycle = false, allow_productivity = true,
+  ingredients = { item("wood", 1) },
+}, 2)
+register("bob-phenolic-board", board("phenolic-board", "c-a2", 250, phenolic), {
+  categories = { "advanced-crafting" }, auto_recycle = false, allow_productivity = true,
+  ingredients = { item("wood", 1), item("bob-resin", 1) },
+}, 2)
+register("bob-fibreglass-board", board("fibreglass-board", "c-a3", 250, fibreglass), {
+  categories = { "advanced-crafting" }, auto_recycle = false, allow_productivity = true,
+  ingredients = { item("plastic-bar", 1) },
+}, 2)
+
+local basic = board("basic-circuit-board", "c-b1", 500, wood)
+basic.subgroup = "bob-electronic-boards"
+register("bob-basic-circuit-board", basic, {
+  categories = { "crafting" }, energy_required = 1, allow_decomposition = false,
+  ingredients = { item("bob-wooden-board", 1), item("copper-cable", 3) },
+}, 1)
+local function etched(id, order, weight, substrate, copper, etchant, time)
+  local material = substrate == "bob-phenolic-board" and phenolic or fibreglass
+  register("bob-" .. id, board(id, order, weight, material), {
+    categories = { "crafting-with-fluid" }, energy_required = time,
+    allow_decomposition = false, allow_productivity = true,
+    ingredients = { item(substrate, 1), item("copper-plate", copper), fluid("bob-ferric-chloride-solution", etchant) },
+  }, 1)
+end
+etched("circuit-board", "c-b2", 1000, "bob-phenolic-board", 1, 5, 5)
+etched("superior-circuit-board", "c-b3", 1000, "bob-fibreglass-board", 1, 5, 10)
+etched("multi-layer-circuit-board", "c-b4", 2500, "bob-fibreglass-board", 2, 10, 15)
+
+local function circuit(name, product, recipe, ...)
+  product.icon_size, product.subgroup = 64, "bob-electronic-boards"
+  product.drop_sound, product.inventory_move_sound, product.pick_sound = circuit_move, circuit_move, circuit_pick
+  recipe.allow_decomposition = false
+  register(name, product, recipe, 1, ...)
+end
+circuit("electronic-circuit", {
+  icon = "basic-electronic-circuit-board", order = "c-c1[electronic-circuit]", weight = 1000,
+}, {
+  categories = { "crafting" }, energy_required = 1,
+  ingredients = { item("bob-wooden-board", 1), item("bob-basic-electronic-components", 4) },
+})
+circuit("advanced-circuit", {
+  icon = "electronic-circuit-board", order = "c-c2[advanced-circuit]", weight = 1000,
+}, {
+  categories = { "crafting" }, energy_required = 5,
+  ingredients = { item("bob-circuit-board", 1), item("bob-basic-electronic-components", 4), item("bob-electronic-components", 4) },
+})
+circuit("processing-unit", {
+  icon = "electronic-logic-board", order = "c-c3[electronic-logic-board]", weight = 1000,
+}, {
+  categories = { "advanced-crafting" }, energy_required = 10,
+  ingredients = {
+    item("bob-superior-circuit-board", 1), item("bob-basic-electronic-components", 4),
+    item("bob-electronic-components", 8), item("bob-integrated-electronics", 6),
   },
 })
 
-data:extend({
-  {
-    type = "item",
-    name = "bob-phenolic-board",
-    icon = "__bobelectronics__/graphics/icons/phenolic-board.png",
-    icon_size = 64,
-    subgroup = "bob-boards",
-    order = "c-a2[phenolic-board]",
-    stack_size = 200,
-    drop_sound = {
-      filename = "__base__/sound/item/wood-inventory-move.ogg",
-      volume = 0.7,
-      speed = 0.85,
-    },
-    inventory_move_sound = {
-      filename = "__base__/sound/item/wood-inventory-move.ogg",
-      volume = 0.7,
-      speed = 0.85,
-    },
-    pick_sound = {
-      filename = "__base__/sound/item/wood-inventory-pickup.ogg",
-      volume = 0.8,
-      speed = 0.85,
-    },
-    weight = 250,
+local function achievement(tier, amount, order)
+  local name = "bob-computer-age-" .. tier
+  return {
+    type = "produce-per-hour-achievement", name = name,
+    icon = "__boblibrary__/graphics/icons/achievement/" .. name .. ".png", icon_size = 128,
+    item_product = "bob-advanced-processing-unit", amount = amount,
+    order = "d[production]-e[advanced-processing-unit-production]-" .. order,
+  }
+end
+circuit("bob-advanced-processing-unit", {
+  icon = "electronic-processing-board", order = "c-c4[bob-advanced-processing-unit]", weight = 2500,
+}, {
+  categories = { "advanced-crafting" }, energy_required = 15,
+  ingredients = {
+    item("bob-multi-layer-circuit-board", 1), item("bob-basic-electronic-components", 6),
+    item("bob-electronic-components", 6), item("bob-integrated-electronics", 8), item("bob-processing-electronics", 4),
   },
+}, achievement(1, 1000, "a"), achievement(2, 3000, "b"), achievement(3, 10000, "c"))
 
-  {
-    type = "recipe",
-    name = "bob-phenolic-board",
-    categories = {"advanced-crafting"},
-    enabled = false,
-    auto_recycle = false,
-    ingredients = {
-      { type = "item", name = "wood", amount = 1 },
-      { type = "item", name = "bob-resin", amount = 1 },
-    },
-    results = { { type = "item", name = "bob-phenolic-board", amount = 2 } },
-    allow_productivity = true,
-  },
-})
-
-data:extend({
-  {
-    type = "item",
-    name = "bob-fibreglass-board",
-    icon = "__bobelectronics__/graphics/icons/fibreglass-board.png",
-    icon_size = 64,
-    subgroup = "bob-boards",
-    order = "c-a3[fibreglass-board]",
-    stack_size = 200,
-    drop_sound = {
-      filename = "__base__/sound/item/wood-inventory-move.ogg",
-      volume = 0.85,
-      speed = 1.6,
-    },
-    inventory_move_sound = {
-      filename = "__base__/sound/item/wood-inventory-move.ogg",
-      volume = 0.85,
-      speed = 1.6,
-    },
-    pick_sound = {
-      filename = "__base__/sound/item/wood-inventory-pickup.ogg",
-      volume = 0.85,
-      speed = 1.6,
-    },
-    weight = 250,
-  },
-
-  {
-    type = "recipe",
-    name = "bob-fibreglass-board",
-    categories = {"advanced-crafting"},
-    enabled = false,
-    auto_recycle = false,
-    ingredients = {
-      { type = "item", name = "plastic-bar", amount = 1 },
-    },
-    results = { { type = "item", name = "bob-fibreglass-board", amount = 2 } },
-    allow_productivity = true,
-  },
-})
-
-data:extend({
-  {
-    type = "item",
-    name = "bob-basic-circuit-board",
-    icon = "__bobelectronics__/graphics/icons/basic-circuit-board.png",
-    icon_size = 64,
-    subgroup = "bob-electronic-boards",
-    order = "c-b1[basic-circuit-board]",
-    stack_size = 200,
-    drop_sound = {
-      filename = "__base__/sound/item/wood-inventory-move.ogg",
-      volume = 0.7,
-    },
-    inventory_move_sound = {
-      filename = "__base__/sound/item/wood-inventory-move.ogg",
-      volume = 0.7,
-    },
-    pick_sound = {
-      filename = "__base__/sound/item/wood-inventory-pickup.ogg",
-      volume = 0.8,
-    },
-    weight = 500,
-  },
-
-  {
-    type = "recipe",
-    name = "bob-basic-circuit-board",
-    categories = {"crafting"},
-    enabled = false,
-    energy_required = 1,
-    ingredients = {
-      { type = "item", name = "bob-wooden-board", amount = 1 },
-      { type = "item", name = "copper-cable", amount = 3 },
-    },
-    results = { { type = "item", name = "bob-basic-circuit-board", amount = 1 } },
-    allow_decomposition = false,
-  },
-})
-
-data:extend({
-  {
-    type = "item",
-    name = "bob-circuit-board",
-    icon = "__bobelectronics__/graphics/icons/circuit-board.png",
-    icon_size = 64,
-    subgroup = "bob-boards",
-    order = "c-b2[circuit-board]",
-    stack_size = 200,
-    drop_sound = {
-      filename = "__base__/sound/item/wood-inventory-move.ogg",
-      volume = 0.7,
-      speed = 0.85,
-    },
-    inventory_move_sound = {
-      filename = "__base__/sound/item/wood-inventory-move.ogg",
-      volume = 0.7,
-      speed = 0.85,
-    },
-    pick_sound = {
-      filename = "__base__/sound/item/wood-inventory-pickup.ogg",
-      volume = 0.8,
-      speed = 0.85,
-    },
-    weight = 1000,
-  },
-
-  {
-    type = "recipe",
-    name = "bob-circuit-board",
-    categories = {"crafting-with-fluid"},
-    energy_required = 5,
-    enabled = false,
-    ingredients = {
-      { type = "item", name = "bob-phenolic-board", amount = 1 },
-      { type = "item", name = "copper-plate", amount = 1 },
-      { type = "fluid", name = "bob-ferric-chloride-solution", amount = 5 },
-    },
-    results = { { type = "item", name = "bob-circuit-board", amount = 1 } },
-    allow_decomposition = false,
-    allow_productivity = true,
-  },
-})
-
-data:extend({
-  {
-    type = "item",
-    name = "bob-superior-circuit-board",
-    icon = "__bobelectronics__/graphics/icons/superior-circuit-board.png",
-    icon_size = 64,
-    subgroup = "bob-boards",
-    order = "c-b3[superior-circuit-board]",
-    stack_size = 200,
-    drop_sound = {
-      filename = "__base__/sound/item/wood-inventory-move.ogg",
-      volume = 0.85,
-      speed = 1.6,
-    },
-    inventory_move_sound = {
-      filename = "__base__/sound/item/wood-inventory-move.ogg",
-      volume = 0.85,
-      speed = 1.6,
-    },
-    pick_sound = {
-      filename = "__base__/sound/item/wood-inventory-pickup.ogg",
-      volume = 0.85,
-      speed = 1.6,
-    },
-    weight = 1000,
-  },
-
-  {
-    type = "recipe",
-    name = "bob-superior-circuit-board",
-    categories = {"crafting-with-fluid"},
-    energy_required = 10,
-    enabled = false,
-    ingredients = {
-      { type = "item", name = "bob-fibreglass-board", amount = 1 },
-      { type = "item", name = "copper-plate", amount = 1 },
-      { type = "fluid", name = "bob-ferric-chloride-solution", amount = 5 },
-    },
-    results = { { type = "item", name = "bob-superior-circuit-board", amount = 1 } },
-    allow_decomposition = false,
-    allow_productivity = true,
-  },
-})
-
-data:extend({
-  {
-    type = "item",
-    name = "bob-multi-layer-circuit-board",
-    icon = "__bobelectronics__/graphics/icons/multi-layer-circuit-board.png",
-    icon_size = 64,
-    subgroup = "bob-boards",
-    order = "c-b4[multi-layer-circuit-board]",
-    stack_size = 200,
-    drop_sound = {
-      filename = "__base__/sound/item/wood-inventory-move.ogg",
-      volume = 0.85,
-      speed = 1.6,
-    },
-    inventory_move_sound = {
-      filename = "__base__/sound/item/wood-inventory-move.ogg",
-      volume = 0.85,
-      speed = 1.6,
-    },
-    pick_sound = {
-      filename = "__base__/sound/item/wood-inventory-pickup.ogg",
-      volume = 0.85,
-      speed = 1.6,
-    },
-    weight = 2500,
-  },
-
-  {
-    type = "recipe",
-    name = "bob-multi-layer-circuit-board",
-    categories = {"crafting-with-fluid"},
-    energy_required = 15,
-    enabled = false,
-    ingredients = {
-      { type = "item", name = "bob-fibreglass-board", amount = 1 },
-      { type = "item", name = "copper-plate", amount = 2 },
-      { type = "fluid", name = "bob-ferric-chloride-solution", amount = 10 },
-    },
-    results = { { type = "item", name = "bob-multi-layer-circuit-board", amount = 1 } },
-    allow_decomposition = false,
-    allow_productivity = true,
-  },
-})
-
-data:extend({
-  {
-    type = "item",
-    name = "electronic-circuit",
-    icon = "__bobelectronics__/graphics/icons/basic-electronic-circuit-board.png",
-    icon_size = 64,
-    subgroup = "bob-electronic-boards",
-    order = "c-c1[electronic-circuit]",
-    stack_size = 200,
-    drop_sound = electronic_board_drop_move,
-    inventory_move_sound = electronic_board_drop_move,
-    pick_sound = electronic_board_pick,
-    weight = 1000,
-  },
-
-  {
-    type = "recipe",
-    name = "electronic-circuit",
-    categories = {"crafting"},
-    energy_required = 1,
-    enabled = false,
-    ingredients = {
-      { type = "item", name = "bob-wooden-board", amount = 1 },
-      { type = "item", name = "bob-basic-electronic-components", amount = 4 },
-    },
-    results = { { type = "item", name = "electronic-circuit", amount = 1 } },
-    allow_decomposition = false,
-  },
-})
-
-data:extend({
-  {
-    type = "item",
-    name = "advanced-circuit",
-    icon = "__bobelectronics__/graphics/icons/electronic-circuit-board.png",
-    icon_size = 64,
-    subgroup = "bob-electronic-boards",
-    order = "c-c2[advanced-circuit]",
-    stack_size = 200,
-    drop_sound = electronic_board_drop_move,
-    inventory_move_sound = electronic_board_drop_move,
-    pick_sound = electronic_board_pick,
-    weight = 1000,
-  },
-
-  {
-    type = "recipe",
-    name = "advanced-circuit",
-    categories = {"crafting"},
-    energy_required = 5,
-    enabled = false,
-    ingredients = {
-      { type = "item", name = "bob-circuit-board", amount = 1 },
-      { type = "item", name = "bob-basic-electronic-components", amount = 4 },
-      { type = "item", name = "bob-electronic-components", amount = 4 },
-    },
-    results = { { type = "item", name = "advanced-circuit", amount = 1 } },
-    allow_decomposition = false,
-  },
-})
-
-data:extend({
-  {
-    type = "item",
-    name = "processing-unit",
-    icon = "__bobelectronics__/graphics/icons/electronic-logic-board.png",
-    icon_size = 64,
-    subgroup = "bob-electronic-boards",
-    order = "c-c3[electronic-logic-board]",
-    stack_size = 200,
-    drop_sound = electronic_board_drop_move,
-    inventory_move_sound = electronic_board_drop_move,
-    pick_sound = electronic_board_pick,
-    weight = 1000,
-  },
-
-  {
-    type = "recipe",
-    name = "processing-unit",
-    categories = {"advanced-crafting"},
-    energy_required = 10,
-    enabled = false,
-    ingredients = {
-      { type = "item", name = "bob-superior-circuit-board", amount = 1 },
-      { type = "item", name = "bob-basic-electronic-components", amount = 4 },
-      { type = "item", name = "bob-electronic-components", amount = 8 },
-      { type = "item", name = "bob-integrated-electronics", amount = 6 },
-    },
-    results = { { type = "item", name = "processing-unit", amount = 1 } },
-    allow_decomposition = false,
-  },
-})
-
-data:extend({
-  {
-    type = "item",
-    name = "bob-advanced-processing-unit",
-    icon = "__bobelectronics__/graphics/icons/electronic-processing-board.png",
-    icon_size = 64,
-    subgroup = "bob-electronic-boards",
-    order = "c-c4[bob-advanced-processing-unit]",
-    stack_size = 200,
-    drop_sound = electronic_board_drop_move,
-    inventory_move_sound = electronic_board_drop_move,
-    pick_sound = electronic_board_pick,
-    weight = 2500,
-  },
-
-  {
-    type = "recipe",
-    name = "bob-advanced-processing-unit",
-    categories = {"advanced-crafting"},
-    energy_required = 15,
-    enabled = false,
-    ingredients = {
-      { type = "item", name = "bob-multi-layer-circuit-board", amount = 1 },
-      { type = "item", name = "bob-basic-electronic-components", amount = 6 },
-      { type = "item", name = "bob-electronic-components", amount = 6 },
-      { type = "item", name = "bob-integrated-electronics", amount = 8 },
-      { type = "item", name = "bob-processing-electronics", amount = 4 },
-    },
-    results = { { type = "item", name = "bob-advanced-processing-unit", amount = 1 } },
-    allow_decomposition = false,
-  },
-
-  {
-    type = "produce-per-hour-achievement",
-    name = "bob-computer-age-1",
-    icon = "__bobelectronics__/graphics/icons/achievement/bob-computer-age-1.png",
-    icon_size = 128,
-    item_product = "bob-advanced-processing-unit",
-    amount = 1000,
-    order = "d[production]-e[advanced-processing-unit-production]-a",
-  },
-  {
-    type = "produce-per-hour-achievement",
-    name = "bob-computer-age-2",
-    icon = "__bobelectronics__/graphics/icons/achievement/bob-computer-age-2.png",
-    icon_size = 128,
-    item_product = "bob-advanced-processing-unit",
-    amount = 3000,
-    order = "d[production]-e[advanced-processing-unit-production]-b",
-  },
-  {
-    type = "produce-per-hour-achievement",
-    name = "bob-computer-age-3",
-    icon = "__bobelectronics__/graphics/icons/achievement/bob-computer-age-3.png",
-    icon_size = 128,
-    item_product = "bob-advanced-processing-unit",
-    amount = 10000,
-    order = "d[production]-e[advanced-processing-unit-production]-c",
-  },
-})
-
-data.raw["produce-per-hour-achievement"]["computer-age-1"].amount = 1000
-data.raw["produce-per-hour-achievement"]["computer-age-2"].amount = 5000
-data.raw["produce-per-hour-achievement"]["computer-age-3"].amount = 15000
-
--- Optional assembly categories are assigned in data-updates, after their providers load.
+-- Base achievements count a different product and retain different thresholds.
+local achievements = data.raw["produce-per-hour-achievement"]
+achievements["computer-age-1"].amount = 1000
+achievements["computer-age-2"].amount = 5000
+achievements["computer-age-3"].amount = 15000
