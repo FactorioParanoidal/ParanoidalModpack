@@ -8,17 +8,20 @@ local changed_position_event = script.generate_event_name()
 local button, panel = "bob_logistics_inserter_button", "bob_logistics_inserter_gui"
 
 local function root()
-  storage.bobmods = storage.bobmods or {}
-  local state = storage.bobmods.logistics or {}
-  storage.bobmods.logistics = state
-  state.blacklist = state.blacklist or {}
+  local bob = storage.bobmods
+  if not bob then bob = {}; storage.bobmods = bob end
+  local state = bob.logistics
+  if not state then state = {}; bob.logistics = state end
+  if not state.blacklist then state.blacklist = {} end
   return state
 end
-local function preferences(index)
-  local state = root()
+local function preferences(index, state)
+  state = state or root()
   local preset = state[index]
   if not preset then preset = {}; state[index] = preset end
-  preset.enabled, preset.long_in, preset.show = preset.enabled or false, preset.long_in or false, preset.show or false
+  if preset.enabled == nil then preset.enabled = false end
+  if preset.long_in == nil then preset.long_in = false end
+  if preset.show == nil then preset.show = false end
   return preset
 end
 local function unlocked(player)
@@ -34,9 +37,12 @@ local function remove(element)
 end
 local function show_options(player, preset)
   local left = player.gui.left
-  if left[panel] and not ours(left[panel]) then return end
-  if not (preset.show and unlocked(player)) then remove(left[panel]); return end
   local frame = left[panel]
+  if frame and not ours(frame) then return end
+  if not (preset.show and unlocked(player)) then
+    if frame then frame.destroy() end
+    return
+  end
   if not frame then
     frame = left.add{type = "frame", name = panel, direction = "vertical"}
     frame.style.bottom_padding = 8
@@ -46,9 +52,8 @@ local function show_options(player, preset)
   local grid = frame.table
   local function check(key, caption, value)
     local field = grid[key]
-    if not field then field = grid.add{type = "checkbox", name = key, state = value, caption = {caption}} end
-    field.state = value
-    return field
+    if field then field.state = value; return field end
+    return grid.add{type = "checkbox", name = key, state = value, caption = {caption}}
   end
   check("bob_logistics_inserter_enabled", "gui.bob-logistics-enabled", preset.enabled)
   check("bob_logistics_inserter_long_in", "gui.bob-logistics-long", preset.long_in).visible = preset.enabled
@@ -58,13 +63,13 @@ local function setup(player)
   local top = player.gui.top
   remove(top[panel])
   remove(top[button])
-  local flow = top.mod_gui_button_flow or (top.mod_gui_top_frame and top.mod_gui_top_frame.mod_gui_inner_frame)
   if not unlocked(player) then
+    local flow = top.mod_gui_button_flow or (top.mod_gui_top_frame and top.mod_gui_top_frame.mod_gui_inner_frame)
     if flow then remove(flow[button]) end
     remove(player.gui.left[panel])
     return
   end
-  flow = mod_gui.get_button_flow(player)
+  local flow = mod_gui.get_button_flow(player)
   if not flow[button] then
     flow.add{type = "sprite-button", name = button, tooltip = {"gui.bob-inserter-open-gui"},
       sprite = "item/fast-inserter", style = "mod_gui_button"}
@@ -97,11 +102,14 @@ end
 -- Both hotkeys and presets must pass the same ownership and technology gate.
 local function adjust(player, entity, toggle)
   if not (player and entity and entity.valid and player.force == entity.force) then return end
-  local name = entity.type == "inserter" and entity.name or entity.type == "entity-ghost"
+  local kind = entity.type
+  local name = kind == "inserter" and entity.name or kind == "entity-ghost"
     and entity.ghost_type == "inserter" and entity.ghost_name
-  if not name or root().blacklist[name] or not prototypes.entity[name].allow_custom_vectors then return end
-  if toggle and (entity.type ~= "inserter" or not player.can_reach_entity(entity)) then return end
-  local preset = preferences(player.index)
+  if not name then return end
+  local state = root()
+  if state.blacklist[name] or not prototypes.entity[name].allow_custom_vectors then return end
+  if toggle and (kind ~= "inserter" or not player.can_reach_entity(entity)) then return end
+  local preset = preferences(player.index, state)
   if not (toggle or preset.enabled) or not unlocked(player) then return end
   local origin, pickup, drop = entity.position, entity.pickup_position, entity.drop_position
   local px, py = pickup.x - origin.x, pickup.y - origin.y

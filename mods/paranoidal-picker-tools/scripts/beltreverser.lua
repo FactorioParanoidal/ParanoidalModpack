@@ -72,6 +72,7 @@ local function trace(selected, force)
             downstream[#downstream + 1] = output
         end
     end
+    if not downstream[1] then return upstream, seen, loop end
     local chain = {}
     for i = #downstream, 1, -1 do chain[#chain + 1] = downstream[i] end
     for i = 1, #upstream do chain[#chain + 1] = upstream[i] end
@@ -89,9 +90,10 @@ local function plan(chain, seen, loop)
             if not belt.rotatable then return end
             local source = chain[i + 1] or (loop and chain[1]) or belt
             local target = (source.direction + 8) % 16
-            local turn = (target - belt.direction) % 16
+            local direction = belt.direction
+            local turn = (target - direction) % 16
             if kind == 'transport-belt' and turn ~= 4 and turn ~= 8 and turn ~= 12 then return end
-            steps[#steps + 1] = {belt = belt, position = belt.position, direction = belt.direction, partner = partner,
+            steps[#steps + 1] = {belt = belt, position = belt.position, direction = direction, partner = partner,
                 target = kind == 'transport-belt' and target, reverse = turn == 12, twice = kind == 'transport-belt' and turn == 8}
         end
     end
@@ -110,7 +112,9 @@ local function reverse(event)
     local function owned(step)
         local belt = step.belt
         if not (player.valid and force.valid and player.force == force and belt.valid and belt.force == force
-            and belt.surface_index == surface_index and belt.position.x == step.position.x and belt.position.y == step.position.y) then return false end
+            and belt.surface_index == surface_index) then return false end
+        local position = belt.position
+        if position.x ~= step.position.x or position.y ~= step.position.y then return false end
         if belt.type ~= 'underground-belt' then return true end
         local partner = step.partner
         return belt.underground_belt_neighbour == (partner or nil) and (not partner or partner.valid and partner.force == force)

@@ -7,7 +7,8 @@ Date: 08. 02. 2025
     - Restore the Russian fitting names and setting descriptions in the Russian locale.
   Optimizations:
     - Reuse field and direction lists when generating cursor fittings and deep-copy only table-valued inherited fields.
-    - Skip cursor quality and state work when no fitting rotation is pending. Still restore pipes transferred into open inventories.
+    - Read cursor quality only for fitting changes or a pending rotation. Reuse the current stack count and quality, and read the cursor again after pipetting.
+    - Look up pipe ports by direction and reuse checked family names when generating fittings.
   Locale:
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
   Features:

@@ -4,8 +4,11 @@ local valves = require("config")
 
 local function find_unlocking_technology()
     for _, technology in pairs(data.raw.technology) do
-        for index, effect in pairs(technology.effects or {}) do
-            if effect.type == "unlock-recipe" and effect.recipe == "pump" then return technology, index end
+        local effects = technology.effects
+        if effects then
+            for index, effect in pairs(effects) do
+                if effect.type == "unlock-recipe" and effect.recipe == "pump" then return technology, index end
+            end
         end
     end
 end

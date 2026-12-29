@@ -17,26 +17,44 @@ local function real_name(entity)
 end
 
 local function pump(entity)
-    return entity.type == "pump" or (entity.type == "entity-ghost" and entity.ghost_type == "pump")
+    local kind = entity.type
+    return kind == "pump" or (kind == "entity-ghost" and entity.ghost_type == "pump")
 end
+
+local function points_back(back, entity, box, index, incoming)
+    return back.target == entity and back.flow_direction == incoming
+        and (not back.target_fluidbox_index or back.target_fluidbox_index == box)
+        and (not back.target_pipe_connection_index or back.target_pipe_connection_index == index)
+end
+
+local function reciprocal(ports, target_index, entity, box, index, incoming)
+    if not ports then return false end
+    -- With an explicit index, even another port on the same pair cannot match.
+    if target_index then
+        local back = ports[target_index]
+        return back and points_back(back, entity, box, index, incoming)
+    end
+    for _, back in pairs(ports) do
+        if points_back(back, entity, box, index, incoming) then return true end
+    end
+    return false
+end
+
+local no_ports = {}
 
 local function matching_valve(entity, from_valve)
     local outgoing = from_valve and "output" or "input"
     local incoming = from_valve and "input" or "output"
     for box = 1, entity.fluids_count do
-        for index, port in pairs(entity.get_fluid_box_pipe_connections(box) or {}) do
+        for index, port in pairs(entity.get_fluid_box_pipe_connections(box) or no_ports) do
             local other = port.target
             if port.flow_direction == outgoing and other and other.valid and
                 ((from_valve and pump(other)) or (not from_valve and supported[real_name(other)])) then
                 local target_box = port.target_fluidbox_index or 1
                 if target_box > 0 and target_box <= other.fluids_count then
-                    for back_index, back in pairs(other.get_fluid_box_pipe_connections(target_box) or {}) do
-                        if back.target == entity and back.flow_direction == incoming
-                          and (not port.target_pipe_connection_index or port.target_pipe_connection_index == back_index)
-                          and (not back.target_fluidbox_index or back.target_fluidbox_index == box)
-                          and (not back.target_pipe_connection_index or back.target_pipe_connection_index == index) then
-                            return from_valve and entity or other
-                        end
+                    local ports = other.get_fluid_box_pipe_connections(target_box)
+                    if reciprocal(ports, port.target_pipe_connection_index, entity, box, index, incoming) then
+                        return from_valve and entity or other
                     end
                 end
             end

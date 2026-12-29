@@ -14,14 +14,17 @@ local function on_built_entity(event)
     local name = planned and entity.ghost_name or entity.name
     local entry = storage.pipe_lookup and storage.pipe_lookup[name]
     if not entry then return end
-    local directions = neighbors.directions_to_neighbors[entity.direction]
-    local step = util.direction_vectors[entity.direction]
+    local direction = entity.direction
+    local directions = neighbors.directions_to_neighbors[direction]
+    local step = util.direction_vectors[direction]
     if not (directions and step) then return end
     local player = game.get_player(event.player_index)
-    if not (player and player.valid and player.force == entity.force) then return end
+    if not (player and player.valid) then return end
+    local force = entity.force
+    if player.force ~= force then return end
     local origin = entity.position
     local position = {origin.x + step[1], origin.y + step[2]}
-    local found, ghost = neighbors.find_connection_neighbor(entity.surface, origin, directions, name, position, entity.force)
+    local found, ghost = neighbors.find_connection_neighbor(entity.surface, origin, directions, name, position, force)
     if not found then return end
     stock.flush(player)
     placement.connect(player, entity, position, entry, planned or ghost)

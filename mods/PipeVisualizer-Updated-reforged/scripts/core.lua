@@ -4,6 +4,7 @@
 local protos = require("__PipeVisualizer-Updated-reforged__.scripts.protos")
 
 local core = {}
+local EMPTY = {} -- read-only fallback for absent connection and line lists
 
 local MAX_ORDER = protos.MAX_ORDER
 local DEFAULT_COLOR = protos.DEFAULT_COLOR
@@ -217,7 +218,7 @@ end
 
 --- @param rec PvRecord
 local function destroy_objects(V, rec)
-  for port, line in pairs(rec.lines or {}) do
+  for port, line in pairs(rec.lines or EMPTY) do
     local peer = V.entities[line.peer]
     if peer and peer.lines then
       local reverse = peer.lines[line.port]
@@ -314,9 +315,18 @@ end
 --- @param entity LuaEntity
 --- @param index uint
 --- @return uint?
-local function segment_id(entity, index)
-  if index and index > 0 and entity.valid and index <= entity.fluids_count and entity.has_fluid_segment(index) then
+local function segment_at(entity, index)
+  if entity.has_fluid_segment(index) then
     return entity.get_fluid_segment_id(index)
+  end
+  return nil
+end
+
+-- Callers already have a live entity. Only saved and peer indices need a
+-- bounds check; local loops use the current fluids_count of that entity.
+local function segment_id(entity, index)
+  if index and index > 0 and index <= entity.fluids_count then
+    return segment_at(entity, index)
   end
   return nil
 end
@@ -381,13 +391,13 @@ local function collect_segments(entity, fbs, idxs)
   local fb = entity
   local found = false
   for i = 1, fb.fluids_count do
-    local seg = segment_id(fb, i)
+    local seg = segment_at(fb, i)
     if seg then
       if not fbs[seg] then
         fbs[seg], idxs[seg], found = fb, i, true
       end
     else
-      local conns = fb.get_fluid_box_pipe_connections(i) or {}
+      local conns = fb.get_fluid_box_pipe_connections(i) or EMPTY
       for c = 1, #conns do
         local conn = conns[c]
         local target = conn.target
@@ -469,11 +479,11 @@ local function process(V, entity, unit, force, chunk)
   local mask = rec and rec.mask or 0
   local surface = overlay and V.overlay.surface or entity.surface_index
   local added = nil
-  local ports = not overlay and (old or {}) or nil
+  local ports = old
   local own_segment = false
 
   for i = 1, n do
-    local seg = segment_id(fb, i)
+    local seg = segment_at(fb, i)
     local conns = nil
     if seg then
       own_segment = true
@@ -485,7 +495,10 @@ local function process(V, entity, unit, force, chunk)
         if sys then
           added = added or {}
           added[seg] = sys
-          if ports and not ports[seg] then ports[seg] = i end
+          if not overlay then
+            ports = ports or {}
+            if not ports[seg] then ports[seg] = i end
+          end
           conns = fb.get_fluid_box_pipe_connections(i)
         end
       end
@@ -517,7 +530,7 @@ local function process(V, entity, unit, force, chunk)
           end
 
           if sys then
-            local owner = nil
+            local oinfo, ounit
             local kind = conn.connection_type
             if kind ~= "linked" then
               local p, t = conn.position, conn.target_position
@@ -539,8 +552,7 @@ local function process(V, entity, unit, force, chunk)
                 local flow = conn.flow_direction
                 local sprite = ARROW_SPRITE[flow]
                 if flow ~= "input-output" then
-                  owner = target
-                  local oinfo = info_of(owner.name)
+                  oinfo = info_of(target.name)
                   if not (oinfo and oinfo.pipe) then
                     sprite = "pv-fluid-arrow"
                   end
@@ -563,8 +575,7 @@ local function process(V, entity, unit, force, chunk)
               if kind == "underground" and conn.target_fluidbox_index and conn.target_pipe_connection_index
                   and target.surface_index == surface then
                 -- Drawn once per pair, by the end that is drawn second.
-                owner = owner or target
-                local ounit = owner.unit_number
+                ounit = target.unit_number
                 local orec = ounit and entities[ounit]
                 local port = i .. ":" .. c
                 local other_port = conn.target_fluidbox_index .. ":" .. conn.target_pipe_connection_index
@@ -600,14 +611,13 @@ local function process(V, entity, unit, force, chunk)
             end
 
             if not overlay then
-              owner = owner or target
-              local ounit = owner.unit_number
+              ounit = ounit or target.unit_number
               if ounit and not queued[ounit] then
                 local orec = entities[ounit]
                 if not (orec and orec.segs[s]) then
-                  local oinfo = info_of(owner.name)
+                  if oinfo == nil then oinfo = info_of(target.name) end
                   if oinfo and not oinfo.black then
-                    push(V, owner, ounit, true)
+                    push(V, target, ounit, true)
                   end
                 end
               end
@@ -704,6 +714,7 @@ local function process(V, entity, unit, force, chunk)
   rec.lines = lines
 
   if not overlay and added then
+    ports = ports or {} -- indirect membership only, e.g. a pump
     rec.segs = ports
     for seg, sys in pairs(added) do
       ports[seg] = ports[seg] or true
@@ -789,15 +800,17 @@ end
 
 --- @param V PvViewer
 function core.clear_hovered(V)
-  local hovered, pinned = {}, false
+  local hovered, pinned
   for seg, sys in pairs(V.systems) do
     if sys.hover then
+      hovered = hovered or {}
       hovered[#hovered + 1] = seg
     else
       pinned = true
     end
   end
-  if #hovered > 0 and not pinned then
+  if not hovered then return end
+  if not pinned then
     core.clear_all(V)
     return
   end
@@ -869,14 +882,17 @@ function core.hover(V, entity)
   if not collect_segments(entity, fbs, idxs) then
     return
   end
-  local stale = {}
+  local stale
   for seg, sys in pairs(V.systems) do
     if sys.hover and not fbs[seg] then
+      stale = stale or {}
       stale[#stale + 1] = seg
     end
   end
-  for i = 1, #stale do
-    core.clear_system(V, stale[i])
+  if stale then
+    for i = 1, #stale do
+      core.clear_system(V, stale[i])
+    end
   end
   request(V, entity, true, fbs, idxs)
 end

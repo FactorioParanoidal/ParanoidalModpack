@@ -1,6 +1,9 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.9.9
 Date: 09 May 2025
+  Optimizations:
+    - Prepare labels only for the selected font mode and reuse the indicator color gradient across readings.
+    - Avoid duplicate entity lookups when pasting a mode or receiving a repeated build notification.
   Graphics:
     - Paranoidal: Recompress 13 PNGs losslessly, including the shared display sprite sheet.
   Changes:

@@ -99,19 +99,17 @@ function max_pipe_connections(entity)
       count = count + 1
     end
   end
-  -- game.print(entity.name..": "..count.." underground connections cached")
   return count
 end
 
--- Rerturns how many underground pipes are actually connected to this entity
-function count_pipe_connections(entity)
+-- A strict search needs only the first real underground connection.
+function count_pipe_connections(entity, connections, limit)
   local count = 0
-  -- Factorio 2.1: LuaEntity::fluidbox was removed, pipe connections are read on the entity
-  for i,pipe in pairs(entity.get_fluid_box_pipe_connections(1) or {}) do
-    -- Only counting underground connections, we do not care about the surface world
-    if pipe.connection_type == "underground" and pipe.target and pipe.target.valid
-        and pipe.target.type ~= "entity-ghost" then
+  for _, pipe in pairs(connections or entity.get_fluid_box_pipe_connections(1) or {}) do
+    local target = pipe.target
+    if pipe.connection_type == "underground" and target and target.valid and target.type ~= "entity-ghost" then
       count = count + 1
+      if count == limit then break end
     end
   end
   return count
@@ -119,27 +117,19 @@ end
 
 -- Count connections and compare to max, determine if orphan based on settings
 -- Max connections is optional to allow for caching values when searching many pipes
-function pipe_is_orphan(entity, max_connections)
+function pipe_is_orphan(entity, max_connections, connections, mode)
   max_connections = max_connections or max_pipe_connections(entity)
-  if max_connections == 0 then
-    -- modded pipe has no underground connections therefore can never be an orphan
-    return false
-  end
-  local pipe_count = count_pipe_connections(entity)
-  if settings.global["orphan-finder-underground-mode"].value == "strict" then
-    -- Strict mode, only considered an orphan if no underground connections
-    return pipe_count == 0
-  else
-    -- Loose mode, considered an orphan if less than maximum underground connections
-    return pipe_count < max_connections
-  end
+  if max_connections == 0 then return false end
+  mode = mode or settings.global["orphan-finder-underground-mode"].value
+  local required = mode == "strict" and 1 or max_connections
+  return count_pipe_connections(entity, connections, required) < required
 end
 
 -- Check neighbours of underground pipe and remove arrow if they are no longer orphans
-function update_pipe_neighbours(entity)
+function update_pipe_neighbours(entity, connections)
   -- A surface pipe, pump or machine connected to the same box is not a
   -- second underground end. Inspect only the actual underground links.
-  for _, connection in pairs(entity.get_fluid_box_pipe_connections(1) or {}) do
+  for _, connection in pairs(connections or entity.get_fluid_box_pipe_connections(1) or {}) do
     local neighbour = connection.target
     if connection.connection_type == "underground" and neighbour and neighbour.valid
         and neighbour.type == "pipe-to-ground" and not pipe_is_orphan(neighbour) then
@@ -156,8 +146,10 @@ local function on_built(event)
   if entity.type == "underground-belt" then
     update_belt_neighbour(entity)
   elseif entity.type == "pipe-to-ground" then
-    update_pipe_neighbours(entity)
-    if not pipe_is_orphan(entity) then delete_arrow(entity) end
+    -- Removing markers does not alter pipe connections.
+    local connections = entity.get_fluid_box_pipe_connections(1) or {}
+    update_pipe_neighbours(entity, connections)
+    if not pipe_is_orphan(entity, nil, connections) then delete_arrow(entity) end
   else
     return
   end
@@ -242,7 +234,8 @@ script.on_event("find-orphans", function(event)
         end
       end
       -- Pipes, don't bother if search mode is "none"
-      if settings.global["orphan-finder-underground-mode"].value ~= "none" then
+      local mode = settings.global["orphan-finder-underground-mode"].value
+      if mode ~= "none" then
         local pipes = player.surface.find_entities_filtered{
           position = player.position,
           radius = search_range,
@@ -251,9 +244,13 @@ script.on_event("find-orphans", function(event)
         -- Create cache of max pipe counts so we don't have to count prototype connections again for every single underground pipe in the search area
         local max_cache = {}
         for _,pipe in pairs(pipes) do
-          max_cache[pipe.name] = max_cache[pipe.name] or max_pipe_connections(pipe)
-          local max_pipes = max_cache[pipe.name]
-          if pipe_is_orphan(pipe, max_pipes) then
+          local name = pipe.name
+          local max_pipes = max_cache[name]
+          if not max_pipes then
+            max_pipes = max_pipe_connections(pipe)
+            max_cache[name] = max_pipes
+          end
+          if pipe_is_orphan(pipe, max_pipes, nil, mode) then
             create_arrow(pipe, player_index)
             count = count + 1
           end

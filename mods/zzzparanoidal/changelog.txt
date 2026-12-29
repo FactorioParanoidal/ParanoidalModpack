@@ -15,6 +15,7 @@ Version: 8.1.32
     - Apply the approved crafting menu rows through shared placement and icon helpers without merging stages, optional artwork checks or item ordering.
     - Reuse the recipe scan for productivity limits and normal results. Recheck only die recipes for module restrictions and sort default module categories once.
     - Limit crafting menu indexes to active rows and inherited orders. Hide barrel pump recipes during the final placement pass.
+    - Read loader ownership by a single unit number, avoid reassigning existing state on idle ticks and allocate inspection tracking only when needed.
     - Track recipe category usage during the legacy branch scan, revisiting only branch candidates after removal. Skip empty trigger branches and reuse the owner already found for each technology effect.
     - Merge each Miles assembler's original, electronics and Bob Mk 6 crafting categories into one private list in their original order.
     - Resolve recipe menu placement in one selection pass per product and collect linked page conflicts without sorting all placement items or wrapping every prototype.

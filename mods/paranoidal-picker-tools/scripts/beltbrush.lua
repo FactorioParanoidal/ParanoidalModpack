@@ -435,11 +435,10 @@ end
 events.on(defines.events.on_built_entity, function(event)
     local ghost = event.entity
     if not (ghost and ghost.valid and ghost.type == "entity-ghost") then return end
+    local kind = ghost.ghost_type
+    if kind ~= 'transport-belt' and kind ~= 'underground-belt' and kind ~= 'splitter' then return end
     local player = game.get_player(event.player_index)
     if not (player and held_brush(player)) then return end
-    if ghost.surface_index ~= player.physical_surface_index or not in_build_range(player, ghost) then return end
-
-    local kind = ghost.ghost_type
-    if ghost.force ~= player.force or (kind ~= 'transport-belt' and kind ~= 'underground-belt' and kind ~= 'splitter') then return end
+    if ghost.force ~= player.force or ghost.surface_index ~= player.physical_surface_index or not in_build_range(player, ghost) then return end
     placement.from_inventory(player, ghost, false, true)
 end)

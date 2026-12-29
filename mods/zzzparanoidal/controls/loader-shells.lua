@@ -51,14 +51,17 @@ local circuit_fields = {
 local attach, replace_shell
 
 local function state()
-    storage.paranoidal_loader_shells = storage.paranoidal_loader_shells or {
-        shells = {}, machines = {}, registrations = {}, pending = {}, viewers = {},
-    }
-    return storage.paranoidal_loader_shells
+    local s = storage.paranoidal_loader_shells
+    if not s then
+        s = {shells = {}, machines = {}, registrations = {}, pending = {}, viewers = {}}
+        storage.paranoidal_loader_shells = s
+    end
+    return s
 end
 local function valid(e) return e and e.valid end
 local function position_key(e)
-    return e.surface.index .. ":" .. e.force.index .. ":" .. e.position.x .. ":" .. e.position.y
+    local position = e.position
+    return e.surface.index .. ":" .. e.force.index .. ":" .. position.x .. ":" .. position.y
 end
 local function near(a, b)
     return math.abs(a.x - b.x) < 0.25 and math.abs(a.y - b.y) < 0.25
@@ -68,13 +71,16 @@ local function same_site(shell, machine)
         and shell.force == machine.force and near(shell.position, machine.position)
 end
 local function matching_worker(shell, machine)
-    return same_site(shell, machine) and shell.quality == machine.quality
-        and defs.shells[shell.name] and defs.shells[shell.name].machine == machine.name
+    local def = same_site(shell, machine) and shell.quality == machine.quality and defs.shells[shell.name]
+    return def and def.machine == machine.name
+end
+local function lookup(s, entity)
+    local id = entity.unit_number
+    return s.shells[id] or s.machines[id]
 end
 local function record(e)
     if not valid(e) then return nil end
-    local s = state()
-    return s.shells[e.unit_number] or s.machines[e.unit_number]
+    return lookup(state(), e)
 end
 -- Raw records are needed during replacement/teleport. Player actions and
 -- integrations may only follow a live, mutually owned pair at the same site.
@@ -92,7 +98,7 @@ remote.add_interface("paranoidal_loaders", {
     resolve = function(entity)
         if not valid(entity) then return end
         local s = storage.paranoidal_loader_shells
-        local r = s and (s.shells[entity.unit_number] or s.machines[entity.unit_number])
+        local r = s and lookup(s, entity)
         if paired(r) then return r.machine end
     end,
 })
@@ -1135,7 +1141,7 @@ end)
 local circuit_wires = { ["red-wire"] = true, ["green-wire"] = true }
 local function wiring()
     local s = state()
-    s.wiring = s.wiring or {}
+    if not s.wiring then s.wiring = {} end
     return s.wiring
 end
 local function stop_wiring(index)
@@ -1229,10 +1235,11 @@ on(defines.events.on_tick, function(e)
         end
     end
     if e.tick % 30 == 0 then
-        local seen = {}
+        local seen
         for index, r in pairs(s.viewers) do
             local player = game.get_player(index)
             if player and player.connected and valid(r.machine) and player.opened == r.machine then
+                seen = seen or {}
                 sync_viewed(index, seen)
             else
                 s.viewers[index] = nil
@@ -1241,7 +1248,8 @@ on(defines.events.on_tick, function(e)
         end
         for _, player in pairs(game.connected_players) do
             local r = record(player.selected)
-            if r and not seen[r] then
+            if r and not (seen and seen[r]) then
+                seen = seen or {}
                 seen[r] = true
                 update_status(r)
             end

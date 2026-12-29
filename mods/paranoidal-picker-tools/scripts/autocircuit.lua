@@ -71,4 +71,5 @@ local function on_built_entity(event)
         end
     end
 end
-events.on({defines.events.on_robot_built_entity, defines.events.on_built_entity}, on_built_entity)
+events.on(defines.events.on_robot_built_entity, on_built_entity, {{filter = 'type', type = 'electric-pole'}})
+events.on(defines.events.on_built_entity, on_built_entity)

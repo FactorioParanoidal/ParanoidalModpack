@@ -23,8 +23,8 @@ local function mark(rec, options)
     }
 end
 
-local function attach(rec, arm, options)
-    rec.inserter, rec.unit, rec.force_index = arm, arm.unit_number, arm.force_index
+local function attach(rec, arm, unit, options)
+    rec.inserter, rec.unit, rec.force_index = arm, unit, arm.force_index
     rec.tick = rec.tick or 1
     script.register_on_object_destroyed(arm)
     rec.reg = true
@@ -39,10 +39,11 @@ function M.rebuild(options)
     for i = 1, #db do
         local rec = db[i]
         local arm = rec.inserter
-        if arm and arm.valid and arm.type == 'inserter' and arm.unit_number and not index[arm.unit_number] then
+        local unit = arm and arm.valid and arm.type == 'inserter' and arm.unit_number
+        if unit and not index[unit] then
             n = n + 1
             db[n] = rec
-            attach(rec, arm, options)
+            attach(rec, arm, unit, options)
             index[rec.unit] = n
         else
             drop_mark(rec)
@@ -81,8 +82,9 @@ function M.select(entities, force, options, removing)
                 if at then remove(db, index, at) end
             elseif unit and not at and arm.active then
                 local rec = {}
-                attach(rec, arm, options)
-                db[#db + 1], index[unit] = rec, #db + 1
+                attach(rec, arm, unit, options)
+                local next_index = #db + 1
+                db[next_index], index[unit] = rec, next_index
             end
         end
     end
@@ -99,15 +101,19 @@ function M.moved(unit, arm, options)
     local at = index[unit]
     if not at then return end
     local rec = db[at]
-    if not (arm and arm.valid and arm.type == 'inserter' and arm.force_index == rec.force_index)
-        or (arm.unit_number ~= unit and index[arm.unit_number]) then
+    if not (arm and arm.valid and arm.type == 'inserter' and arm.force_index == rec.force_index) then
         remove(db, index, at)
-    elseif arm.unit_number ~= unit then
-        index[unit] = nil
-        attach(rec, arm, options)
-        index[rec.unit] = at
-    else
+        return
+    end
+    local current = arm.unit_number
+    if current == unit then
         mark(rec, options)
+    elseif index[current] then
+        remove(db, index, at)
+    else
+        index[unit] = nil
+        attach(rec, arm, current, options)
+        index[current] = at
     end
 end
 

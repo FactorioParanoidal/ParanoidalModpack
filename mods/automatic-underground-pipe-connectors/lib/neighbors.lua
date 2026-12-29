@@ -30,7 +30,8 @@ local directions_to_neighbors = {
 
 ---@param entity LuaEntity
 local function entity_type_or_ghost_type(entity)
-    return entity.type == "entity-ghost" and entity.ghost_type or entity.type
+    local kind = entity.type
+    return kind == "entity-ghost" and entity.ghost_type or kind
 end
 
 ---@param entity LuaEntity
@@ -40,12 +41,17 @@ local function should_place_based_on_neighbor_fluidbox_prototypes(entity, positi
     -- Factorio 2.1: LuaEntity::fluidbox was removed; fluid storages are read on the entity
     -- (storages without a fluid box, like a fluid turret's buffer, have no pipe connections)
     for i = 1, entity.fluids_count do
-        for _, pipe_connection in pairs( entity.get_fluid_box_pipe_connections(i) or {} ) do
-            -- floor operation rounds to nearest 0.5 to mimic pipe connection snapping behavior
-            if pipe_connection.connection_type == "normal" and not pipe_connection.target and
-               position[1] == math.floor( ( pipe_connection.target_position.x + 0.25 ) * 2 ) / 2 and
-               position[2] == math.floor( ( pipe_connection.target_position.y + 0.25 ) * 2 ) / 2 then
-                return true
+        local connections = entity.get_fluid_box_pipe_connections(i)
+        if connections then
+            for _, connection in pairs(connections) do
+                if connection.connection_type == "normal" and not connection.target then
+                    -- Snap the actual port target, not the centre or facing of the machine.
+                    local target = connection.target_position
+                    if position[1] == math.floor((target.x + 0.25) * 2) / 2 and
+                       position[2] == math.floor((target.y + 0.25) * 2) / 2 then
+                        return true
+                    end
+                end
             end
         end
     end
@@ -62,8 +68,7 @@ local function is_fluidbox_neighbor(candidate_entity, entity_type, pipe_position
     if entity_type == "pipe" or entity_type == "pipe-to-ground" or entity_type == "fluid-wagon" then
         return false
     end
-    return candidate_entity.fluids_count > 0
-        and should_place_based_on_neighbor_fluidbox_prototypes(candidate_entity, pipe_position)
+    return should_place_based_on_neighbor_fluidbox_prototypes(candidate_entity, pipe_position)
 end
 
 --- Look at the three possible locations for another underground or entity to connect to.
@@ -91,12 +96,14 @@ local function find_connection_neighbor(
         for _, candidate_entity in pairs(surface.find_entities_filtered{area = {candidate_pos, candidate_pos}, force = force}) do
             local entity_type = candidate_entity.type
             if entity_type == "entity-ghost" then
-                if candidate_entity.ghost_name == underground_entity_name
-                and candidate_entity.direction == neighbor_candidate.dir then
-                    ghost_match = true
-                elseif not ghost_match and not fluidbox_match and not planned_port
-                and is_fluidbox_neighbor(candidate_entity, candidate_entity.ghost_type, pipe_position) then
-                    planned_port = true
+                if not ghost_match then
+                    if candidate_entity.ghost_name == underground_entity_name
+                    and candidate_entity.direction == neighbor_candidate.dir then
+                        ghost_match = true
+                    elseif not fluidbox_match and not planned_port
+                    and is_fluidbox_neighbor(candidate_entity, candidate_entity.ghost_type, pipe_position) then
+                        planned_port = true
+                    end
                 end
             elseif entity_type == "pipe-to-ground"
             and candidate_entity.name == underground_entity_name

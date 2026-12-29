@@ -21,15 +21,18 @@ local function prepare_ground(plan, endpoint, inventory)
     if not allowed then return false end
     local top = planned or base.prototype
     if planned and tiles.tile_name_blocks_entity(base.name, plan.pipe) then plan.ghost = true end
-    if tiles.tile_name_blocks_entity(top.name, plan.pipe) and not tiles.tile_is_meltable(top.name) then
+    local top_name = top.name
+    if not tiles.tile_name_blocks_entity(top_name, plan.pipe) then return true end
+    if not tiles.tile_is_meltable(top_name) then
         -- Never replace an unrelated plan or put a third layer above it.
         if planned then return false end
         local cover = tiles.cover_tile_for(surface, plan.force, top, plan.pipe)
         if not cover then return false end
         tile_ghost(plan, cover)
         top = cover
+        local cover_name = cover.name
+        if not tiles.tile_is_meltable(cover_name) or not tiles.tile_name_blocks_entity(cover_name, plan.pipe) then return true end
     end
-    if not tiles.tile_is_meltable(top.name) or not tiles.tile_name_blocks_entity(top.name, plan.pipe) then return true end
     if planned then plan.ghost = true end
     local foundation = surface.get_tile(endpoint.position)
     local function grade(name, candidate)
@@ -57,12 +60,15 @@ end
 local function free_slot(plan, definition)
     local matching_ghost = false
     for _, occupant in pairs(plan.surface.find_entities{plan.position, plan.position}) do
-        if occupant.type == "entity-ghost" then
+        local kind = occupant.type
+        if kind == "entity-ghost" then
             if plan.ghost or matching_ghost or occupant.force ~= plan.force or occupant.ghost_name ~= plan.pipe
-                or occupant.quality.name ~= definition.quality or (occupant.tags and next(occupant.tags)) then return false end
+                or occupant.quality.name ~= definition.quality then return false end
+            local tags = occupant.tags
+            if tags and next(tags) then return false end
             matching_ghost = true
-        elseif occupant.type ~= "tile-ghost" then
-            if plan.ghost or occupant.type == "pipe" or occupant.type == "pipe-to-ground" then return false end
+        elseif kind ~= "tile-ghost" then
+            if plan.ghost or kind == "pipe" or kind == "pipe-to-ground" then return false end
         end
     end
     return matching_ghost or not plan.surface.can_fast_replace(definition)

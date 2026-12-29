@@ -104,8 +104,8 @@ end
 local function collect(start, job, wired, planned, sources)
   if not eligible(start, job, wired, sources) then return end
   local candidates, seen = {}, {[start.unit_number]=true}
-  if safe_output(start, beltutil.get_belt_outputs(start, planned)) then candidates[1] = start end
-  local inputs = beltutil.get_belt_inputs(start, planned)
+  local outputs, inputs = beltutil.get_belt_connections(start, planned)
+  if safe_output(start, outputs) then candidates[1] = start end
   while inputs[1] do
     local belt = table.remove(inputs)
     local id = belt.unit_number
@@ -119,7 +119,7 @@ local function collect(start, job, wired, planned, sources)
       end
     end
   end
-  return candidates
+  return candidates, outputs
 end
 
 function plan.schedule(start, source)
@@ -133,16 +133,19 @@ function plan.schedule(start, source)
   while downstream[1] do
     local next_belt = table.remove(downstream)
     if not planned[next_belt.unit_number] then
-      local candidates = collect(next_belt, job, wired, planned, sources)
+      local candidates, first_outputs = collect(next_belt, job, wired, planned, sources)
       if candidates then
         for _, belt in ipairs(candidates) do
           planned[belt.unit_number] = true
           job.belt_list[#job.belt_list+1] = belt
         end
         for _, belt in ipairs(candidates) do
-          for _, output in ipairs(beltutil.get_belt_outputs(belt, planned)) do
+          -- The branch start was read before we added these candidates.
+          -- Recheck membership, but do not query its neighbours again.
+          local outputs = belt == next_belt and first_outputs or beltutil.get_belt_outputs(belt, planned)
+          for _, output in ipairs(outputs) do
             local id = output.unit_number
-            if id and not queued[id] then
+            if id and not planned[id] and not queued[id] then
               queued[id] = true
               downstream[#downstream+1] = output
             end

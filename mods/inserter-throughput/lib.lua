@@ -11,8 +11,8 @@ local function get_stack_size(inserter, prototype)
     return limit > 0 and math.min(limit, capacity) or capacity
 end
 
-local function estimated_hand(inserter, prototype)
-    if inserter.type == 'inserter' then
+local function estimated_hand(inserter, prototype, kind)
+    if (kind or inserter.type) == 'inserter' then
         local target = inserter.inserter_target_pickup_count
         if target > 0 then return target end
     end
@@ -26,9 +26,10 @@ belt_types[#belt_types + 1] = 'entity-ghost'
 
 local function belt_speed(inserter, target, position)
     if target and target.valid then
-        if target.type == 'entity-ghost' then
+        local kind = target.type
+        if kind == 'entity-ghost' then
             if beltlike[target.ghost_type] then return target.ghost_prototype.belt_speed end
-        elseif beltlike[target.type] then
+        elseif beltlike[kind] then
             return target.prototype.belt_speed
         end
         return nil -- don't substitute a belt under a real chest or wagon

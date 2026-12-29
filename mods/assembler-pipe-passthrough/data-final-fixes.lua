@@ -59,22 +59,24 @@ end
 
 -- A sparse array would make ipairs stop before a later (possibly special)
 -- socket. Do not rewrite only the prefix of a modded machine's layout.
-local function dense_entries(list)
-  if type(list) ~= 'table' then return false end
+local function dense_count(list)
+  if type(list) ~= 'table' then return nil end
   local count, last = 0, 0
   for k in pairs(list) do
     if type(k) == 'number' then
-      if k < 1 or k % 1 ~= 0 then return false end
-      count, last = count + 1, math.max(k, last)
+      if k < 1 or k % 1 ~= 0 then return nil end
+      count = count + 1
+      if k > last then last = k end
     end
   end
-  return count == last
+  if count == last then return count end
 end
 
 -- A fuel port keeps its own socket. Compare tiles and facing, not the fractional icon nudge.
 local function fuel_ports_clear(fuel_box, half, xs, ys)
   local ports = fuel_box and fuel_box.pipe_connections
-  if not dense_entries(ports) then return false end
+  local port_count = dense_count(ports)
+  if not port_count then return false end
   local function occupied(position, direction, pose)
     local x, y = coordinates(position)
     if type(x) ~= 'number' or type(y) ~= 'number' then return true end
@@ -97,7 +99,8 @@ local function fuel_ports_clear(fuel_box, half, xs, ys)
     return false
   end
 
-  for _, pipe in ipairs(ports) do
+  for index = 1, port_count do
+    local pipe = ports[index]
     local kind = pipe.connection_type or 'normal'
     if kind ~= 'linked' then -- linked ports have an ID rather than a physical socket
       if kind ~= 'normal' and kind ~= 'underground' then return false end
@@ -121,13 +124,17 @@ end
 local function passthrough_fluid_boxes(machine)
   local fluid_boxes = machine.fluid_boxes
   if not fluid_boxes then return nil end
-  if not dense_entries(fluid_boxes) then return nil, 'has a sparse fluid box list' end
-  for _, flag in pairs(machine.flags or {}) do
-    if flag == 'placeable-off-grid' then return nil, 'is not aligned to the tile grid' end
+  local box_count = dense_count(fluid_boxes)
+  if not box_count then return nil, 'has a sparse fluid box list' end
+  if machine.flags then
+    for _, flag in pairs(machine.flags) do
+      if flag == 'placeable-off-grid' then return nil, 'is not aligned to the tile grid' end
+    end
   end
 
   local inputs, outputs = 0, 0
-  for _, box in ipairs(fluid_boxes) do
+  for index = 1, box_count do
+    local box = fluid_boxes[index]
     local production_type = box.production_type or 'none'
     if production_type == 'input' then
       inputs = inputs + 1
@@ -137,8 +144,10 @@ local function passthrough_fluid_boxes(machine)
       return nil, 'has a fluid box of production type "' .. production_type .. '"'
     end
     local ports = box.pipe_connections
-    if not dense_entries(ports) or not ports[1] then return nil, 'has missing or sparse pipe connections' end
-    for _, pipe in ipairs(ports) do
+    local port_count = dense_count(ports)
+    if not port_count or not ports[1] then return nil, 'has missing or sparse pipe connections' end
+    for port_index = 1, port_count do
+      local pipe = ports[port_index]
       local connection_type = pipe.connection_type or 'normal'
       if connection_type ~= 'normal' then
         return nil, 'has a pipe connection of type "' .. connection_type .. '"'
@@ -204,7 +213,8 @@ local function passthrough_fluid_boxes(machine)
     boxes[key] = type(value) == 'table' and table.deepcopy(value) or value
   end
   local i, o = 0, 0
-  for _, box in ipairs(boxes) do
+  for index = 1, box_count do
+    local box = boxes[index]
     if box.production_type == 'input' then
       i = i + 1
       local x = xs[i]

@@ -18,9 +18,10 @@ local stopwatch_timeout = 3600 -- in ticks
 
 -- COMPATIBILITY
 
-local name_blacklist = {}
+local name_blacklist
 
 if script.active_mods['miniloader'] then
+    name_blacklist = {}
     local inserters = prototypes.get_entity_filtered{{filter = 'type', type = 'inserter'}}
     for name in pairs(inserters) do
         if string.find(name, 'miniloader', nil, true) then
@@ -44,15 +45,24 @@ local function number_to_string_with_precision(number, precision)
     return result
 end
 
-local function get_throughput(inserter, prototype)
+local function get_throughput(inserter, prototype, kind)
     local inserter_position = inserter.position
-    local hand_size = estimated_hand(inserter, prototype)
+    local hand_size = estimated_hand(inserter, prototype, kind)
     local pickup_position, drop_position = inserter.pickup_position, inserter.drop_position
-    local pickup_belt_speed = lib.belt_speed(inserter, inserter.pickup_target, pickup_position)
-    local drop_belt_speed = lib.belt_speed(inserter, inserter.drop_target, drop_position)
+    local pickup_target, drop_target = inserter.pickup_target, inserter.drop_target
+    local pickup_belt_speed = lib.belt_speed(inserter, pickup_target, pickup_position)
+    local drop_belt_speed
+    -- Custom arms can use the same target or the same unresolved point for both ends.
+    if pickup_target == drop_target and ((pickup_target and pickup_target.valid) or
+        (pickup_position.x == drop_position.x and pickup_position.y == drop_position.y)) then
+        drop_belt_speed = pickup_belt_speed
+    else
+        drop_belt_speed = lib.belt_speed(inserter, drop_target, drop_position)
+    end
     local drop_stack = 1
-    if drop_belt_speed and (prototype.inserter_max_belt_stack_size or 1) > 1 then
-        drop_stack = math.min(prototype.inserter_max_belt_stack_size, 1 + inserter.force.belt_stack_size_bonus)
+    local max_stack = drop_belt_speed and prototype.inserter_max_belt_stack_size
+    if max_stack and max_stack > 1 then
+        drop_stack = math.min(max_stack, 1 + inserter.force.belt_stack_size_bonus)
     end
     local quality = inserter.quality
     local value = calc(
@@ -107,9 +117,9 @@ end
 local viewers, refresh_visible = {}, nil
 local function watch(index, value)
     if viewers[index] == value then return end
-    local was_empty = next(viewers) == nil
+    local was_empty = value ~= nil and next(viewers) == nil
     viewers[index] = value
-    local empty = next(viewers) == nil
+    local empty = value == nil and next(viewers) == nil
     if empty ~= was_empty then script.on_nth_tick(60, not empty and refresh_visible or nil) end
 end
 
@@ -123,8 +133,19 @@ local function overlay_text(label)
     return {'', '≈ ', label, {'per-second-suffix'}}
 end
 
+-- Repeated samples still read the live hand, belts and quality. Reuse just the
+-- last formatted estimate, not the sample or any per-player game state.
+local last_value, last_precision, last_label
+local function estimate_label(value, precision)
+    if last_value ~= value or last_precision ~= precision then
+        last_label = number_to_string_with_precision(value, precision)
+        last_value, last_precision = value, precision
+    end
+    return last_label
+end
+
 local function update_label(data, precision)
-    local label = number_to_string_with_precision(data.value, precision)
+    local label = estimate_label(data.value, precision)
     if data.label ~= label then
         data.text_object.text = overlay_text(label)
         data.label = label
@@ -145,7 +166,9 @@ local function refresh_selection(player_index, player)
     local kind = current_entity.type
     local ghost = kind == 'entity-ghost'
     if (ghost and current_entity.ghost_type or kind) ~= 'inserter' then return clear_overlay(data, player_index) end
-    if name_blacklist[ghost and current_entity.ghost_name or current_entity.name] then return clear_overlay(data, player_index) end
+    if name_blacklist and name_blacklist[ghost and current_entity.ghost_name or current_entity.name] then
+        return clear_overlay(data, player_index)
+    end
     watch(player_index, true)
     local prototype = ghost and current_entity.ghost_prototype or current_entity.prototype
     if not data then
@@ -153,20 +176,21 @@ local function refresh_selection(player_index, player)
         global_player_data[player_index] = data
     end
     local precision = player_settings['inserter-throughput-rounding-precision'].value
-    data.value, data.hand_size = get_throughput(current_entity, prototype)
-    if text_object and text_object.valid and data.entity == current_entity and text_object.surface == current_entity.surface then
+    data.value, data.hand_size = get_throughput(current_entity, prototype, kind)
+    local surface, scale = current_entity.surface, player.display_scale
+    if text_object and text_object.valid and data.entity == current_entity and text_object.surface == surface then
         update_label(data, precision)
-        if text_object.scale ~= player.display_scale then text_object.scale = player.display_scale end
+        if text_object.scale ~= scale then text_object.scale = scale end
         return
     end
     if text_object then text_object.destroy() end
     data.entity = current_entity
-    data.label = number_to_string_with_precision(data.value, precision)
+    data.label = estimate_label(data.value, precision)
     data.text_object = draw_text{
         text = overlay_text(data.label),
-        surface = current_entity.surface,
+        surface = surface,
         target = {entity = current_entity, offset = text_offset},
-        scale = player.display_scale,
+        scale = scale,
         color = text_color,
         players = {player_index},
         scale_with_zoom = true,
@@ -250,7 +274,7 @@ local function stopwatch_command(event)
     local player = game.get_player(event.player_index)
     if not player then return end
     local inserter = player.selected
-    if not inserter or inserter.type ~= 'inserter' or name_blacklist[inserter.name] then
+    if not inserter or inserter.type ~= 'inserter' or (name_blacklist and name_blacklist[inserter.name]) then
         player.print{'inserter-throughput.stopwatch-help'}
         return
     end

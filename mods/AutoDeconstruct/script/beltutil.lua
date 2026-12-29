@@ -6,9 +6,9 @@ beltutil.belt_type_check = {
   loader = true, ["loader-1x1"] = true,
 }
 
-local function neighbours(belt, incoming, exclude)
+local function neighbours(belt, incoming, exclude, adjacent)
   local result = {}
-  local adjacent = belt.belt_neighbours
+  adjacent = adjacent or belt.belt_neighbours
   for _, other in ipairs(incoming and adjacent.inputs or adjacent.outputs) do
     if other.valid and not (exclude and exclude[other.unit_number]) then
       result[#result + 1] = other
@@ -25,6 +25,11 @@ end
 
 function beltutil.get_belt_inputs(belt, exclude) return neighbours(belt, true, exclude) end
 function beltutil.get_belt_outputs(belt, exclude) return neighbours(belt, false, exclude) end
+
+function beltutil.get_belt_connections(belt, exclude)
+  local adjacent = belt.belt_neighbours
+  return neighbours(belt, false, exclude, adjacent), neighbours(belt, true, exclude, adjacent)
+end
 
 -- A disconnected splitter exit or a blocked side-load can still contain items.
 -- Enumerate the engine's lines, including buried ones, rather than inferring

@@ -52,14 +52,14 @@ local function offset_grid(parent, name, selected)
   end
   return grid
 end
-local function rings(p, d, t)
+local function rings(pickup_radius, drop_radius, t)
   local layout = {[1] = t.long or t.long2, [2] = t.long, [3] = t.long2}
-  layout[V.radius(p)], layout[V.radius(d)] = true, true
+  layout[pickup_radius], layout[drop_radius] = true, true
   layout.radius = layout[3] and 3 or layout[2] and 2 or 1
   return layout, (layout[1] and 1 or 0) + (layout[2] and 2 or 0) + (layout[3] and 4 or 0)
 end
 function G.draw(parent, name, p, d, o, t)
-  local layout, mask = rings(p, d, t)
+  local layout, mask = rings(V.radius(p), V.radius(d), t)
   local selected = {pickup = V.index(p), drop = V.index(d), offset = V.index(o, true), rings = mask}
   local main = parent.add{type = "table", name = "main_table", column_count = 2, style = "bob_table"}
   main.style.horizontal_spacing = 12
@@ -87,11 +87,9 @@ function G.refresh(session, shape)
   local entity, selected = session.entity, session.selected_buttons
   shape = shape or V.editable(entity)
   if not shape or not selected or not selected.rings then return false end
-  local pickup = V.pickup(entity, shape)
-  local drop, offset = V.drop(entity, shape)
-  local p, d, o = V.index(pickup), V.index(drop), V.index(offset, true)
-  if selected.pickup ~= p or selected.drop ~= d then
-    local _, mask = rings(pickup, drop, R.read(entity.force))
+  local p, d, o, pickup_radius, drop_radius = V.selection(entity, shape, selected)
+  if pickup_radius then
+    local _, mask = rings(pickup_radius, drop_radius, R.read(entity.force))
     if selected.rings ~= mask then return false end
     if selected.pickup ~= p then G.select(session.pickup, selected.pickup, p) end
     if selected.drop ~= d then G.select(session.drop, selected.drop, d) end

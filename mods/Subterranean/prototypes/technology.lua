@@ -22,8 +22,8 @@ local technologies = {
   },
 }
 
-for _, spec in ipairs(technologies) do
-  data:extend({{
+for i, spec in ipairs(technologies) do
+  technologies[i] = {
     type = "technology",
     name = spec.name,
     icon = "__Subterranean__/graphics/technology/" ..
@@ -33,5 +33,6 @@ for _, spec in ipairs(technologies) do
     effects = {{type = "unlock-recipe", recipe = spec.recipe}},
     unit = {count = spec.count, time = spec.time, ingredients = spec.ingredients},
     order = "a-f-a",
-  }})
+  }
 end
+data:extend(technologies)

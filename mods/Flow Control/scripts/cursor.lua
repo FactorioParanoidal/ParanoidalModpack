@@ -11,33 +11,40 @@ end
 
 local function held(player)
   local stack = player.cursor_stack
-  if stack and stack.valid_for_read then return stack.name, stack.quality.name, stack end
+  if stack and stack.valid_for_read then return stack.name, stack end
   local ghost = player.cursor_ghost
-  if ghost then return ghost.name.name, ghost.quality.name end
+  if ghost then return ghost.name.name, nil, ghost end
+end
+
+local function grade(stack, ghost)
+  local source = stack or ghost
+  if source then return source.quality.name end
 end
 
 -- All participating prototypes are simple, non-spoiling items. Never clear a
 -- physical stack to make room and never reconstruct one from the last input.
-local function replace(stack, name)
-  if not (stack and stack.valid and stack.valid_for_read) then return false end
+-- Call only on a just-read stack, never across pipette or another write.
+local function replace_readable(stack, name, quality)
   if stack.name == name then return true end
   local prototype = prototypes.item[name]
-  if not prototype or stack.count > prototype.stack_size then return false end
-  local replacement = {name = name, count = stack.count, quality = stack.quality.name, health = stack.health}
+  if not prototype then return false end
+  local count = stack.count
+  if count > prototype.stack_size then return false end
+  local replacement = {name = name, count = count, quality = quality or stack.quality.name, health = stack.health}
   return stack.can_set_stack(replacement) and stack.set_stack(replacement)
 end
 
 local function change_held(player, stack, name, quality)
-  if stack then return replace(stack, name) end
+  if stack then return replace_readable(stack, name, quality) end
   player.cursor_ghost = {name = name, quality = quality}
-  local actual, grade = held(player)
-  return actual == name and grade == quality
+  local actual, current, ghost = held(player)
+  return actual == name and grade(current, ghost) == quality
 end
 
 local function restore_stack(stack)
   if not (stack and stack.valid and stack.valid_for_read) then return true end
   local info = registry.items[stack.name]
-  return not info or info.shape == 0 or replace(stack, info.base)
+  return not info or info.shape == 0 or replace_readable(stack, info.base)
 end
 
 local function restore_inventory(inventory)
@@ -85,9 +92,10 @@ function cursor.rotate(event, delta)
   if event.in_gui then return end
   local player = game.get_player(event.player_index)
   if not player then return end
-  local name, quality, stack = held(player)
+  local name, stack, ghost = held(player)
   local info = name and registry.items[name]
   if not info then return end
+  local quality = grade(stack, ghost)
   local all = states()
   local state = all[player.index]
   local start = first_step[info.shape]
@@ -107,10 +115,10 @@ end
 function cursor.clear(event)
   local player = game.get_player(event.player_index)
   if not player then return end
-  local name, quality, stack = held(player)
+  local name, stack, ghost = held(player)
   local info = name and registry.items[name]
   local all = states()
-  if info and info.shape ~= 0 and not change_held(player, stack, info.base, quality) then
+  if info and info.shape ~= 0 and not change_held(player, stack, info.base, grade(stack, ghost)) then
     -- Preserve the identity of the still-held fitting, but never let a cancelled
     -- refill pipette something after the native clear/drop action.
     if all[player.index] then all[player.index].refill_tick = nil end
@@ -125,11 +133,12 @@ function cursor.cursor_changed(event)
   if not player then return end
   local all = storage.flow_control_cursor
   local state = all and all[player.index]
-  local name, quality, stack = held(player)
+  local name, stack, ghost = held(player)
   if not state then
     if name and registry.items[name] then restore_opened(player) end
     return
   end
+  local quality = grade(stack, ghost)
   -- Consume the deferred request before touching the cursor. A pipette event
   -- must not replay it; another item or even another quality wins over refill.
   local refill = state.refill_tick == event.tick
@@ -137,9 +146,10 @@ function cursor.cursor_changed(event)
   if refill and not stack and (not name or (name == state.item and quality == state.quality)) then
     local base = prototypes.item[state.base]
     if base and player.pipette(base, state.quality, false) then
-      name, quality, stack = held(player)
+      name, stack, ghost = held(player)
+      quality = grade(stack, ghost)
       if stack and name == state.base and quality == state.quality then
-        if replace(stack, state.item) then name = state.item else report(player) end
+        if replace_readable(stack, state.item, quality) then name = state.item else report(player) end
       end
     end
   end

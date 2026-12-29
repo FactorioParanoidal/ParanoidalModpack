@@ -66,10 +66,12 @@ check_open = function()
     end
   end
   -- Reopening removes and re-adds an index: never do that during traversal.
-  for _, row in ipairs(redraw or {}) do
-    local player = row.player
-    local session = player.valid and sessions()[player.index]
-    if session and session.gui == row.gui then E.reopen(player) end
+  if redraw then
+    for _, row in ipairs(redraw) do
+      local player = row.player
+      local session = player.valid and sessions()[player.index]
+      if session and session.gui == row.gui then E.reopen(player) end
+    end
   end
   E.subscribe()
 end

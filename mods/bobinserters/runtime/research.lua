@@ -84,14 +84,14 @@ local function tech_table(force, cache)
   if not t then t = R.read(force); cache[index] = t end
   return t
 end
-local function eligible(entity)
-  local shape = V.editable(entity)
+local function eligible(entity, name)
+  local shape = V.editable(entity, name)
   if shape and not shape.skip then return shape end
 end
 -- First return: true for fully unlocked, false to keep tracking, nil to ignore.
 -- Second return: illegal configuration (dry) or correction event dispatched.
-local function enforce(entity, cache, dry)
-  local shape = eligible(entity)
+local function enforce(entity, cache, dry, name)
+  local shape = eligible(entity, name)
   if not shape then return end
   local force = entity.force
   local t, techs, more2
@@ -136,14 +136,20 @@ local function track(s, entity)
   s.list[n], s.ids[n], s.set[id] = entity, id, true
   if n == 1 then R.subscribe() end
 end
-function R.apply(entity, cache)
-  if not V.name(entity) then return false end
+local function apply(entity, cache, pasted)
+  local name = V.name(entity)
+  if not name then return false end
   local s = storage.bob_enforce or state()
-  if kept(s, entity) then return false end
-  local status, changed = enforce(entity, cache)
+  if kept(s, entity) then
+    if not pasted then return false end
+    s.grand[entity.unit_number] = nil
+  end
+  -- No listeners run between identifying the inserter and checking its current blacklist entry.
+  local status, changed = enforce(entity, cache, false, name)
   if status == false and entity.valid and entity.type == "inserter" then track(s, entity) end
   return changed == true
 end
+function R.apply(entity, cache) return apply(entity, cache, false) end
 function R.fill()
   local s = state()
   if s.filled then return end
@@ -242,11 +248,7 @@ script.on_event(events.on_object_destroyed, function(event)
   if id then s.grand[id], registrations[event.registration_number] = nil, nil end
 end)
 script.on_event(events.on_entity_settings_pasted, function(event)
-  local dst = event.destination
-  if not V.name(dst) then return end
-  local s = storage.bob_enforce
-  if kept(s, dst) then s.grand[dst.unit_number] = nil end
-  R.apply(dst)
+  apply(event.destination, nil, true)
 end)
 script.on_event(events.on_blueprint_settings_pasted, queue)
 return R

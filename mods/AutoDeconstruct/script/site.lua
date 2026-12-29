@@ -2,6 +2,7 @@
 -- never inferred from a chest, belt, beacon or inserter found during cleanup.
 local util = require("util")
 local pipeutil = require("script.pipeutil")
+local belts = require("script.beltutil").belt_type_check
 local site = {}
 local blacklist = prototypes.mod_data["autodeconstruct-blacklist"].data.surfaces
 local outputs = {"mining-drill", "inserter", "assembling-machine", "furnace", "loader", "loader-1x1"}
@@ -53,7 +54,8 @@ function site.removable(entity, job)
 end
 
 local function kind(entity)
-  return entity.type == "entity-ghost" and entity.ghost_type or entity.type
+  local t = entity.type
+  return t == "entity-ghost" and entity.ghost_type or t
 end
 
 local function area_around(entity)
@@ -86,10 +88,12 @@ local function drop_target(source, expected)
   for _, candidate in pairs(source.surface.find_entities_filtered{position=source.drop_position, type=expected and expected.type}) do
     if expected then
       if candidate == expected then return expected end
-    elseif candidate ~= source and (containers[candidate.type] or candidate.type == "transport-belt"
-        or candidate.type == "underground-belt" or candidate.type == "splitter" or loaders[candidate.type]) then
-      if target then return end -- an ambiguous overlap must not select somebody else's output
-      target = candidate
+    elseif candidate ~= source then
+      local candidate_type = candidate.type
+      if containers[candidate_type] or belts[candidate_type] then
+        if target then return end -- an ambiguous overlap must not select somebody else's output
+        target = candidate
+      end
     end
   end
   return target

@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2025.09.15
 Date: 2025-09-15
+  Optimizations:
+    - Reuse the validated fluid box and port counts when checking and applying pass-through layouts.
   Locale:
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Corrected the documented machine types and the scope of the startup switches, including the German, French, Polish and Paranoidal Russian text.

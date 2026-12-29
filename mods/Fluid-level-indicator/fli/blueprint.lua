@@ -45,7 +45,7 @@ end
 
 function blueprint.paste(event)
   local mode = blueprint.mode(event.tags)
-  if mode and indicators.supports(event.entity) then indicators.place(event.entity, mode) end
+  if mode then indicators.place(event.entity, mode) end
 end
 
 function blueprint.copy(event)

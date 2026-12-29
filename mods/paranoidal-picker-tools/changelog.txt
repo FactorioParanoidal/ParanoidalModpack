@@ -27,6 +27,8 @@ Date: 2026-11-01
     - Dollies: the default blacklist and oblong lists are merged into storage on init instead of replacing names other mods added before.
     - Removed: Polish dollies locale, locale keys of features the mod no longer has (old belt brush and reverser copies, item count setting, screenshot camera, ore eraser, paste modifier, multiple craft), the 2.6.1 dollies migration, LuaLS type files.
   Optimizations:
+    - Filter robot construction events to electric poles and ignore unrelated ghosts before checking the belt brush. Player construction handlers still receive every build.
+    - Avoid copying belt segments already in rotation order and read each belt position once per validation, still checking after every rotation.
     - Removed seven unused internal inventory, planner and placement helpers. Existing buffer corpse prototypes and module delivery remain available.
     - Use actual insertion results for chest paste feedback instead of counting destination items. Leave rejected source stacks untouched.
     - One engine registration per event for the whole mod: on_player_cursor_stack_changed (chest limit, item count, dollies), on_selected_entity_changed (searchlight, ghost revival, dollies) and on_built_entity each run one handler list.

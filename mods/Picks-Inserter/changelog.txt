@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.4
+  Optimizations:
+    - Read inserter endpoint coordinates only for unresolved wagon targets and reuse unit numbers when tracking selections and moves.
   Changes:
     - Removed inactive debug output, unused debug state and obsolete commented save and removal handlers.
     - Split the selection registry, train checks and item returns. Use native hand transfers to inventories and count ground returns. Clip line insertion probes and preserve the explicit delete-remainder option and wagon exception.

@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.0
+  Optimizations:
+    - Register each prototype family as a batch, reusing its local specification list without sharing graphics with the source entities.
   Locale:
     - Remove unused names and descriptions for six legacy placement-cost and mining-refund settings not present in this port.
   Graphics:

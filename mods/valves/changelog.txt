@@ -7,6 +7,8 @@ Date: 14.01.2026
     - The force-specific connection check tells the server console to run the command as a player.
     - Removing a player also removes their threshold label and releases the idle tick handler.
   Optimizations:
+    - Check the indicated return port directly on pumps and valves. Still search all return ports when the connection omits its index.
+    - Skip technologies without effects when looking for the pump unlock.
     - Paranoidal: resolve the player only for an actual connection warning. Keep polling through label replacements and check the subscription once after a batch of invalid labels.
     - Collect automatic warnings in a single search per surface, grouping the results by force. Player commands still search only that player's force.
     - Update valve label text only when the rounded percentage changes, without delaying changes from other scripts.

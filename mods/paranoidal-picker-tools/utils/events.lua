@@ -48,16 +48,20 @@ local lists = {}
 
 --- Register a handler for one event id or an array of ids: defines.events, a custom-input name, or
 --- 'on_init' / 'on_load' / 'on_configuration_changed'. Engine registration happens in events.finish().
-function events.on(ids, handler)
+--- Optional engine filters are only a fast path. Handlers must still guard their own inputs.
+function events.on(ids, handler, filters)
     if type(ids) ~= 'table' then
         ids = {ids}
     end
     for _, id in ipairs(ids) do
         local list = registry[id]
         if not list then
-            list = {}
+            list = {filters = filters}
             registry[id] = list
             lists[#lists + 1] = id
+        else
+            -- Never restrict a shared event to one subscriber's inputs.
+            list.filters = nil
         end
         list[#list + 1] = handler
     end
@@ -70,7 +74,7 @@ function events.finish()
         if bootstrap[id] then
             bootstrap[id](list)
         else
-            script.on_event(id, runner(list))
+            script.on_event(id, runner(list), list.filters)
         end
     end
 end

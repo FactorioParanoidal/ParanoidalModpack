@@ -5,8 +5,8 @@ local items = {
   {"subterranean-pipe", "pipe-to-ground", "bob-pipe-to-ground", "a[pipe]-b[pipe-to-ground]-5-3"},
 }
 
-for _, spec in ipairs(items) do
-  data:extend({{
+for i, spec in ipairs(items) do
+  items[i] = {
     type = "item",
     name = spec[1],
     icon = "__Subterranean__/graphics/icons/" .. spec[2] .. ".png",
@@ -15,5 +15,6 @@ for _, spec in ipairs(items) do
     order = spec[4],
     place_result = spec[1],
     stack_size = 50,
-  }})
+  }
 end
+data:extend(items)

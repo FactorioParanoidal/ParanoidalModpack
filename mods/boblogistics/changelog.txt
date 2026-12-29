@@ -8,6 +8,7 @@ Date: 01. 06. 2026
     - Keep existing item fields and train resistances, isolate electric drain settings and respect the non-adjustable inserter marker.
   Optimizations:
     - Build both robot series, parts and research from shared identifiers. Group adjacent bill and unlock changes while keeping optional frame and power sources independent.
+    - Avoid repeated storage writes, panel and inserter lookups during standalone setup and adjustment. Preserve synchronous replacement checks and ownership of the shared hotkey.
     - Reuse the earlier Plates technology reset and collect the explicit reverse-recipe tiers in a single batch.
     - Refresh the standalone inserter panel for connected force members on research changes and reconcile offline players when they join.
     - Filter long inserter replacements when Bob's Adjustable Inserters handles positioning, recheck validity after position changes and clear deleted player preferences.

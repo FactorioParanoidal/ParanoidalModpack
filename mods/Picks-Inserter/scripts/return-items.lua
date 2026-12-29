@@ -24,7 +24,8 @@ end
 
 local function debit(stack, n)
     if n <= 0 then return end
-    if n >= stack.count then stack.clear() else stack.count = stack.count - n end
+    local count = stack.count
+    if n >= count then stack.clear() else stack.count = count - n end
 end
 
 local function to_belt(belt, stack)
@@ -66,8 +67,7 @@ local function to_ground(target, stack)
     debit(stack, moved)
 end
 
-local function to_inventory(target, stack, unlock)
-    local kind = target.type
+local function to_inventory(target, kind, stack, unlock)
     local container = containers[kind]
     local slot = container or source_slots[kind]
     local inventory
@@ -112,7 +112,7 @@ return function(arm, options, unloading)
         if kind == 'cargo-wagon' then unloading = true end
         if belts[kind] then to_belt(source, stack)
         elseif kind == 'item-entity' then to_ground(source, stack)
-        else to_inventory(source, stack, options.PI_temp_unlock) end
+        else to_inventory(source, kind, stack, options.PI_temp_unlock) end
     end
     -- Deliberate user option: only a remainder, never cargo being unloaded.
     if options.PI_clear_inserter and not unloading and stack.valid_for_read then stack.clear() end

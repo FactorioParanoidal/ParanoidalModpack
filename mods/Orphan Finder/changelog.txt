@@ -8,6 +8,7 @@ Date: 25. 01. 2025
     - Use Control+Shift+O by default so searching for orphans does not change a Bob's inserter drop range.
     - Rewrote control script to better support modded underground pipes with multiple connections
   Optimizations:
+    - Reuse the changed pipe's connections for marker updates. Read search mode once per search and stop counting at the required number of live underground connections.
     - Skip underground connection checks on builds and rotations when no search markers are tracked.
   Bugfixes:
     - Update both marked ends on rotations, flips, reported teleports and cloning. Follow underground fluid connections only, discard copied arrows and release new markers on silent target destruction.

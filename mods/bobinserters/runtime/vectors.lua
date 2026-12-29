@@ -23,13 +23,15 @@ for y = -1, 1 do
   for x = -1, 1 do register(V.offsets, V.offset_ids, x, y, V.step) end
 end
 
-function V.index(p, offset)
-  if not p then return false end
+local function index(x, y, offset)
   local step = offset and V.step or 1
-  local row = (offset and V.offset_ids or V.tile_ids)[round(p.y / step)]
-  local i = row and row[round(p.x / step)]
+  local row = (offset and V.offset_ids or V.tile_ids)[round(y / step)]
+  local i = row and row[round(x / step)]
   local target = i and (offset and V.offsets or V.tiles)[i]
-  return target and abs(target.x - p.x) < 0.1 and abs(target.y - p.y) < 0.1 and i or false
+  return target and abs(target.x - x) < 0.1 and abs(target.y - y) < 0.1 and i or false
+end
+function V.index(p, offset)
+  return p and index(p.x, p.y, offset) or false
 end
 function V.name(entity)
   if not (entity and entity.valid) then return end
@@ -56,8 +58,8 @@ function V.shape(name)
   end
   return shape
 end
-function V.editable(entity)
-  local name = V.name(entity)
+function V.editable(entity, name)
+  name = name or V.name(entity)
   if not name or storage.bobmods.inserters.blacklist[name] then return end
   return V.shape(name)
 end
@@ -89,8 +91,8 @@ local function from_grid(n, span, prev)
   local base = span % 1 == 0 and 0 or 0.5
   return prev < 0 and -base or base
 end
-local function relative(entity, shape, pickup)
-  local position = entity.position
+local function relative(entity, shape, pickup, position)
+  position = position or entity.position
   local p = pickup and entity.pickup_position or entity.drop_position
   local x, y = p.x - position.x, p.y - position.y
   if shape.x then
@@ -165,9 +167,22 @@ function V.orient(p, d)
   if d == direction.east then return {x = p.y, y = -p.x} end
   return {x = p.x, y = p.y}
 end
-function V.radius(p)
-  local n = max(abs(p.x), abs(p.y))
+local function radius(x, y)
+  local n = max(abs(x), abs(y))
   return n > 2.1 and 3 or n > 1.1 and 2 or 1
+end
+function V.radius(p) return radius(p.x, p.y) end
+
+-- Poll both hands against one origin without allocating pickup, drop and offset tables.
+-- Only a changed tile needs a layout check. Off-grid positions still have a radius.
+function V.selection(entity, shape, previous)
+  local origin = entity.position
+  local px, py = relative(entity, shape, true, origin)
+  local dx, dy = relative(entity, shape, false, origin)
+  local tx, ty = round(dx), round(dy)
+  local p, d, o = index(px, py), index(tx, ty), index(dx - tx, dy - ty, true)
+  if p == previous.pickup and d == previous.drop then return p, d, o end
+  return p, d, o, radius(px, py), radius(tx, ty)
 end
 
 -- Clockwise, starting at north. Rotation follows the same grid as the GUI.

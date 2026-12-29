@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.6
+  Optimizations:
+    - Reuse the belt lookup for coincident endpoints and the last formatted estimate without reducing the overlay sampling rate.
   Changes:
     - Removed a redundant GUI style lookup in the data stage.
     - Use live pickup limits on real inserters, respect prototype opt-outs and model grouped belt drops. Resolve target belts without selecting overlapping helpers.

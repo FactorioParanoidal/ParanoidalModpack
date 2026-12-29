@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026-10-31
+  Optimizations:
+    - Reuse the local fluid storage bounds and each connection's neighbour details while drawing. Avoid empty temporary lists on hover and removal.
   Bugfixes:
     - Paranoidal: allow closing the overlay over belts or with a blueprint, keep pending pins across setting changes and track the selected fluid storage when a system changes identity.
     - Recheck the surface, force and chunk of queued entities. Update old neighbours after script teleports, respond to blueprint paste and retire drawings for deleted chunks.

@@ -14,6 +14,8 @@ Date: 23. 11. 2026
     - Rebuild open controls on team or research changes, recheck permissions and apply placement limits before notifying listeners. Respect slim ghost dimensions and keep the shared mod-gui frame.
     - Paranoidal: editing respects non-adjustable prototypes and applies the blacklist to the actual ghost prototype. Locked range and offset shortcuts no longer write positions.
   Optimizations:
+    - Read both hands against one origin when refreshing an open editor and compare grid indices without temporary position tables.
+    - Reuse the validated inserter name during placement and paste checks; continue to check the live blacklist and research.
     - Generate both grids from the remote position tables and draw the selected states directly. Coalesce same-tick overlays per unit and release newly registered grandfathered IDs on destruction.
     - Paranoidal: removed blueprint cursor parsing and area searches for new overlays. Saved area requests and work queued by synchronous listeners are still processed.
     - Paranoidal: the background sweep runs only on even ticks, with a short path for ordinary cardinal 1x1 layouts. It still detects direct script changes to tracked inserters.

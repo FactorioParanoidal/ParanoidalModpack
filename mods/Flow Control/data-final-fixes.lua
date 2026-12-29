@@ -2,8 +2,10 @@
 -- template: material, fluid capacity, connections and graphics must survive R.
 local copy = util.table.deepcopy
 local shapes = {"elbow", "junction", "straight"}
-local directions = {defines.direction.north, defines.direction.east,
-  defines.direction.south, defines.direction.west}
+local port_index = {
+  [defines.direction.north] = 1, [defines.direction.east] = 2,
+  [defines.direction.south] = 3, [defines.direction.west] = 4
+}
 local pictures = {
   elbow = {"corner_down_right", "corner_down_left", "corner_up_left", "corner_up_right"},
   junction = {"t_down", "t_left", "t_up", "t_right"},
@@ -31,12 +33,9 @@ local function ordinary_connections(pipe)
       or connection.positions or connection.alt_position or connection.alt_direction
       or not position or (position[1] or position.x) ~= 0
       or (position[2] or position.y) ~= 0 then return end
-    for i, direction in ipairs(directions) do
-      if connection.direction == direction then
-        if result[i] then return end
-        result[i] = connection
-      end
-    end
+    local index = port_index[connection.direction]
+    if not index or result[index] then return end
+    result[index] = connection
   end
   for i = 1, 4 do if not result[i] then return end end
   if not pipe.pictures then return end
@@ -56,14 +55,16 @@ local function ordinary_item(item)
   return true
 end
 
-local function family_available(base)
-  for _, shape in ipairs(shapes) do
+local function available_family(base)
+  local family = {base}
+  for index, shape in ipairs(shapes) do
     local name = "flow-control-" .. base .. "-" .. shape
     if data.raw.item[name] or data.raw["storage-tank"][name] or not data.raw["storage-tank"]["pipe-" .. shape] then
-      return false
+      return
     end
+    family[index + 1] = name
   end
-  return true
+  return family
 end
 
 local function mines_one(minable, base)
@@ -86,11 +87,11 @@ for _, base in ipairs(names) do
   local original_item = data.raw.item[base]
   local original = data.raw.pipe[original_item.place_result]
   local connections = ordinary_connections(original)
-  if connections and not original.hidden and mines_one(original.minable, base) and family_available(base) then
-    local family = {base}
+  local family = connections and not original.hidden and mines_one(original.minable, base) and available_family(base)
+  if family then
     registry.items[base] = {base = base, shape = 0}
     for index, shape in ipairs(shapes) do
-      local name = "flow-control-" .. base .. "-" .. shape
+      local name = family[index + 1]
       local entity = copy(data.raw["storage-tank"]["pipe-" .. shape])
       entity.name = name
       entity.localised_name = {"flow-control-cursor." .. shape,
@@ -140,7 +141,6 @@ for _, base in ipairs(names) do
       additions[#additions + 1] = item
       entity.hidden_in_factoriopedia = true
       additions[#additions + 1] = entity
-      family[#family + 1] = name
       registry.items[name] = {base = base, shape = index}
     end
     registry.families[base] = family

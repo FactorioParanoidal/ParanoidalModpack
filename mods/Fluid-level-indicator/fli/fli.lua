@@ -54,20 +54,24 @@ function indicators.remove(id)
   if next(storage.fli_open) then picker.refresh(id) end
 end
 
-function indicators.set(entity, mode)
-  if not (indicators.supports(entity) and indicators.valid_mode(mode)) then return end
-  local id = entity.unit_number
-  if not id or storage.flis[id] ~= entity or storage.flitype[id] == mode then return end
+local function set_mode(id, entity, mode)
+  if storage.flitype[id] == mode then return end
   storage.flitype[id] = mode
   display.update(storage.fli_links[id], entity, mode)
   picker.refresh(id)
+end
+
+function indicators.set(entity, mode)
+  if not (indicators.supports(entity) and indicators.valid_mode(mode)) then return end
+  local id = entity.unit_number
+  if id and storage.flis[id] == entity then set_mode(id, entity, mode) end
 end
 
 local function add(entity, mode)
   local id = entity.unit_number
   if not id then return end
   if storage.flis[id] == entity then
-    indicators.set(entity, mode)
+    if indicators.valid_mode(mode) then set_mode(id, entity, mode) end
     return
   end
   if storage.fli_links[id] then indicators.remove(id) end

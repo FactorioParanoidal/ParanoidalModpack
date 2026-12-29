@@ -8,15 +8,27 @@ local initial = {"flinumber ", "flinumber ", "flinumber0", "flinumberpc"}
 local numbers = {}
 for i = 0, 100 do
   local text = tostring(i)
-  local padded = ("   " .. text):sub(-3)
-  numbers[i] = {caption = text .. "%", "flinumber" .. padded:sub(1, 1),
-    "flinumber" .. padded:sub(2, 2), "flinumber" .. padded:sub(3, 3)}
+  if sprites then
+    local padded = ("   " .. text):sub(-3)
+    numbers[i] = {"flinumber" .. padded:sub(1, 1),
+      "flinumber" .. padded:sub(2, 2), "flinumber" .. padded:sub(3, 3)}
+  else
+    numbers[i] = text .. "%"
+  end
 end
 
+-- All three modes use the same gradient, indexed by integer distance (0..100).
+-- LuaRenderObject takes a Color value; never mutate these tables after creation.
+local palette = {}
 local function color(percent, mode)
   local distance = mode == 2 and math.abs(50 - percent) * 2
     or mode == 3 and percent or 100 - percent
-  return {r = 0.8 * math.min(1, distance / 50), g = 0.8 * math.min(1, (100 - distance) / 50), b = 0, a = 1}
+  local tint = palette[distance]
+  if not tint then
+    tint = {r = 0.8 * math.min(1, distance / 50), g = 0.8 * math.min(1, (100 - distance) / 50), b = 0, a = 1}
+    palette[distance] = tint
+  end
+  return tint
 end
 
 function display.clear(node)
@@ -32,17 +44,18 @@ local function rebuild(node, entity)
   display.clear(node)
   local parts = {}
   node.parts, node.surface = parts, entity.surface_index
+  local surface = entity.surface
   if sprites then
     for i, x in ipairs(offsets) do
       parts[i] = rendering.draw_sprite{
-        sprite = initial[i], surface = entity.surface,
+        sprite = initial[i], surface = surface,
         target = {entity = entity, offset = {x, -0.06}}, x_scale = 0.05, y_scale = 0.05,
       }
     end
   else
     local regular = font == "default"
     parts[1] = rendering.draw_text{
-      text = "0%", surface = entity.surface, color = {1, 0, 0},
+      text = "0%", surface = surface, color = {1, 0, 0},
       target = {entity = entity, offset = regular and {0, -0.34} or {0.03, -0.32}},
       font = font, scale = regular and 0.90 or 1, alignment = "center", vertical_alignment = "top",
     }
@@ -67,7 +80,7 @@ function display.update(node, entity, mode)
     for i = 1, 3 do parts[i].sprite = number[i] end
     for i = 1, 4 do parts[i].color = tint end
   else
-    parts[1].text, parts[1].color = number.caption, tint
+    parts[1].text, parts[1].color = number, tint
   end
   node.shown = key
 end
