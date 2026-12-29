@@ -4,6 +4,7 @@ Date: 2026-11-01
   Bugfixes:
     - Match whole noise identifiers and quoted names in by-control mode, handle boolean probabilities and include platform construction in automatic cleanup.
   Optimizations:
+    - In by-control mode, trace rock dependencies through a reverse index instead of rescanning every noise definition after each discovery. Keep the same quoted names, local expressions and decorative rates.
     - Skip the rock noise dependency scan at zero decorative density and reuse empty iteration lists at other densities.
   Locale:
     - Match the Russian mod description in the catalogue and use the current optional mod title.

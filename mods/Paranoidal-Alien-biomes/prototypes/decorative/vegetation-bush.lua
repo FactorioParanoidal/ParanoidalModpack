@@ -313,7 +313,7 @@ then
 end
 
 local biomes = require("prototypes/biome/biomes")
-local land = biomes.list_tiles(biomes.require_tag(biomes.tile_index(), {"dirt", "grass"}))
+local land = biomes.names_with({"dirt", "grass"})
 for _, variant in pairs(variants) do
   local bush = table.deepcopy(flower_bush_base)
   bush.name = bush.name .. "-" .. variant.name

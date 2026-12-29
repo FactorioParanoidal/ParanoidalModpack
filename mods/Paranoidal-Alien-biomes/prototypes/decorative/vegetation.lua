@@ -1,12 +1,9 @@
 require('data-util')
 
-local exclude = alien_biomes.exclude_tags
-local list = alien_biomes.list_tiles
-local tiles = require('prototypes/biome/biomes').tile_index
-
-local not_harsh = list(exclude(tiles(), {'frozen', 'volcanic', 'sand'}))
-local not_extreme = list(exclude(tiles(), {'frozen', 'volcanic'}))
-local not_frozen = list(exclude(tiles(), {'frozen'}))
+local names_without = require('prototypes/biome/biomes').names_without
+local not_harsh = names_without({'frozen', 'volcanic', 'sand'})
+local not_extreme = names_without({'frozen', 'volcanic'})
+local not_frozen = names_without({'frozen'})
 
 -- update some vanilla ones
 local vanilla_restrictions = {

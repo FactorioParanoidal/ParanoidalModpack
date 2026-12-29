@@ -35,19 +35,8 @@ noxy_trees.disabled = { -- Disables the spreading of these specific entities.
   ["angels-desert-garden"]    = true,
   ["angels-puffer-nest"]      = true,
 }
-noxy_trees.disabled_match = {
-  ["[-]planted"]         = true,
-  ["sapling[-]stage[-]"] = true,
-  -- Bio Industries grow stages: copies would not be in its grow tables and never grow up.
-  ["^bio[-]tree[-].+[-]%d$"] = true,
-}
--- Trees Noxys never kills: the grow stages of Bio Industries. Their growth and
--- survival are handled by Bio Industries (soil fertility); Noxys would also kill them
--- next to the player's own seedlings and buildings. Filled from these patterns.
+-- Bio Industries owns both growth and survival of its young trees.
 noxy_trees.protected = {}
-noxy_trees.protected_match = {
-  ["^bio[-]tree[-].+[-]%d$"] = true,
-}
 noxy_trees.degradable = { -- The floor tiles that can be degraded and into what.
   -- Vanilla tiles
   ["concrete"]                                   = "stone-path",
@@ -718,7 +707,7 @@ local function get_trees_in_chunk(surface, chunk)
   return surface.find_entities_filtered { area = { { chunk.x * 32, chunk.y * 32 }, { chunk.x * 32 + 32, chunk.y * 32 + 32 } }, type = "tree" }
 end
 
-local function deadening_tree(surface, tree, near_player)
+local function deadening_tree(surface, tree, position, near_player)
   local name = tree.name
   if noxy_trees.protected[name] then return end
   local dead = noxy_trees.dead[name]
@@ -728,7 +717,7 @@ local function deadening_tree(surface, tree, near_player)
   end
 
   -- Remove tree if a player entity is near it instead of spawning a dead tree.
-  local position = tree.position
+  position = position or tree.position
   if near_player == nil then
     near_player = near_player_entities(surface, position)
   end
@@ -770,17 +759,27 @@ local function apply_degradation(surface, changes)
   end
 end
 
-local function spawn_trees(surface, parent, tilestoupdate, newpos)
+-- Currently all dead species are excluded from spreading. Only resolve this
+-- ordered, weighted list if a species actually reaches the resurrection path.
+local function resurrection_species()
+  if noxy_trees.combined then return noxy_trees.combined end
+  local combined = {}
+  for _, tree in pairs(noxy_trees.alive) do
+    if prototypes.entity[tree] then combined[#combined + 1] = tree end
+  end
+  noxy_trees.combined = combined
+  return combined
+end
+
+local function spawn_trees(surface, parent)
   local parent_name = parent.name
   if noxy_trees.disabled[parent_name] then return end
   local parent_position = parent.position
-  if not newpos then
-    local distance = config.expansion_distance
-    newpos = {
-      parent_position.x + storage.rng(distance * 2) - distance + (storage.rng() - 0.5),
-      parent_position.y + storage.rng(distance * 2) - distance + (storage.rng() - 0.5),
-    }
-  end
+  local distance = config.expansion_distance
+  local newpos = {
+    parent_position.x + storage.rng(distance * 2) - distance + (storage.rng() - 0.5),
+    parent_position.y + storage.rng(distance * 2) - distance + (storage.rng() - 0.5),
+  }
   local tile = surface.get_tile(newpos[1], newpos[2])
   if tile and tile.valid == true then
     local tile_name = tile.name
@@ -795,19 +794,13 @@ local function spawn_trees(surface, parent, tilestoupdate, newpos)
     end
     if degrade_to ~= nil then
       if degrade_to == true then
-        if tile.hidden_tile then
-          degrade(tilestoupdate, tile, tile.hidden_tile)
-        else
-          nx_debug("Ошибка: покрытие нельзя изменить, отсутствует скрытый тайл: " .. tile.name)
-        end
+        local hidden = tile.hidden_tile
+        if hidden then return tile, hidden end
+        nx_debug("Ошибка: покрытие нельзя изменить, отсутствует скрытый тайл: " .. tile_name)
+      elseif prototypes.tile[degrade_to] then
+        return tile, degrade_to
       else
-        if
-            prototypes.tile[degrade_to]
-        then
-          degrade(tilestoupdate, tile, degrade_to)
-        else
-          nx_debug("Ошибка: неизвестный тайл: " .. degrade_to .. "; исходное покрытие: " .. tile.name)
-        end
+        nx_debug("Ошибка: неизвестный тайл: " .. degrade_to .. "; исходное покрытие: " .. tile_name)
       end
     elseif                                   -- Tree spreading
         fertility > 0 and
@@ -848,8 +841,9 @@ local function spawn_trees(surface, parent, tilestoupdate, newpos)
       -- must not divide by zero or destroy its parent before creation succeeds.
       local bias = config.deaths_by_pollution_bias
       local pollution = surface.pollutant_type and surface.get_pollution(parent_position) or 0
-      if noxy_trees.combined[1] and (bias == 0 or pollution / bias < 1 + storage.rng()) then
-        local newname = noxy_trees.combined[storage.rng(#noxy_trees.combined)]
+      local species = resurrection_species()
+      if species[1] and (bias == 0 or pollution / bias < 1 + storage.rng()) then
+        local newname = species[storage.rng(#species)]
         local replacement = surface.create_entity {name=newname, position=parent_position, quality=parent.quality}
         if replacement then
           if parent.destroy() then storage.resurrected = storage.resurrected + 1
@@ -866,7 +860,7 @@ local function process_chunk(surface, chunk)
   local trees = get_trees_in_chunk(surface, chunk)
   local trees_count = #trees
   if trees_count == 0 then return end
-  local tilestoupdate = {}
+  local tilestoupdate
   if trees_count >= config.maximum_trees_per_chunk then
     if config.overpopulation_kills_trees then
       local tokill = 1 + (trees_count / config.maximum_trees_per_chunk)
@@ -878,13 +872,17 @@ local function process_chunk(surface, chunk)
         tokill = tokill - 1
       until tokill < 1
     end
-  elseif trees_count > 0 then
+  else
     -- Grow new trees
     local togen = 1 + mathceil(trees_count * config.trees_to_grow_per_chunk_percentage)
     repeat
       local parent = trees[storage.rng(1, trees_count)]
       if parent.valid then
-        spawn_trees(surface, parent, tilestoupdate)
+        local tile, target = spawn_trees(surface, parent)
+        if tile then
+          tilestoupdate = tilestoupdate or {}
+          degrade(tilestoupdate, tile, target)
+        end
       end
       togen = togen - 1
     until togen <= 0
@@ -907,10 +905,10 @@ local function process_chunk(surface, chunk)
         local ur = config.minimum_distance_to_uranium
         if near_enemies(surface, position) or (has_uranium and surface.count_entities_filtered {
           position = position, radius = ur, type = "resource", name = "uranium-ore", limit = 1 } > 0) then
-          deadening_tree(surface, treetocheck)
+          deadening_tree(surface, treetocheck, position)
           position = nil -- Death callbacks can change the world even if the tree survives.
         elseif near_player_entities(surface, position) then
-          deadening_tree(surface, treetocheck, true)
+          deadening_tree(surface, treetocheck, position, true)
           position = nil
         end
       end
@@ -921,7 +919,7 @@ local function process_chunk(surface, chunk)
           local fertility = noxy_trees.fertility[tile.name] or 0
           if fertility < config.deaths_by_lack_of_fertility_minimum and fertility < storage.rng() then
             if trees_count / config.maximum_trees_per_chunk > storage.rng() then
-              deadening_tree(surface, treetocheck)
+              deadening_tree(surface, treetocheck, position)
               position = nil
             end
           end
@@ -929,38 +927,31 @@ local function process_chunk(surface, chunk)
       end
       if pollution_checks then
         if treetocheck and treetocheck.valid == true then
-          if surface.get_pollution(position or treetocheck.position) / config.deaths_by_pollution_bias > 1 + storage.rng() then
-            deadening_tree(surface, treetocheck)
+          position = position or treetocheck.position
+          if surface.get_pollution(position) / config.deaths_by_pollution_bias > 1 + storage.rng() then
+            deadening_tree(surface, treetocheck, position)
           end
         end
       end
       tokill = tokill - 1
     until tokill <= 0
   end
-  if #tilestoupdate > 0 and surface.valid then apply_degradation(surface, tilestoupdate) end
+  if tilestoupdate and surface.valid then apply_degradation(surface, tilestoupdate) end
 end
 
+local trees_prepared = false
 local function prepare_tree_prototypes()
-  if noxy_trees.combined then return end
-  noxy_trees.combined = {}
-  for _, tree in pairs(noxy_trees.alive) do
-    if prototypes.entity[tree] then
-      noxy_trees.combined[#noxy_trees.combined + 1] = tree
+  if trees_prepared then return end
+  -- Only trees can be parents. A copied Bio Industries stage would never mature.
+  for name in pairs(prototypes.get_entity_filtered { { filter = "type", type = "tree" } }) do
+    if name:find("^bio[-]tree[-].+[-]%d$") then
+      noxy_trees.protected[name] = true
+      noxy_trees.disabled[name] = true
+    elseif name:find("[-]planted") or name:find("sapling[-]stage[-]") then
+      noxy_trees.disabled[name] = true
     end
   end
-  -- Only trees can be parents. Do not scan every machine/item-entity prototype.
-  for name, _ in pairs(prototypes.get_entity_filtered { { filter = "type", type = "tree" } }) do
-    for pattern, _ in pairs(noxy_trees.disabled_match) do
-      if name:find(pattern) then
-        noxy_trees.disabled[name] = true
-      end
-    end
-    for pattern, _ in pairs(noxy_trees.protected_match) do
-      if name:find(pattern) then
-        noxy_trees.protected[name] = true
-      end
-    end
-  end
+  trees_prepared = true
 end
 
 local function process_operation()

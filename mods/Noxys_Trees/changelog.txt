@@ -6,6 +6,7 @@ Version: 9.5.3
     - Existing debug counters and tile-error descriptions use Russian wording. Debug gates and tree simulation are unchanged.
     - Russian hardcoded player-facing text: 1 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
   Optimizations:
+    - Resolve resurrection species only on demand, classify Bio Industries stages once, reuse positions until a death callback and collect floor changes only when needed. Preserve the chunk cycle and random draws.
     - Skip proximity searches for protected Bio Industries growth stages. Reuse tree positions between death attempts without skipping fertility or pollution rolls.
   Changes:
     - Treat Paranoidal Alien Biomes reclaimed meadows like the corresponding green fertilised ground for tree spread and survival.

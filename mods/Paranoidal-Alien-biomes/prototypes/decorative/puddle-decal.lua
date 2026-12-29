@@ -35,7 +35,7 @@ data:extend({
   render_layer = "decals",
   autoplace = {
     order = "a[doodad]-b[decal]",
-    tile_restriction = alien_biomes.list_tiles(alien_biomes.require_tag(alien_biomes.all_tiles(), {"dirt", "grass", "snow-0", "snow-1"})),
+    tile_restriction = require("prototypes/biome/biomes").names_with({"dirt", "grass", "snow-0", "snow-1"}),
     probability_expression = "random_penalty{x=x,y=y,seed=map_seed,source=(max_probability * sharpness_filter), amplitude=penalty}",
     local_expressions = {
       max_probability = 0.1,

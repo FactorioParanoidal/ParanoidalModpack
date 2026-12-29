@@ -97,6 +97,7 @@ Date: 24.02.2026
     - Bio farm: the hidden connector pole has a wire reach of 10 again (was 5, barely past the 9x9 farm's own edge), so farms join neighbouring farms and the power poles around them instead of running on their built-in solar panel only; a migration recreates the connectors of existing farms so that they connect (Paranoidal local fix)
   Optimizations:
     - Resolve remnant and hidden entity icons once at the end of data.lua instead of rescanning all prototypes in both later stages.
+    - Skip empty growth ticks, share seedling checks and match protected paving by literal names. Growth deadlines, planting order and random draws are unchanged.
     - Reuse the productivity patterns and skip pattern matching for recipe names without the required bi- substring.
     - Avoid redundant prefix backtracking and matched substring creation when filtering tree names.
     - Build each growth-stage stump once per source. Skip the space-placement diagnostic traversal outside debug mode.

@@ -9,6 +9,7 @@ Version: 9.8.6
     - Corrected wetland and beach moisture, grass terrain and track effects, icy footsteps, decorative climate, tree drawing extents and old rock renames.
     - Derive geological colour availability from the terrain variants actually generated, without changing RSO field-centre climate sampling.
   Optimizations:
+    - Build tree, rock and decorative placement lists in one pass over terrain names. Keep the public tile copies independent and preserve restriction order, probabilities and geology.
     - Share the active terrain index with geology and scree, reuse dune and bush filters and avoid copying discarded tree normals in economy mode. No new script events or noise layers.
     - Removed the superseded dynamic transition module, unused tree placement helpers, a repeated trunk frame assignment and old commented noise implementations. Active expressions, transition sheets and generation settings are unchanged.
     - Use the Base particle sheet builders directly, register each biome set together and append its triggers once per shared movement list.

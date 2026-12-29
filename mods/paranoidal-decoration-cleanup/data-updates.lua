@@ -17,7 +17,7 @@ if not rocks and rate >= 1 then return end
 
 -- Noise identifiers include '_' and ':'. A quoted name (e.g. var('rock-mask'))
 -- must match as a whole; a bare subtraction is not part of an identifier.
-local function has_any(s, names)
+local function has_any(s, matches)
 	if type(s) ~= "string" then return false end
 	local pos = 1
 	while true do
@@ -33,46 +33,62 @@ local function has_any(s, names)
 			local _, last = s:find("[a-zA-Z_][a-zA-Z0-9_:]*", first)
 			token, pos = s:sub(first, last), last + 1
 		end
-		if names[token] then return true end
+		if matches(token) then return true end
 	end
 end
 
--- Does a noise expression, noise function or autoplace refer to one of `names`?
+-- Visit exactly the same noise identifiers in definitions and in autoplace.
 local empty = {}
-local function uses(e, names)
-	if type(e) ~= "table" then return has_any(e, names) end
-	if has_any(e.expression or e.probability_expression, names) then return true end
+local function uses(e, matches)
+	if type(e) ~= "table" then return has_any(e, matches) end
+	if has_any(e.expression or e.probability_expression, matches) then return true end
 	for _, s in pairs(e.local_expressions or empty) do
-		if has_any(s, names) then return true end
+		if has_any(s, matches) then return true end
 	end
 	for _, f in pairs(e.local_functions or empty) do
-		if has_any(f.expression, names) then return true end
+		if has_any(f.expression, matches) then return true end
 	end
 	return false
 end
 
--- "by-control": the "rocks" planet control and every noise function/expression built on it.
-local rock_names = { ["control:rocks"] = true, ["control:rocks:frequency"] = true,
-	["control:rocks:size"] = true, ["control:rocks:richness"] = true }
--- With zero density every probability is zero regardless of rock classification.
+-- Tokenise each definition at most once. Only unresolved references to other
+-- definitions need reverse edges; propagate a match through cycles just once.
+local is_rock_name
 if rate > 0 and rocks == "by-control" then
-	local changed = true
-	while changed do
-		changed = false
-		for _, kind in pairs({"noise-function", "noise-expression"}) do
-			for name, def in pairs(data.raw[kind] or {}) do
-				if not rock_names[name] and uses(def, rock_names) then
-					rock_names[name] = true
-					changed = true
-				end
-			end
+	local names = { ["control:rocks"] = true, ["control:rocks:frequency"] = true,
+		["control:rocks:size"] = true, ["control:rocks:richness"] = true }
+	local functions, expressions = data.raw["noise-function"] or empty, data.raw["noise-expression"] or empty
+	local dependents, queue, current = {}, {}
+	local function mark(name)
+		if names[name] then return end
+		names[name] = true
+		queue[#queue + 1] = name
+	end
+	local function reference(token)
+		if names[token] then return true end
+		if functions[token] or expressions[token] then
+			local users = dependents[token]
+			if not users then users = {}; dependents[token] = users end
+			users[current] = true
 		end
 	end
+	for _, definitions in ipairs({functions, expressions}) do
+		for name, def in pairs(definitions) do
+			current = name
+			if not names[name] and uses(def, reference) then mark(name) end
+		end
+	end
+	local i = 1
+	while i <= #queue do
+		for name in pairs(dependents[queue[i]] or empty) do mark(name) end
+		i = i + 1
+	end
+	is_rock_name = function(token) return names[token] end
 end
 
 local function is_rock(decorative, autoplace)
 	if rocks == "by-control" then
-		return autoplace.control == "rocks" or uses(autoplace, rock_names)
+		return autoplace.control == "rocks" or uses(autoplace, is_rock_name)
 	elseif rocks == "by-order" then
 		return (decorative.order or ""):find("[rock]", 1, true) ~= nil
 			or (autoplace.order or ""):find("[rock]", 1, true) ~= nil

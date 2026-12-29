@@ -25,7 +25,8 @@ local function csv(name)
 end
 local skip_types, skip_names = csv('blacklist-types'), csv('blacklist-names')
 local remove = settings.startup['sqt-remove-collision'].value
-local remove_types, remove_names = csv('remove-collision-types'), csv('remove-collision-names')
+local remove_types, remove_names
+if remove then remove_types, remove_names = csv('remove-collision-types'), csv('remove-collision-names') end
 
 -- Default masks are shared only for reading. A new copy is made for each changed owner.
 local defaults = {}
@@ -56,8 +57,8 @@ local function classify(p)
     if skip_names[name] then return end
     if remove and remove_types[kind] then requests[name] = true; return end
     if skip_types[kind] or not enabled[kind] or p.squeak_behaviour == false or not p.collision_box then return end
-    if kind ~= 'tree' then
-        for _, flag in pairs(p.flags or {}) do if flag == 'placeable-off-grid' then return end end
+    if kind ~= 'tree' and p.flags then
+        for _, flag in pairs(p.flags) do if flag == 'placeable-off-grid' then return end end
     end
     trims[name] = geometry.trim(p, const.overrides[kind] or 0.3)
 end
@@ -66,6 +67,8 @@ for name, rule in pairs(compatibility) do
     local p = data.raw[rule.kind] and data.raw[rule.kind][name]
     if p and not mask_of(p).colliding_with_tiles_only and mask_of(p).layers[rule.layer] then special[name] = rule.layer end
 end
+
+if not (next(requests) or next(special) or next(trims)) then return end
 
 -- Reverse edges are necessary for branches, cycles, and upgrades into another entity
 -- type. Walk each affected connected component once; unlinked prototypes are singletons.
@@ -122,15 +125,21 @@ local function proposed_mask(p, removing)
     return mask
 end
 
+local function apply_trim(p, trim)
+    p.collision_box = trim.box
+    if trim.width then p.tile_width = trim.width end
+    if trim.height then p.tile_height = trim.height end
+end
+
 local function apply(list, removing, has_special)
-    local masks = {}
+    local masks = (removing or has_special) and {}
     local box, mask
     for i, p in ipairs(list) do
         local trim = not removing and trims[p.name]
         local candidate = trim and trim.box or p.collision_box
         if i > 1 and not geometry.same(box, candidate) then return false end
         box = candidate
-        if removing or has_special then
+        if masks then
             local next_mask = proposed_mask(p, removing)
             if not next_mask or (mask and not same_mask(mask, next_mask)) then return false end
             mask, masks[i] = next_mask, next_mask
@@ -139,22 +148,25 @@ local function apply(list, removing, has_special)
     -- No mutation until the complete group has a compatible plan.
     for i, p in ipairs(list) do
         local trim = not removing and trims[p.name]
-        if trim then
-            p.collision_box = trim.box
-            if trim.width then p.tile_width = trim.width end
-            if trim.height then p.tile_height = trim.height end
-        end
-        if masks[i] and masks[i] ~= mask_of(p) then p.collision_mask = masks[i] end
+        if trim then apply_trim(p, trim) end
+        if masks and masks[i] ~= mask_of(p) then p.collision_mask = masks[i] end
     end
     return true
 end
 
 local function visit(set)
     for name in pairs(set) do
-        if not seen[name] and entities[name] then
-            local list, removing, has_special = component(entities[name])
-            if not apply(list, removing, has_special) then
-                log('Squeak Through 2: preserved collision for ' .. name .. ' and its upgrades (incompatible bounds, masks or protected train layer)')
+        local p = entities[name]
+        if p and not seen[name] then
+            -- Mask requests run first. A remaining unlinked trim has no
+            -- neighbour to validate and needs no component or mask plan.
+            if set == trims and not p.next_upgrade and not previous[name] then
+                apply_trim(p, trims[name])
+            else
+                local list, removing, has_special = component(p)
+                if not apply(list, removing, has_special) then
+                    log('Squeak Through 2: preserved collision for ' .. name .. ' and its upgrades (incompatible bounds, masks or protected train layer)')
+                end
             end
         end
     end

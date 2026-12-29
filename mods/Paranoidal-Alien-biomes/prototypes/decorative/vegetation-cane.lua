@@ -6,7 +6,7 @@ local pic = function(name, number, width, height)
     scale = 0.5
   }
 end
-local tile_restriction = alien_biomes.list_tiles(alien_biomes.require_tag(alien_biomes.all_tiles(), {"snow"})) -- not ice
+local tile_restriction = require("prototypes/biome/biomes").names_with({"snow"}) -- not ice
 if table_size(tile_restriction) > 0 then
   data:extend({
     {

@@ -1,8 +1,6 @@
 local util = require('data-util')
 
-local any = alien_biomes.require_tag
-local list = alien_biomes.list_tiles
-local tiles = require('prototypes/biome/biomes').tile_index
+local names_with = require('prototypes/biome/biomes').names_with
 local geography = require('prototypes/reforged/geography')
 
 local tints = {
@@ -56,7 +54,7 @@ end
 data.raw['optimized-decorative']['cracked-mud-decal'].autoplace =
 {
   order = "a[doodad]-b[decal]",
-  tile_restriction = list(any(tiles(), {'grass'})),
+  tile_restriction = names_with({'grass'}),
   probability_expression = "max_probability * sharpness_filter",
   local_expressions = {
     max_probability = 0.01,
@@ -82,7 +80,7 @@ data.raw['optimized-decorative']['cracked-mud-decal'].autoplace =
 
 data.raw["optimized-decorative"]["dark-mud-decal"].autoplace = {
   order = "a[doodad]-b[decal]",
-  tile_restriction = list(any(tiles(), {'grass', 'dirt'})),
+  tile_restriction = names_with({'grass', 'dirt'}),
   probability_expression = "max_probability * sharpness_filter",
   local_expressions = {
     max_probability = 0.01,
@@ -215,13 +213,7 @@ make_rock(
     'small-rock',
     'tiny-rock'
   },
-  list(any(any(tiles(),
-    {'dirt', 'grass'}), -- land types
-    {
-      'dustyrose',-- dirt
-      'green', 'turquoise' -- grass
-    }
-  )),
+  names_with({'dirt', 'grass'}, {'dustyrose', 'green', 'turquoise'}),
   1
 )
 
@@ -235,7 +227,7 @@ make_rock(
     'small-rock',
     'tiny-rock'
   },
-  list(any(tiles(),{'dirt-dustyrose', 'grass-violet'})),
+  names_with({'dirt-dustyrose', 'grass-violet'}),
   1
 )
 
@@ -248,13 +240,7 @@ make_rock(
     'small-rock',
     'tiny-rock'
   },
-  list(any(any(tiles(),
-    {'dirt', 'grass'}), -- land types
-    {
-      'cream',-- dirt
-      'yellow' -- grass
-    }
-  )),
+  names_with({'dirt', 'grass'}, {'cream', 'yellow'}),
   1
 )
 
@@ -267,13 +253,7 @@ make_rock(
     'small-rock',
     'tiny-rock'
   },
-  list(any(any(tiles(),
-    {'dirt', 'grass'}), -- land types
-    {
-      'brown',-- dirt
-      'orange' -- grass
-    }
-  )),
+  names_with({'dirt', 'grass'}, {'brown', 'orange'}),
   1
 )
 
@@ -286,13 +266,7 @@ make_rock(
     'small-rock',
     'tiny-rock'
   },
-  list(any(any(tiles(),
-    {'dirt', 'grass'}), -- land types
-    {
-      'beige',-- dirt
-      'olive' -- grass
-    }
-  )),
+  names_with({'dirt', 'grass'}, {'beige', 'olive'}),
   1
 )
 
@@ -305,12 +279,7 @@ make_rock(
     'small-rock',
     'tiny-rock'
   },
-  list(any(any(tiles(),
-    {'dirt', 'grass'}), -- land types
-    {
-      'red',  -- dirt or grass
-    }
-  )),
+  names_with({'dirt', 'grass'}, {'red'}),
   1
 )
 
@@ -323,7 +292,7 @@ make_rock(
     'small-rock',
     'tiny-rock'
   },
-  list(any(tiles(),{'dirt-violet'})),
+  names_with({'dirt-violet'}),
   1
 )
 
@@ -336,7 +305,7 @@ make_rock(
     'small-rock',
     'tiny-rock'
   },
-  list(any(tiles(),{'dirt-purple'})),
+  names_with({'dirt-purple'}),
   1
 )
 
@@ -349,7 +318,7 @@ make_rock(
     'small-rock',
     'tiny-rock'
   },
-  list(any(tiles(),{'dirt-aubergine', 'grass-mauve'})),
+  names_with({'dirt-aubergine', 'grass-mauve'}),
   1
 )
 
@@ -362,10 +331,7 @@ make_rock(
     'small-rock',
     'tiny-rock'
   },
-  list(any(any(tiles(),
-    {'dirt', 'volcanic'}), -- land types
-    {'black', 'volcanic' }
-  )),
+  names_with({'dirt', 'volcanic'}, {'black', 'volcanic'}),
   1
 )
 
@@ -378,7 +344,7 @@ make_rock(
     'small-rock',
     'tiny-rock'
   },
-  list(any(tiles(),{'dirt-grey', 'grass-blue', 'grass-turquoise'})),
+  names_with({'dirt-grey', 'grass-blue', 'grass-turquoise'}),
   1
 )
 
@@ -391,13 +357,7 @@ make_rock(
     'small-rock',
     'tiny-rock'
   },
-  list(any(any(tiles(),
-    {'dirt', 'frozen'}), -- land types
-    {
-      'white', -- dirt
-      'snow',
-    }
-  )),
+  names_with({'dirt', 'frozen'}, {'white', 'snow'}),
   1
 )
 
@@ -405,63 +365,38 @@ make_rock(
 make_rock(
   'tan',
   { 'stone-decal' },
-  list(any(any(tiles(),
-    {'dirt', 'grass'}), -- land types
-    {
-      'tan', 'brown', 'cream', 'beige', 'dustyrose',-- dirt
-      'green', 'olive', 'turquoise', 'yellow', 'orange', 'purple' -- grass
-    }
-  )),
+  names_with({'dirt', 'grass'}, {
+    'tan', 'brown', 'cream', 'beige', 'dustyrose',
+    'green', 'olive', 'turquoise', 'yellow', 'orange', 'purple'
+  }),
   1
 )
 
 make_rock(
   'red',
   { 'stone-decal' },
-  list(any(any(tiles(),
-    {'dirt', 'grass'}), -- land types
-    {
-      'red', 'violet', -- dirt
-      'red', 'violet', -- grass
-    }
-  )),
+  names_with({'dirt', 'grass'}, {'red', 'violet'}),
   1
 )
 
 make_rock(
   'purple',
   { 'stone-decal' },
-  list(any(any(tiles(),
-    {'dirt', 'grass'}), -- land types
-    {
-      'purple', 'aubergine', -- dirt
-      'purple', -- grass
-    }
-  )),
+  names_with({'dirt', 'grass'}, {'purple', 'aubergine'}),
   1
 )
 
 make_rock(
   'black',
   { 'stone-decal' },
-  list(any(any(tiles(),
-    {'dirt'}), -- land types
-    {'black'}
-  )),
+  names_with({'dirt'}, {'black'}),
   1
 )
 
 make_rock(
   'white',
   { 'stone-decal' },
-  list(any(any(tiles(),
-    {'dirt', 'grass', 'frozen'}), -- land types
-    {
-      'white', 'grey', -- dirt
-      'blue', 'mauve', -- grass
-      'snow',
-    }
-  )),
+  names_with({'dirt', 'grass', 'frozen'}, {'white', 'grey', 'blue', 'mauve', 'snow'}),
   1
 )
 
@@ -469,63 +404,38 @@ make_rock(
 make_rock(
   'tan',
   { 'sand-decal' },
-  list(any(any(tiles(),
-    {'dirt', 'sand', 'grass'}), -- land types
-    {
-      'tan', 'brown', 'cream', 'beige', 'dustyrose',-- dirt
-      'green', 'olive', 'turquoise', 'yellow', 'orange', 'purple' -- grass
-    }
-  )),
+  names_with({'dirt', 'sand', 'grass'}, {
+    'tan', 'brown', 'cream', 'beige', 'dustyrose',
+    'green', 'olive', 'turquoise', 'yellow', 'orange', 'purple'
+  }),
   1
 )
 
 make_rock(
   'red',
   { 'sand-decal' },
-  list(any(any(tiles(),
-    {'dirt', 'sand', 'grass'}), -- land types
-    {
-      'red', 'violet', -- dirt
-      'red', 'violet', -- grass
-    }
-  )),
+  names_with({'dirt', 'sand', 'grass'}, {'red', 'violet'}),
   1
 )
 
 make_rock(
   'purple',
   { 'sand-decal' },
-  list(any(any(tiles(),
-    {'dirt', 'sand', 'grass'}), -- land types
-    {
-      'purple', 'aubergine', -- dirt
-      'purple', -- grass
-    }
-  )),
+  names_with({'dirt', 'sand', 'grass'}, {'purple', 'aubergine'}),
   1
 )
 
 make_rock(
   'black',
   { 'sand-decal' },
-  list(any(any(tiles(),
-    {'dirt', 'sand', 'volcanic'}), -- land types
-    {'black', 'volcanic' }
-  )),
+  names_with({'dirt', 'sand', 'volcanic'}, {'black', 'volcanic'}),
   2
 )
 
 make_rock(
   'white',
   { 'sand-decal' },
-  list(any(any(tiles(),
-    {'dirt', 'sand', 'grass', 'frozen'}), -- land types
-    {
-      'white', 'grey', -- dirt
-      'blue', 'mauve', -- grass
-      'snow',
-    }
-  )),
+  names_with({'dirt', 'sand', 'grass', 'frozen'}, {'white', 'grey', 'blue', 'mauve', 'snow'}),
   2
 )
 
@@ -537,12 +447,7 @@ make_rock(
     'sand-medium-rock',
     'sand-small-rock',
   },
-  list(any(any(tiles(),
-    {'sand'}), -- land types
-    {
-      'tan', 'brown', 'cream', 'beige' -- dirt
-    }
-  )),
+  names_with({'sand'}, {'tan', 'brown', 'cream', 'beige'}),
   1
 )
 
@@ -553,12 +458,7 @@ make_rock(
     'sand-medium-rock',
     'sand-small-rock',
   },
-  list(any(any(tiles(),
-    {'sand'}), -- land types
-    {
-      'red', 'violet', 'dustyrose', -- dirt
-    }
-  )),
+  names_with({'sand'}, {'red', 'violet', 'dustyrose'}),
   1
 )
 
@@ -569,12 +469,7 @@ make_rock(
     'sand-medium-rock',
     'sand-small-rock',
   },
-  list(any(any(tiles(),
-    {'sand'}), -- land types
-    {
-      'purple', 'aubergine', -- dirt
-    }
-  )),
+  names_with({'sand'}, {'purple', 'aubergine'}),
   1
 )
 
@@ -585,10 +480,7 @@ make_rock(
     'sand-medium-rock',
     'sand-small-rock',
   },
-  list(any(any(tiles(),
-    {'sand'}), -- land types
-    {'black' }
-  )),
+  names_with({'sand'}, {'black'}),
   1
 )
 
@@ -599,12 +491,7 @@ make_rock(
     'sand-medium-rock',
     'sand-small-rock',
   },
-  list(any(any(tiles(),
-    {'sand'}), -- land types
-    {
-      'white', 'grey', -- dirt
-    }
-  )),
+  names_with({'sand'}, {'white', 'grey'}),
   1
 )
 
@@ -617,7 +504,7 @@ for color in pairs(alien_biomes.spec.mineral.axes) do
 end
 
 -- volcanic
-local volcanic_tiles = list(any(tiles(), {'volcanic'} ))
+local volcanic_tiles = names_with({'volcanic'})
 make_rock(
   'volcanic',
   {

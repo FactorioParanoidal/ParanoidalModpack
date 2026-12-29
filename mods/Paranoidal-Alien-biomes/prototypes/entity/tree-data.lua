@@ -1,5 +1,7 @@
-local grass_dirt = alien_biomes.list_tiles(alien_biomes.require_tag(alien_biomes.all_tiles(), {"grass", "dirt"}))
-local grass = alien_biomes.list_tiles(alien_biomes.require_tag(alien_biomes.all_tiles(), {"grass"}))
+local biomes = require("prototypes/biome/biomes")
+local grass_dirt = biomes.names_with({"grass", "dirt"})
+local grass = biomes.names_with({"grass"})
+local sand = biomes.names_with({"sand"})
 
 local trees = {
   -- wetland
@@ -1243,7 +1245,7 @@ local trees = {
       {r = 17, g = 62, b = 5},
     },
     tags = {"green", "turquoise", "white"},
-    tile_restriction = alien_biomes.list_tiles(alien_biomes.exclude_tags(alien_biomes.all_tiles(), {"ice", "volcanic", "sand"}))
+    tile_restriction = biomes.names_without({"ice", "volcanic", "sand"})
   },
   -- volcanic
   {
@@ -1264,7 +1266,7 @@ local trees = {
       {r = 162, g = 99, b = 23},
     },
     tags = {"red", "yellow"},
-    tile_restriction = alien_biomes.list_tiles(alien_biomes.require_tag(alien_biomes.all_tiles(), {"heat-1"}))
+    tile_restriction = biomes.names_with({"heat-1"})
   },
   -- palm
   {
@@ -1289,7 +1291,7 @@ local trees = {
       {r = 101, g = 106, b = 23}
     },
     tags = {"green"},
-    tile_restriction = alien_biomes.list_tiles(alien_biomes.require_tag(alien_biomes.all_tiles(), {"sand"}))
+    tile_restriction = sand
   },
   -- palm
   {
@@ -1314,7 +1316,7 @@ local trees = {
       {r = 106, g = 23, b = 101}
     },
     tags = {"violet"},
-    tile_restriction = alien_biomes.list_tiles(alien_biomes.require_tag(alien_biomes.all_tiles(), {"sand"}))
+    tile_restriction = table.deepcopy(sand)
   },
 }
 return trees

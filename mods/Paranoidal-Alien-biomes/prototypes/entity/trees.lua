@@ -55,13 +55,14 @@ end
 
 -- Terrain tags are fixed during tree generation. Keep explicit lists as supplied;
 -- each implicit restriction still gets its own array of tile names.
-local not_extreme = alien_biomes.list_tiles(alien_biomes.exclude_tags(alien_biomes.all_tiles(), {"frozen", "volcanic"}))
+local names_without = require("prototypes/biome/biomes").names_without
+local not_extreme = names_without({"frozen", "volcanic"})
 local moist_tiles
 local function tree_tiles(treedata)
   if treedata.tile_restriction then return treedata.tile_restriction end
   if treedata.water_band and treedata.water_band > 1 then
     if not moist_tiles then
-      moist_tiles = alien_biomes.list_tiles(alien_biomes.exclude_tags(alien_biomes.all_tiles(), {"volcanic", "frozen", "sand"}))
+      moist_tiles = names_without({"volcanic", "frozen", "sand"})
     end
     return table.deepcopy(moist_tiles)
   end
@@ -312,7 +313,7 @@ for _, treedata in pairs(trees_data) do
 end
 --data.raw.tree["tree-wetland-c"].variations = data.raw.tree["tree-05"].variations
 
-local not_super_extreme = alien_biomes.list_tiles(alien_biomes.exclude_tags(alien_biomes.all_tiles(), {"heat-4", "heat-3", "ice"}))
+local not_super_extreme = names_without({"heat-4", "heat-3", "ice"})
 
 local deadtrees = {
   ["dry-hairy-tree"] = {water_optimal = 0.8, tile_restriction = not_extreme},

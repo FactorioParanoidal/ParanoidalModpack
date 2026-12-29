@@ -25,26 +25,41 @@ biomes.all_tiles = function()
   return table.deepcopy(biomes.tiles_all)
 end
 
--- Internal tag filters only delete keys. Keep the public all_tiles() copy fully independent.
-biomes.tile_index = function()
-  local tiles = {}
-  for name, tile in pairs(biomes.tiles_all) do tiles[name] = tile end
-  return tiles
-end
-
 biomes.add_tag = function(tile, tag)
   tile.tags[tag] = tag
 end
 
--- biomes.require_tag((biomes.require_tag(biomes.all_tiles(), {"dirt", "sand"}), {"aubergine", "purple", "violet", "mauve"})
--- require ONE of many tags
+local function has_any(tile, tags)
+  for _, tag in pairs(tags) do
+    if tile.tags[tag] then return true end
+  end
+  return false
+end
+
+-- Internal placement filters need only names. Keep the string-key traversal
+-- order of all_tiles() and give each caller its own mutable restriction list.
+biomes.names_with = function(tags, also)
+  local names = {}
+  for name, tile in pairs(biomes.tiles_all) do
+    if has_any(tile, tags) and (not also or has_any(tile, also)) then
+      names[#names + 1] = name
+    end
+  end
+  return names
+end
+
+biomes.names_without = function(tags)
+  local names = {}
+  for name, tile in pairs(biomes.tiles_all) do
+    if not has_any(tile, tags) then names[#names + 1] = name end
+  end
+  return names
+end
+
+-- Public filters still narrow the supplied table in place.
 biomes.require_tag = function(tiles, tags)
   for tile_key, tile in pairs(tiles) do
-    local valid = false
-    for _, tag in pairs(tags) do
-      if tile.tags[tag] then valid = true break end
-    end
-    if not valid then tiles[tile_key] = nil end
+    if not has_any(tile, tags) then tiles[tile_key] = nil end
   end
   return tiles
 end
@@ -61,37 +76,10 @@ biomes.require_tags = function(tiles, tags)
   return tiles
 end
 
--- add tile sets together
-biomes.add_tiles = function(tiles_a, tiles_b)
-  local tiles = {}
-  for tile_key, tile in pairs(tiles_a) do
-    tiles[tile_key] = tile
-  end
-  for tile_key, tile in pairs(tiles_b) do
-    tiles[tile_key] = tile
-  end
-  return tiles
-end
-
--- tiles only returned if they appear in both
-biomes.multiply_tiles = function(tiles_a, tiles_b)
-  local tiles = {}
-  for tile_key, tile in pairs(tiles_a) do
-    if tiles_b[tile_key] then
-      tiles[tile_key] = tile
-    end
-  end
-  return tiles
-end
-
 -- require NONE of many tags
 biomes.exclude_tags = function(tiles, tags)
   for tile_key, tile in pairs(tiles) do
-    local valid = true
-    for _, tag in pairs(tags) do
-      if tile.tags[tag] then valid = false break end
-    end
-    if not valid then tiles[tile_key] = nil end
+    if has_any(tile, tags) then tiles[tile_key] = nil end
   end
   return tiles
 end

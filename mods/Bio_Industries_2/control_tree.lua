@@ -363,25 +363,15 @@ M.random_tree = random_tree
 
 -- Tiles that can't be changed by fertilizer. Value: products of mining the tile (the
 -- player/robot got them back when fertilizer was placed on it) or true.
-local barren_tile_patterns = {
-    ".*concrete.*",
-    ".*stone%-path.*",
-    "^bi%-solar%-mat$",
-    "^bi%-wood%-floor$",
-    -- Paranoidal: Angels floors (clay and concrete bricks, bio tiles)
-    ".*brick.*",
-    "^angels%-bio%-tile$",
-}
 local barren_tiles
 function M.get_barren_tiles()
     if not barren_tiles then
         barren_tiles = {}
         for tile_name, tile in pairs(prototypes.tile) do
-            for _, pattern in ipairs(barren_tile_patterns) do
-                if tile_name:match(pattern) then
-                    barren_tiles[tile_name] = tile.mineable_properties.products or true
-                    break
-                end
+            if tile_name == "bi-solar-mat" or tile_name == "bi-wood-floor" or tile_name == "angels-bio-tile"
+                or tile_name:find("concrete", 1, true) or tile_name:find("stone-path", 1, true)
+                or tile_name:find("brick", 1, true) then
+                barren_tiles[tile_name] = tile.mineable_properties.products or true
             end
         end
     end
@@ -452,9 +442,8 @@ end
 local function plant_seed(entity, tick, t_base, t_penalty, seed_bomb)
     local surface = entity.surface
     bind_old_seedlings(storage.bi, entity)
-    if sites.find(storage.bi, TABLES[1], entity) then return end
-    local p = entity.position
-    local position = { x = p.x, y = p.y }
+    local position = entity.position
+    if sites.find(storage.bi, TABLES[1], entity, nil, position) then return end
     -- Things will grow faster on fertile than on barren tiles
     -- (No penalty for tiles with maximum fertility)
     local value = tile_fertility(surface, position)
@@ -500,9 +489,8 @@ local function grow_first_stage(data, tick, note_deadline)
     local p = seed.position
     if p.x ~= position.x or p.y ~= position.y then return end
     local quality = seed.quality.name -- read from the actual plant, before destroying it
-    local seedling = seed.name == "seedling" and seed
-    local seedling_2 = seed_bomb and seed.name == "seedling-2" and seed
-    local seedling_3 = seed_bomb and seed.name == "seedling-3" and seed
+    local name = seed.name
+    local recognized = name == "seedling" or (seed_bomb and (name == "seedling-2" or name == "seedling-3"))
 
     local tile_name = surface.get_tile(position.x, position.y).name
     -- fertility will be 1 if terrain type is not listed above, so very small chance to grow.
@@ -512,39 +500,27 @@ local function grow_first_stage(data, tick, note_deadline)
     -- Random value. Tree will grow if this value is smaller than the 'Fertility' value
     local growth_chance = math.random(100)
 
-    local tree_name
-    if seedling or seedling_2 or seedling_3 then
-        tree_name = random_tree(tile_name)
-    end
-
-    if seedling then
-        if not seedling.destroy() then return end
-        if tree_name and fertile and not seed_bomb and
-            surface.can_place_entity({ name = tree_name, position = position, force = "neutral" }) and
-            growth_chance <= (value + 5) then
-            -- Trees will grow faster on fertile than on barren tiles
-            local grow_time = math.max(1, math.random(2000) + 4000 - (40 * value))
-            plant_first({
-                tree_name = stage_name(tree_name, 1),
-                final_tree = tree_name,
-                planted_quality = quality,
-                position = position,
-                time = tick + grow_time,
-                surface = surface,
-            }, note_deadline)
-        end
-    end
-
+    -- Even an unrecognized legacy seed consumes the chance roll, not a species roll.
+    if not recognized then return end
+    local tree_name = random_tree(tile_name)
+    if not seed.destroy() or not tree_name or not fertile then return end
+    local new_tree = { name = tree_name, position = position, force = "neutral" }
+    if not surface.can_place_entity(new_tree) then return end
     if seed_bomb then
-        if seedling_2 and not seedling_2.destroy() then return end
-        if seedling_3 and not seedling_3.destroy() then return end
-        if fertile and tree_name then
-            local new_tree = { name = tree_name, position = position, force = "neutral" }
-            if surface.can_place_entity(new_tree) and growth_chance <= value then
-                new_tree.quality = quality
-                surface.create_entity(new_tree)
-            end
+        if growth_chance <= value then
+            new_tree.quality = quality
+            surface.create_entity(new_tree)
         end
+    elseif growth_chance <= value + 5 then
+        local grow_time = math.max(1, math.random(2000) + 4000 - (40 * value))
+        plant_first({
+            tree_name = stage_name(tree_name, 1),
+            final_tree = tree_name,
+            planted_quality = quality,
+            position = position,
+            time = tick + grow_time,
+            surface = surface,
+        }, note_deadline)
     end
 end
 
@@ -684,14 +660,19 @@ function M.process(now)
     local last = bi.tree_tick
     bi.tree_tick = now
 
-    if not (next(bi.tree_growing) or next(bi.tree_growing_stage_1) or next(bi.tree_growing_stage_2) or
-            next(bi.tree_growing_stage_3) or next(bi.tree_growing_stage_4)) then
+    local seeds, first, second = bi.tree_growing, bi.tree_growing_stage_1, bi.tree_growing_stage_2
+    local third, fourth = bi.tree_growing_stage_3, bi.tree_growing_stage_4
+    if not (next(seeds) or next(first) or next(second) or next(third) or next(fourth)) then
         return
     end
 
     if last and last < now and now - last <= MAX_TICK_LOOP then
+        -- The five tables stay in place. Check their live buckets, since an
+        -- earlier transition may schedule a later tick within this window.
         for tick = last + 1, now do
-            process_tick(bi, tick)
+            if seeds[tick] or first[tick] or second[tick] or third[tick] or fourth[tick] then
+                process_tick(bi, tick)
+            end
         end
     else
         catch_up(bi, now)
