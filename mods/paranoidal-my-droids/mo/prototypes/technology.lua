@@ -1,5 +1,6 @@
 local shared = require("mo.shared")
 local util = require("util")
+local Art = require("yard-art")
 
 local packs =
 {
@@ -59,7 +60,7 @@ data:extend
   {
     type = "technology",
     name = shared.technology,
-    icon = shared.mod .. "/graphics/technology/droid-m-o.png",
+    icon = Art.icon("sweeper", true),
     icon_size = 256,
     prerequisites = existing{"electronics", "automation"},
     effects = {{type = "unlock-recipe", recipe = shared.dock}},
@@ -72,8 +73,8 @@ upgrade
   name = shared.battery_technology,
   bonus = shared.battery_bonus,
   level_count = shared.battery_levels,
-  icons = util.technology_icon_constant_capacity(shared.mod .. "/graphics/technology/droid-m-o.png"),
-  effect_icon = shared.mod .. "/graphics/icons/droid-m-o.png",
+  icons = util.technology_icon_constant_capacity(Art.icon("sweeper", true)),
+  effect_icon = Art.icon("sweeper"),
   prerequisites = {shared.technology, "battery"},
   levels =
   {
@@ -89,8 +90,8 @@ upgrade
   name = shared.charging_technology,
   bonus = shared.charging_bonus,
   level_count = shared.charging_levels,
-  icons = util.technology_icon_constant_speed(shared.mod .. "/graphics/technology/droid-m-o-dock.png"),
-  effect_icon = shared.mod .. "/graphics/icons/droid-m-o-dock.png",
+  icons = util.technology_icon_constant_speed(Art.icon("sweeper-dock", true)),
+  effect_icon = Art.icon("sweeper-dock"),
   prerequisites = {shared.technology, "electric-energy-accumulators"},
   levels =
   {

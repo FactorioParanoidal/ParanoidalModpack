@@ -1,4 +1,6 @@
 local shared = require("mo.shared")
+local Art = require("yard-art")
+local overlay = settings.startup[shared.settings.graphics].value == "overlay"
 local hit_effects = require("__base__.prototypes.entity.hit-effects")
 local item_sounds = require("__base__.prototypes.item_sounds")
 
@@ -30,18 +32,14 @@ end
 local pictures = {}
 -- The port's floor plate is drawn by the script under entities, so the parked bot is never drawn under it.
 local ports = {}
-for _, direction in pairs(directions) do
-  pictures[direction] = dock_picture(direction)
-  ports[#ports + 1] =
-  {
-    type = "sprite",
-    name = shared.dock .. "-port-" .. direction,
-    filename = path .. "port-" .. direction .. ".png",
-    width = 192,
-    height = 192,
-    shift = shifts[direction],
-    scale = 0.5
-  }
+for i, direction in ipairs(directions) do
+  pictures[direction] = overlay and dock_picture(direction) or Art.sprite("sweeper-dock", i-1)
+  local floor = overlay and {
+    filename = path .. "port-" .. direction .. ".png", width = 192, height = 192,
+    shift = shifts[direction], scale = 0.5
+  } or Art.sprite("sweeper-port", i-1).layers[1]
+  floor.type, floor.name = "sprite", shared.dock .. "-port-" .. direction
+  ports[#ports + 1] = floor
 end
 data:extend(ports)
 
@@ -59,7 +57,7 @@ data:extend
   {
     type = "electric-energy-interface",
     name = shared.dock,
-    icon = shared.mod .. "/graphics/icons/droid-m-o-dock.png",
+    icon = Art.icon("sweeper-dock"),
     flags = {"placeable-neutral", "player-creation"},
     minable = {mining_time = 0.2, result = shared.dock},
     max_health = 150,
@@ -105,7 +103,7 @@ data:extend
   {
     type = "item",
     name = shared.dock,
-    icon = shared.mod .. "/graphics/icons/droid-m-o-dock.png",
+    icon = Art.icon("sweeper-dock"),
     subgroup = "logistic-network",
     order = "z[droid-m-o]",
     inventory_move_sound = item_sounds.roboport_inventory_move,

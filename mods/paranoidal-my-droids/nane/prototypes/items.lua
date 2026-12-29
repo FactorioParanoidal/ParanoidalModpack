@@ -1,4 +1,5 @@
 local shared = require("nane.shared")
+local Art = require("yard-art")
 
 local icons = shared.mod .. "/graphics/icons/"
 
@@ -8,7 +9,7 @@ data:extend
     -- A refurbished NAN-E in her BnL box: placed, she boots up for whoever placed her (one per engineer).
     type = "item",
     name = shared.item,
-    icon = icons .. "nan-e.png",
+    icon = Art.icon("nanny"),
     subgroup = "logistic-network",
     order = "z[nan-e]",
     place_result = shared.husk,
@@ -18,7 +19,7 @@ data:extend
     -- A bedtime story on a card, written in one of her 47 dialects: one fragment of her memory each.
     type = "item",
     name = shared.card,
-    icon = icons .. "memory-card.png",
+    icon = Art.terminal and Art.icon("card") or icons .. "memory-card.png",
     subgroup = "logistic-network",
     order = "z[nan-e]-b[card]",
     stack_size = 50

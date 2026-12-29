@@ -2,6 +2,7 @@ local shared = require("mo.shared")
 local hit_effects = require("__base__.prototypes.entity.hit-effects")
 require("__core__.lualib.sound-util")
 
+local Art = require("yard-art")
 local mode = settings.startup[shared.settings.graphics].value
 local path = shared.mod .. "/graphics/entity/droid-m-o/"
 -- Rendered frames (tools: blender/mo_model.py) are centred 0.30 tiles above the floor, seen at Factorio's 45 degrees.
@@ -34,25 +35,6 @@ local function layer(spec)
     sprite.blend_mode = "additive"
   end
   return sprite
-end
-
-local function own(name, directions, frames)
-  local glow = layer{file = path .. "own/" .. name .. "-glow.png", size = {96, 96}, frames = frames,
-    directions = directions, shift = own_shift, scale = 0.5, glow = true}
-  -- The running glow is constant within each direction, not across directions.
-  if name == "run" then
-    glow.frame_count, glow.line_length, glow.repeat_count = 1, 8, frames
-  end
-  return
-  {
-    layers =
-    {
-      layer{file = path .. "own/" .. name .. ".png", size = {96, 96}, frames = frames, directions = directions, shift = own_shift, scale = 0.5},
-      layer{file = path .. "own/" .. name .. "-shadow.png", size = {128, 96}, frames = frames, directions = directions,
-            shift = {own_shift[1] + 0.25, own_shift[2]}, scale = 0.5, shadow = true},
-      glow
-    }
-  }
 end
 
 -- Overlay: the Sweepbot's own chassis (recoloured into M-O's white and blue), with M-O's head on its top.
@@ -93,10 +75,10 @@ if mode == "overlay" then
   distance_per_frame = 0.02723
   step_frames = {1, 4}
 else
-  run_animation = own("run", 32, 8)
-  scrub_animation = own("scrub", 4, 14)
-  -- A quarter turn of his roller ball (radius 0.12) in 8 frames.
-  distance_per_frame = 2 * math.pi * 0.12 / 4 / 8
+  run_animation = Art.sprite("sweeper")
+  scrub_animation = Art.sprite("brush")
+  -- A quarter turn of the drive wheels in eight frames; the brushes counter-rotate.
+  distance_per_frame = 2 * math.pi * 0.144 / 4 / 8
   step_frames = {2, 6}
 end
 
@@ -144,7 +126,7 @@ data:extend
   {
     type = "unit",
     name = shared.bot,
-    icon = shared.mod .. "/graphics/icons/droid-m-o.png",
+    icon = Art.icon("sweeper"),
     flags = {"placeable-player", "player-creation", "placeable-off-grid", "not-in-kill-statistics"},
     hidden = true,
     max_health = 150,
@@ -161,7 +143,7 @@ data:extend
     distraction_cooldown = 300,
     vision_distance = 0,
     can_open_gates = true,
-    -- The whir of his roller ball's motor, a short one per stride.
+    -- A short motor sound per stride.
     walking_sound =
     {
       variations = make_sound_variations
@@ -178,7 +160,7 @@ data:extend
     damaged_trigger_effect = hit_effects.entity(),
     dying_explosion = {"inserter-explosion", shared.death_cry},
     corpse = "small-remnants",
-    -- His eyes: a little yellow glow round him at night.
+    -- Warm running lights.
     light = {minimum_darkness = 0.3, intensity = 0.22, size = 2.5, color = {1, 0.82, 0.35}},
     has_belt_immunity = true,
     affected_by_tiles = true,
@@ -190,7 +172,7 @@ data:extend
       join_attacks = false
     },
     run_animation = run_animation,
-    -- The scrub sheet: frames 1-6 lean him in and lower the brush, 7-14 scrub with it. Only four directions: he pulls up
+    -- The scrub sheet: frames 1-6 lower the brush, 7-14 scrub with it. Only four directions: he pulls up
     -- square to what he cleans.
     alternative_attacking_frame_sequence =
     {

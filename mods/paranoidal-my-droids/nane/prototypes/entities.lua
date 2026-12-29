@@ -1,4 +1,5 @@
 local shared = require("nane.shared")
+local Art = require("yard-art")
 local util = require("util")
 local hit_effects = require("__base__.prototypes.entity.hit-effects")
 require("__core__.lualib.sound-util")
@@ -10,8 +11,8 @@ local path = shared.mod .. "/graphics/entity/nan-e/" .. look .. "/"
 local empty_sprite = {filename = "__core__/graphics/empty.png", width = 1, height = 1}
 local empty_rotated = {filename = "__core__/graphics/empty.png", width = 1, height = 1, direction_count = 1}
 
--- Her body: the own look is a 3D render (16 directions, 4 frames of the pulsing hover ring); the original look is
--- Informatron's picture, turned to face left or right (8 directions, still).
+-- The new hover base turns beneath the fixed display. The optional Informatron
+-- look retains its original eight directions and stationary portrait.
 local run_animation, husk_picture
 if look == "informatron" then
   run_animation =
@@ -26,32 +27,11 @@ if look == "informatron" then
   }
   husk_picture = {filename = path .. "offline.png", width = L.frame[1], height = L.frame[2], shift = {0, -0.3}, scale = 0.5}
 else
-  local shift = {0, -L.frame_z * 0.7071}
-  run_animation =
-  {
-    layers =
-    {
-      {filename = path .. "run.png", width = L.frame[1], height = L.frame[2], frame_count = L.frames,
-       direction_count = L.directions, shift = shift, scale = 0.5},
-      {filename = path .. "run-shadow.png", width = L.shadow[1], height = L.shadow[2], frame_count = L.frames,
-       direction_count = L.directions, shift = {shift[1] + (L.shadow[1] - L.frame[1]) / 2 / 64, shift[2]}, scale = 0.5,
-       draw_as_shadow = true},
-      {filename = path .. "run-glow.png", width = L.frame[1], height = L.frame[2], frame_count = L.frames,
-       direction_count = L.directions, shift = shift, scale = 0.5, draw_as_glow = true, blend_mode = "additive"}
-    }
-  }
-  husk_picture =
-  {
-    layers =
-    {
-      {filename = path .. "offline.png", width = 128, height = 96, shift = {0, -0.12}, scale = 0.5},
-      {filename = path .. "offline-shadow.png", width = 160, height = 96, shift = {0.25, -0.12}, scale = 0.5,
-       draw_as_shadow = true}
-    }
-  }
+  run_animation = Art.sprite("nanny")
+  husk_picture = Art.sprite("offline")
 end
 
-local icon = shared.mod .. "/graphics/icons/nan-e.png"
+local icon = Art.icon("nanny")
 
 data:extend
 {
@@ -76,7 +56,7 @@ data:extend
     sticker_box = {{-0.3, -0.3}, {0.3, 0.3}},
     map_color = {0.95, 0.62, 0.78},
     movement_speed = shared.movement_speed,
-    distance_per_frame = 0.12,
+    distance_per_frame = Art.terminal and 0.42 or 0.12,
     rotation_speed = 0.03,
     distraction_cooldown = 300,
     vision_distance = 0,
@@ -133,7 +113,7 @@ data:extend
     -- Her umbrella as paranoidal-rain sees it: a lightning attractor carried along with her (registered below).
     type = "simple-entity-with-owner",
     name = shared.rod,
-    icon = shared.mod .. "/graphics/icons/nan-e.png",
+    icon = icon,
     flags = {"placeable-off-grid", "not-on-map", "not-blueprintable", "not-deconstructable", "not-selectable-in-game",
              "not-in-kill-statistics", "not-repairable"},
     hidden = true,

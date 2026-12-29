@@ -68,20 +68,14 @@ shared.sounds =
   umbrella = "nan-e-umbrella-open"
 }
 
--- Graphics of both looks (startup setting nan-e-look). The frames of the own look are rendered centred
--- frame_z tiles above the floor (tools: mod-development/mods/Paranoidal-NAN-E/blender/nane_model.py);
--- head_top is where her speech bubble starts, in screen tiles above her position.
+-- Speech and umbrella anchors in screen tiles. The own body's individual
+-- trims are in yard-art; the screen stays fixed while the carriage rotates.
 shared.looks =
 {
   own =
   {
-    frame = {96, 112},
-    shadow = {160, 112},
-    directions = 16,
-    frames = 4,
-    frame_z = 0.55,
-    head_top = 1.05,
-    umbrella_offset = {0.05, -1.45}
+    head_top = 1.21,
+    umbrella_offset = {-0.03, -1.52}
   },
   informatron =
   {

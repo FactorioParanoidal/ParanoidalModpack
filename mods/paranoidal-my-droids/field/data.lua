@@ -1,25 +1,20 @@
 local C = require("field.shared")
 local path = "__" .. C.mod .. "__/field/"
-local gfx = path .. "graphics/"
-local icon = function(name) return gfx .. "icons/" .. name .. ".png" end
+local Art = require("yard-art")
+local icon = Art.icon
 local function short(name) return name:sub(#C.prefix + 1) end
 local group = C.prefix .. "equipment"
 local collection = {{type = "item-subgroup", name = group, group = "logistics", order = "zz-bnl-field"}}
 local function add(p) collection[#collection + 1] = p end
-local function static_picture(name)
-  return { layers = {
-    {filename = gfx .. "stations/" .. name .. ".png", width = 128, height = 120, scale = 0.5, shift = {0, -0.28125}},
-    {filename = gfx .. "stations/shared-shadow.png", width = 128, height = 120, scale = 0.5,
-      shift = {0, -0.28125}, draw_as_shadow = true},
-  }}
-end
+-- A slower sweep on the survey mast; rapid movement only on cooling fans.
+local stride = {repair=0.32, courier=0.28, scout=0.48, lab=0.4, power=0.095}
 local function building(name, kind, hp)
   return {
     type = kind, name = name, icon = icon(short(name)), icon_size = 64,
     flags = {"placeable-neutral", "player-creation", "not-rotatable", "not-upgradable"},
     minable = {mining_time = 0.25, result = name}, max_health = hp,
     collision_box = {{-0.36, -0.36}, {0.36, 0.36}}, selection_box = {{-0.5, -0.55}, {0.5, 0.5}},
-    picture = static_picture(short(name)),
+    picture = Art.sprite(short(name)),
   }
 end
 local function container(name, hp)
@@ -31,24 +26,18 @@ for _, role in ipairs(C.roles) do
   local d = C.role[role]
   container(d.dock, 240)
   if d.port and role ~= "power" then container(d.port, 200) end
-  local function sheet(shadow)
-    return {filename = gfx .. "robots/" .. (shadow and "shared-shadow" or role) .. ".png",
-      width = 104, height = 112, scale = 0.5, shift = {0, -0.3125},
-      direction_count = 8, frame_count = shadow and 1 or 4, line_length = 4,
-      repeat_count = shadow and 4 or nil, draw_as_shadow = shadow or nil}
-  end
   add({type = "unit", name = d.body, icon = icon(role), icon_size = 64, hidden = true,
     flags = {"placeable-player", "player-creation", "placeable-off-grid", "not-blueprintable", "not-deconstructable"},
     max_health = d.hp, collision_box = {{-0.23, -0.23}, {0.23, 0.23}},
     selection_box = {{-0.48, -0.80}, {0.48, 0.34}},
     collision_mask = {layers = {player = true, train = true, is_object = true, water_tile = true}, not_colliding_with_itself = true},
-    movement_speed = d.speed, distance_per_frame = 0.16, rotation_speed = 0.035,
+    movement_speed = d.speed, distance_per_frame = stride[role], rotation_speed = 0.035,
     vision_distance = 0, radar_range = 0, distraction_cooldown = 300,
     can_open_gates = true, has_belt_immunity = true, affected_by_tiles = false,
     ai_settings = {do_separation=false, destroy_when_commands_fail=false, allow_try_return_to_spawner=false, join_attacks=false},
-    run_animation = {layers = {sheet(false), sheet(true)}}, map_color = d.color,
+    run_animation = Art.sprite(role), map_color = d.color,
     attack_parameters = {type = "projectile", ammo_category = C.prefix .. "no-action", range = 0, cooldown = 60,
-      ammo_type = {target_type = "entity"}, animation = {layers = {sheet(false), sheet(true)}}},
+      ammo_type = {target_type = "entity"}, animation = Art.sprite(role)},
   })
 end
 add({type = "ammo-category", name = C.prefix .. "no-action", hidden = true})
@@ -97,7 +86,7 @@ item("power-terminal", "f-b", 10, true, {{"accumulator",1},{steel,2},{cable,4}},
 local function technology(suffix, role, count, time, prerequisites, recipes)
   local effects = {}
   for _, n in ipairs(recipes) do effects[#effects + 1] = {type = "unlock-recipe", recipe = C.prefix .. n} end
-  add({type = "technology", name = C.prefix .. suffix, icon = gfx .. "technology/" .. role .. ".png", icon_size = 128,
+  add({type = "technology", name = C.prefix .. suffix, icon = icon(role,true), icon_size = 128,
     order = "zz-bnl-field-" .. suffix, prerequisites = prerequisites, effects = effects,
     unit = {count = count, time = time, ingredients = {{"automation-science-pack",1},{"logistic-science-pack",1}}}})
 end

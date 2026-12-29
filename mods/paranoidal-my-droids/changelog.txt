@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.0.1
 Date: 2026-11-30
+  Graphics:
+    - New industrial droids, field stations, tools and portraits. M-O has separate travel and brush cycles; NAN-E's screen faces the engineer's view while her carriage turns. Both alternative looks remain available.
   Optimizations:
     - Removed an unused geometry lookup from the M-O prototype. Both graphics modes and runtime offsets are unchanged.
     - Reuse the nanny status panel, rotate paired trail marks in place and avoid rebuilding the reader's page twice for the same action.
@@ -39,6 +41,7 @@ Date: 2026-11-30
     - NAN-E keeps her owner's force, retries placing the Axiom-6 husk, and reveals the camp on its original surface.
     - Merging teams preserves NAN-E's case progress and paid readings. Revoking a lamp or umbrella upgrade removes its active effect.
   Graphics:
+    - New PRS field chassis, five directional tool assemblies, eight stations and inventory and research icons. Animate the clamp, lift, optics, carousel and cooling fans separately from the instruments' shadows and lights. Recompress eligible exports losslessly.
     - Paranoidal: Recompress two M-O graphics sheets losslessly. Keep both model options.
     - Paranoidal: Store one repeating glow frame per M-O running direction and share the pixel-identical field-bot and station shadows.
 ---------------------------------------------------------------------------------------------------

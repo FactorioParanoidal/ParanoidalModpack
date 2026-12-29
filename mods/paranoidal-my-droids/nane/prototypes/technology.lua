@@ -1,5 +1,6 @@
 local shared = require("nane.shared")
 
+local Art = require("yard-art")
 local T = shared.tech
 local icons = shared.mod .. "/graphics/technology/"
 local red, green, blue = "automation-science-pack", "logistic-science-pack", "chemical-science-pack"
@@ -32,16 +33,29 @@ local function packs(count, ...)
   return {count = count, ingredients = ingredients, time = 30}
 end
 
+-- Keep the central display readable at research-tree scale. The replaceable
+-- cartridge or service instrument occupies the bottom right, inside the icon.
+local function pictures(name)
+  if not Art.terminal then return {{icon=icons..name..".png",icon_size=256}} end
+  local layers = {{icon=Art.icon("nanny",true),icon_size=256}}
+  if name~=T.base then
+    local part = name:sub(#T.base+2)
+    layers[1].scale,layers[1].shift=0.44,{-7,-6}
+    layers[2]={icon=Art.icon(part,true),icon_size=128,scale=0.47,shift={33,33},draw_background=true}
+  end
+  return layers
+end
+
 -- Every ability is applied by the script; the technology only shows it.
 local function tech(name, prerequisites, unit, extra_effects)
   local effects = extra_effects or {}
-  effects[#effects + 1] = {type = "nothing", effect_description = {"modifier-description." .. name}, icon = shared.mod .. "/graphics/icons/nan-e.png", icon_size = 64}
+  effects[#effects + 1] = {type = "nothing", effect_description = {"modifier-description." .. name}, icon = Art.icon("nanny"), icon_size = 64}
   return
   {
     type = "technology",
     name = name,
     localised_description = {"technology-description." .. name},
-    icons = {{icon = icons .. name .. ".png", icon_size = 256}},
+    icons = pictures(name),
     effects = effects,
     prerequisites = existing(prerequisites),
     unit = unit
