@@ -14,6 +14,7 @@ Version: 9.0.0
     - Adjust Helion controls up to 125%. Actuators move to their new settings over five seconds. Manual shutdown remains immediate.
     - Correct an overload, wall overheat or confinement loss within ten seconds to avert the trip. The five-second evacuation still takes priority.
     - Read signed frequency and phase errors and wave lock on the south-east instrument bank.
+    - Choose the standard Helion torus or six new plasma instruments in the map settings without restarting. Mix two waves, close a stellarator winding, time a compression pulse, focus four poles, link a discharge cascade or capture the edge of a solar corona. Changing instruments alone leaves running reactors untouched.
     - Number sectors clockwise from 01 at the north door. Existing magnet damage stays in place. Circuit readings now follow the new numbers (old 13 is 01).
   Bugfixes:
     - Fix a prototype loading error in the localised names of Helion construction stages.
@@ -54,6 +55,7 @@ Version: 9.0.0
     - Fusion remains a personal trainer: both dome gates now lead to a walkable magnetic chamber with procedural plasma; it has no fission pool or rod magazines.
     - Reactor galleries and the dry dome now use the public Factorissimo external-room service. Nuclear keeps the real block, instruments, cassette custody, drones and personal fusion model; Factorissimo owns plots, both doors, permissions, return and evacuation.
   Optimizations:
+    - Reuse angular samples within Helion arcs, filaments and magnetic paths. Skip building invisible ribbon and flash geometry while keeping the same visibility transitions and frame schedule.
     - Skip fuel and output port lookups during inactive reactor samples. Cooling, state, art and sample timing are unchanged.
     - Check the reactor's sampling phase before touching its entity in the 30-tick sweep; keep the same sample ticks and order.
     - Skip absent refit and ignition registries; resolve a reactor during per-tick gallery updates only when its room can be drawn. Keep lazy initialization of old bridge records on the first visit.

@@ -12,12 +12,16 @@ function G.color(hex,a,m)
   return G.rgba(math.floor(hex/65536)%256*k,math.floor(hex/256)%256*k,hex%256*k,a)
 end
 function G.mix(u,v,t,a)
-  local x,y=(1-G.unit(t))/255,G.unit(t)/255
+  t=G.unit(t)
+  local x,y=(1-t)/255,t/255
   return G.rgba(math.floor(u/65536)*x+math.floor(v/65536)*y,
     math.floor(u/256)%256*x+math.floor(v/256)%256*y,u%256*x+v%256*y,a)
 end
+local function project(ca,sa,r,z)
+  return {r*ca,r*G.tilt*sa-(z or 0)}
+end
 function G.xy(a,r,z)
-  return {r*cos(a),r*G.tilt*sin(a)-(z or 0)}
+  return project(cos(a),sin(a),r,z)
 end
 -- Both the physical repair target and the discharge endpoint use this anchor.
 function G.shoe(i) return G.xy((i-1)*G.tau/16,12.58,.24) end
@@ -31,7 +35,8 @@ function G.arc(inner,outer,a0,a1,n,z,z2)
   local v={}
   for i=0,n do
     local a=a0+(a1-a0)*(i/n)
-    v[2*i+1]=G.xy(a,inner,z);v[2*i+2]=G.xy(a,outer,z2 or z)
+    local ca,sa=cos(a),sin(a)
+    v[2*i+1]=project(ca,sa,inner,z);v[2*i+2]=project(ca,sa,outer,z2 or z)
   end
   return v
 end

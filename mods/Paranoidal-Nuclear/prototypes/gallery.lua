@@ -6,6 +6,10 @@ local out={pit,{type='sound',name='pnuc-cherenkov',filename='__Paranoidal-Nuclea
   category='environment',audible_distance_modifier=1.8},
   {type='sound',name='pnuc-fission-stop',filename='__Paranoidal-Nuclear__/sound/induction/fission-stop.wav',
     category='environment',audible_distance_modifier=1.8}}
+-- A white falloff kernel, not an animation. Its moving colour, position,
+-- orientation and spread are calculated in the occupied hall.
+out[#out+1]={type='sprite',name='pnuc-helion-bloom',filename='__core__/graphics/light-medium.png',
+  width=300,height=300,blend_mode='additive',draw_as_glow=true}
 local function sprite(key,file,w,h,tint)
   out[#out+1]={type='sprite',name='pnuc-gallery-'..key,filename=root..file..'.png',width=w,height=h,
     flags={'gui-icon'},tint=tint,scale=.5}

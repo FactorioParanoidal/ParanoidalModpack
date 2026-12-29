@@ -3,6 +3,11 @@
 local G=require('__Paranoidal-Nuclear__.controls.helion-geometry')
 local P=require('__Paranoidal-Nuclear__.controls.helion-plasma')
 local R=require('__Paranoidal-Nuclear__.controls.helion-reactor')
+local T=require('__Paranoidal-Nuclear__.controls.helion-tuning')
+local artists={}
+for _,id in ipairs({'beat','stellarator','heart','lens','storm','corona'}) do
+  artists[id]=require('__Paranoidal-Nuclear__.controls.torus.'..id)
+end
 local Hall={half=12,axis=G.offset,bed='pnuc-helion-bed'}
 local sin,cos,abs,min,max=math.sin,math.cos,math.abs,math.min,math.max
 local tau,color,arc=G.tau,G.color,G.arc
@@ -363,6 +368,11 @@ function Hall.frame(r,b,tick,force)
   local colorHot=s.trip and 0xff3420 or s.warning and 0xff9b35 or s.surge>.48 and 0xff74a6 or s.lock>.38 and 0xfff0ac or 0x5ff6ff
   local volume=s.surge>.48 and 0xff522d or 0x2698ff
   local reflection=s.trip and 0xff6547 or s.surge>.48 and 0xff9967 or s.lock>.38 and 0xffeba7 or 0x85eaff
+  local artist=artists[T.mode()]
+  if artist and not s.trip and s.surge<=.48 then
+    volume,reflection=artist.volume,artist.rim
+    if not s.warning and s.lock<=.38 then colorHot=artist.lamp end
+  end
   for i,o in ipairs(r.banks) do
     local a=tau*(i-1)/16
     -- Double the travelling light, not the stationary illumination or speed.
@@ -389,6 +399,6 @@ function Hall.frame(r,b,tick,force)
     end
   end
   r.eye.color=G.mix(0x357693,colorHot,.13+active*.82)
-  P.frame(r,s,s.actual or b.settings,tick)
+  P.frame(r,s,s.actual or b.settings,tick,artist,b)
 end
 return Hall

@@ -4,6 +4,8 @@ local F=require('__Paranoidal-Nuclear__.controls.helion-model')
 local R=require('__Paranoidal-Nuclear__.controls.helion-reactor')
 local Z=require('__Paranoidal-Nuclear__.controls.zone')
 local Magnets=require('__Paranoidal-Nuclear__.controls.helion-magnets')
+local T=require('__Paranoidal-Nuclear__.controls.helion-tuning')
+local D=require('__Paranoidal-Nuclear__.controls.helion-tuner-ui')
 local U={}
 local function L(k,...) return {'pnuc-helion.'..k,...} end
 local function mw(n) return string.format('%.1f',n) end
@@ -106,6 +108,27 @@ local function slider(page,k)
   rail.style.width=122
   local value=label(line,'read',nil,tip);value.style.width=35;value.style.horizontal_align='right'
 end
+local function controls(f,v,mode)
+  local body=f.viewport.body
+  if v.rev then body.clear();f.viewport.scroll_to_top() end
+  v.torus=mode;v.rev=nil;v.confirm=nil;v.note=nil
+  f.caption=mode and {'pnuc-torus.title',{'string-mod-setting.'..T.setting..'-'..mode}} or L('title')
+  f.stores.writeMemory.tooltip=mode and {'pnuc-torus.save-tip'} or L('save-tip')
+  f.stores.readMemory.tooltip=mode and {'pnuc-torus.recall-tip'} or L('recall-tip')
+  f.hint.style.minimal_height=mode and 40 or 0
+  if mode then
+    D.build(body,mode)
+    for _,k in ipairs({'amp','take','cool'}) do slider(body,k) end
+  end
+  for i,group in ipairs(F.pages) do
+    if i~=4 or not mode then
+      body.add{type='line',direction='horizontal'}
+      local title=label(body,'group'..i,L('page-'..i),i==4 and L('waves-tip') or nil)
+      title.style.font='default-bold';title.style.font_color=amber
+      for _,k in ipairs(group) do slider(body,k) end
+    end
+  end
+end
 local function sync(p,f,v,b)
   local cfg=prefs(p.index)
   for i=1,3 do
@@ -113,11 +136,15 @@ local function sync(p,f,v,b)
     slot.caption=memory[i]..(cfg.slots[i] and '∙' or '')
   end
   f.stores.readMemory.enabled=cfg.slots[cfg.slot]~=nil
+  local body=f.viewport.body
+  if v.torus then D.sync(body.driver,v.torus,b,v) end
   for _,k in ipairs(F.keys) do
-    local line=f.viewport.body['row_'..k];local value=b.settings[k]
-    if line.rail.slider_value~=value then line.rail.slider_value=value end
-    line.read.caption=tostring(value)
-    line.read.style.font_color=value>100 and amber or white
+    if not v.torus or k~='freq' and k~='phase' then
+      local line=body['row_'..k];local value=b.settings[k]
+      if line.rail.slider_value~=value then line.rail.slider_value=value end
+      line.read.caption=tostring(value)
+      line.read.style.font_color=value>100 and amber or white
+    end
   end
   v.rev=b.rev
 end
@@ -138,7 +165,8 @@ local function tip(s,p,stage)
   return 'charge'
 end
 function U.refresh(p,f,v,b)
-  local s=b.fusion
+  local s=b.fusion;local mode=T.mode()
+  if mode~=v.torus then controls(f,v,mode) end
   if v.rev~=b.rev then
     if v.rev then v.note=L('shared');v.untilTick=game.tick+120;v.confirm=nil end
     sync(p,f,v,b)
@@ -162,7 +190,9 @@ function U.refresh(p,f,v,b)
   end
   f.viewport.enabled=not s.breach;f.stores.enabled=not s.breach
   if v.note and v.untilTick and game.tick>v.untilTick then v.note=nil;v.confirm=nil end
-  f.hint.caption=(not s.breach and not s.rupture and v.note) or L('hint-'..tip(s,s.actual or b.settings,stage))
+  if mode then D.refresh(f.viewport.body.driver,mode,b) end
+  local hint=tip(s,s.actual or b.settings,stage)
+  f.hint.caption=(not s.breach and not s.rupture and v.note) or (mode and D.hint(hint,b)) or L('hint-'..hint)
   f.hint.style.font_color=s.breach and red or (s.trip or s.warning or stage=='surge') and amber or white
 end
 function U.inside(p,f,v,b)
@@ -182,12 +212,7 @@ function U.inside(p,f,v,b)
   viewport.style.width=305;viewport.style.padding=0
   local body=viewport.add{type='flow',name='body',direction='vertical'}
   body.style.vertical_spacing=4
-  for i,group in ipairs(F.pages) do
-    body.add{type='line',direction='horizontal'}
-    local title=label(body,'group'..i,L('page-'..i),i==4 and L('waves-tip') or nil)
-    title.style.font='default-bold';title.style.font_color=amber
-    for _,k in ipairs(group) do slider(body,k) end
-  end
+  controls(f,v,T.mode())
   U.refresh(p,f,v,b)
 end
 function U.action(p,f,v,b,a,i,o)
@@ -195,11 +220,17 @@ function U.action(p,f,v,b,a,i,o)
   local cfg=prefs(p.index)
   local confirmed=a=='store' and v.confirm==cfg.slot and game.tick<=v.untilTick
   v.note=nil;v.confirm=nil;v.untilTick=game.tick+180
-  local settings
+  local settings,dials
   -- A stop must remain possible on a stale panel. Starting and writing must not.
   if a=='stop' then R.command(b,a)
-  elseif v.rev~=b.rev then U.refresh(p,f,v,b);return
+  elseif v.rev~=b.rev or v.torus~=T.mode() then U.refresh(p,f,v,b);return
   elseif a=='start' or a=='reset' then R.command(b,a)
+  elseif v.torus and o.tags.torus==v.torus and (a=='drive' or a=='tune') then
+    if i=='fine' then
+      v.fine=not v.fine;D.sync(f.viewport.body.driver,v.torus,b,v)
+    else
+      settings,dials=T.adjust(b,v.torus,i,a=='tune' and o.slider_value or nil,game.tick,v.fine)
+    end
   elseif a=='tune' and F.index[i] then
     local n=o.slider_value
     if n%1~=0 or n<0 or n>F.maximum or n==b.settings[i] then return end
@@ -214,7 +245,10 @@ function U.action(p,f,v,b,a,i,o)
     end
   elseif a=='recall' and cfg.slots[cfg.slot] then settings=cfg.slots[cfg.slot].settings
   else return end
-  if settings and Z.apply(b,settings,v.rev) then sync(p,f,v,b) end
+  if settings and Z.apply(b,settings,v.rev) then
+    if dials then T.store(b,v.torus,dials) end
+    sync(p,f,v,b)
+  end
   U.refresh(p,f,v,b)
 end
 return U

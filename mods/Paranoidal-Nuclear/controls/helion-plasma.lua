@@ -1,6 +1,7 @@
 -- Optical engine. No animation sheets, random numbers or view-specific simulation.
 -- One mesh pool per occupied hall; reused paths keep Lua allocation off the vertex loop.
 local G=require('__Paranoidal-Nuclear__.controls.helion-geometry')
+local Mesh=require('__Paranoidal-Nuclear__.controls.torus.mesh')
 local P={}
 local sin,cos,abs,min,max,sqrt=math.sin,math.cos,math.abs,math.min,math.max,math.sqrt
 local tau,unit,mix=G.tau,G.unit,G.mix
@@ -44,13 +45,22 @@ local function buffer(n)
   return v
 end
 local function put(v,i,x,y) local q=v[i];q[1]=x;q[2]=y end
-local function draw(o,v,c)
-  if c[4]<=.002 then if o.visible then o.visible=false end;return end
+local function transparent(o,c)
+  if c[4]>.002 then return false end
+  if o.visible then o.visible=false end
+  return true
+end
+local function paint(o,v,c)
   o.vertices=v;o.color=c
   if not o.visible then o.visible=true end
 end
+local function draw(o,v,c)
+  if not transparent(o,c) then paint(o,v,c) end
+end
 local function hide(arr) for _,o in ipairs(arr) do if o.visible then o.visible=false end end end
 local function ribbon(o,path,w,c,step)
+  -- A discarded strip has no vertices to submit. Its next use refills the buffer.
+  if transparent(o,c) then return end
   -- The diffuse envelope needs half the samples of the narrow braids.
   step=step or 1
   local v=buffer(2*N/step+2);local k=1
@@ -58,7 +68,7 @@ local function ribbon(o,path,w,c,step)
     local a=path[i];local t=w*a.w;local x,y=a.x,a.y;local dx,dy=t*a.nx,t*a.ny
     put(v,k,x-dx,y-dy);put(v,k+1,x+dx,y+dy);k=k+2
   end
-  draw(o,v,c)
+  paint(o,v,c)
 end
 local function path()
   local p={};for i=0,N do p[i]={} end;return p
@@ -80,6 +90,7 @@ local function orbit(s,p,t,span,warm,focus,phase,cycle,scar)
   local alpha=s.alpha;local torsion=2.2*sin(phase*.5)*pitch
   local a0=-tau*.25
   local escaping=s.breach and (1-s.breach/Magnets.evacuation) or 0
+  local pinch=scar>0 and smooth(scar*1.7)
   for i=0,N do
     local u=i/N;local a=a0+u*span;local ca,sa=cos(a),sin(a)
     local factor=1/sqrt((G.tilt*ca)^2+sa^2)
@@ -99,22 +110,25 @@ local function orbit(s,p,t,span,warm,focus,phase,cycle,scar)
       -- Fold first so even a hit at 01 pinches both ends of the same loop.
       local distance=abs((a-s.contact+tau*.5)%tau-tau*.5)
       local neck=1-smooth((1-cos(distance/3))/.018)
-      w=w*(1-.96*neck*smooth(scar*1.7))
+      w=w*(1-.96*neck*pinch)
     end
     local h=hub[i];h.x=x;h.y=y;h.nx=nx;h.ny=ny;h.w=w;h.ca=ca;h.sa=sa
     -- Closed helical braids. Integer winding count; vary the shear continuously
     -- so both position and slope still agree at the join after a slider change.
     local base=3*a+phase+.51*sin(5*a-phase)+.16*sin(11*a+t*1.7)+torsion*sin(a)+pitch*sin(2*a-phase)
+    local spacing=split*w
+    local glintOffset=.31+.12*sin(6*a-phase)
     for j=1,3 do
       local f=coil[j][i];local q=base+tau*j/3
-      local radial,vertical=cos(q+delta*sin(q)),sin(q)
-      local d=split*w*radial;local z=split*w*ecc*vertical
+      local vertical=sin(q)
+      local radial=cos(q+delta*vertical)
+      local d=spacing*radial;local z=spacing*ecc*vertical
       local near=.78*sa*radial+G.tilt*vertical
       f.x=x+d*ca;f.y=y+d*sa*G.tilt-z*.83
       f.w=w*(.28+.09*alpha+.029*sin(8*a-t*4+j)+.11*focus)*(.95+.29*near)
       f.nx=nx;f.ny=ny
       -- Surface glints reappear on the near side of each helical revolution.
-      local glint=crest[j][i];local side=(.31+.12*sin(6*a-phase))*f.w
+      local glint=crest[j][i];local side=glintOffset*f.w
       glint.x=f.x+side*nx;glint.y=f.y+side*ny
       glint.nx=nx;glint.ny=ny;glint.w=.13*f.w*unit(.16+near*1.35)
     end
@@ -128,23 +142,39 @@ local function join(v,i)
   if i==1 then return end
   local a,b=v[i-3],v[i];put(v,i-2,a[1],a[2]);put(v,i-1,b[1],b[2])
 end
+-- Only the sample index determines these two profiles. Initialise lazily so
+-- a world with no occupied hall does not calculate any animation samples.
+local rise12,threadTaper
+local threadSteps=15
+local function rises()
+  if not rise12 then
+    rise12={}
+    for k=0,12 do rise12[k]=sin(math.pi*(k/12)) end
+  end
+  return rise12
+end
+
 -- Flux paths bridge the two faces of every magnet. Most visible during the
 -- coil ramp; they remain behind the luminous envelope rather than cutting it.
 local function magnetic(m,s,p,phase)
   if s.field<.007 then hide(m.lattice);return end
   local field=unit(1.48*s.field);local depth=.27+field*(.7+p.elong*.003)
+  local profile=rises()
   for l=1,3 do
     local v=buffer(16*28-2);local side=l-2
+    local pitch=(p.pitch-42)*.0027+.062*side
     for n=0,15 do
       local a=tau*n/16;local left=1+n*28
       local pulse=unit(cos(phase-a))^6
       local width=(.012+.021*pulse)*field*unit(s.magnets[n+1]/3400)
+      local bend=pitch+.023*sin(phase*2-a)
       for k=0,12 do
-        local u=k/12;local rise=sin(math.pi*u)
-        local t=a+rise*((p.pitch-42)*.0027+.062*side+.023*sin(phase*2-a))
-        local radius=6.11+5.02*u
-        local x=radius*cos(t);local y=G.tilt*radius*sin(t)-.22-side*depth*rise
-        tail(v,left+2*k,x,y,-sin(t),cos(t),width*(1-.59*rise))
+        local rise=profile[k]
+        local t=a+rise*bend
+        local radius=6.11+5.02*(k/12)
+        local ca,sa=cos(t),sin(t)
+        local x=radius*ca;local y=G.tilt*radius*sa-.22-side*depth*rise
+        tail(v,left+2*k,x,y,-sa,ca,width*(1-.59*rise))
       end
       join(v,left)
     end
@@ -156,7 +186,11 @@ end
 local function threads(m,p,t,span,light,hot,phase,cycle)
   local dshape=(p.delta-50)*.012;local height=.65+p.elong*.0045
   local travelPhase=.072*t+.089*phase;local winding=.53+p.pitch*.012
-  local count,steps=14,15
+  local count,steps=14,threadSteps
+  if not threadTaper then
+    threadTaper={}
+    for j=0,steps do threadTaper[j]=sqrt(max(0,sin((j/steps)*math.pi))) end
+  end
   for layer=1,12 do
     local outside=layer<=4
     local v=buffer(count*(2*steps+4)-2)
@@ -167,6 +201,7 @@ local function threads(m,p,t,span,light,hot,phase,cycle)
       if span<tau then begin=begin*(1-extent) end
       local spread=outside and 1.17+.54*(id%4)/3 or .25+.78*(id%9)/8
       local width=(outside and .016 or .012+(id%5)*.006)*(.65+.37*hot)
+      local turns,offset=3+id%3,phase*(.76+.05*(id%4))
       for j=0,steps do
         local u=j/steps;local along=begin+u*extent
         local travel=(span==tau and along%1 or min(.999999,along))*N
@@ -175,10 +210,11 @@ local function threads(m,p,t,span,light,hot,phase,cycle)
         local x=lo.x+(hi.x-lo.x)*f;local y=lo.y+(hi.y-lo.y)*f
         local ca=lo.ca+(hi.ca-lo.ca)*f;local sa=lo.sa+(hi.sa-lo.sa)*f
         local angle=along*span
-        local q=angle*(3+id%3)+winding*sin(angle*3-cycle)*.42+id*1.97+phase*(.76+.05*(id%4))+.37*sin(6*angle+phase)
+        local q=angle*turns+winding*sin(angle*3-cycle)*.42+id*1.97+offset+.37*sin(6*angle+phase)
         local size=(lo.w+(hi.w-lo.w)*f)*spread
-        local d=size*cos(q+dshape*sin(q));local z=size*height*sin(q)
-        local w=width*sqrt(max(0,sin(u*math.pi)))*unit(size*15)
+        local sq=sin(q)
+        local d=size*cos(q+dshape*sq);local z=size*height*sq
+        local w=width*threadTaper[j]*unit(size*15)
         tail(v,left+2*j,x+d*ca,y+d*sa*G.tilt-z,lo.nx,lo.ny,w)
       end
       join(v,left)
@@ -191,17 +227,20 @@ local function threads(m,p,t,span,light,hot,phase,cycle)
 end
 local function streaks(m,flow,t,span,light,focus)
   local full=span==tau
+  local profile=rises()
   for layer=1,5 do
     local v=buffer(8*28-2)
+    local width=.027+.026*focus+.006*layer
     for n=1,8 do
       local id=layer*8+n;local left=1+(n-1)*28
       local start=(id*.381966+t*(.197+.023*(id%4))+.055*flow)%1
       if not full then start=start*.92 end
       local len=.028+.006*(id%8)
+      local ar=coil[(id%3)+1]
       for j=0,12 do
         local u=j/12;local q=((start+u*len)%1)*N;local k=math.floor(q);local f=q-k
-        local ar=coil[(id%3)+1];local h,g=ar[k],ar[k+1]
-        local w=(.027+.026*focus+.006*layer)*sin(u*math.pi)*(u+.4)
+        local h,g=ar[k],ar[k+1]
+        local w=width*profile[j]*(u+.4)
         tail(v,left+2*j,h.x+(g.x-h.x)*f,h.y+(g.y-h.y)*f,h.nx,h.ny,w)
       end
       join(v,left)
@@ -209,6 +248,7 @@ local function streaks(m,flow,t,span,light,focus)
     draw(m.flow[layer],v,mix(0xddfaff,0xffefb5,focus*layer/5,.85*light))
   end
 end
+local flareAlpha={.12,.18,.38,.9}
 local function knots(m,phase,t,light,focus,span)
   for l=1,4 do
     local v=buffer(3*44-2)
@@ -225,12 +265,13 @@ local function knots(m,phase,t,light,focus,span)
       local left=1+(j-1)*44
       for i=0,20 do
         local a=i*tau/20;put(v,left+2*i,x,y)
-        local spike=l==4 and 1+8*cos(a)^12 or 1.32
-        put(v,left+2*i+1,x+half*cos(a)*spike,y+half*sin(a)*(l==4 and .38 or .88))
+        local ca=cos(a)
+        local spike=l==4 and 1+8*ca^12 or 1.32
+        put(v,left+2*i+1,x+half*ca*spike,y+half*sin(a)*(l==4 and .38 or .88))
       end
       join(v,left)
     end
-    draw(m.flare[l],v,mix(0x70c9ff,0xfff7ce,l*.24,light*({.12,.18,.38,.9})[l]))
+    draw(m.flare[l],v,mix(0x70c9ff,0xfff7ce,l*.24,light*flareAlpha[l]))
   end
   for layer=1,4 do
     local v=buffer(16*6-2)
@@ -253,21 +294,23 @@ end
 -- A local flash, not a screen overlay. The same strip pool works in daylight
 -- and at night. Only the struck winding gets a point light.
 local function flare(o,x,y,radius,ring,c)
+  if transparent(o,c) then return end
   local v=buffer(66)
   for i=0,32 do
     local a=i*tau/32;local dx,dy=cos(a)*radius,sin(a)*radius*.8
     put(v,2*i+1,x+ring*dx,y+ring*dy);put(v,2*i+2,x+dx,y+dy)
   end
-  draw(o,v,c)
+  paint(o,v,c)
 end
-local function fault(m,s,p,t,scar,loop)
+local forks={0,5,8,2,12}
+local function fault(m,s,p,t,scar,loop,root)
   local f=m.fault
   if not s.strike or scar<=0 then
     if m.impact then hide(f);hide(m.glare);m.impactLight.intensity=0;m.impact=nil end
     return
   end
   local hit=s.contact;local y=G.shoe(s.strike)
-  local root=loop and hub[(Magnets.number(s.strike)-1)*N/16]
+  if loop then root=hub[(Magnets.number(s.strike)-1)*N/16] end
   local x=G.xy(hit,G.radius+(p.radius-50)*.017,(p.lift-50)*.016)
   x[1]=x[1]+.67*s.drift
   if root then x[1],x[2]=root.x,root.y end
@@ -306,11 +349,13 @@ local function fault(m,s,p,t,scar,loop)
   -- Two incandescent traces race along the copper lips of the struck shoe.
   for i=1,2 do
     local v=buffer(34);local sign=i==1 and 1 or -1
+    local reach=.11+.18*elapsed+.035*sin(17*t+sign)
     for k=0,16 do
-      local u=k/16;local a=hit+sign*u*(.11+.18*elapsed+.035*sin(17*t+sign))
+      local u=k/16;local a=hit+sign*u*reach
       local d=12.58+.11*sin(17*u+24*t+sign)
       local w=(1-u)^1.6*(.52+.12*sin(t*31+u*9))
-      tail(v,1+2*k,d*cos(a),d*sin(a)*G.tilt-.24,cos(a),sin(a)*G.tilt,w)
+      local ca,sa=cos(a),sin(a)
+      tail(v,1+2*k,d*ca,d*sa*G.tilt-.24,ca,sa*G.tilt,w)
     end
     draw(f[6+i],v,G.color(0xff9a32,.96*scar))
   end
@@ -335,14 +380,17 @@ local function fault(m,s,p,t,scar,loop)
   local seed=math.floor(t*17)+s.strike*13
   local spine=buffer(125)
   for branch=0,4 do
-    local fork=({0,5,8,2,12})[branch+1];local sign=branch%2==0 and 1 or -1
+    local fork=forks[branch+1];local sign=branch%2==0 and 1 or -1
     for i=0,24 do
-      local u=i/24;local q=seed+branch*47+i*3.23
-      local d=.24*sin(19*u+seed)+.13*sin(42*u+seed*3)+.12*sin(q*q)
+      local q=seed+branch*47+i*3.23
+      local d
       if branch>0 then
         local f=max(0,(i-fork)/(24-fork))
         d=spine[i+1][1]+sin(f*math.pi)*(sign*(.39+.20*branch)+.35*sin(q*q)+.2*sin(17*f+branch))
-      else d=d*sin(math.pi*u) end
+      else
+        local u=i/24
+        d=(.24*sin(19*u+seed)+.13*sin(42*u+seed*3)+.12*sin(q*q))*sin(math.pi*u)
+      end
       put(spine,branch*25+i+1,d,.82+.22*sin(q*19))
     end
   end
@@ -377,7 +425,7 @@ local function tint(c,hex,f)
   local to=G.color(hex,c[4]);for j=1,3 do c[j]=c[j]+(to[j]-c[j])*f end
   return c
 end
-function P.frame(r,s,p,tick)
+function P.frame(r,s,p,tick,artist,b)
   local m=r.optics;local t=tick/60
   local sub=(tick%period)/60
   local scar=s.breach and 1 or max(0,s.scar-sub*60/Magnets.pulse)
@@ -396,16 +444,22 @@ function P.frame(r,s,p,tick)
   local lock=focus*smooth((s.alpha-.5)/.26)
   local envelope=1+.5*lock
   local surge=smooth(s.surge)
-  local shade=tint(mix(0xfa39e9,0x41b4ff,hot),0xffb875,surge)
+  local shade=tint(mix(0xfa39e9,artist and artist.lamp or 0x41b4ff,hot),0xffb875,surge)
   for j,o in ipairs(m.light) do
     o.color=shade;o.intensity=.03+light*(.42+.24*focus+.12*cos(tau*j/8-flow))
   end
+  if m.previous and (not artist or light<.006) then Mesh.clear(r) end
   if light<.006 then
     if not m.dark then hide(r.effects);m.dark=true end
     magnetic(m,s,p,flow);fault(m,s,p,t,scar,false);return
   end
   m.dark=false
-  magnetic(m,s,p,flow);orbit(s,p,t,span,warm,focus,flow,cycle,scar)
+  magnetic(m,s,p,flow)
+  if artist then
+    local root=Mesh.render(artist,b,r,s,p,tick,span,warm,light,flow,cycle,scar,lock)
+    fault(m,s,p,t,scar,false,root);return
+  end
+  orbit(s,p,t,span,warm,focus,flow,cycle,scar)
   for i,o in ipairs(m.halo) do
     local u=i/11
     -- Keep the far bloom off the windings even at full capture.
