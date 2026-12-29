@@ -34,6 +34,7 @@ Version: 9.0.0
 Date: 2026-11-01
   Bugfixes:
     - The journal and field album now count only current templates and pages. Lights in Section 301 completes with five entries.
+    - Losing an expedition entrance with no clear team spawn no longer strands the crew if there is safe ground near the former entrance or a clear fallback spawn on Nauvis.
     - The Scales of Themis now support slot filters as well as the inventory bar. Exchanges still require room for the normal output.
     - Searchlight checks the way in, the vault approach and all three breakers. A blocked doorway no longer bypasses lockdown. Solved lakes still allow a return to shore, including /expedition shore at old outdoor islands.
     - Bazaar purchases remain accessible after a robbery. Full tribute takes precedence over a simultaneous trade. The Scales skip stacks with personal data, damage, spoilage or partial use.

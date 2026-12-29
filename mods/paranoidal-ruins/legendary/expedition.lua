@@ -253,6 +253,13 @@ function E.enter(player, home, room)
   return true
 end
 
+local function return_to_spawn(player, surface)
+  if surface and send(player, surface, player.force.get_spawn_position(surface), 64) then
+    player.print({ "pd-expedition.fallback" })
+    return true
+  end
+end
+
 function E.leave(player, room)
   if not (room and room.parent and room.surface == player.physical_surface_index and foot(player)) then return end
   local home = E.home(room)
@@ -261,10 +268,13 @@ function E.leave(player, room)
     afterglow.street(home, player.force)
     return true
   end
-  local fallback = surface or game.get_surface("nauvis")
-  if fallback and send(player, fallback, player.force.get_spawn_position(fallback), 64) then
-    player.print({ "pd-expedition.fallback" })
-    return true
+  if return_to_spawn(player, surface) then return true end
+  if not surface or home.state == "lost" then
+    -- A deleted entrance and an unusable spawn can coexist. Try surviving
+    -- ground on the original surface first, without regenerating the chunk.
+    if surface and send(player, surface, { x = home.x, y = home.y }, 64) then return true end
+    local nauvis = game.get_surface("nauvis")
+    if nauvis ~= surface and return_to_spawn(player, nauvis) then return true end
   end
   player.print({ "pd-expedition.blocked" })
 end
