@@ -150,14 +150,13 @@ function W.prepare(name, parts)
       load_one(inv, parts.lap1, "iron-plate")
       load_one(inv, parts.lap2, "copper-plate")
     end
-  elseif (name == "pd-runway" or name == "pd-cinema") and original(parts.projector) then
-    local lamps = name == "pd-runway" and 10 or 1
-    for i = 1, lamps do
+  elseif name == "pd-runway" and original(parts.generator) then
+    for i = 1, 10 do
       local lamp = parts["light" .. i]
       if original(lamp) and lamp.type == "lamp" then lamp.always_on = true end
       if i ~= 1 and i ~= 6 then link(parts["mast" .. (i-1)], parts["mast" .. i]) end
     end
-    if lamps == 10 then link(parts.mast1, parts.cross); link(parts.cross, parts.mast6) end
+    link(parts.mast1, parts.cross); link(parts.cross, parts.mast6)
   elseif original(parts.stock) then
     local inv = parts.stock.get_inventory(defines.inventory.chest)
     if inv then

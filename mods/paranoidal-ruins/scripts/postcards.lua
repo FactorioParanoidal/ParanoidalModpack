@@ -70,20 +70,6 @@ pictures["pd-wedding"]=function(g)
   g.dot(-0.8,-4,1.25,sun,true); g.dot(0.8,-4,1.25,paper,true)
   for i=1,9 do g.dot(0.5*math.sin(i*5),7-i,0.16,i%2==0 and paper or red) end
 end
-pictures["pd-cinema"]=function(g,work)
-  if not (work and work.album) then
-    -- An old pending street has no projector input. Keep its original still.
-    for _,k in ipairs({-1,1}) do g.line(0.5,5,k*5,-4,sun) end
-    g.line(-5,-5,5,-5,shade,78); g.dot(2.4,-5.1,0.86,paper); g.dot(2.8,-5.3,0.7,shade)
-    g.path({-4,-4.3,-2,-5.6,-1,-4.8,0,-5.3,2,-4.3},blue,5)
-    return
-  end
-  -- Keep the middle of the screen dark for the actual projection.
-  for _,k in ipairs({-1,1}) do
-    g.line(0.5,5,k*5,-4,shade)
-    g.path({k*4,-6.5,k*5,-6.5,k*5,-4,k*4,-4},paper,5)
-  end
-end
 pictures["pd-laundry"]=function(g)
   for k=0,1 do
     local y=k*6-6.5
@@ -145,7 +131,7 @@ return function(ruin,force)
   local draw=pictures[ruin.name]
   if not draw then return end
   local g=pen(ruin,force)
-  draw(g,ruin.work)
+  draw(g)
   local y=ruin.half+1.6
   g.line(-9,y,9,y,shade,42)
   g.text(0,y,{"pd-postcard."..ruin.name},paper,1)

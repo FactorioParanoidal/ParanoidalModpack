@@ -30,7 +30,7 @@ end
 -- Use the original team receipt rather than watching wins or awarding them
 -- again. Either half may be found first, including on an existing save.
 local lessons = {
-  flock="drones", sunwell="film", crypt="stones", gates="ash", terminus="race",
+  flock="drones", crypt="stones", gates="ash", terminus="race",
   searchlight="home", cemetery="ration", stormwire="line", orrery="case2",
 }
 local function answered(b, force, home)
@@ -131,8 +131,7 @@ local function record(b, s, player, id, variant, show)
   end
   if b.seen[id] then
     if show and s.encore then
-      local detail = s.cut and msg("cut-" .. s.cut) or line(id,variant or true)
-      player.print(msg("again",detail),{sound=defines.print_sound.never})
+      player.print(msg("again",line(id,variant or true)),{sound=defines.print_sound.never})
     end
     return
   end
@@ -174,11 +173,6 @@ local function inspect(p, b, s, entity, show)
     or p.surface_index ~= s.surface or p.physical_surface_index ~= s.surface then return end
   local box, at = entity.position, p.physical_position
   if (box.x-at.x)^2 + (box.y-at.y)^2 > 64 or not p.can_reach_entity(entity) then return end
-  if s.resting and key == "reel" then
-    -- Freeze the cut at the box, not by scanning halls on every frame.
-    local back = reverses(b,p.force)
-    s.cut = back.drones and (back.film and "both" or "flock") or back.film and "sun" or nil
-  end
   local id, variant = scenes.open(s,key,p,show)
   if id then
     record(b,s,p,id,variant,show)
@@ -286,8 +280,12 @@ end
 
 function A.brief(p)
   local b = book(p.force)
-  if b and (b.yard or b.live[1] or next(b.seen)) then
-    local brief = msg("brief", table_size(b.seen), total)
+  if not b then return end
+  -- Older albums can contain pages no longer in the collection.
+  local n = 0
+  for _, row in ipairs(scenes.chapters) do n = n + count(b.seen, row) end
+  if b.yard or b.live[1] or n > 0 then
+    local brief = msg("brief", n, total)
     p.print(b.yard and {"",brief," · ",msg("yard-title")} or brief)
   end
 end

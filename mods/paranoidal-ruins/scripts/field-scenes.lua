@@ -21,7 +21,7 @@ end
 S.chapters = {
   { name="water", cards={"well", "silt", "fish", "ash", "nursery"} },
   { name="convoy", cards={"crate", "convoy", "ration", "drones", "runway"} },
-  { name="light", cards={"embers", "stones", "line", "home", "film", "race"} },
+  { name="light", cards={"embers", "stones", "line", "home", "race"} },
   { name="shift", cards={"iron", "brick", "gear", "belt", "saw"} },
   { name="museum", cards=cases },
 }
@@ -41,7 +41,6 @@ local scenes = {
   ["pd-torch-circle"] = { goal="embers", parts={"wick1","wick2","wick3","wick4","wick5","wick6"}, kind="burner-generator" },
   ["pd-stone-circle"] = { goal="stones", parts={"dial"}, kind="container" },
   ["pd-pole-line"] = { goal="line", parts={"point"}, kind="lamp" },
-  ["pd-cinema"] = { goal="film", parts={"light1"}, kind="lamp", replay="reel" },
   ["pd-runway"] = { goal="runway", parts={"light1","light5","light6","light10"}, kind="lamp" },
   ["pd-tenement"] = { goal="home", parts={"window1","window2","window3"}, kind="lamp" },
   ["pd-stadium"] = { goal="race", parts={"runners"}, replay="runners" },
@@ -104,7 +103,6 @@ function S.bind(name, parts, work)
       if original(parts[id], kind) then refs[id], n = parts[id], n+1 end
     end
     if n < (spec.goal == "embers" and 2 or #spec.parts) then return end
-    if spec.replay == "reel" and original(parts.reel,"container") then refs.reel = parts.reel end
   end
   if next(refs) then return refs end
 end
@@ -120,13 +118,11 @@ function S.observed(s)
   return spec and not s.resting and not spec.read and spec.goal ~= "yard" and (spec.goal ~= "race" or s.splits ~= nil)
 end
 
--- Only an explicit local open can authorise another showing or race. Never
--- re-run commissioning, reload the belts or replace a missing fuel box.
+-- Only a local chest open can start another race. Never reload the belts.
 function S.rearm(s)
   local key = scenes[s.name].replay
   if key and s.refs[key] then
-    s.resting, s.splits, s.frame, s.power = true, nil, nil, nil
-    s.encore, s.cut = nil, nil
+    s.resting, s.splits, s.encore = true, nil, nil
     return true
   end
 end
@@ -141,7 +137,7 @@ function S.pending(s, seen, force)
   local n = 0
   for id, e in pairs(s.refs) do
     if not present(s, e, force) or spec.read and seen[id] then
-      if not spec.read and spec.goal ~= "embers" and (id ~= "reel" or s.resting) then return false end
+      if not spec.read and spec.goal ~= "embers" then return false end
       s.refs[id] = nil
     else n = n+1 end
   end
@@ -182,8 +178,6 @@ function S.guide(s)
     return hint, { x=s.x+at[1], y=s.y+at[2] }
   elseif s.splits then
     hint = msg("splits",s.splits[1],s.splits[2],hint)
-  elseif spec.goal == "film" and s.frame then
-    hint = msg("frame",s.frame,hint)
   else
     for _, key in ipairs(spec.parts) do
       if s.refs[key] then target = s.refs[key]; break end
@@ -251,9 +245,6 @@ function S.open(s, key, player, show)
   elseif key == "runners" and not s.splits then
     s.encore, s.resting, s.splits = s.resting, nil, {0, 0}
     if show then player.print(msg("do-running")) end
-  elseif key == "reel" and s.resting then
-    s.encore, s.resting = true, nil
-    if show then player.print(msg("do-film")) end
   end
 end
 
@@ -288,40 +279,6 @@ local function race(s, force, show)
   end
 end
 
--- A four-frame slide show: an envelope unfolds into the last paper bird.
--- Each exposure lasts only until the next sample. With no power or audience
--- the screen goes dark; the reel keeps its place.
-local function project(s, force)
-  local i = s.frame
-  local g = pen(s,force,120)
-  for _, k in ipairs({-1,1}) do g.line(0.5,5,k*4.8,-4.2,GOLD) end
-  g.line(-4.8,-5.25,4.8,-5.25,{0.04,0.07,0.14},76)
-  local sunrise = i==4 and (s.cut == "sun" or s.cut == "both")
-  g.dot(3,-5.6,0.6,GOLD,i==4 and not sunrise)
-  if sunrise then
-    for n=1,3 do g.line(2.2,-4.8+n*0.17,3.8,-4.8+n*0.17,GOLD,3) end
-  end
-  if i==4 and (s.cut == "flock" or s.cut == "both") then
-    -- Six wingmen appear behind the bird from the envelope.
-    for n=1,3 do
-      local x = 1.8-1.75*n
-      for _, sign in ipairs({-1,1}) do
-        local y = -5.3+sign*(0.2+0.2*n)
-        g.path({x-0.44,y-0.25,x,y,x+0.44,y-0.25},ICE,4)
-      end
-    end
-  end
-  if i == 1 then
-    g.path({-4,-6,-1.5,-6,-1.5,-4.6,-4,-4.6,-4,-6,-2.75,-5,-1.5,-6},ICE,4)
-  else
-    local x, y = (i-3)*1.8, i==3 and -4.85 or -5.3
-    local tip = i==2 and -4.65 or -6.2
-    g.path({x-1.1,tip,x,y,x+1.1,tip},nil,6)
-    g.line(x,y,x-0.45,y+0.25,ICE,4)
-    for j=1,i-1 do g.line(x-1.1-j*0.65,y,x-1.4-j*0.65,y,ICE) end
-  end
-end
-
 local function walk(s, player, show)
   if player.physical_vehicle then return end
   local i, p = (s.step or 0)+1, player.physical_position
@@ -341,7 +298,7 @@ function S.sample(s, player, show, period)
   local spec = scenes[s.name]
   if s.resting or spec.read or s.last == game.tick then return end
   -- A second player may be standing on the right stone, but may not move
-  -- a shared reel, split timer or sequence twice in the same sample.
+  -- a shared split timer or sequence twice in the same sample.
   if spec.goal == "stones" then return walk(s, player, show) end
   s.last = game.tick
   local r, goal = s.refs, spec.goal
@@ -378,13 +335,7 @@ function S.sample(s, player, show, period)
     end
     local stable = s.power == game.tick-period
     s.power = game.tick
-    if not stable then return end
-    if goal == "film" then
-      s.frame = (s.frame or 0)+1
-      if show then project(s, player.force) end
-      if s.frame < 4 then return end
-    end
-    return goal
+    if stable then return goal end
   end
 end
 

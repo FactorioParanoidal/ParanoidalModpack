@@ -4,7 +4,7 @@ return {
   streets = {
     ["pd-growth-marks"] = 0.30, ["pd-two-cups"] = 0.31, ["pd-switchboard"] = 0.34,
     ["pd-umbrella"] = 0.32, ["pd-kite"] = 0.34, ["pd-dead-letter"] = 0.32,
-    ["pd-cinema"] = 0.35, ["pd-runway"] = 0.33, ["pd-whalefall"] = 0.41,
+    ["pd-runway"] = 0.33, ["pd-whalefall"] = 0.41,
     ["pd-rafts"] = 0.36, ["pd-dancehall"] = 0.36, ["pd-rain-harvest"] = 0.32,
   },
   halls = {

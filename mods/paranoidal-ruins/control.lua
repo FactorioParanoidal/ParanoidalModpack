@@ -66,8 +66,12 @@ end
 -- The "base" set (vanilla ruins of "Abandoned Ruins - Base" 0.1.8) with Paranoidal salvage limits
 -- and 2.0 rails, prepared once per load.
 local base = require("ruins.base.ruin_set")
+-- Old chunks may still hold pending discoveries for retired templates.
+-- Disabling base only stops new generation, so keep its names discoverable.
+local known_names = {}
 for size, ruins in pairs(base) do
   for _, ruin in pairs(ruins) do
+    known_names[ruin.name] = true
     balance_base(size, ruin)
     port_rails(ruin)
   end
@@ -83,7 +87,10 @@ local function build_set()
     end
   end
   for size, ruins in pairs(own) do
-    for _, ruin in ipairs(ruins) do set[size][#set[size] + 1] = ruin end
+    for _, ruin in ipairs(ruins) do
+      known_names[ruin.name] = true
+      set[size][#set[size] + 1] = ruin
+    end
   end
   for size, ruins in pairs(set) do
     totals[size] = #ruins
@@ -215,7 +222,7 @@ local function signal_ruin(surface_index, force_index)
   local choice, seen = nil, 0
   for _, bucket in pairs(storage.pending) do
     for _, ruin in pairs(bucket) do
-      if ruin.surface == surface_index and not (ruin.signals and ruin.signals[force_index]) then
+      if ruin.surface == surface_index and known_names[ruin.name] and not (ruin.signals and ruin.signals[force_index]) then
         seen = seen + 1
         if math.random(seen) == 1 then choice = ruin end
       end
@@ -268,7 +275,9 @@ local function on_chunk_charted(event)
   list[key] = nil
   if next(list) == nil then wait[event.force.index] = nil end
   for _, ruin in pairs(storage.pending and storage.pending[key] or {}) do
-    if ruin.signals and ruin.signals[event.force.index] == true then place_signal(event.force, ruin) end
+    if ruin.signals and ruin.signals[event.force.index] == true and known_names[ruin.name] then
+      place_signal(event.force, ruin)
+    end
   end
 end
 
@@ -349,7 +358,7 @@ local function check_players()
                   mines = mines or {}
                   mines[#mines+1] = {force = player.force, surface = player.physical_surface, ruin = ruin}
                 end
-                discover(player, ruin)
+                if known_names[ruin.name] then discover(player, ruin) end
               end
             end
             if #bucket == 0 then pending[key] = nil end
@@ -685,7 +694,11 @@ remote.add_interface("AbandonedRuins-paranoidal", {
   ---@return {pending: integer, types: table<string, integer>, found: table<integer, integer>}
   get_stats = function()
     local pending = 0
-    for _, bucket in pairs(storage.pending or {}) do pending = pending + #bucket end
+    for _, bucket in pairs(storage.pending or {}) do
+      for _, ruin in ipairs(bucket) do
+        if known_names[ruin.name] then pending = pending + 1 end
+      end
+    end
     local found = {}
     local types, without_enemy_bases = collection()
     for force_index, list in pairs(storage.found or {}) do

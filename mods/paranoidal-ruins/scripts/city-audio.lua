@@ -41,7 +41,7 @@ end
 function M.detail(player, clip) play(player, clip, 90) end
 
 -- A mural takes precedence over a previous gesture. Only players in this
--- room hear it; the expedition ledger and the street projection stay silent.
+-- room hear it; the expedition ledger stays silent.
 function M.finale(site, K)
   if not mix.halls[site.kind] then return false end
   for _, p in ipairs(K.players(site)) do play(p.player, site.kind) end

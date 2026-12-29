@@ -1,4 +1,4 @@
--- The city at 25:00. Eight streets in each size band. The physical scene
+-- The city at 25:00. The physical scene
 -- must still read after its temporary chalk overlay has faded. No loot rolls
 -- on discovery: what you see was placed with the street, or it is gone.
 local lib=require("ruins.lib")
@@ -106,17 +106,6 @@ function City.medium(def)
     end
     b:put("small-lamp",-2,-6):put("small-lamp",1,-6)
   end)
-  def("pd-cinema",function(b)
-    for x=-5,5 do b:put(wall,x,-6,{dmg=DMG(15,100)}) end
-    b:tiles_rect("refined-concrete",-5,-5,5,-4)
-    for y=-1,3,2 do for x=-5,5,2 do
-      if x~=1 then b:put(fence,x,y,{dead=0.22}) end
-    end end
-    b:tiles_rect("dirt-4",-6,-3,6,6,0.7)
-    b:put("burner-generator",-4,5,{station="projector"})
-    b:put(pole,-1,5,{station="mast1"}); lamp(b,0,5,1)
-    b:put(wood,3,5,{station="reel",items={wood=4}})
-  end):weight(0.8)
   def("pd-laundry",function(b)
     for _,x in ipairs({-6,0,6}) do for _,y in ipairs({-5,1}) do b:put(pole,x,y) end end
     b:tiles_rect("water",-6,4,2,5):tiles_blob("dirt-4",4,4,3)
@@ -153,7 +142,7 @@ function City.large(def)
       b:put(pole,x,5,{station="mast"..(i+5)}); lamp(b,x,4,i+5)
     end
     b:put(pole,-14,0,{station="cross"})
-    b:put("burner-generator",-13,-8,{station="projector",dmg=DMG(30,75)})
+    b:put("burner-generator",-13,-8,{station="generator",dmg=DMG(30,75)})
     b:put(wood,-10,-8,{items={wood=6}})
     b:put("big-rock",9,-12):put("big-rock",-5,9)
     b:deco("medium-scorchmark",11,0):scatter_deco(lib.STUMPS,6,nil,{0,7,15,15})
