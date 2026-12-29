@@ -828,7 +828,3 @@ local glass = data.raw.item["glass"] and "glass" or data.raw.item["kr-glass"] an
 if glass and data.raw.recipe["bi-bio-greenhouse"] then
     thxbob.lib.recipe.add_ingredient("bi-bio-greenhouse", { type = "item", name = glass, amount = 10 })
 end
-
-------------------------------------------------------------------------------------
--- Add icons to our prototypes
-BioInd.BI_add_icons()

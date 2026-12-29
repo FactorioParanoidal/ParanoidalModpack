@@ -106,75 +106,43 @@ for _, type_name in pairs(building_type_names) do
   try_remap_block_ingredients(type_name)
 end
 
--- Component/Tech overhaul recipe corrections
-local upgrade_recipes = {
-  "angels-algae-farm-5",
-  "angels-bio-generator-temperate-2",
-  "angels-bio-generator-temperate-3",
-  "angels-bio-generator-swamp-2",
-  "angels-bio-generator-swamp-3",
-  "angels-bio-generator-desert-2",
-  "angels-bio-generator-desert-3",
-  "angels-bio-arboretum-2",
-  "angels-bio-arboretum-3",
-  "angels-advanced-chemical-plant-3",
-  "angels-air-filter-4",
-  "angels-hydro-plant-4",
-  "angels-salination-plant-3",
-  "angels-washing-plant-3",
-  "angels-washing-plant-4",
-  "angels-ore-crusher-4",
-  "angels-ore-floatation-cell-4",
-  "angels-ore-leaching-plant-4",
-  "angels-ore-refinery-3",
-  "angels-bio-press-2",
-  "angels-bio-press-3",
-  "angels-bio-processor-2",
-  "angels-bio-processor-3",
-  "angels-bio-butchery-2",
-  "angels-bio-butchery-3",
-  "angels-composter-2",
-  "angels-composter-3",
-  "angels-crop-farm-2",
-  "angels-crop-farm-3",
-  "angels-temperate-farm-2",
-  "angels-temperate-farm-3",
-  "angels-desert-farm-2",
-  "angels-desert-farm-3",
-  "angels-swamp-farm-2",
-  "angels-swamp-farm-3",
-  "angels-bio-hatchery-2",
-  "angels-bio-hatchery-3",
-  "angels-nutrient-extractor-2",
-  "angels-nutrient-extractor-3",
-  "angels-bio-refugium-fish-2",
-  "angels-bio-refugium-fish-3",
-  "angels-bio-refugium-puffer-2",
-  "angels-bio-refugium-puffer-3",
-  "angels-bio-refugium-biter-2",
-  "angels-bio-refugium-biter-3",
-  "angels-seed-extractor-2",
-  "angels-seed-extractor-3",
-}
-
--- Only the single previous machine is replaced by components. Some first
--- tiers carry a -1 suffix; garden upgrades and tree seeds are separate costs.
-for _, recipe_name in ipairs(upgrade_recipes) do
-  local recipe = data.raw.recipe[recipe_name]
-  local root, tier = recipe_name:match("^(.*)%-(%d+)$")
-  if recipe and recipe.ingredients and root then
-    local previous = root .. "-" .. (tonumber(tier) - 1)
-    if tier == "2" and not data.raw.item[previous] then previous = root end
-    for i, row in ipairs(recipe.ingredients) do
-      if (not row.type or row.type == "item") and (row.name or row[1]) == previous
-          and (row.amount or row[2]) == 1 then
-        recipe.ingredients = table.deepcopy(recipe.ingredients)
-        table.remove(recipe.ingredients, i)
-        break
-      end
+-- Only a single previous machine is replaced by components. The final item
+-- set decides whether tier I has a suffix; keep upgrades and tree seeds.
+local function replace_previous(name)
+  local recipe = data.raw.recipe[name]
+  if not (recipe and recipe.ingredients) then return end
+  local root, tier = name:match("^(.*)%-(%d+)$")
+  if not root then return end
+  local previous = root .. "-" .. (tonumber(tier) - 1)
+  if tier == "2" and not data.raw.item[previous] then previous = root end
+  for i, row in ipairs(recipe.ingredients) do
+    if (not row.type or row.type == "item") and (row.name or row[1]) == previous
+        and (row.amount or row[2]) == 1 then
+      recipe.ingredients = table.deepcopy(recipe.ingredients)
+      table.remove(recipe.ingredients, i)
+      break
     end
   end
 end
+
+local bio = require("prototypes.bio-families")
+local function replace_family(family)
+  for tier = family.donor + 1, #family do replace_previous(family[tier]) end
+end
+replace_family(bio.algae)
+replace_family(bio.temperate_generator)
+replace_family(bio.swamp_generator)
+replace_family(bio.desert_generator)
+replace_family(bio.arboretum)
+for _, name in ipairs({
+  "angels-advanced-chemical-plant-3", "angels-air-filter-4", "angels-hydro-plant-4", "angels-salination-plant-3",
+  "angels-washing-plant-3", "angels-washing-plant-4", "angels-ore-crusher-4", "angels-ore-floatation-cell-4",
+  "angels-ore-leaching-plant-4", "angels-ore-refinery-3",
+}) do replace_previous(name) end
+for _, family in ipairs({
+  bio.press, bio.processor, bio.butchery, bio.composter, bio.crop, bio.temperate, bio.desert, bio.swamp,
+  bio.hatchery, bio.nutrient, bio.fish, bio.puffer, bio.biter, bio.seed,
+}) do replace_family(family) end
 
 local return_ingredients = settings.startup["angels-return-ingredients"]
 if return_ingredients and return_ingredients.value then

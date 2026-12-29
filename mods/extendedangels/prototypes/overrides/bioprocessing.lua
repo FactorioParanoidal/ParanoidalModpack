@@ -1,44 +1,20 @@
--- Sort bioprocessing buildings into more rows
-local bioprocessing_buildings = {
-  -- Nauvis
-  ["angels-bio-generator-temperate-1"] = "angels-bio-processing-buildings-nauvis-b",
-  ["angels-bio-generator-temperate-2"] = "angels-bio-processing-buildings-nauvis-b",
-  ["angels-bio-generator-temperate-3"] = "angels-bio-processing-buildings-nauvis-b",
-  ["angels-bio-generator-swamp-1"] = "angels-bio-processing-buildings-nauvis-b",
-  ["angels-bio-generator-swamp-2"] = "angels-bio-processing-buildings-nauvis-b",
-  ["angels-bio-generator-swamp-3"] = "angels-bio-processing-buildings-nauvis-b",
-  ["angels-bio-generator-desert-1"] = "angels-bio-processing-buildings-nauvis-b",
-  ["angels-bio-generator-desert-2"] = "angels-bio-processing-buildings-nauvis-b",
-  ["angels-bio-generator-desert-3"] = "angels-bio-processing-buildings-nauvis-b",
-  -- Vegetabilis
-  ["angels-desert-farm"] = "angels-bio-processing-buildings-vegetabilis-b",
-  ["angels-desert-farm-2"] = "angels-bio-processing-buildings-vegetabilis-b",
-  ["angels-desert-farm-3"] = "angels-bio-processing-buildings-vegetabilis-b",
-  ["angels-swamp-farm"] = "angels-bio-processing-buildings-vegetabilis-b",
-  ["angels-swamp-farm-2"] = "angels-bio-processing-buildings-vegetabilis-b",
-  ["angels-swamp-farm-3"] = "angels-bio-processing-buildings-vegetabilis-b",
-  ["angels-seed-extractor"] = "angels-bio-processing-buildings-vegetabilis-c",
-  ["angels-seed-extractor-2"] = "angels-bio-processing-buildings-vegetabilis-c",
-  ["angels-seed-extractor-3"] = "angels-bio-processing-buildings-vegetabilis-c",
-  ["angels-composter"] = "angels-bio-processing-buildings-vegetabilis-c",
-  ["angels-composter-2"] = "angels-bio-processing-buildings-vegetabilis-c",
-  ["angels-composter-3"] = "angels-bio-processing-buildings-vegetabilis-c",
-  ["angels-bio-press"] = "angels-bio-processing-buildings-vegetabilis-d",
-  ["angels-bio-press-2"] = "angels-bio-processing-buildings-vegetabilis-d",
-  ["angels-bio-press-3"] = "angels-bio-processing-buildings-vegetabilis-d",
-  ["angels-nutrient-extractor"] = "angels-bio-processing-buildings-vegetabilis-d",
-  ["angels-nutrient-extractor-2"] = "angels-bio-processing-buildings-vegetabilis-d",
-  ["angels-nutrient-extractor-3"] = "angels-bio-processing-buildings-vegetabilis-d",
-  ["angels-bio-processor"] = "angels-bio-processing-buildings-vegetabilis-e",
-  ["angels-bio-processor-2"] = "angels-bio-processing-buildings-vegetabilis-e",
-  ["angels-bio-processor-3"] = "angels-bio-processing-buildings-vegetabilis-e",
-  -- Animalis
-  ["angels-bio-refugium-biter"] = "angels-bio-processing-buildings-alien-b",
-  ["angels-bio-refugium-biter-2"] = "angels-bio-processing-buildings-alien-b",
-  ["angels-bio-refugium-biter-3"] = "angels-bio-processing-buildings-alien-b",
-  ["angels-bio-refugium-puffer"] = "angels-bio-processing-buildings-alien-b",
-  ["angels-bio-refugium-puffer-2"] = "angels-bio-processing-buildings-alien-b",
-  ["angels-bio-refugium-puffer-3"] = "angels-bio-processing-buildings-alien-b",
-}
+if not angelsmods.bioprocessing then return end
 
-if angelsmods.bioprocessing then extangels.sort_buildings(bioprocessing_buildings) end
+-- Only these families move. For instance the temperate farm stays in the
+-- first row, and the fish refugium does not follow the biter and puffer.
+local bio = require("prototypes.bio-families")
+local groups = {}
+local function row(suffix, ...)
+  local subgroup = "angels-bio-processing-buildings-" .. suffix
+  for i = 1, select("#", ...) do
+    local family = select(i, ...)
+    for _, name in ipairs(family) do groups[name] = subgroup end
+  end
+end
+row("nauvis-b", bio.temperate_generator, bio.swamp_generator, bio.desert_generator)
+row("vegetabilis-b", bio.desert, bio.swamp)
+row("vegetabilis-c", bio.seed, bio.composter)
+row("vegetabilis-d", bio.press, bio.nutrient)
+row("vegetabilis-e", bio.processor)
+row("alien-b", bio.biter, bio.puffer)
+extangels.sort_buildings(groups)

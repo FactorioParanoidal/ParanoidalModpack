@@ -119,5 +119,6 @@ table.insert(alien_biomes_priority_tiles, "bi-solar-mat")
 
 
 ------------------------------------------------------------------------------------
--- Add icons to our prototypes
+-- All BI_add_icon markers are set above, including the hidden entities.
+-- Resolve them before other mods copy our prototypes; later stages set none.
 BioInd.BI_add_icons()

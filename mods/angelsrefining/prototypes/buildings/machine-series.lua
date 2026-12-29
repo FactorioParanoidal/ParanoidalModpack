@@ -17,6 +17,9 @@ local function connector(rows)
   return circuit_connector_definitions.create_vector(universal_connector_template, vector)
 end
 
+-- A non-tiered family can publish a vector under its own shared key.
+series.connector = connector
+
 -- Outward north/south ports are the default. A corner port may face sideways.
 function series.port(flow, volume, x, y, picture, direction)
   return {
@@ -29,21 +32,26 @@ function series.port(flow, volume, x, y, picture, direction)
 end
 
 local function icons(spec, level)
-  return angelsmods.functions.add_number_icon_layer({{icon = spec.icon, icon_size = 64, scale = spec.icon_scale}}, level, spec.tint)
+  return angelsmods.functions.add_number_icon_layer({
+    {icon = spec.icon, icon_size = spec.icon_size or 64, scale = spec.icon_scale},
+  }, level, spec.tint)
 end
 
 function series.register(spec)
   local id = spec.name
-  circuit_connector_definitions[id] = connector(spec.connectors)
+  -- Most families publish a shared vector. A machine that only gains a
+  -- circuit socket on later tiers supplies those connectors individually.
+  if spec.connectors then circuit_connector_definitions[id] = connector(spec.connectors) end
   local prototypes = {}
   local edge = spec.size / 2
   local radius = edge - 0.1
   for level, tier in ipairs(spec.tiers) do
     local name = level == 1 and id or id .. "-" .. level
     local numbered = icons(spec, level)
+    local socket = spec.connectors and circuit_connector_definitions[id] or tier.circuit_connector
     prototypes[#prototypes + 1] = {
-      type = "item", name = name, icons = numbered, subgroup = spec.subgroup,
-      order = tier.order, place_result = name, stack_size = 10,
+      type = "item", name = name, icons = numbered, icon_size = tier.item_icon_size,
+      subgroup = spec.subgroup, order = tier.order, place_result = name, stack_size = 10,
     }
     prototypes[#prototypes + 1] = {
       type = "assembling-machine", name = name, icons = table.deepcopy(numbered),
@@ -56,15 +64,17 @@ function series.register(spec)
       selection_box = {{-edge, -edge}, {edge, edge}}, drawing_box_vertical_extension = spec.extension,
       module_slots = tier.slots, allowed_effects = {table.unpack(spec.effects or standard_effects)},
       crafting_categories = tier.categories or {spec.category}, crafting_speed = tier.speed,
-      energy_source = {
+      energy_source = tier.energy_source or {
         type = "electric", usage_priority = "secondary-input", emissions_per_minute = {pollution = tier.pollution},
       },
-      energy_usage = tier.energy, circuit_connector = circuit_connector_definitions[id],
-      circuit_wire_max_distance = default_circuit_wire_max_distance,
+      energy_usage = tier.energy, circuit_connector = socket,
+      circuit_wire_max_distance = socket and default_circuit_wire_max_distance,
       graphics_set = spec.graphics(false), graphics_set_flipped = spec.mirror and spec.graphics(true),
-      use_mirroring = spec.mirror, fluid_boxes = spec.ports(), impact_category = "metal",
+      use_mirroring = spec.mirror, fluid_boxes = spec.ports and spec.ports(),
+      fluid_boxes_off_when_no_fluid_recipe = spec.fluid_boxes_off_when_no_fluid_recipe,
+      impact_category = "metal",
       working_sound = {
-        sound = {filename = spec.sound, volume = spec.volume},
+        sound = {filename = spec.sound, volume = spec.volume, audible_distance_modifier = spec.audible_distance_modifier},
         idle_sound = {filename = "__base__/sound/idle1.ogg", volume = 0.6},
       },
     }

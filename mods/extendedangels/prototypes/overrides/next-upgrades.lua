@@ -7,20 +7,15 @@ local function link(kind, from, to)
 end
 
 if angelsmods.bioprocessing then
+  local bio = require("prototypes.bio-families")
   for _, family in ipairs({
-    "angels-bio-press", "angels-bio-processor", "angels-crop-farm", "angels-seed-extractor",
-    "angels-temperate-farm", "angels-desert-farm", "angels-swamp-farm", "angels-nutrient-extractor",
-    "angels-bio-refugium-fish", "angels-bio-refugium-puffer", "angels-bio-refugium-biter",
-  }) do link("assembling-machine", family, family .. "-2") end
-  for _, family in ipairs({ "angels-bio-arboretum", "angels-bio-generator-temperate",
-      "angels-bio-generator-swamp", "angels-bio-generator-desert" }) do
-    link("assembling-machine", family .. "-1", family .. "-2")
+    bio.press, bio.processor, bio.crop, bio.seed, bio.temperate, bio.desert, bio.swamp, bio.nutrient,
+    bio.fish, bio.puffer, bio.biter, bio.arboretum, bio.temperate_generator, bio.swamp_generator,
+    bio.desert_generator, bio.algae, bio.hatchery, bio.butchery, bio.composter,
+  }) do
+    link(family.type or "assembling-machine", family[family.donor], family[family.donor + 1])
   end
-  link("assembling-machine", "angels-algae-farm-4", "angels-algae-farm-5")
-  for _, family in ipairs({ "angels-bio-hatchery", "angels-bio-butchery", "angels-composter" }) do
-    link("furnace", family, family .. "-2")
-  end
-  for name, order in pairs({ ["angels-desert-farm"] = "bd", ["angels-swamp-farm"] = "bg" }) do
+  for name, order in pairs({ [bio.desert[1]] = "bd", [bio.swamp[1]] = "bg" }) do
     if data.raw.recipe[name] then data.raw.recipe[name].order = order end
   end
 end

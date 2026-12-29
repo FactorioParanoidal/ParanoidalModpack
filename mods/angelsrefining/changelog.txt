@@ -2,6 +2,7 @@
 Version: 2.0.4
   Changes:
     - Skip four overview tips discarded by Paranoidal. Keep the four ore workshops, their triggers and simulations, and the full guide outside the pack.
+    - Support small icons, sound distance, optional ports and tier-specific burners and connectors in the shared machine builder. Expose its connector vector for non-tiered families.
     - Allow individual tier categories, side ports and the default collision mask in the plant builder for Smelting.
     - Register hydro plants and flotation cells from tier definitions, with separate machine and item graphics. Preserve mirrored ports and share each connector definition within its family.
     - Resolve pipe covers and shadows at creation. Use the Petrochem south pipe when available and the original standalone address otherwise.

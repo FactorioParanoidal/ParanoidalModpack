@@ -378,11 +378,6 @@ if mods["quality"] then
     end
 end
 
-------------------------------------------------------------------------------------
--- Add icons to our prototypes
-BioInd.BI_add_icons()
-
-
 if BioInd.is_debug then
     for _, group in pairs(data.raw) do
         for t, p in pairs(group) do
