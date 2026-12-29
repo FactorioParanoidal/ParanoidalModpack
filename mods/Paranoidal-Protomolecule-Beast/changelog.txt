@@ -8,6 +8,7 @@ Date: 2026-12-27
     - Compact batches of expired infection effects and recovery checks without repeatedly shifting the queue. Keep the same check order and delays.
     - Skip empty train checks, index creature groups and avoid copying whole unit lists to find a carrier or assemble a raid.
   Bugfixes:
+    - Preserve the status of a script hold acquired during ordinary infection so air filters can resume after a cure when pollution rises.
     - Restore a burning item when any of its Factorio 2.1 fuel categories matches the burner. Preserve the remaining fuel energy and quality.
     - Move items out of disappearing chest slots before a defect reduces capacity. Return them on failure or spill the excess. Preserve mirroring on replacement.
     - Preserve carriage colour, health and ownership through walkers and the depot. Roll back incomplete trains before transferring their cargo.

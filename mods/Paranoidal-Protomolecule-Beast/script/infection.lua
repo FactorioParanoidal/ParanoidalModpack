@@ -357,7 +357,13 @@ end
 local function give_back(record)
   local entity = record.entity
   if not entity.valid then return end
-  entity.custom_status = record.previous_status
+  -- A new hold (e.g. clean air) can replace the infection marker. Its owner
+  -- needs that status to distinguish its own hold from another script's.
+  local status = entity.custom_status
+  local label = status and status.label
+  if not entity.disabled_by_script or seized[entity.type] or (type(label) == "table" and label[1] == "the-beast.infected") then
+    entity.custom_status = record.previous_status
+  end
   if seized[entity.type] then set_active(entity, not record.was_disabled) end
   entity.force = owner_of(record)
 end
