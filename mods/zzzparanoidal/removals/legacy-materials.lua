@@ -165,9 +165,7 @@ local function protect(owner, consumer)
         live[#live + 1] = owner
     end
 end
-local function check(owners, name, group, consumer)
-    local owner = owners[name]
-    if not owner or owner == group then return end
+local function depend(owner, group, consumer)
     if not group then
         protect(owner, consumer)
     else
@@ -176,11 +174,17 @@ local function check(owners, name, group, consumer)
         group.requires[owner] = consumer
     end
 end
+local function check(owners, name, group, consumer)
+    local owner = owners[name]
+    if owner and owner ~= group then depend(owner, group, consumer) end
+end
 local function check_item(name, group, consumer)
-    check(item_owner, name, group, consumer)
+    local owner = item_owner[name]
+    if owner and owner ~= group then depend(owner, group, consumer) end
 end
 local function check_entries(entries, group, consumer)
-    for _, entry in ipairs(entries or {}) do
+    if not entries then return end
+    for _, entry in ipairs(entries) do
         local name = entry.name or entry[1] or entry.item
         if entry.type == "fluid" then check(fluid_owner, name, group, consumer)
         elseif not entry.type or entry.type == "item" then check_item(name, group, consumer) end
@@ -196,16 +200,26 @@ local function check_trigger(trigger, group, consumer)
     if type(trigger) ~= "table" then return end
     check(entity_owner, trigger.projectile, group, consumer)
     check(entity_owner, trigger.entity_name, group, consumer)
-    for _, field in ipairs(trigger_fields) do check_trigger(trigger[field], group, consumer) end
+    for _, field in ipairs(trigger_fields) do
+        local child = trigger[field]
+        if child then check_trigger(child, group, consumer) end
+    end
     for _, child in ipairs(trigger) do check_trigger(child, group, consumer) end
 end
 
+-- A regular recipe will survive this pass. Only branch-owned recipes need
+-- their category use decided after the dependency queue has settled.
+local empty_categories = {
+    ["angels-sintering-2"] = true, ["angels-sintering-3"] = true, ["angels-sintering-5"] = true,
+    ["bob-distillery"] = true, ["bob-chemical-furnace"] = true,
+}
+local empty = {} -- read-only fallback for optional lists
 local pure_recycling = require("tweaks.recipe.recycling-categories").pure
 for name, recipe in pairs(recipes) do
     local group = recipe_owner[name]
     -- Use the same ownership boundary as the final reverse-recipe rebuild.
-    local categories = recipe.categories
-    if not (mods.recycler and pure_recycling(recipe)) then
+    local recycling = mods.recycler and pure_recycling(recipe)
+    if not recycling then
         local will_replace_tablet = name == "electronic-circuit" and tablet_branch
         -- The closed circuit recipe reads its old inputs only if the tablet branch stays.
         check_entries(recipe.ingredients, will_replace_tablet or group, name)
@@ -214,7 +228,10 @@ for name, recipe in pairs(recipes) do
         check_item(recipe.result, group, name)
         check_item(recipe.main_product, group, name)
         check(recipe_owner, recipe.recycle_to_ingredients_of, group, name)
-        for _, category in ipairs(categories or {}) do check(category_owner, category, group, name) end
+    end
+    for _, category in ipairs(recipe.categories or empty) do
+        if not group and empty_categories[category] then empty_categories[category] = nil end
+        if not recycling then check(category_owner, category, group, name) end
     end
 end
 for name, technology in pairs(raw.technology) do
@@ -227,17 +244,17 @@ for name, technology in pairs(raw.technology) do
             check(fluid_owner, trigger.fluid, group, name)
         elseif trigger.type == "mine-entity" or trigger.type == "build-entity" or trigger.type == "capture-spawner" then
             check(entity_owner, trigger.entity, group, name)
-            for _, entity in ipairs(trigger.entities or {}) do check(entity_owner, entity, group, name) end
+            for _, entity in ipairs(trigger.entities or empty) do check(entity_owner, entity, group, name) end
         end
     end
     check_entries(technology.unit and technology.unit.ingredients, group, name)
-    for _, prerequisite in ipairs(technology.prerequisites or {}) do check(technology_owner, prerequisite, group, name) end
-    for _, effect in ipairs(technology.effects or {}) do
+    for _, prerequisite in ipairs(technology.prerequisites or empty) do check(technology_owner, prerequisite, group, name) end
+    for _, effect in ipairs(technology.effects or empty) do
         local owner = effect.recipe and recipe_owner[effect.recipe]
         if owner and owner ~= group and (effect.type ~= "unlock-recipe" or technology.enabled ~= false) then
             local stale = owner.stale_unlock
             if not (stale and effect.type == "unlock-recipe" and stale.technology == name and stale.recipe == effect.recipe) then
-                check(recipe_owner, effect.recipe, group, name)
+                depend(owner, group, name)
             end
         end
     end
@@ -255,13 +272,13 @@ for kind, prototypes in pairs(raw) do
         if group and ((owners == item_owner and group.item_type ~= kind)
             or (owners == entity_owner and entity_types[name] ~= kind)) then group = nil end
         if has_projectiles then
-            check_trigger(prototype.action, group, name)
-            check_trigger(prototype.final_action, group, name)
-            check_trigger(prototype.ammo_type, group, name)
-            check_trigger(prototype.attack_parameters, group, name)
-            check_trigger(prototype.capsule_action, group, name)
-            check_trigger(prototype.created_effect, group, name)
-            check_trigger(prototype.dying_trigger_effect, group, name)
+            if prototype.action then check_trigger(prototype.action, group, name) end
+            if prototype.final_action then check_trigger(prototype.final_action, group, name) end
+            if prototype.ammo_type then check_trigger(prototype.ammo_type, group, name) end
+            if prototype.attack_parameters then check_trigger(prototype.attack_parameters, group, name) end
+            if prototype.capsule_action then check_trigger(prototype.capsule_action, group, name) end
+            if prototype.created_effect then check_trigger(prototype.created_effect, group, name) end
+            if prototype.dying_trigger_effect then check_trigger(prototype.dying_trigger_effect, group, name) end
         end
         check(recipe_owner, prototype.fixed_recipe, group, name)
         check(entity_owner, prototype.place_result, group, name)
@@ -272,9 +289,9 @@ for kind, prototypes in pairs(raw) do
         check_item(prototype.burnt_result, group, name)
         check_item(prototype.spoil_result, group, name)
         if prototype.rocket_launch_products then check_entries(prototype.rocket_launch_products, group, name) end
-        for _, category in ipairs(prototype.crafting_categories or {}) do check(category_owner, category, group, name) end
+        for _, category in ipairs(prototype.crafting_categories or empty) do check(category_owner, category, group, name) end
         if kind == "utility-constants" then
-            for _, category in ipairs(prototype.factoriopedia_recycling_recipe_categories or {}) do
+            for _, category in ipairs(prototype.factoriopedia_recycling_recipe_categories or empty) do
                 check(category_owner, category, group, name)
             end
         end
@@ -288,7 +305,7 @@ for kind, prototypes in pairs(raw) do
         check_box(prototype.input_fluid_box, group, name)
         check_box(prototype.output_fluid_box, group, name)
         if type(prototype.energy_source) == "table" then check_box(prototype.energy_source.fluid_box, group, name) end
-        for _, box in ipairs(prototype.fluid_boxes or {}) do check_box(box, group, name) end
+        for _, box in ipairs(prototype.fluid_boxes or empty) do check_box(box, group, name) end
         if type(prototype.loot) == "table" then check_entries(prototype.loot, group, name) end
         if type(prototype.placeable_by) == "table" then
             check_item(prototype.placeable_by.item, group, name)
@@ -357,18 +374,19 @@ local electronics = raw.technology["bob-electronics"]
 if scenario_circuit and electronics and electronics.enabled == false then
     bobmods.lib.tech.remove_recipe_unlock(electronics.name, "electronic-circuit")
 end
-local empty_categories = {
-    ["angels-sintering-2"] = true, ["angels-sintering-3"] = true, ["angels-sintering-5"] = true,
-    ["bob-distillery"] = true, ["bob-chemical-furnace"] = true,
-}
-for _, recipe in pairs(recipes) do
-    for _, category in ipairs(recipe.categories or {}) do empty_categories[category] = nil end
+for name in pairs(recipe_owner) do
+    local recipe = recipes[name]
+    if recipe then
+        for _, category in ipairs(recipe.categories or empty) do
+            if empty_categories[category] then empty_categories[category] = nil end
+        end
+    end
 end
 for _, kind in ipairs({"assembling-machine", "furnace", "rocket-silo"}) do
     for _, machine in pairs(raw[kind] or {}) do
         local categories = machine.crafting_categories
         local kept
-        for i, name in ipairs(categories or {}) do
+        for i, name in ipairs(categories or empty) do
             if empty_categories[name] then
                 if not kept then
                     kept = {}
