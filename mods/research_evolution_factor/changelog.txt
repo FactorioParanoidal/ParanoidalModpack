@@ -2,6 +2,7 @@
 Version: 1.1.05
 Date: 2026. 10. 15
   Optimizations:
+    - Reuse technology collections and prototypes within each accounting pass and calculate fixed costs once per level range, retaining the original order of additions.
     - Calculate pack cost and constant share once per nonempty range of research levels. Keep per-level formulas and the order of addition in research, refunds and path estimates.
     - Reuse empty iteration lists during technology relabelling and format finite formula bounds once.
     - Append technology effects directly and skip the extra-field loop when no label overrides are supplied.

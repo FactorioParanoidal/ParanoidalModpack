@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.3
   Optimizations:
+    - Skip rechecking the queue prefix when rejecting an over-limit order. Read the resulting queue only if the cancellation event did not report a count.
     - Read only the queue size for the listing command. Fetch the restarted queue once and only when progress might be restored.
   Locale:
     - The explicit crafting_queue_list command uses Russian queue labels and insertion modes instead of default/front.

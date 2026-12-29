@@ -24,13 +24,16 @@ script.on_event(events.on_player_cancelled_crafting, function(event)
     end
 end)
 
-local function cancel_tail(state, queue, count)
+local function cancel_tail(state, queue, count, limit_only)
     local tail = queue[#queue]
     local receipt = {recipe=tail.recipe}
     state.cancelling = receipt
     state.player.cancel_crafting{index=tail.index, count=count}
     state.cancelling = nil
     if not same_body(state) then return nil, 0, true end
+    -- A limit rejection never replays the queue. A matching cancellation
+    -- event already gives the count; only the fallback needs a snapshot.
+    if limit_only and receipt.observed then return nil, math.min(count, receipt.observed) end
     local current = state.player.crafting_queue or {}
     local remaining = current[#queue]
     local removed
@@ -45,6 +48,7 @@ local function cancel_tail(state, queue, count)
     -- If another listener appended or replaced a job, the event is better
     -- evidence than the old slot. Never re-admit more than we requested.
     local actual = math.min(count, receipt.observed or removed)
+    if limit_only then return nil, actual end
     local interrupted = actual ~= count or removed ~= actual or #current >= #queue
     if not interrupted then
         -- Automatic cancellation may also remove prerequisites, not other
@@ -135,7 +139,7 @@ local function on_pre_player_crafted_item(event)
     local ok, err = pcall(function()
         if #queue > settings.global["qtfl_queue_limit"].value then
             -- Ordinary cancellation: IC must see the real refund, not a reorder.
-            local _, actual = cancel_tail(state, queue, event.queued_count)
+            local _, actual = cancel_tail(state, queue, event.queued_count, true)
             notify(state, {actual == event.queued_count and "qtf-message.queue-too-large" or "qtf-message.queue-changed"})
             return
         end

@@ -34,11 +34,10 @@ local function infinite(proto)
 	return proto.research_unit_count_formula ~= nil and proto.max_level - proto.level + 1 > params.max_finite_levels
 end
 
-local function ignored(tech)
-	local proto = tech.prototype
+local function ignored(proto, name)
 	return proto.hidden
-		or params.ignored_name(tech.name)
-		or (ignore_qol and string.sub(tech.name, 1, 4) == "qol-")
+		or params.ignored_name(name)
+		or (ignore_qol and string.sub(name, 1, 4) == "qol-")
 		or (ignore_infinite and infinite(proto))
 end
 
@@ -51,12 +50,9 @@ local function pack_cost(tech)
 	return sum
 end
 
--- Research units of one level as the game charges them.
-local function unit_count(tech, level)
-	local proto = tech.prototype
-	local formula = proto.research_unit_count_formula
-	if not formula or (level == tech.level and not tech.researched) then
-		-- fixed cost, or the level in progress: the engine value (multiplier included)
+-- A formula's current unfinished level already includes the map multiplier.
+local function formula_count(tech, proto, formula, level)
+	if level == tech.level and not tech.researched then
 		return tech.research_unit_count
 	end
 	local ok, count = pcall(helpers.evaluate_expression, formula, { L = level, l = level })
@@ -72,23 +68,29 @@ end
 
 -- Only the unit count varies across levels. Accumulate into the caller's sum
 -- so refunds and path estimates keep their original floating-point order.
-local function add_levels(sum, tech, first, last)
+local function add_levels(sum, tech, proto, first, last)
 	if first > last then return sum end
 	local constant = params.constant_factor * 0.01 * params.constant_share(tech.name)
 	local cost = pack_cost(tech)
-	for level = first, last do
+	local formula = cost > 0 and proto.research_unit_count_formula
+	if formula then
+		for level = first, last do
+			local units = formula_count(tech, proto, formula, level)
+			local exponent = constant + units * cost * 0.00001 * params.linear_factor
+			sum = sum + exponent
+		end
+	else
 		local exponent = constant
 		if cost > 0 then
-			exponent = exponent + unit_count(tech, level) * cost * 0.00001 * params.linear_factor
+			exponent = exponent + tech.research_unit_count * cost * 0.00001 * params.linear_factor
 		end
-		sum = sum + exponent
+		for level = first, last do sum = sum + exponent end
 	end
 	return sum
 end
 
 -- Highest finished level (prototype level - 1 when none).
-local function finished_level(tech)
-	local proto = tech.prototype
+local function finished_level(tech, proto)
 	-- The ten-level cutoff is a filtering convention, not a change to
 	-- completion: the last level of a long finite series still counts.
 	if tech.researched and proto.max_level < 4294967295 then
@@ -98,10 +100,10 @@ local function finished_level(tech)
 end
 
 -- Last level already counted (storage.counted may be missing in an old save before its migration).
-local function counted_level(tech)
+local function counted_level(proto, name)
 	-- prototype levels start at 0 for names like "logistics-0"
-	local first = tech.prototype.level
-	local counted = storage.counted and storage.counted[tech.name]
+	local first = proto.level
+	local counted = storage.counted and storage.counted[name]
 	if counted == nil then
 		return first - 1
 	end
@@ -109,18 +111,21 @@ local function counted_level(tech)
 end
 
 -- Exponent of the finished, not yet counted levels; marks them counted.
-local function take_new_levels(tech)
-	local first = counted_level(tech) + 1
-	local last = finished_level(tech)
-	local sum = add_levels(0, tech, first, last)
+local function take_new_levels(tech, proto)
+	local name = tech.name
+	local first = counted_level(proto, name) + 1
+	local last = finished_level(tech, proto)
+	local sum = add_levels(0, tech, proto, first, last)
 	if last >= first then
-		storage.counted[tech.name] = last
+		storage.counted[name] = last
 	end
 	return sum
 end
 
-local function counted_tech(tech)
-	return tech.valid and tech.force.name == RESEARCH_FORCE and not ignored(tech)
+local function counted_prototype(tech)
+	if not tech.valid or tech.force.name ~= RESEARCH_FORCE then return end
+	local proto = tech.prototype
+	if not ignored(proto, tech.name) then return proto end
 end
 
 local function enemy_forces()
@@ -164,10 +169,12 @@ local function refund()
 	end
 	local sum = 0
 	local names = {}
+	local technologies = force.technologies
 	for name, last in pairs(storage.counted) do
-		local tech = force.technologies[name]
-		if tech and ignored(tech) then
-			sum = add_levels(sum, tech, tech.prototype.level, last)
+		local tech = technologies[name]
+		local proto = tech and tech.prototype
+		if proto and ignored(proto, tech.name) then
+			sum = add_levels(sum, tech, proto, proto.level, last)
 			names[#names + 1] = name
 		end
 	end
@@ -208,8 +215,9 @@ local function sweep()
 	local sum = 0
 	if force then
 		for _, tech in pairs(force.technologies) do
-			if counted_tech(tech) then
-				sum = sum + take_new_levels(tech)
+			local proto = counted_prototype(tech)
+			if proto then
+				sum = sum + take_new_levels(tech, proto)
 			end
 		end
 	end
@@ -277,8 +285,9 @@ end)
 script.on_event(defines.events.on_research_finished, function(event)
 	migrate_if_needed()
 	local tech = event.research
-	if counted_tech(tech) then
-		raise(take_new_levels(tech))
+	local proto = counted_prototype(tech)
+	if proto then
+		raise(take_new_levels(tech, proto))
 	end
 end)
 
@@ -308,13 +317,14 @@ remote.add_interface("research_evolution_factor", {
 		if not force or force.name ~= RESEARCH_FORCE or type(names) ~= "table" then
 			return sum
 		end
+		local technologies = force.technologies
 		for _, name in pairs(names) do
-			local tech = force.technologies[name]
-			if tech and not tech.researched and not ignored(tech) then
-				local proto = tech.prototype
-				local first = math.max(tech.level, counted_level(tech) + 1)
+			local tech = technologies[name]
+			local proto = tech and not tech.researched and tech.prototype
+			if proto and not ignored(proto, tech.name) then
+				local first = math.max(tech.level, counted_level(proto, tech.name) + 1)
 				local last = infinite(proto) and tech.level or proto.max_level
-				sum = add_levels(sum, tech, first, last)
+				sum = add_levels(sum, tech, proto, first, last)
 			end
 		end
 		return sum

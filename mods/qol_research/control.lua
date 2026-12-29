@@ -35,43 +35,8 @@ local function setting_effect_enabled(category_name, effect_toggle)
     return settings.global[setting_formats.effect_flag:format(category_name, effect_toggle)].value
 end
 
---[=[
-    Calculates the total bonus at a particular set of levels.
-
-    @param  category  Category
-    @param  levels    number[]
-        The amount of finished researches in each tier
-]=]
-local function calculate_technology_bonus_at(category, levels)
-    local tiers = config[category.name]
-    assert(#levels == #tiers, 'Размер массива уровней должен совпадать с количеством уровней категории')
-    local multiplier = setting_multiplier(category.name)
-
-    local bonus = 0
-    for index, tier in ipairs(tiers) do
-        bonus = bonus + tier.bonus_per_technology * levels[index]
-    end
-    bonus = bonus * multiplier
-
-    if category.type == 'double' then
-        return bonus
-    else
-        return math.ceil(bonus)
-    end
-end
-
---[=[
-    Determines how many technologies have been researched in a specific category
-    and tier.
-    @param  force          LuaForce
-    @param  category       Category
-    @param  tier_index     number
-    @return number  Index of the technology within the tier that has
-                    **finished** being researched.
---]=]
-local function get_researched_count_within_tier(force, category, tier_index)
-    local technologies = force.technologies
-    local technology_count = config[category.name][tier_index].technology_count
+-- Highest finished ordinal, or the completed levels of an infinite tier.
+local function get_researched_count_within_tier(technologies, category, tier_index, technology_count)
     -- If infinite research
     if technology_count == 0 then
         local tech = technologies[technology_formats.player:format(category.name, tier_index, 1)]
@@ -86,18 +51,15 @@ local function get_researched_count_within_tier(force, category, tier_index)
     return 0
 end
 
---[=[
-    Runs get_researched_count_within_tier for each tier.
-    @param  force          LuaForce
-    @param  category       Category
-    @return number[]
-]=]
-local function get_tier_research_levels(force, category)
-    local levels = {}
-    for tier_index = 1, #config[category.name] do
-        levels[tier_index] = get_researched_count_within_tier(force, category, tier_index)
+local function technology_bonus(technologies, category)
+    local bonus = 0
+    for index, tier in ipairs(config[category.name]) do
+        local level = get_researched_count_within_tier(technologies, category, index, tier.technology_count)
+        bonus = bonus + tier.bonus_per_technology * level
     end
-    return levels
+    bonus = bonus * setting_multiplier(category.name)
+    if category.type == 'double' then return bonus end
+    return math.ceil(bonus)
 end
 
 --[=[
@@ -106,10 +68,10 @@ end
     @param  category       Category
 ]=]
 local function update_for_force_and_category(force, category)
+    local technologies = force.technologies
     local bonus = setting_flat_bonus(category.name)
     if setting_is_research_enabled(category.name) then
-        local levels = get_tier_research_levels(force, category)
-        bonus = bonus + calculate_technology_bonus_at(category, levels)
+        bonus = bonus + technology_bonus(technologies, category)
     end
 
     if bonus < 0 then
@@ -136,10 +98,10 @@ local function update_for_force_and_category(force, category)
         then
             remainder = 0
         end
-        local pending_disables = {}
+        local pending_disables
         for n = internal_technology_count - 1, 0, -1 do
             local value = math.pow(2, n)
-            local tech = force.technologies[technology_formats.internal:format(effect, n + 1)]
+            local tech = technologies[technology_formats.internal:format(effect, n + 1)]
 
             if remainder >= value then
                 remainder = remainder - value
@@ -149,13 +111,17 @@ local function update_for_force_and_category(force, category)
                 end
             elseif tech.researched then
                 plog('disabled internal tech: %q (%d * %f) for force %q', tech.name, value, internal_value_scale, force.name)
+                pending_disables = pending_disables or {}
                 pending_disables[#pending_disables + 1] = tech
             end
         end
 
-        for _, tech in ipairs(pending_disables) do
-            tech.researched = false
-            tech.enabled = false
+        -- Apply increases before decreases, including changes between bits.
+        if pending_disables then
+            for _, tech in ipairs(pending_disables) do
+                tech.researched = false
+                tech.enabled = false
+            end
         end
     end
 end

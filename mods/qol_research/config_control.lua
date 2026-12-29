@@ -1,11 +1,8 @@
 local config_decoder = require('config_decoder')
 
--- Some metatable shenannigans to defer loading the configuration until it is
--- first used. This is necessary, because reading the configuration requires
--- access to game.entity_prototypes, which is not available initially or during
--- on_load.
+-- Decode the virtual signals at first use, not during script load. Keep the
+-- lazy lookup private: missing fields of the Lua table library are not settings.
 local metatable = {}
-local table = setmetatable(table, metatable)
 
 function metatable.__index(_, key)
     local virtual_signals_prototypes = prototypes.virtual_signal
@@ -24,4 +21,4 @@ function metatable.__index(_, key)
     return decoded_config[key]
 end
 
-return table
+return setmetatable({}, metatable)

@@ -1,5 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 3.4.2
+  Optimizations:
+    - Read the force technology collection once per category and accumulate the bonus in tier order without a temporary level array. Allocate a disable queue only for actual decreases.
+    - Keep lazy configuration lookup on its own table instead of modifying the Lua table library.
   Graphics:
     - Paranoidal: Recompress one PNG losslessly.
   Bugfixes:
