@@ -126,7 +126,7 @@ end
 -- No ownership transfers, entity scans or access to the champion's target.
 function roles.beacon(map, record)
     local b = life.board(map)
-    if b and not record.paused and not record.died and record.state == 'attack' then
+    if b and not record.paused and not record.died and (record.state == 'attack' or record.commanding) then
         b[record.kind] = record.unitNumber
     end
 end
@@ -136,7 +136,7 @@ local function nearLeader(map,b,r,kind,radius)
     local leader = data and b[kind] and data.units[b[kind]]
     local e = leader and leader.entity
     if e and e.valid and e.surface == map.surface and not leader.paused and not leader.died
-            and leader.state == 'attack' and e.force.name == 'enemy' then
+            and (leader.state == 'attack' or leader.commanding) and e.force.name == 'enemy' then
         local p = e.position
         if (p.x-r.x)^2+(p.y-r.y)^2 <= radius^2 then return kind end
     end

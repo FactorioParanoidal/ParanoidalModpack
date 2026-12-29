@@ -410,12 +410,18 @@ function aiAttackWave.formVengenceSquad(map, chunk)
     local universe = map.universe
 	local finalSquadCost = map.finalSquadCost
 	local finalVengenceSquadCost = map.finalVengenceSquadCost
+    -- The call of a champion (libs/ChampionHunt.lua): the first nests that can
+    -- pay send their squads to it. A fair duel keeps all other revenge away.
+    local call = map.championCall
+    if call and (game.tick >= call.untilTick or call.left <= 0) then map.championCall,call = nil,nil end
+    if call and not call.nests[chunk] then call = nil end
+    if not call and (map.duelTruce or 0) > game.tick then return false end
     -- Revenge must not spend the points kept for the awaited second arm.
     if map.campaign and aiBrain.active(universe) and map.points < finalSquadCost+finalVengenceSquadCost
         and aiBrain.operations.holding(map,game.tick,true) then return false end
     if (universe.squadCount < universe.AI_MAX_SQUAD_COUNT) and
         ((map.points - finalVengenceSquadCost) > 0) and
-        (mRandom() < map.formSquadThreshold)
+        (call or mRandom() < map.formSquadThreshold)
     then
         local squadPath, squadDirection = scoreNeighborsForFormation(getNeighborChunks(map, chunk.x, chunk.y),
                                                                      validUnitGroupLocation,
@@ -451,6 +457,10 @@ function aiAttackWave.formVengenceSquad(map, chunk)
                         squad.originX,squad.originY = chunk.x+16,chunk.y+16
                         -- They also report what they see, without joining operations.
                         squad.doctrineEpoch,squad.orderEpoch = universe.doctrineEpoch,map.orderEpoch
+                        if call then
+                            call.left = call.left-1
+                            squad.goal = {kind="approach",x=call.x,y=call.y,reach=24,untilTick=game.tick+7200}
+                        end
                         if universe.colonyOrders then intel.assign(map,squad,chunk,game.tick,false) end
 					end
                 else
@@ -580,6 +590,8 @@ end
 -- cooldown, no cost and no effect on the attack schedule of the AI; the number of units is returned in .units
 function aiAttackWave.formSquads(map, chunk, tick, remoteInterfaceParameters, plan, pool)
     if not aiPredicates.attackAllowed(map, tick) then return false end
+    -- the awaited second arm of an operation respects the lull after a duel as well
+    if not remoteInterfaceParameters and aiPredicates.resting(map, tick) then return false end
 	local external = remoteInterfaceParameters and remoteInterfaceParameters.external
     local localAttack = not remoteInterfaceParameters and aiBrain.active(map.universe)
     local ordinary = localAttack and not plan

@@ -21,6 +21,8 @@
 --    its group does not stop the fight the unit is in) and takes 4 times less damage on the way (a glowing shield
 --    is drawn over it meanwhile; a blocked way ends within 32 tiles of the nest or is retried around it),
 --    regenerates there, gets one of 200 names (shown under the star) and attacks again;
+--  * new AI only: before an attack it hunts around the base outside the reach of the turrets, each with a character of
+--    its own (libs/ChampionHunt.lua, state "hunt"). An hour boss retreats only once;
 --  * death: the loot is one big artifact of its colour; the corpse stays 3 minutes and keeps the glow;
 --  * only the hour boss is announced ("You hear a strange sound in the distance...");
 --  * other Rampant scripts skip champions (libs/UnitUtils.championUnits): no packing, digging in, enrage or speed
@@ -42,6 +44,7 @@ local roles = require("FrontRoles")
 local operations = require("FrontOperations")
 local engineGroupHelpers = require("EngineGroupHelpers")
 local superHives = require("SuperHives")
+local hunt = require("ChampionHunt")
 
 local CHUNK_SIZE = constants.CHUNK_SIZE
 local attackAllowed = require("AIPredicates").attackAllowed
@@ -684,19 +687,18 @@ local function orderRest(record)
     group.start_moving()
 end
 
+hunt.bind(ensureGroup, orderAttack, pickTarget)
+
 local function attackAgain(map, record, tick)
+    -- Look for prey or a gap first. Under the guns, in its last stand or with
+    -- the classic behaviour it attacks at once, as before.
+    if hunt.begin(map, record, tick) then return end
+    record.hunt, record.commanding = nil, nil
     record.state = "attack"
     record.stateTick = tick
-    local rally=operations.rally(map,record,tick)
-    if rally then
-        -- A borrowed address must not become the fallback for the next
-        -- attack after the source, alliance or operation disappears.
-        record.ownTarget=record.ownTarget or record.target
-        record.target=rally
-    else
-        record.target=pickTarget(map) or record.ownTarget or record.target
-        record.ownTarget=nil
-    end
+    -- Already inside: the next building at hand, not a run to the strongest wall.
+    record.target = hunt.nearby(map, record) or pickTarget(map) or record.target
+    if aiBrain.active(map.universe) then hunt.pace(record, true) end
     orderAttack(record)
 end
 
@@ -761,7 +763,11 @@ local function create(universe, map, kind, bossName, localName, position, home, 
     local data = getData(universe)
     data.units[record.unitNumber] = record
     drawMarks(record)
-    orderAttack(record)
+    -- creeps at the slow pace and lunges at the speed of the ordinary unit (an hour boss: at its own)
+    local quick = (spec.speedK and localPrototype.speed) or entity.speed
+    record.gait = {slow = quick * (spec.speedK or 0.6), fast = quick}
+    hunt.born(record, bossName)
+    if not hunt.begin(map, record, tick) then orderAttack(record) end
     if spec.warning then
         for _, player in pairs(game.connected_players) do
             if player.surface.index == surface.index then
@@ -1011,7 +1017,11 @@ local function stepRecord(universe, data, record, tick)
         if regrouped or not group.has_command then
             attackAgain(map, record, tick)
         end
+    elseif state == "hunt" then
+        if record.commanding and universe.colonyOrders then roles.beacon(map,record) end
+        hunt.step(map, record, tick)
     elseif state == "retreat" then
+        if aiBrain.active(universe) then hunt.bleed(record) end
         local position = entity.position
         local dx = position.x - record.home.x
         local dy = position.y - record.home.y
@@ -1124,7 +1134,16 @@ function champions.onDamaged(universe, event, record)
         return
     end
     syncHealth(record)      -- also keeps it alive when the hit took the engine health to 0
-    if (record.state == "attack") and (record.pool < record.poolMax * RETREAT_SHARE) then
+    local map = universe.maps[record.surfaceIndex]
+    if not map then
+        return
+    end
+    if not record.paused then
+        hunt.hurt(map, record, event, damage)
+    end
+    if ((record.state == "attack") or (record.state == "hunt")) and (not record.lastStand)
+        and (record.pool < record.poolMax * RETREAT_SHARE) and not hunt.defiant(map, record) then
+        hunt.beaten(map, record, event.tick)
         startRetreat(universe, record, event.tick)
     end
 end
@@ -1141,6 +1160,7 @@ function champions.onDied(universe, event)
         return
     end
     record.died = true
+    hunt.fallen(universe.maps[record.surfaceIndex], record, event)
     local loot = event.loot
     if loot then
         loot.clear()
@@ -1151,6 +1171,20 @@ function champions.onDied(universe, event)
         if item then
             loot.insert({name = item, count = 1})
         end
+    end
+end
+
+-- on_entity_died of anything (control.lua onDeath): buildings and players on the account of a champion
+function champions.noteKill(universe, event)
+    local cause = event.cause
+    if not (cause and cause.valid and cause.type == "unit") then
+        return
+    end
+    local record = champions.recordOf(universe, cause)
+    local victim = event.entity
+    if record and (not record.died) and aiBrain.active(universe) and universe.activePlayerForceSet
+        and universe.activePlayerForceSet[victim.force.name] then
+        hunt.deed(record, victim.type)
     end
 end
 
@@ -1183,12 +1217,18 @@ end
 -- remote
 
 -- spawns now (no timer, no cap); kind "champion" or "hourBoss", unitType optional
-function champions.spawnNow(universe, surfaceIndex, kind, unitType)
+-- avenged (optional): who destroyed the super-hive this champion comes to avenge; false if unknown
+function champions.spawnNow(universe, surfaceIndex, kind, unitType, avenged)
     local map = universe.maps[surfaceIndex]
     if (not map) or (not KINDS[kind]) or (unitType and not TYPES[unitType]) then
         return nil
     end
-    return (spawn(universe, map, kind, game.tick, unitType, true))
+    local entity = spawn(universe, map, kind, game.tick, unitType, true)
+    local record = entity and avenged ~= nil and champions.recordOf(universe, entity)
+    if record then
+        hunt.avenge(record, avenged)
+    end
+    return entity
 end
 
 -- read-only snapshot
@@ -1208,6 +1248,7 @@ function champions.report(universe)
             health = valid and entity.health or nil, maxHealth = valid and entity.max_health or nil,
             speed = valid and entity.speed or nil,
             position = valid and entity.position or nil, home = record.home, target = record.target,
+            trait = record.trait, phase = record.hunt and record.hunt.phase or nil,
         }
     end
     result.corpses = #data.corpses

@@ -615,6 +615,7 @@ local function onDeath(event)
     local entity = event.entity
     if entity.valid then
         champions.onDied(universe, event)	-- champions drop one big artifact instead of their loot
+        champions.noteKill(universe, event)
         local surface = entity.surface
         local map = universe.maps[surface.index]
         local entityForceName = entity.force.name
@@ -815,7 +816,7 @@ local function onDeath(event)
                 local avenger = superHives.onDied(universe, map, entity)
                 if avenger and settings.global[champions.SETTING].value and (not surface.peaceful_mode)
                     and (map.state ~= constants.AI_STATE_PEACEFUL) then
-                    champions.spawnNow(universe, surface.index, avenger)
+                    champions.spawnNow(universe, surface.index, avenger, nil, cause or false)
                 end
 
                 if (chunk ~= -1) then

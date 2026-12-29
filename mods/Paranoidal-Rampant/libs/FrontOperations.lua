@@ -937,20 +937,14 @@ function ops.survey(map,sq,entry,tick)
     return p,d,b
 end
 
--- After recovery, a local champion can rejoin a live front. No independent
--- summoning or extra orders. A flying boss cannot prove a ground route.
-function ops.rally(map,record,tick)
+-- An assault already ordered near the point: noise anyone around can hear,
+-- not a plan. Used by hunting champions and a waiting commander.
+function ops.battle(map,p,radius,tick)
     local b=life.board(map)
-    if not b or not record.home or not gates.attackAllowed(map,tick) then return end
-    local d=life.source(map,life.at(map,record.home.x,record.home.y))
-    if not d then return end
+    if not b then return end
     for _,op in ipairs(b.operations) do
         local r=op.main.report
-        if supportWindow(op,tick) and near(record.entity.position,r,320) and intel.access(map,d,r)
-            and not intel.blocked(map,b,d,r,tick) and valid(map,op,tick) then
-            count(b,'rallies')
-            return {x=r.x,y=r.y}
-        end
+        if op.main.sent and near(p,r,radius) and valid(map,op,tick) then return {x=r.x,y=r.y} end
     end
 end
 

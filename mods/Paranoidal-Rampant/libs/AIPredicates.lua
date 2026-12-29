@@ -80,6 +80,12 @@ function aiPredicates.attackAllowed(map, tick, allowDay)
         or aiPredicates.truceInfo(map, tick))
 end
 
+-- The lull a player has won in a fair duel with a champion (libs/ChampionHunt.lua):
+-- no new waves, flights or revenge in any state. Squads on their way go on.
+function aiPredicates.resting(map, tick)
+    return (map.duelRest or 0) > tick
+end
+
 function aiPredicates.canHunt(map, tick)
     local allowDay = map.universe.allowDaytimePlayerHunting
     if allowDay == nil then allowDay = settings.global["rampantFixed--allowDaytimePlayerHunting"].value end
@@ -88,7 +94,7 @@ function aiPredicates.canHunt(map, tick)
 end
 
 function aiPredicates.canAttack(map, tick, allowDay)
-    if not aiPredicates.attackAllowed(map, tick, allowDay) then return false end
+    if not aiPredicates.attackAllowed(map, tick, allowDay) or aiPredicates.resting(map, tick) then return false end
 
     -- formSquads sets the pause between waves in both of these states
     local goodAI = (((map.state == AI_STATE_AGGRESSIVE or map.state == AI_STATE_GROWING)
