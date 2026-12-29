@@ -2,6 +2,9 @@
 Version: 9.3.0
   Features:
     - Open the RSO field journal from World resources and show monitored areas and replacement requests from the force snapshot when available.
+    - Welcome turbk, FPOCbKA, Kubizar, Ashurat and Serrtt to BnL Premium. Gold Cards 0017 to 0021 tell the five-part story of The Millionth Plate in English and Russian.
+    - Open Case 404 in SEO-master's BnL Premium profile (Gold Card 0022) to read a twelve-chapter comic tale in English or Russian. The fictional case is separate from player wishes.
+    - BnL Premium now tells the history of the loyalty program. Hover over the passenger status to learn why Platinum passengers carry Gold Cards.
   Bugfixes:
     - Recognise renamed Blueprint Sandboxes labs when checking XP, milestones and journal counters, including resource depletion regardless of force.
     - Clear cached character controls and pending passport translations when closing the journal by button, shortcut or GUI reset as well as Escape.

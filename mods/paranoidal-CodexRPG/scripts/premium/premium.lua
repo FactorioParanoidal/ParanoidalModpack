@@ -41,17 +41,23 @@ for i, s in ipairs(SOUNDS) do SOUND[s.id] = {index = i, every = s.every} end
 local DONORS = {
 	{card = 1, name = "3vaL"},
 	{card = 2, name = "Alehandro"},
+	{card = 20, name = "Ashurat", episode = 4},
 	{card = 3, name = "CoolzeT", wishes = {"coolzet"}},
 	{card = 4, name = "DarkMays"},
 	{card = 5, name = "Denni"},
+	{card = 18, name = "FPOCbKA", episode = 2},
 	{card = 6, name = "FreeSiberian"},
 	{card = 7, name = "GeForce RTX 4090 Aorus Elite"},
+	{card = 19, name = "Kubizar", episode = 3},
 	{card = 8, name = "nomoreplay"},
 	{card = 9, name = "Psyhe"},
+	{card = 22, name = "SEO-master", dossier = true},
+	{card = 21, name = "Serrtt", episode = 5},
 	{card = 10, name = "Sheiny"},
 	{card = 11, name = "Silkor (Серега)", wishes = {"silkor"}},
 	{card = 12, name = "Svarshick_Ivan"},
 	{card = 13, name = "TheWolfOW"},
+	{card = 17, name = "turbk", episode = 1},
 	{card = 14, name = "yadergame"},
 	{card = 15, name = "ИгрокСталинграда"},
 	{card = 16, name = "ТРЯМ"},
@@ -1105,6 +1111,19 @@ local function render_wish_row(p, c, id, ui, LY)
 		tooltip = done_tooltip(w)}).style.top_margin = 4
 end
 
+-- The archive is fiction, separate from WISHES and the review-time calculation.
+local function render_dossier(body, open, ui)
+	body.add{type = "button", name = "rpgpm_dossier_toggle", caption = L(open and "seo-close" or "seo-open")}
+	if not open then return end
+	local width = body.tags.width
+	for i = 1, 12 do
+		ui.label(body, L("seo-heading-" .. i), {font = "default-bold", color = ORANGE, wrap = width}).style.top_margin = 12
+		ui.label(body, L("seo-text-" .. i), {color = TEXT, wrap = width})
+	end
+	ui.label(body, L("seo-last"), {font = "default-large-bold", color = GOLD, wrap = width}).style.top_margin = 8
+	body.add{type = "button", name = "rpgpm_dossier_close", caption = L("seo-close")}.style.top_margin = 12
+end
+
 -- Right page: the card of a holder and the wishes.
 local function render_profile(p, d, page, ui, LY)
 	local c = ui.card(page, P.ICON, L("profile-card"))
@@ -1122,10 +1141,20 @@ local function render_profile(p, d, page, ui, LY)
 	ui.label(c, L("status", L("status-name")), {font = "default-bold", color = ORANGE, wrap = LY.inner_w,
 		tooltip = L("status-tooltip")}).style.top_margin = 4
 
-	c = ui.card(page, "[virtual-signal=signal-check]", L("card-wishes"))
+	c = ui.card(page, "[virtual-signal=signal-check]", L("card-wishes"), L("card-wishes-tooltip"))
 	if n == 0 then
-		ui.muted(c, L("empty-" .. ((d.card - 1) % 5 + 1)))
-		return
+		if d.dossier then
+			ui.muted(c, L("seo-empty"))
+		elseif d.episode then
+			-- The five chapters follow card numbers, not the alphabetical display order.
+			local story = L("plate-story", d.episode, L("plate-" .. d.episode, d.name))
+			if d.episode < 5 then
+				story = {"", story, "\n", L("plate-next", BY_CARD[d.card + 1].name)}
+			end
+			ui.muted(c, story)
+		else
+			ui.muted(c, L("empty-" .. ((d.card - 1) % 5 + 1)))
+		end
 	end
 	for i, id in ipairs(d.wishes) do
 		if i > 1 then
@@ -1134,6 +1163,12 @@ local function render_profile(p, d, page, ui, LY)
 			sep.style.bottom_margin = 6
 		end
 		render_wish_row(p, c, id, ui, LY)
+	end
+	if d.dossier then
+		local file = ui.card(page, "[virtual-signal=signal-info]", L("seo-file"))
+		ui.muted(file, L("seo-notice"))
+		local body = file.add{type = "flow", direction = "vertical", name = "rpgpm_dossier", tags = {width = LY.inner_w}}
+		render_dossier(body, p.dossier_open, ui)
 	end
 end
 
@@ -1169,6 +1204,9 @@ function P.render(player, lc, rc)
 		local c = ui.card(rc)
 		c.name = "rpgpm_hint"
 		ui.muted(c, L("pick-hint"))
+		local history = ui.card(rc, P.ICON, L("loyalty-title"))
+		ui.label(history, L("loyalty-history"), {color = TEXT, wrap = LY.inner_w})
+		ui.label(history, L("loyalty-ending"), {font = "default-bold", color = GOLD, wrap = LY.inner_w}).style.top_margin = 8
 		return
 	end
 	render_profile(p, d, rc, ui, LY)
@@ -1316,6 +1354,14 @@ function P.on_click(event, player)
 		if p.donor == tags.card and not p.open then p.donor = nil else p.donor = tags.card end
 		p.open = nil
 		rerender(player)
+	elseif name == "rpgpm_dossier_toggle" or name == "rpgpm_dossier_close" then
+		-- Keep the surrounding scroll pane and this player's measured width intact.
+		local body = element.parent
+		if body and body.name == "rpgpm_dossier" then
+			p.dossier_open = not p.dossier_open or nil
+			body.clear()
+			render_dossier(body, p.dossier_open, journal.ui)
+		end
 	elseif name:sub(1, 11) == "rpgpm_open_" then
 		local w = WISHES[tags.wish]
 		if w and w.feature then
