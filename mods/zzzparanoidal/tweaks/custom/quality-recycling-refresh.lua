@@ -366,6 +366,11 @@ if mods["Paranoidal-factorissimo-4"] then
 		end
 	end
 end
+-- Sodium counts from recipe-presentation-items sit under Recycler's front arrow.
+local sodium_badges = {
+	["angels-solid-disodium-phosphate"] = "__base__/graphics/icons/signal/signal_2.png",
+	["angels-solid-tetrasodium-pyrophosphate"] = "__base__/graphics/icons/signal/signal_4.png",
+}
 local decomposed, self_made, skipped = 0, 0, 0
 local required_slots = 0
 for _, name in ipairs(sorted_keys(items)) do
@@ -403,6 +408,9 @@ for _, name in ipairs(sorted_keys(items)) do
 					-- If the 2.0 time is invalid, keep the same native 2.1 minimum.
 					if (retired.energy_required or 0.5) / 16 <= 0.001 then result.energy_required = 0.0011 end
 				end
+				-- Only move the generated copy, not the item or its crafting recipe.
+				local badge = sodium_badges[name] and result.icons[3]
+				if badge and badge.icon == sodium_badges[name] then badge.shift = {-9, -9} end
 				restore_time_2_0(key, original or retired)
 				self_made = self_made + 1
 			end

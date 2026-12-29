@@ -13,6 +13,7 @@ Version: 8.1.32
     - Build independent fluid boxes for Bio Farm, Greenhouse and Bioreactor Mk 2 and Mk 3 from shared layouts. Drop obsolete area and level fields without moving ports or changing volume.
     - Set the default minimum evolution for Big Monsters saboteur operations to 30% without rewriting saved settings.
   Bugfixes:
+    - Move the sodium counts (2 and 4) clear of the arrow on the two phosphate recycling icons.
     - Reconnect a loader to its container after rotating its shell from input to output or back.
     - Apply the intended two-source working sound limit per fluid boiler and high-end electric locomotive prototype using the 2.1 field.
     - Correct English labels for alien research components, material samples, titanium drill bits and cobalt electrolysis. Fix I/O descriptions in English and Russian without changing prototype IDs.
