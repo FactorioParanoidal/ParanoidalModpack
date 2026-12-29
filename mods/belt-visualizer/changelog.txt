@@ -17,6 +17,7 @@ Date: 2026-10-14
     - Traversal-only tables are freed from storage when the highlight is finished
     - Renders use surface index and a shared player list
   Bugfixes:
+    - Recheck Paranoidal loaders after shell rotation or flipping so a newly connected warehouse exit joins the highlight without another key press.
     - Resolve incoming lanes independently of outgoing geometry on linked belts and loaders. Do not follow an input as a missing forward output. Limit traversal to the origin force.
     - Update active paths after container changes, blueprint paste, platform edits, closing a splitter and changing the passthrough setting. Re-evaluate the cursor filter while hovering.
     - Distinguish Paranoidal defect qualities below normal and keep ghosts out of built-only searches.

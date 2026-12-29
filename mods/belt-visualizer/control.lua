@@ -47,6 +47,7 @@ local function setup_globals()
     storage.data = {}
     storage.in_progress = {}
     storage.refresh = {}
+    storage.pending_loaders = nil
     storage.belt_lines = {}
     storage.clear = {}
     storage.bv_last_slice = nil
@@ -60,7 +61,8 @@ local on_tick
 local tick_registered = false
 
 local function has_work()
-    return next(storage.in_progress or {}) ~= nil
+    return storage.pending_loaders ~= nil
+        or next(storage.in_progress or {}) ~= nil
         or next(storage.clear or {}) ~= nil
         or next(storage.refresh or {}) ~= nil
 end
@@ -496,6 +498,14 @@ local function on_entity_reoriented(event)
     elseif belt_type == "linked-belt" then
         neighbour = entity.linked_belt_neighbour
     end
+    -- The shell's owner can rotate the native worker later in this same event.
+    -- Keep the old-neighbour check below and recheck the actual connection next tick.
+    if entity ~= event.entity and next(storage.data) then
+        local pending = storage.pending_loaders or {}
+        pending[entity.unit_number] = {entity = entity, tick = event.tick}
+        storage.pending_loaders = pending
+        activate()
+    end
     local is_ghost = entity.type == "entity-ghost"
     local nearby
     for _, data in pairs(storage.data) do
@@ -566,6 +576,11 @@ end
 
 on_tick = function(event)
     local tick = event.tick
+    local pending = storage.pending_loaders
+    if pending then
+        storage.pending_loaders = nil
+        for _, change in pairs(pending) do entity_modified(change.entity, change.tick) end
+    end
     local refresh_queue = storage.refresh
     for index, due in pairs(refresh_queue) do
         if due <= tick then

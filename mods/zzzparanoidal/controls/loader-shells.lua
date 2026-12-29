@@ -935,7 +935,10 @@ on(defines.events.on_player_rotated_entity, function(e)
             -- perform its own rotation (including input/output switching at a chest).
             -- No by_player: avoid recursively raising this event for the worker.
             local reverse = (r.shell.direction - e.previous_direction) % 16 == 12
-            r.machine.rotate { reverse = reverse }
+            if r.machine.rotate { reverse = reverse } then
+                -- A mode reversal can leave the worker facing the chest but detached.
+                r.machine.update_connections()
+            end
         end
         -- Also restores the shell if native rotation was refused. An event raised
         -- directly for the worker has already rotated it: do not rotate it twice.
