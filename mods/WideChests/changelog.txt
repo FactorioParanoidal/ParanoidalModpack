@@ -8,6 +8,7 @@ Date: 31.5.2025
     - Skip over-area sizes, redundant protection and damage effect copies, and single-frame animation arithmetic when generating merged chests.
     - Reuse filter checks, inventory sizes and slot readability within each filtered merge or split plan.
   Bugfixes:
+    - When another mod explicitly removes a chest’s settings, also clear its optional inventory type override. The shared inventory type is unchanged.
     - Restore inventory bars after moving existing stacks. Stop replacement when the viewer leaves the selected surface, and keep recovery notices with the original force. Rotate blocked recovery pages.
     - Refuse to join independent live networks of the same colour, deduplicate identical external endpoints by origin and separate public event arrays from the retirement order.
     - Hold opted-in excess stacks until the sources have retired. On interruption, try the old slot, then a free unfiltered slot in the same source, then the original ground. Retain an undelivered remainder for manual recovery.
