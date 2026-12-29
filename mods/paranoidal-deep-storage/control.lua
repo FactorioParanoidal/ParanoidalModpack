@@ -129,12 +129,13 @@ end
 -- inventory. Only our keys are dropped; tags of other mods stay.
 local function clear_ghost_tags(ghost)
 	local tags = ghost.tags
-	if not (tags and (tags.name ~= nil or tags.count ~= nil)) then return end
+	if not (tags and (tags.name ~= nil or tags.count ~= nil or tags.pds_quality_stock ~= nil)) then return end
 	tags.name, tags.count = nil, nil
 	if ghost.ghost_name == fluid_unit.name then
 		tags.temperature, tags.pds_fluid_revision, tags.pds_fluid_residual = nil, nil, nil
 	else
 		tags.quality, tags.pds_item_revision, tags.pds_quality_revision = nil, nil, nil
+		tags.pds_quality_stock, tags.pds_priority, tags.pds_pin = nil, nil, nil
 	end
 	ghost.tags = next(tags) and tags or nil
 end

@@ -20,6 +20,7 @@ local function complete_packs(name)
 	end
 end
 complete_packs("logistic-memory-unit")
+complete_packs("pds-quality-optimization")
 complete_packs("pds-memory-archive")
 complete_packs("pds-memory-archive-auto")
 complete_packs("pds-memory-archive-speed-1")

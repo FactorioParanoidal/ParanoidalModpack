@@ -39,6 +39,19 @@ data:extend {
 			{"automation-science-pack", 1}, {"logistic-science-pack", 1}, {"chemical-science-pack", 1}
 		}},
 	},
+	{
+		type = "technology", name = "pds-quality-optimization",
+		icons = {
+			{icon = graphics .. "technology/memory-unit.png", icon_size = 128},
+			{icon = "__core__/graphics/icons/any-quality.png", icon_size = 64, scale = 1.10, shift = {26, 26}},
+		},
+		prerequisites = {name},
+		unit = {count = 300, time = 30, ingredients = {
+			{"automation-science-pack", 1}, {"logistic-science-pack", 1}, {"chemical-science-pack", 1}
+		}},
+		effects = {{type = "nothing", effect_description = {"pds-quality.effect"}}},
+		order = "e-a-y[pds-quality]",
+	},
 	parts.power(name, 2.7),
 	parts.signal(name, 9, 0.25, -0.15, -0.15, 0.1),
 	-- Compatibility for old saves with a dummy inventory window still open.

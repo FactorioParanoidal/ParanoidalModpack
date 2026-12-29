@@ -2,7 +2,8 @@
 --
 -- unit_data fields:
 --   entity, powersource, combinator, inventory  - the chest and its hidden parts
---   item, quality       - locked item (nil while the unit is empty)
+--   item, quality       - locked item and its original quality (nil while unbound)
+--   multi               - optional quality bank and output policy, see quality-stock.lua
 --   count               - items in the counter, outside the chest
 --   stack_size, comfortable - stack size of the item and the amount kept in the chest
 --   output_only         - the locked item can no longer be stored (old saves): only given out
@@ -20,6 +21,7 @@ local registry = require "scripts.registry"
 local parts = require "scripts.parts"
 local telemetry = require "scripts.telemetry"
 local archive = require "scripts.archive"
+local tiers = require "scripts.quality-stock"
 
 local M = {}
 
@@ -72,7 +74,9 @@ local function sync_storage_filter(unit_data)
 	local entity = unit_data.entity
 	local name, quality = read_storage_filter(entity)
 	local item = unit_data.item
-	if item then
+	-- The logistic storage filter is an exact pair, unlike slot filters.
+	-- Leave it empty for all qualities; the slots still enforce the item.
+	if item and not unit_data.multi then
 		if name ~= item or quality ~= unit_data.quality then
 			entity.storage_filter = {name = item, quality = unit_data.quality}
 		end
@@ -84,7 +88,8 @@ end
 -- get_item_count takes a synchronous value argument. Reuse it without caching the actual count.
 local count_filter = {}
 function M.inventory_count(unit_data)
-	if not unit_data.item or unit_data.archive_job then return 0 end
+	if not unit_data.item or unit_data.archive_job or unit_data.buffer_repair then return 0 end
+	if unit_data.multi then return tiers.physical(unit_data) end
 	count_filter.name, count_filter.quality = unit_data.item, unit_data.quality
 	return unit_data.inventory.get_item_count(count_filter)
 end
@@ -95,8 +100,10 @@ function M.total(unit_data)
 end
 
 local function only_matches(contents, item, quality)
-	local first = contents[1]
-	return not first or (not contents[2] and first.name == item and first.quality == quality)
+	for _, entry in ipairs(contents) do
+		if entry.name ~= item or quality and entry.quality ~= quality then return false end
+	end
+	return true
 end
 
 -- First item in the chest that the unit refuses to store, if any.
@@ -108,6 +115,7 @@ function M.set_filter(unit_data, matches)
 	local inventory = unit_data.inventory
 	local entity = unit_data.entity
 	local item, quality = unit_data.item, unit_data.quality
+	if unit_data.multi then quality = nil end
 	local filter = {name = item, quality = quality}
 	-- A synchronous get_contents()/is_empty() witness is valid only for this lock.
 	if matches == nil then
@@ -117,7 +125,7 @@ function M.set_filter(unit_data, matches)
 	for i = 1, #inventory do
 		if not matches then
 			local stack = inventory[i]
-			if stack.valid_for_read and (stack.name ~= item or stack.quality.name ~= quality) and not shared.spill_stack(entity, stack) then
+			if stack.valid_for_read and (stack.name ~= item or quality and stack.quality.name ~= quality) and not shared.spill_stack(entity, stack) then
 				overflow = overflow or game.create_inventory(#inventory)
 				overflow[i].transfer_stack(stack)
 			end
@@ -156,9 +164,9 @@ function M.update_icon(unit_data)
 		only_in_alt_mode = true
 	}.id
 	local quality = unit_data.quality
-	if quality and quality ~= "normal" and prototypes.quality[quality] then
+	if unit_data.multi or quality and quality ~= "normal" and prototypes.quality[quality] then
 		unit_data.icon_quality = rendering.draw_sprite {
-			sprite = "quality/" .. quality,
+			sprite = unit_data.multi and "utility/any_quality" or sprite_path("quality", quality),
 			target = {entity = entity, offset = {-0.55, -0.35}},
 			surface = entity.surface,
 			x_scale = 0.6,
@@ -178,15 +186,35 @@ function M.lock(unit_data, item, quality, matches)
 	unit_data.comfortable = prototype.stack_size * comfortable_slots(unit_data.entity)
 	unit_data.output_only = (not shared.is_storable(item)) or nil
 	unit_data.previous_total = nil
-	if not unit_data.archive_job then M.set_filter(unit_data, matches) end
+	if not unit_data.archive_job and not unit_data.buffer_repair then M.set_filter(unit_data, matches) end
 	M.update_icon(unit_data)
 	sync_storage_filter(unit_data)
+end
+
+-- Activation is explicit, never a side effect of researching the technology.
+function M.set_multi(unit, enabled)
+	if unit.archive_job or enabled == (unit.multi ~= nil) then return end
+	local q = unit.quality
+	if enabled then
+		if unit.output_only or not tiers.unlocked(unit.entity.force) then return end
+		tiers.enable(unit)
+	else
+		local ok, only = tiers.single(unit, tiers.read(unit, true))
+		if not ok or not shared.clear_qualities(unit) then return end
+		q = only
+		tiers.disable(unit, q)
+	end
+	unit.archive_epoch = (unit.archive_epoch or 0) + 1
+	unit.power_stacks = nil
+	if unit.item then M.lock(unit, unit.item, q) end
+	M.update(unit, unit.entity.unit_number, true)
 end
 
 -- Back to an empty unit without a filter. The counter is dropped: callers make sure it is empty
 -- or that its item no longer exists.
 function M.reset(unit_data)
 	if unit_data.archive_guard then return end
+	unit_data.archive_epoch = (unit_data.archive_epoch or 0) + 1
 	telemetry.clear(unit_data)
 	unit_data.item = nil
 	unit_data.quality = nil
@@ -195,8 +223,11 @@ function M.reset(unit_data)
 	unit_data.output_only = nil
 	unit_data.count = 0
 	unit_data.previous_total = nil
+	unit_data.multi, unit_data.active_qualities = nil, nil
+	if unit_data.archive_auto then unit_data.archive_auto.holds = nil end
+	shared.clear_qualities(unit_data)
 	archive.observe_auto(unit_data, 0)
-	M.clear_filter(unit_data)
+	if not unit_data.buffer_repair then M.clear_filter(unit_data) end
 	M.update_icon(unit_data)
 	sync_storage_filter(unit_data)
 	shared.clear_display_text(unit_data)
@@ -219,7 +250,8 @@ function M.detect_item(unit_data)
 	local contents = unit_data.inventory.get_contents()
 	local candidate = contents[1]
 	if not candidate then return false end
-	M.lock(unit_data, candidate.name, candidate.quality, #contents == 1)
+	M.lock(unit_data, candidate.name, candidate.quality, #contents == 1 or
+		(unit_data.multi ~= nil and only_matches(contents, candidate.name)))
 	return true
 end
 
@@ -234,7 +266,7 @@ function M.forget(unit_number, unit_data, lost)
 	shared.destroy_render(unit_data.icon_quality)
 	if lost and unit_data.archive then
 		log(string.format("memory unit %s disappeared: lost cold archive of %s x %s (%s)", unit_number,
-			unit_data.archive.count, unit_data.archive.item, unit_data.archive.quality))
+			unit_data.archive.count, unit_data.archive.item, unit_data.archive.quality or "all qualities"))
 	end
 	if lost and unit_data.item and (unit_data.count or 0) > 0 then
 		log(string.format("memory unit %s disappeared without an event: lost %s x %s (%s)",
@@ -244,6 +276,9 @@ end
 
 -- False if the unit is gone. Lost hidden parts are recreated instead of deleting the unit.
 function M.ensure_valid(unit_data, unit_number)
+	-- A failed detached resize can leave no inventory handle at all. Repair
+	-- before the ordinary validity check, even if the body is now empty.
+	if unit_data.buffer_repair and unit_data.entity.valid and not archive.retry_buffer(unit_data) then return false end
 	return parts.ensure(M, unit_data, unit_number)
 end
 
@@ -269,17 +304,18 @@ local function publish(unit_data, total, force, service)
 	if shared.indicators_enabled() then
 		if service then
 			if not shared.get_render(unit_data.text) then unit_data.text = nil end
-			if not shared.get_render(unit_data.icon) or (unit_data.quality ~= "normal" and not shared.get_render(unit_data.icon_quality)) then
+			if not shared.get_render(unit_data.icon) or ((unit_data.multi or unit_data.quality ~= "normal") and not shared.get_render(unit_data.icon_quality)) then
 				M.update_icon(unit_data)
 			end
 		end
 		update_display(unit_data, total)
 	end
-	if force or service or total ~= unit_data.previous_total then M.update_exterior(unit_data, total, force) end
+	if not unit_data.multi and (force or service or total ~= unit_data.previous_total) then M.update_exterior(unit_data, total, force) end
 end
 
 -- Never debit a native slot for an amount the active and cold counters cannot represent together.
 local function bank(unit, inventory, requested)
+	if unit.multi then return tiers.bank(unit, inventory, requested) end
 	local limit = math.min(requested, shared.item_room(unit))
 	if limit <= 0 then return 0 end
 	local moved = shared.move_storable(inventory, unit.item, unit.quality, limit)
@@ -310,20 +346,26 @@ end
 
 -- Recovery and low power can observe a threshold dip but must never start
 -- work. A forced observation also leaves the minute sampling clock alone.
-local function observe(unit, physical, powered, force, service)
+local function observe(unit, physical, powered, force, service, snapshot)
 	local total, low = reading.items(unit.count, physical)
+	if snapshot then unit.active_qualities = #snapshot.rows end
 	telemetry.observe(unit, game.tick, total, nil, not force, low)
 	if unit.archive_auto then
-		if force or not powered then archive.observe_auto(unit, total)
-		elseif archive.try_auto(unit, total, physical) then return end
+		if force or not powered then archive.observe_auto(unit, total, snapshot)
+		elseif archive.try_auto(unit, total, physical, snapshot) then return end
+	end
+	if snapshot then
+		shared.publish_qualities(unit, snapshot.rows, total, force or service)
+		shared.update_power_usage(unit, total)
 	end
 	publish(unit, total, force, service)
 end
 
 function M.recovered(unit)
-	local physical = M.inventory_count(unit)
+	local snapshot = unit.multi and tiers.read(unit)
+	local physical = snapshot and snapshot.physical or M.inventory_count(unit)
 	if unit.output_only and not unit.archive and unit.count == 0 and physical == 0 then M.reset(unit); return end
-	observe(unit, physical, false, true)
+	observe(unit, physical, false, true, nil, snapshot)
 end
 
 function M.update(unit, unit_number, force, service)
@@ -336,17 +378,27 @@ function M.update(unit, unit_number, force, service)
 		return
 	end
 	local powered = force or shared.has_power(unit)
+	if unit.multi then
+		-- A packed unit from a more advanced force can still be emptied.
+		local available = tiers.unlocked(unit.entity.force)
+		if not unit.item and not available then unit.multi = nil end
+		if unit.item then unit.output_only = (not available or not shared.is_storable(unit.item)) or nil end
+	end
 	if not unit.item and (not powered or not M.detect_item(unit)) then
 		if unit.archive_auto then archive.observe_auto(unit, 0) end
 		return
 	end
 
-	local physical = M.inventory_count(unit)
+	local snapshot = unit.multi and tiers.read(unit)
+	local physical = snapshot and snapshot.physical or M.inventory_count(unit)
 	if powered then
-		physical = exchange(unit, physical)
+		if snapshot then
+			tiers.exchange(unit, snapshot)
+			physical = snapshot.physical
+		else physical = exchange(unit, physical) end
 		if unit.output_only and not unit.archive and unit.count == 0 and physical == 0 then M.reset(unit); return end
 	end
-	observe(unit, physical, powered, force, service)
+	observe(unit, physical, powered, force, service, snapshot)
 end
 
 local function resize_chest(unit_data, overflow)
@@ -359,7 +411,7 @@ end
 -- Keeps the chest at 300 slots whatever the unit quality. Items that do not fit go to the
 -- counter (the locked item) or are spilled (anything else); nothing is deleted.
 function M.fix_buffer_size(unit_data)
-	if unit_data.archive_job then return end
+	if unit_data.archive_job or unit_data.buffer_repair then return end
 	local entity = unit_data.entity
 	local inventory = unit_data.inventory
 	local size = #inventory
@@ -371,7 +423,7 @@ function M.fix_buffer_size(unit_data)
 	end
 
 	local to_counter = unit_data.item and not unit_data.output_only
-	if to_counter then
+	if to_counter and not unit_data.multi then
 		local excess = M.inventory_count(unit_data) - unit_data.comfortable
 		if excess > 0 then
 			bank(unit_data, inventory, excess)
@@ -413,12 +465,16 @@ function M.restore_from_tags(unit_data, tags)
 	if tags.quality and not quality then
 		game.print{"mod-gui.memory-removed-quality", unit_data.entity.unit_number, tostring(tags.quality)}
 	end
+	if tags.pds_quality_stock ~= nil and not tiers.restore(unit_data, tags, count) then
+		return shared.retain_stock(unit_data.entity, tags, "invalid quality manifest")
+	end
 	M.lock(unit_data, item, quality or "normal")
 	unit_data.count = unit_data.count + count
 end
 
 -- Brings the unit up to date: power, exterior, item detection.
 function M.refresh(unit_data, unit_number)
+	if unit_data.buffer_repair then return end
 	if unit_data.item or M.detect_item(unit_data) then
 		M.update(unit_data, unit_number, true)
 	else
@@ -459,8 +515,9 @@ function M.migrate(unit_number, unit_data, item_revision, quality_revision)
 			end
 			local old_item, old_quality = unit_data.item, unit_data.quality
 			M.lock(unit_data, item, quality)
-			archive.migrate_filters(unit_data, old_item, old_quality)
-			if unit_data.archive then unit_data.archive.item, unit_data.archive.quality = item, quality end
+			archive.migrate_filters(unit_data, old_item, old_quality, quality_revision)
+			if unit_data.multi then tiers.migrate(unit_data, item, quality_revision)
+			elseif unit_data.archive then unit_data.archive.item, unit_data.archive.quality = item, quality end
 		else
 			local lost = unit_data.count + (unit_data.archive and unit_data.archive.count or 0)
 			archive.discard_removed(unit_data)
@@ -483,14 +540,34 @@ function M.on_cloned(source, destination)
 			-- No archived or frozen party follows a clone. Ordinary active
 			-- stock keeps its pre-archive clone behaviour.
 			archive.clone_buffer(source_data, unit_data)
-			local same = unit_data.count == 0 or (source_data.item == unit_data.item and source_data.quality == unit_data.quality)
+			local same = unit_data.count == 0 or (source_data.item == unit_data.item and
+				(source_data.multi or unit_data.multi or source_data.quality == unit_data.quality))
+			if same and source_data.multi then
+				if not unit_data.multi then tiers.enable(unit_data) end
+				unit_data.multi.mode, unit_data.multi.pin = source_data.multi.mode, source_data.multi.pin
+				-- A cloned combinator may still be publishing the donor's full prefix.
+				if source_data.quality_signals then
+					unit_data.quality_signals = {}
+					for i, signal in ipairs(source_data.quality_signals) do
+						unit_data.quality_signals[i] = {quality=signal.quality, count=signal.count}
+					end
+				end
+			end
 			if not source_data.archive_job and source_data.count > 0 then
 				-- Early observation may already have moved physical surplus here. Don't relabel it.
 				if same and source_data.count <= shared.item_room(unit_data) then
-					unit_data.count = unit_data.count + source_data.count
+					if source_data.multi then
+						for q, n in pairs(source_data.multi.stock) do tiers.credit(unit_data, q, n) end
+					elseif unit_data.multi then tiers.credit(unit_data, source_data.quality, source_data.count)
+					else unit_data.count = unit_data.count + source_data.count end
 				else
-					shared.retain_stock(destination, {name=source_data.item, quality=source_data.quality, count=source_data.count},
-						"cloned stock conflicts with the destination balance")
+					local payload = {name=source_data.item, quality=source_data.quality, count=source_data.count}
+					-- Recovery records must not track subsequent changes to the donor's bank.
+					if source_data.multi then
+						payload.pds_quality_stock = {}
+						for q, n in pairs(source_data.multi.stock) do payload.pds_quality_stock[q] = n end
+					end
+					shared.retain_stock(destination, payload, "cloned stock conflicts with the destination balance")
 				end
 			end
 			if same and source_data.item then M.lock(unit_data, source_data.item, source_data.quality) end
@@ -521,19 +598,17 @@ function M.pack(unit_data, entity, buffer)
 	local count = unit_data.count + cold
 	if not (buffer and item and count > 0) then return end
 
+	local tags = {name=item, count=count, quality=unit_data.quality,
+		pds_item_revision=shared.revision("item"), pds_quality_revision=shared.revision("quality")}
+	if unit_data.multi then tiers.pack(unit_data, tags) end
 	shared.pack_mined(entity, buffer, {
 		name = variants.packed_name(entity.name),
 		count = 1,
 		quality = entity.quality.name,
 		health = entity.health / entity.max_health,
-		tags = {name = item, count = count, quality = unit_data.quality,
-			pds_item_revision = shared.revision("item"), pds_quality_revision = shared.revision("quality")},
-		custom_description = {
-			"item-description.memory-unit-with-tags",
-			shared.compactify(count),
-			item,
-			unit_data.quality or "normal"
-		}
+		tags = tags,
+		custom_description = unit_data.multi and {"pds-quality.packed", shared.compactify(count), item} or
+			{"item-description.memory-unit-with-tags", shared.compactify(count), item, unit_data.quality or "normal"}
 	}, unit_data.shell_witness)
 end
 

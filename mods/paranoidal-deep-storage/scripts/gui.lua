@@ -14,6 +14,8 @@ local variants = require "scripts.variants"
 local quantum = require "scripts.quantum.panel"
 local reading = require "scripts.amount"
 local stock_gui = require "scripts.stock-gui"
+local tiers = require "scripts.quality-stock"
+local quality_gui = require "scripts.quality-gui"
 local telemetry_gui = require "scripts.telemetry-gui"
 local archive = require "scripts.archive"
 local archive_gui = require "scripts.archive-gui"
@@ -92,12 +94,17 @@ local function read_unit(view, unit, is_fluid, pass)
 	if not (source and source.valid) then return nil end
 	local s = view.snapshot
 	local item, entity = unit.item, unit.entity
-	if not is_fluid and not (unit.inventory and unit.inventory.valid) then unit.inventory = entity.get_inventory(defines.inventory.chest) end
+	if not is_fluid and not (unit.inventory and unit.inventory.valid) then
+		unit.inventory = entity.get_inventory(defines.inventory.chest)
+		if not unit.inventory and not unit.archive_job then return nil end
+	end
 	local proto = item and (is_fluid and prototypes.fluid or prototypes.item)[item]
 	local in_tank = is_fluid and entity.get_fluid(1) or nil
 	s.item, s.proto, s.is_fluid = item, proto, is_fluid
 	s.count, s.in_tank, s.quality = unit.count, in_tank, unit.quality
-	s.physical = not proto and 0 or
+	s.tiers = unit.multi and tiers.read(unit, true)
+	if s.tiers then s.quality = nil end
+	s.physical = not proto and 0 or (s.tiers and s.tiers.physical) or
 		(is_fluid and (in_tank and in_tank.name == item and in_tank.amount or 0) or item_unit.inventory_count(unit))
 	if not proto then s.total, s.low = 0, nil
 	elseif is_fluid then s.total, s.low = reading.volume(s.count, s.physical, unit.residual)
@@ -179,14 +186,14 @@ local function update_power_and_status(content_flow, view, unit, s)
 		view.energy, view.buffer, view.marked = energy, buffer, marked
 	end
 	local factor = shared.unit_quality_factor(unit)
-	local job, cold = unit.archive_job, unit.archive
+	local job, cold = unit.archive_job, unit.archive and unit.archive.reference
 	if view.factor ~= factor or view.ordinary ~= unit.power or view.job ~= job or view.cold ~= cold then
 		local tip = {"", {"pds-quantum.power-tip"}}
 		if factor < 1 then tip[#tip+1]={"", "\n", {"mod-gui.quality-power-discount", math.floor((1-factor)*100+0.5)}} end
 		if job then
 			tip[#tip+1]={"", "\n", {"pds-interface.work-load", format_energy(unit.power or 0)}}
 		elseif cold then
-			local standby=cold.reference*.1
+			local standby=cold*.1
 			tip[#tip+1]={"", "\n", {"pds-interface.standby",format_energy(math.max(0,(unit.power or 0)-standby)),format_energy(standby)}}
 		end
 		present(view, "discount", content_flow.electric_flow, "consumption", "tooltip",tip)
@@ -219,8 +226,8 @@ local function update_power_and_status(content_flow, view, unit, s)
 end
 
 local function finish_layout(body, fluid)
-	body.add{type="flow", name="observations", direction="vertical"}
 	if not fluid then body.add{type="flow", name="archive_mount", direction="vertical"} end
+	body.add{type="flow", name="observations", direction="vertical"}
 	body.add{type="flow", name="quantum_mount", direction="vertical"}
 end
 
@@ -335,6 +342,8 @@ local function update_item_gui(player, gui, force, pass)
 	end
 	local item, quality, proto, total = s.item, s.quality, s.proto, s.total
 	local locked = proto ~= nil
+	local own = access and player.force == entity.force
+	local selected = quality_gui.update(gui, view, unit_data, s, own, present)
 
 	-- The plain screen has no native chest grid. Offer a lossless way out of
 	-- a blocked buffer, without scanning every slot on each GUI refresh.
@@ -344,7 +353,9 @@ local function update_item_gui(player, gui, force, pass)
 			local conflict = false
 			if not unit_data.archive_job then
 				if locked then
-					conflict = unit_data.inventory.get_item_count() > s.physical or item_unit.unsafe_item(unit_data, s) ~= nil
+					if s.tiers then conflict = s.tiers.foreign
+					else conflict = unit_data.inventory.get_item_count() > s.physical end
+					if not conflict and s.physical > 0 then conflict = item_unit.unsafe_item(unit_data, s) ~= nil end
 				else
 					if s.refused == nil then read_refusal(view, unit_data, s) end
 					conflict = not not s.refused
@@ -379,7 +390,7 @@ local function update_item_gui(player, gui, force, pass)
 	end
 
 	update_power_and_status(content_flow, view, unit_data, s)
-	archive_gui.update(view, content_flow.archive_mount, unit_data, s, game.tick, access and player.force == entity.force, present)
+	archive_gui.update(view, content_flow.archive_mount, unit_data, s, game.tick, own, present, selected)
 	telemetry_gui.update(view.telemetry, unit_data, s, game.tick, present)
 	refresh_quantum(player, gui, view, unit_data, s, force, pass)
 end
@@ -387,6 +398,7 @@ end
 populate_item_gui = function(root, entity, player)
 	local body = layout.build(player,root,entity,false)
 	local tags = {unit_number=entity.unit_number}
+	quality_gui.build(body)
 	local io = body.add{type="flow", name="io_flow", direction="horizontal"}
 	io.style.horizontal_spacing, io.style.vertical_align = layout.action_gap, "center"
 	for _,action in ipairs({"insert","extract"}) do
@@ -430,19 +442,29 @@ local function get_item_unit(player, element)
 	local unit_number = element.tags and element.tags.unit_number
 	local unit_data = unit_number and storage.units[unit_number]
 	if not unit_data then return nil end
+	local root = item_root(player)
+	if not root or not item_gui_still_open(player, root) then return nil end
+	local tags = root.tags
+	if tags.unit_number ~= unit_number or not quality_gui.current(tags, unit_data) then return nil end
 	if not item_unit.ensure_valid(unit_data, unit_number) then return nil end
 	if not can_access(player, unit_data.entity) then return nil end
-	return unit_data, unit_number
+	return unit_data, unit_number, root
 end
 
 local function bulk_io(player, element, event)
-	local unit_data, unit_number = get_item_unit(player, element)
+	local unit_data, unit_number, root = get_item_unit(player, element)
 	if not (unit_data and unit_data.item) or unit_data.archive_job then return end
 	if event.button ~= defines.mouse_button_type.left and event.button ~= defines.mouse_button_type.right then return end
 	local inventory = player.get_main_inventory()
 	if not inventory then return end
 
-	local item, quality = unit_data.item, unit_data.quality
+	local item, quality = unit_data.item, quality_gui.selected(root, unit_data)
+	if not quality or not prototypes.quality[quality] then return end
+	local function balance() return unit_data.multi and (unit_data.multi.stock[quality] or 0) or unit_data.count end
+	local function credit(delta)
+		if unit_data.multi then tiers.credit(unit_data, quality, delta)
+		else unit_data.count = unit_data.count + delta end
+	end
 	local stack_size = unit_data.stack_size
 	local all = event.button == defines.mouse_button_type.right
 	local count = all and math.min(4294967295, stack_size * #inventory) or stack_size
@@ -451,12 +473,12 @@ local function bulk_io(player, element, event)
 		if unit_data.output_only then return end
 		local room = shared.item_room(unit_data) - item_unit.inventory_count(unit_data)
 		if room <= 0 then return end
-		unit_data.count = unit_data.count + shared.move_storable(inventory, item, quality, math.min(count, room))
+		credit(shared.move_storable(inventory, item, quality, math.min(count, room)))
 	elseif not unit_data.output_only then
 		-- Numeric stock first. Wear in the physical buffer is kept for native recovery.
-		local bank = math.min(count, unit_data.count)
+		local bank = math.min(count, balance())
 		local taken = bank > 0 and inventory.insert{name=item, quality=quality, count=bank} or 0
-		unit_data.count = unit_data.count - taken
+		credit(-taken)
 		if taken == bank and count > taken then
 			shared.move_storable(unit_data.inventory, item, quality, count - taken, inventory)
 		end
@@ -470,8 +492,8 @@ local function bulk_io(player, element, event)
 			local stack = unit_data.inventory.find_item_stack(filter)
 			if stack then moved = inventory.transfer_from_stack(stack) end
 		end
-		local bank = math.min(count - moved, unit_data.count)
-		if bank > 0 then unit_data.count = unit_data.count - inventory.insert{name=item, quality=quality, count=bank} end
+		local bank = math.min(count - moved, balance())
+		if bank > 0 then credit(-inventory.insert{name=item, quality=quality, count=bank}) end
 	end
 
 	item_unit.update(unit_data, unit_number, true)
@@ -485,7 +507,7 @@ local function recover_buffer(player, element)
 	for i = 1, #unit.inventory do
 		local stack = unit.inventory[i]
 		if stack.valid_for_read then
-			local matched=unit.item and stack.name==unit.item and stack.quality.name==unit.quality
+			local matched=unit.item and stack.name==unit.item and (unit.multi or stack.quality.name==unit.quality)
 			if (unit.item and not matched) or not shared.storable_stack(stack) then
 				local moved=bag.transfer_from_stack(stack)
 				if matched and moved>0 then changed=true end
@@ -516,7 +538,8 @@ local function prime_unit(player, element)
 	if count > shared.item_room(unit_data) then return end
 	item_unit.lock(unit_data, name, quality)
 	stack.clear()
-	unit_data.count = unit_data.count + count
+	if unit_data.multi then tiers.credit(unit_data, quality, count)
+	else unit_data.count = unit_data.count + count end
 	item_unit.update(unit_data, unit_number, true)
 end
 
@@ -741,7 +764,7 @@ local function archive_action(player, element)
 		archive.cancel(unit)
 	elseif offer then
 		-- Confirm the current physical and deep stock of the offered material.
-		local ok, why = archive.start(unit, offer)
+		local ok, why = archive.start(unit, offer, box.tags.quality)
 		if ok then archive_gui.set_offer(box,unit,nil) else flying_text(player, {"pds-archive."..why}) end
 	end
 	view.archive_dirty = true
@@ -793,6 +816,7 @@ local function rebuild(player, root, update)
 	local body = layout.current(root) and layout.body(root)
 	local auto = body and body.archive_mount and body.archive_mount.pds_archive
 	local offer = auto and archive_gui.offer(auto,unit)
+	local intent = offer and auto.tags
 	local editor = auto and auto.automation.threshold
 	local text, scale, seen
 	if editor and archive_gui.editor_dirty(editor) then text, scale, seen = editor.pds_archive_threshold.text, editor.units.selected_index, editor.tags end
@@ -808,12 +832,23 @@ local function rebuild(player, root, update)
 		row.pds_archive_threshold.text, row.units.selected_index, row.tags=text, scale, seen
 		if row.visible then row.pds_archive_threshold.focus() end
 	end
-	if auto and offer and not unit.archive_job then
+	if auto and offer and not unit.archive_job and intent.item == unit.item
+		and intent.quality == auto.tags.selected and intent.archive_epoch == auto.tags.archive_epoch then
 		local view=views[player.index]
 		archive_gui.set_offer(auto,unit,offer); view.archive_dirty=true
 		update(player,root)
 		if root.valid and auto and auto.confirmation.visible then root.content.details.pds_dock.scroll_to_element(auto.confirmation) end
 	end
+end
+
+local function quality_action(player, root, update, element)
+	if root.tags.fluid then return end
+	local unit = storage.units[root.tags.unit_number]
+	if not (unit and item_unit.ensure_valid(unit, root.tags.unit_number)) then return end
+	local access = player.force == unit.entity.force and can_access(player, unit.entity)
+	quality_gui.action(root,unit,element,access)
+	-- Selection and paging are not new stock observations or animation frames.
+	update(player,root)
 end
 
 function M.on_gui_click(event)
@@ -822,6 +857,10 @@ function M.on_gui_click(event)
 	local player = game.get_player(event.player_index)
 	local root, update, view = active_gui(player)
 	if not (root and layout.current(root)) then return end
+	if element.name:sub(1,6)=="pds_q_" then
+		if element.type == "button" or element.type == "sprite-button" then quality_action(player,root,update,element) end
+		return
+	end
 	if element==root.header.pds_close then
 		if root.tags.fluid then close_fluid_gui(player) else close_item_gui(player) end
 		untrack_closed(player)
@@ -850,10 +889,12 @@ end
 
 function M.on_gui_selection_state_changed(event)
 	local element=event.element
-	if not (element and element.valid and element.name==quantum.select_name and element.get_mod()==script.mod_name) then return end
+	if not (element and element.valid and element.get_mod()==script.mod_name) then return end
 	local player=game.get_player(event.player_index)
 	local root,update=active_gui(player)
-	if root and layout.current(root) and quantum.select(player,root,element) then update(player,root,true) end
+	if not (root and layout.current(root)) then return end
+	if element.name == "pds_q_policy" or element.name == "pds_q_select" then quality_action(player,root,update,element)
+	elseif element.name==quantum.select_name and quantum.select(player,root,element) then update(player,root,true) end
 end
 
 function M.on_gui_confirmed(event)

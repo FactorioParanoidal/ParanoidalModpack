@@ -3,6 +3,7 @@
 local shared = require "scripts.shared"
 local reading = require "scripts.amount"
 local telemetry = require "scripts.telemetry"
+local tiers = require "scripts.quality-stock"
 local M = {technology="pds-memory-archive", speed="pds-memory-archive-speed-1", auto="pds-memory-archive-auto",
 	power_name="pds-archive-workpower", busy_signal="pds-archive-busy"}
 local chest = defines.inventory.chest
@@ -59,7 +60,10 @@ local function configure_auto(unit, config)
 	config.revision=((unit.archive_auto and unit.archive_auto.revision) or 0)+1
 	unit.archive_auto = config
 	local job = unit.archive_job
-	if job and job.operation == "unpack" then
+	if job and job.reopen and not job.reopen.completed then
+		-- A new threshold after an accepted cancellation supersedes its hold.
+		job.reopen.rearmed = true
+	elseif job and job.operation == "unpack" then
 		-- Even applying the same threshold is new intent. Keep it with this
 		-- job across loads; cancellation still wins over earlier settings.
 		job.rearm_auto = config.enabled and config.threshold ~= nil or nil
@@ -81,27 +85,33 @@ function M.set_auto_threshold(unit, text, scale)
 	return true
 end
 
-function M.available(unit, operation, sample)
+function M.available(unit, operation, sample, quality)
 	if unit.archive_job then return nil, "already-working" end
 	local entity = unit.entity
 	if entity.to_be_deconstructed() or entity.to_be_upgraded() then return nil, "marked" end
-	local a = unit.archive
-	if a and (a.item ~= unit.item or a.quality ~= unit.quality) then return nil, "archive-mismatch" end
+	if unit.multi and (not quality or not prototypes.quality[quality]) then return nil, "empty" end
+	local a = tiers.volume(unit, quality)
+	if a and (a.item ~= unit.item or a.quality ~= (unit.multi and quality or unit.quality)) then return nil, "archive-mismatch" end
 	if operation == "pack" then
 		if not M.researched(entity.force) then return nil, "unavailable" end
 		if not unit.item then return nil, "empty" end
 		if unit.output_only then return nil, "refused" end
 	elseif operation ~= "unpack" or not a then return nil, "unavailable" end
 	local inv = unit.inventory
-	if not (inv and inv.valid and #inv == shared.buffer_slots) then return nil, "buffer-size" end
+	if unit.buffer_repair or not (inv and inv.valid and #inv == shared.buffer_slots) then return nil, "buffer-size" end
 	-- Only a GUI refresh may reuse this physical snapshot for both actions.
 	-- Starting always reads the live buffer and checks its exact identity.
 	local physical = sample and sample.archive_physical
+	local snapshot = unit.multi and (sample and sample.tiers or tiers.read(unit, true))
 	if physical == nil then
-		local contents = inv.get_contents()
-		local first = contents[1]
-		physical = first and first.count or 0
-		if contents[2] or first and (first.name ~= unit.item or first.quality ~= unit.quality) then physical = false end
+		if snapshot then
+			physical = not snapshot.foreign and snapshot.physical
+		else
+			local contents = inv.get_contents()
+			local first = contents[1]
+			physical = first and first.count or 0
+			if contents[2] or first and (first.name ~= unit.item or first.quality ~= unit.quality) then physical = false end
+		end
 		if physical and physical > 0 and not unit.output_only and shared.unsafe_item(inv, sample) then
 			physical = false
 		end
@@ -111,16 +121,20 @@ function M.available(unit, operation, sample)
 	-- An old cold party can become output-only after a prototype change.
 	-- Do not close a native stack carrying data into a numeric counter.
 	if unit.output_only and physical > 0 then return nil, "withdraw-native" end
-	if unit.count > shared.max_item_count - (a and a.count or 0) or physical > shared.item_room(unit) then
+	if unit.count > shared.max_item_count - (unit.archive and unit.archive.count or 0) or physical > shared.item_room(unit) then
 		return nil, "limit"
 	end
 	local amount = unit.count + physical
+	if snapshot then
+		local row = snapshot.by[quality]
+		amount = operation == "unpack" and a.count or row and row.total or 0
+	end
 	if operation == "pack" and not (amount > 0) then return nil, "empty" end
-	return true, nil, amount, physical
+	return true, nil, amount, physical, snapshot
 end
 
-local function job_cost(unit, operation, amount)
-	local a = unit.archive
+local function job_cost(unit, operation, amount, quality)
+	local a = tiers.volume(unit, quality)
 	local reference, merged_reference
 	if operation == "pack" then
 		reference = shared.nominal_power_usage(unit, amount)
@@ -183,29 +197,22 @@ local function restore_layout(inv, state)
 	return true
 end
 
-local function restore_buffer(unit, state, finishing)
+local function restore_buffer(unit, state)
 	local entity = unit.entity
 	local override = state.override
 	if (override or entity.prototype.get_inventory_size(chest,entity.quality)) ~= shared.buffer_slots then override = shared.buffer_slots end
 	local old = entity.get_inventory(chest)
 	local overflow = old and old.valid and #old > shared.buffer_slots and not old.is_empty() and game.create_inventory(#old) or nil
-	local inv
-	if finishing and not overflow then
-		local ok, err = pcall(entity.set_inventory_size_override, chest, override)
-		inv = entity.get_inventory(chest)
-		if not (inv and inv.valid and #inv == shared.buffer_slots) then
-			return false, ok and "wrong buffer size" or tostring(err)
-		end
-	else
-		entity.set_inventory_size_override(chest, override, overflow)
-		inv = entity.get_inventory(chest)
-	end
+	local resized, err = pcall(entity.set_inventory_size_override, chest, override, overflow)
+	local inv = entity.get_inventory(chest)
 	if overflow then
 		for i=1,#overflow do if overflow[i].valid_for_read then shared.spill_stack(entity,overflow[i]) end end
 		shared.preserve_overflow(entity,overflow)
 	end
 	unit.inventory = inv
-	if not finishing then return restore_layout(inv, state) end
+	if not (inv and inv.valid and #inv == shared.buffer_slots) then
+		return false, resized and "wrong buffer size" or tostring(err)
+	end
 	-- A successful resize alone is not a successful reopen. If a native
 	-- filter or bar write failed, keep both the stock and payment decision.
 	local ok, applied, reason = pcall(restore_layout, inv, state)
@@ -217,18 +224,26 @@ local function restore_buffer(unit, state, finishing)
 	return false, tostring(ok and reason or applied)
 end
 
-function M.migrate_filters(unit, old_item, old_quality)
+local function quality_exists(name) return prototypes.quality[name] ~= nil end
+
+function M.migrate_filters(unit, old_item, old_quality, revision)
 	local job = unit.archive_job
-	if not job or (old_item == unit.item and old_quality == unit.quality) then return end
-	local replacement
+	if not job then return end
+	-- Even with no recorded rename, a removed mod may have supplied one of
+	-- the explicit quality filters other than the unit's original lock.
+	if not unit.multi and old_item == unit.item and old_quality == unit.quality then return end
+	local replacements = {}
 	for i, filter in pairs(job.buffer.filters) do
-		if filter == old_item or type(filter) == "table" and filter.name == old_item and
-			(filter.quality or "normal") == (old_quality or "normal") then
-			local comparator = type(filter) == "table" and filter.comparator or nil
-			if not replacement or replacement.comparator ~= comparator then
-				replacement = {name=unit.item, quality=unit.quality, comparator=comparator}
+		local f = type(filter) == "table" and filter or nil
+		if filter == old_item or f and f.name == old_item and
+			(unit.multi or (f.quality or "normal") == (old_quality or "normal")) then
+			if not replacements[filter] then
+				local q
+				if not unit.multi then q = unit.quality
+				elseif f and f.quality then q = shared.resolve("quality", f.quality, quality_exists, revision) or "normal" end
+				replacements[filter] = {name=unit.item, quality=q, comparator=f and f.comparator}
 			end
-			job.buffer.filters[i] = replacement
+			job.buffer.filters[i] = replacements[filter]
 		end
 	end
 end
@@ -243,18 +258,20 @@ local function close_buffer(unit, physical)
 	local closed = entity.get_inventory(chest)
 	local moved, foreign = 0, false
 	if overflow then
-		moved = shared.move_storable(overflow, unit.item, unit.quality, physical)
+		if unit.multi then moved = tiers.bank(unit, overflow, physical)
+		else moved = shared.move_storable(overflow, unit.item, unit.quality, physical) end
 		foreign = not overflow.is_empty()
 		shared.preserve_overflow(entity,overflow)
 	end
 	-- Engine hands removed stacks to us even if a partial resize ever fails.
-	unit.count = unit.count + moved
+	if not unit.multi then unit.count = unit.count + moved end
 	if not ok or not (closed and closed.valid) or #closed ~= 0 or moved ~= physical or foreign then
 		-- Leave an unchanged buffer alone. Otherwise restore with all removed
 		-- stock already credited, even when the intermediate handle was lost.
 		if not (closed and closed.valid) or #closed ~= shared.buffer_slots or closed ~= inv or
 			moved ~= 0 or entity.get_inventory_size_override(chest) ~= state.override then
-			restore_buffer(unit, state)
+			local restored, reason = restore_buffer(unit, state)
+			if not restored then return nil, state, reason end
 		else unit.inventory = closed end
 		return nil
 	end
@@ -289,18 +306,21 @@ function M.work_energy(job, index)
 	local span = job.cycle
 	local cycle, slot = floor(index / span), index % span
 	if (cycle + 1) * span > job.ticks then return job.reference end
-	local seed = (job.seed + cycle * 101) % 8191
-	seed = (seed * seed * 17 + seed * 75 + 391) % 8191
-	local amplitude = 0.35 + 0.60 * seed / 8190
+	if job.wave_cycle ~= cycle then
+		local seed = (job.seed + cycle * 101) % 8191
+		seed = (seed * seed * 17 + seed * 75 + 391) % 8191
+		local amplitude = 0.35 + 0.60 * seed / 8190
+		job.wave_cycle, job.wave = cycle, seed % 2 == 0 and amplitude or -amplitude
+	end
 	local half = span / 2
-	local sign = ((slot < half) == (seed % 2 == 0)) and 1 or -1
+	local amplitude = slot < half and job.wave or -job.wave
 	local phase = slot % half
 	local sample = span == long_cycle and sine[phase]
 	if not sample then
 		sample = math.sin(math.pi * (phase + 0.5) / half)
 		if span == long_cycle then sine[phase] = sample end
 	end
-	return job.reference * (1 + sign * amplitude * sample)
+	return job.reference * (1 + amplitude * sample)
 end
 
 function M.sync()
@@ -320,7 +340,7 @@ local function finish(unit, completed)
 	local job = unit.archive_job
 	if not job then return false end
 	local guard = unit.archive_guard
-	local restored, reason = restore_buffer(unit, job.buffer, true)
+	local restored, reason = restore_buffer(unit, job.buffer)
 	if not restored then
 		-- Hold the original stock and the terminal decision together. No
 		-- further debit, unfreeze or second cancellation during recovery.
@@ -335,8 +355,23 @@ local function finish(unit, completed)
 		job.reopen.at = game.tick + retry_delay
 		return false
 	end
+	if completed and job.quality then
+		-- An inconsistent or missing source cannot authorise a credit. The
+		-- reopened unit keeps both balances untouched, just like cancellation.
+		local source = job.operation == "pack" and unit.multi.stock[job.quality]
+		if job.operation == "unpack" then
+			local volume = tiers.volume(unit, job.quality)
+			source = volume and volume.count
+		end
+		if not source or source < job.amount then
+			completed = false
+			log("Memory unit "..unit.entity.unit_number..": inconsistent archive source for "..job.quality)
+			unit.entity.force.print{"pds-archive.archive-mismatch"}
+		end
+	end
 	if completed then
-		if job.operation == "pack" then
+		if job.quality then tiers.finish(unit, job, game.ticks_played)
+		elseif job.operation == "pack" then
 			local a, now = unit.archive, game.ticks_played
 			-- Old in-flight jobs have neither a cold party nor a merged reference.
 			unit.archive = {count=unit.count + (a and a.count or 0), item=unit.item, quality=unit.quality,
@@ -348,9 +383,13 @@ local function finish(unit, completed)
 		end
 	end
 	local c = unit.archive_auto
-	if c then
+	if c and not (job.reopen and (job.reopen.rollback or job.reopen.rearmed)) then
 		local hold = not completed and "cancelled" or job.operation == "unpack" and not job.rearm_auto and "unpacked"
-		c.held, c.retry = c.enabled and c.threshold and hold or nil, nil
+		if job.quality then
+			c.holds = c.holds or {}
+			c.holds[job.quality] = c.enabled and c.threshold and hold or nil
+		else c.held = c.enabled and c.threshold and hold or nil end
+		c.retry = nil
 	end
 	stop_work(unit)
 	if not unit.archive then
@@ -364,10 +403,11 @@ local function finish(unit, completed)
 	return true
 end
 
-function M.start(unit, operation)
-	local available, reason, amount, physical = M.available(unit, operation)
+function M.start(unit, operation, quality)
+	local available, reason, amount, physical, snapshot = M.available(unit, operation, nil, quality)
 	if not available then return nil, reason end
-	local job = job_cost(unit, operation, amount)
+	local job = job_cost(unit, operation, amount, quality)
+	if snapshot then job.quality, job.amount = quality, amount end
 	local entity, number = unit.entity, unit.entity.unit_number
 	job.operation, job.index, job.paid = operation, 0, 0
 	job.seed = ((number % 8191) * 17 + game.tick % 8191) % 8191
@@ -375,14 +415,21 @@ function M.start(unit, operation)
 	job.progress, job.supply = 0, 0
 	job.need = M.work_energy(job, 0)
 	if not set_source(unit, job, job.need) then return nil, "no-source" end
-	job.buffer = close_buffer(unit, physical)
-	if not job.buffer then
+	local closed, rollback, failure = close_buffer(unit, physical)
+	if not closed then
 		job.source.destroy()
-		return nil, "isolation"
+		if not rollback then return nil, "isolation" end
+		-- Isolation failed and the native layout could not be restored either.
+		-- Use the same guarded reopen queue without charging or moving a volume.
+		job.source, job.report_need = nil, 0
+		job.reopen = {rollback=true, completed=false, at=game.tick+retry_delay}
+		log("Memory unit "..number..": retrying archive isolation rollback: "..failure)
 	end
+	job.buffer = closed or rollback
 	unit.archive_guard = unit.archive_guard or {minable=job.buffer.minable}
 	entity.minable_flag = false
 	unit.archive_job = job
+	if snapshot then unit.active_qualities = #snapshot.rows end
 	unit.power_stacks = nil
 	unit.archive_epoch = (unit.archive_epoch or 0) + 1
 	telemetry.rebase(unit)
@@ -392,52 +439,79 @@ function M.start(unit, operation)
 	storage.pds_archive_jobs[number] = true
 	if was_empty then M.sync() end
 	M.refresh(unit)
+	if rollback then return nil, "isolation" end
 	return true
 end
 
 -- A real stock observation can rearm without power or after a manual transfer.
 -- Drawing a window and the frozen stock of an in-progress job are not observations.
-function M.observe_auto(unit, total)
+function M.observe_auto(unit, total, snapshot)
 	local c = unit.archive_auto
+	if snapshot and c and c.holds and c.enabled and c.threshold and not unit.archive_job then
+		for q in pairs(c.holds) do
+			local row = snapshot.by[q]
+			if not row or row.total < c.threshold then c.holds[q] = nil end
+		end
+	end
 	if c and (c.held or c.retry) and c.enabled and c.threshold and not unit.archive_job and total < c.threshold then
 		c.held, c.retry = nil, nil
 	end
 end
 
 -- Called only by the normal unit visit after the ordinary power check.
-function M.try_auto(unit, total, physical)
+function M.try_auto(unit, total, physical, snapshot)
 	local c = unit.archive_auto
 	if not (c and c.enabled and c.threshold) or unit.archive_job then return false end
-	if total < c.threshold then M.observe_auto(unit, total); return false end
+	M.observe_auto(unit, total, snapshot)
+	if total < c.threshold then return false end
 	if c.held or (c.retry and game.tick < c.retry.at) or not M.auto_unlocked(unit.entity.force) then return false end
 	-- The exchange already counted the matching native stock. It may rule
 	-- out an impossible pack, never authorise one: start still checks live slots.
 	if physical and physical > shared.item_room(unit) then c.retry = nil; return false end
-	local ok, why = M.start(unit,"pack")
+	local quality
+	if snapshot then
+		-- A shared threshold applies to each volume separately. Skip a held
+		-- quality without preventing any other volume from being archived.
+		local rows, first = snapshot.rows, 1
+		if c.last and snapshot.by[c.last] then
+			for i, row in ipairs(rows) do if row.quality == c.last then first = i + 1; break end end
+		end
+		for i = 0, #rows-1 do
+			local row = rows[(first+i-1) % #rows + 1]
+			if row.total >= c.threshold and not (c.holds and c.holds[row.quality]) then quality = row.quality; break end
+		end
+		if not quality then c.retry = nil; return false end
+	end
+	local ok, why = M.start(unit,"pack",quality)
+	if ok and quality then c.last = quality end
 	if why == "isolation" or why == "no-source" then
 		-- A failed start is not a request to wait for a new stock cycle.
 		-- Bound native attempts and leave ordinary storage running meanwhile.
 		c.retry = {reason=why, at=game.tick + retry_delay}
 	else c.retry = nil end
-	return ok
+	return ok or unit.archive_job ~= nil
 end
 
 -- The status describes the same gates, without starting work or clearing pauses.
-function M.auto_status(unit, sample)
+function M.auto_status(unit, sample, quality)
 	local c, job = unit.archive_auto, unit.archive_job
 	if job then
 		if job.reopen then return "auto-busy" end
-		if job.operation == "unpack" and not job.rearm_auto and unit.count + unit.archive.count >= c.threshold then
+		local thawed = job.quality and job.operation == "unpack" and ((unit.multi.stock[job.quality] or 0) + job.amount)
+		if job.operation == "unpack" and not job.rearm_auto and (thawed or unit.count + unit.archive.count) >= c.threshold then
 			return "auto-unpack-hold", "auto-unpack-tip"
 		end
 		return "auto-busy"
 	end
-	if c.held then
-		local key = c.held == "cancelled" and "auto-cancelled" or c.held == "unpacked" and "auto-unpacked" or "auto-held"
+	local held = c.held or (c.holds and c.holds[quality])
+	if held then
+		local key = held == "cancelled" and "auto-cancelled" or held == "unpacked" and "auto-unpacked" or "auto-held"
 		return key, "auto-hold-tip" -- old boolean holds keep their unknown cause
 	end
-	if sample.total < c.threshold then return "auto-below" end
-	local ok, why = M.available(unit,"pack",sample)
+	local row = sample.tiers and sample.tiers.by[quality]
+	local total = sample.tiers and (row and row.total or 0) or sample.total
+	if total < c.threshold then return "auto-below" end
+	local ok, why = M.available(unit,"pack",sample,quality)
 	if not ok then return why end
 	if not shared.has_charge(sample.energy, unit.power or sample.buffer) then return "auto-power" end
 	if c.retry then
@@ -453,15 +527,42 @@ function M.cancel(unit)
 	return ok
 end
 
--- Configuration removal of a stored prototype follows the ordinary lost-item
--- path. Reopen the chest before the caller rebuilds the lock and reports loss.
+-- A clone or a removed prototype has no transaction to finish. Restore only
+-- the native layout; the caller sets the new lock. On refusal keep neither a
+-- live work source nor filters belonging to the former item or the donor.
+local function reopen_detached(unit, state)
+	local ok, reason = restore_buffer(unit, state)
+	if ok then unit.buffer_repair = nil; return true end
+	if not unit.buffer_repair then
+		unit.buffer_repair = {override=state.override, bar=state.bar}
+		log("Memory unit "..unit.entity.unit_number..": retrying detached buffer restore: "..reason)
+	end
+	unit.buffer_repair.at = game.tick + retry_delay
+	return false
+end
+
+function M.retry_buffer(unit)
+	local state = unit.buffer_repair
+	if game.tick < state.at then return false end
+	-- The lock may have migrated while waiting. Verify every slot as part
+	-- of the retry itself rather than trusting a subsequent filter write.
+	local layout = {override=state.override, bar=state.bar, filters={}}
+	if unit.item then
+		local filter = {name=unit.item}
+		if not unit.multi then filter.quality = unit.quality end
+		for i = 1, shared.buffer_slots do layout.filters[i] = filter end
+	end
+	return reopen_detached(unit, layout)
+end
+
 function M.discard_removed(unit)
 	if unit.archive_job then
-		restore_buffer(unit, unit.archive_job.buffer)
+		local state = unit.archive_job.buffer
 		stop_work(unit)
+		reopen_detached(unit, {override=state.override, bar=state.bar, filters={}})
 	end
 	if unit.archive_guard then unit.entity.minable_flag = unit.archive_guard.minable end
-	unit.archive, unit.archive_guard = nil, nil
+	unit.archive, unit.archive_guard, unit.power_stacks = nil, nil, nil
 end
 
 function M.forget(number, unit)
@@ -476,7 +577,7 @@ end
 
 function M.clone_buffer(source, clone)
 	if not source.archive_guard then return end
-	if source.archive_job then restore_buffer(clone, source.archive_job.buffer) end
+	if source.archive_job then reopen_detached(clone, source.archive_job.buffer) end
 	clone.entity.minable_flag = source.archive_guard.minable
 end
 

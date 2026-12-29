@@ -8,6 +8,7 @@ local function signal(unit)
 	if unit.signal_conflict then return "wire-conflict" end
 	if unit.archive_job then return "wire-frozen" end
 	if unit.filter_blocked then return "wire-blocked" end
+	if unit.multi then return "multi" end
 	local sent = unit.previous_total
 	if sent and sent >= 0 then return shared.wire_count(sent) end
 end
@@ -20,11 +21,12 @@ local function tooltip(unit, s, last)
 	else
 		rows[2] = {"mod-gui.exact-amount-split", shared.format_item_total(s.total, s.low),
 			shared.format_exact(s.physical), shared.format_exact(s.count)}
-		if not unit.archive_job and unit.comfortable and not unit.output_only then
+		if not unit.archive_job and unit.comfortable and not unit.output_only and not unit.multi then
 			rows[#rows+1] = {"", "\n", {L.."buffer-target", shared.format_exact(unit.comfortable), unit.comfortable / unit.stack_size}}
 		end
 	end
-	if type(last) == "string" then rows[#rows+1] = {"", "\n", {L..last}}
+	if last == "multi" then rows[#rows+1] = {"", "\n", {"pds-quality.signal"}}
+	elseif type(last) == "string" then rows[#rows+1] = {"", "\n", {L..last}}
 	else
 		if last then rows[#rows+1] = {"", "\n", {L.."wire-last", shared.format_exact(last)}} end
 		if s.total > shared.wire_limit then rows[#rows+1] = {"", "\n", {L.."wire-limit"}}
@@ -35,16 +37,17 @@ end
 
 function M.update(view, flow, unit, s, present)
 	local item, quality, fluid = s.item, s.quality, s.is_fluid
-	local changed = view.item ~= item or view.quality_name ~= quality
+	local changed = view.item ~= item or view.quality_name ~= quality or view.all_qualities ~= (unit.multi ~= nil)
 	if changed then
-		view.item, view.quality_name = item, quality
+		view.item, view.quality_name, view.all_qualities = item, quality, unit.multi ~= nil
 		view.item_name = s.proto.localised_name
 		local tier = quality and quality ~= "normal" and prototypes.quality[quality]
 		view.material_name = tier and {"", view.item_name, " (", tier.localised_name, ")"} or view.item_name
+		if unit.multi then view.material_name = {"", view.item_name, " [img=utility/any_quality]"} end
 		present(view, "sprite", flow, "content_sprite", "sprite", (fluid and "fluid/" or "item/") .. item)
-		if not fluid then present(view, "quality", flow, "content_sprite", "quality", quality) end
+		if not fluid then flow.content_sprite.quality = quality end
 		present(view, "icon_tip", flow, "content_sprite", "elem_tooltip",
-			{type = fluid and "fluid" or "item-with-quality", name = item, quality = quality})
+			{type = fluid and "fluid" or quality and "item-with-quality" or "item", name = item, quality = quality})
 	end
 	if changed or view.total ~= s.total then
 		local text = fluid and s.total < 1000 and shared.format_fractional(s.total) or shared.compactify(s.total)

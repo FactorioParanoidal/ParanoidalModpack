@@ -184,8 +184,8 @@ local function own_slot(section)
 	return not group or group == ""
 end
 
-local function matches_signal(section, kind, name, quality, count)
-	local slot = section.get_slot(1)
+local function matches_signal(section, kind, name, quality, count, index)
+	local slot = section.get_slot(index or 1)
 	local value = slot and slot.value
 	return type(value) == "table" and slot.min == count and slot.max == count and (value.type or "item") == kind
 		and value.name == name and value.quality == quality
@@ -203,7 +203,84 @@ local function put_signal(combinator, kind, name, quality, count, duplicate)
 	return existing == nil or (existing == 1 and matches_signal(section, kind, name, quality, count))
 end
 
+-- A manual section can be shared externally. Only reclaim the prefix written
+-- by this unit, including before switching back to one signal or freezing it.
+local function clear_prefix(unit, section)
+	for i = #unit.quality_signals, 1, -1 do
+		if section.get_slot(i).value then section.clear_slot(i) end
+	end
+	unit.quality_signals = nil
+end
+
+function M.clear_qualities(unit)
+	if not unit.quality_signals then return true end
+	local wire = unit.combinator
+	if not (wire and wire.valid) then return false end
+	local section = control_section(wire)
+	if not own_slot(section) then return false end
+	clear_prefix(unit, section)
+	return true
+end
+
+function M.publish_qualities(unit, rows, total, force)
+	local sent = unit.quality_signals
+	local rebuild = unit.previous_total == nil or not sent or #sent ~= #rows
+	local changed = false
+	if not rebuild then
+		for i, row in ipairs(rows) do
+			if sent[i].quality ~= row.quality then rebuild = true; break end
+			if sent[i].count ~= wire_count(row.total) then changed = true end
+		end
+	end
+	if not rebuild and not changed and not force and not unit.signal_conflict then return end
+	local section = control_section(unit.combinator)
+	if not own_slot(section) then unit.signal_conflict = true; return end
+	if not rebuild and (force or unit.signal_conflict) then
+		-- A service visit verifies the native slots. Keep an intact section
+		-- intact, but repair edits even when the cached counts have not changed.
+		if #sent == 0 then rebuild = section.get_slot(1).value ~= nil end
+		for i, old in ipairs(sent) do
+			if not matches_signal(section, "item", unit.item, old.quality, old.count, i) then
+				rebuild = true
+				break
+			end
+		end
+		if not rebuild and not changed then unit.signal_conflict = nil; return end
+	end
+	if not rebuild then
+		-- A busy belt usually changes a single amount, not the set of tiers.
+		for i, row in ipairs(rows) do
+			local n = wire_count(row.total)
+			if sent[i].count ~= n then
+				section.clear_slot(i)
+				local existing = section.set_slot(i, {value={type="item",name=unit.item,quality=row.quality},min=n,max=n})
+				if existing then unit.signal_conflict = true; unit.previous_total = nil; return end
+				sent[i].count = n
+			end
+		end
+		unit.previous_total, unit.signal_conflict = total, nil
+		return
+	end
+	-- Do not overwrite another script's extra slots. Rebuild the owned prefix
+	-- together: moving a quality to an occupied index can otherwise collide.
+	for i = math.max(1, sent and #sent or 0) + 1, #rows do
+		if section.get_slot(i).value then unit.signal_conflict = true; return end
+	end
+	if sent then clear_prefix(unit, section) end
+	if (not sent or #sent == 0) and section.get_slot(1).value then section.clear_slot(1) end
+	local next_sent = {}
+	unit.signal_conflict = nil
+	for i, row in ipairs(rows) do
+		local count = wire_count(row.total)
+		local existing = section.set_slot(i, {value={type="item", name=unit.item, quality=row.quality}, min=count, max=count})
+		if existing then unit.signal_conflict = true; break end
+		next_sent[i] = {quality=row.quality, count=count}
+	end
+	unit.quality_signals, unit.previous_total = next_sent, total
+end
+
 function M.publish_signal(unit, kind, name, quality, total, force)
+	if unit.quality_signals then M.clear_qualities(unit) end
 	local previous, count = unit.previous_total, wire_count(total)
 	-- The saved sentinel identifies the archive's busy signal, not one item.
 	local frozen = kind == "virtual"
@@ -289,32 +366,53 @@ local function unit_quality_factor(unit_data)
 end
 M.unit_quality_factor = unit_quality_factor
 
--- Fluids count with a "stack size" of 1000. The power source is written only when the usage changes,
--- i.e. when the number of stored stacks changes; unit_data.power keeps the value written.
 local base_usage = 1000000 / 60
-local function power_for_stacks(unit_data, stacks)
-	return ((stacks ^ 0.35) * power_multiplier() + base_usage) * unit_quality_factor(unit_data)
+local function power_for_stacks(unit_data, stacks, tiers)
+	local base = ((stacks ^ 0.35) * power_multiplier() + base_usage) * unit_quality_factor(unit_data)
+	if not tiers or tiers <= 1 then return base, 0 end
+	local extra = tiers - 1
+	local surcharge = base * (5 * extra + extra * tiers / 2) / 100
+	return base + surcharge, surcharge
 end
 
-function M.nominal_power_usage(unit_data, count)
-	return power_for_stacks(unit_data, ceil(count / (unit_data.stack_size or 1000)))
+-- Archive references are priced for one volume, not the whole active mix.
+function M.nominal_power_usage(unit_data, count, tiers)
+	local power = power_for_stacks(unit_data, ceil(count / (unit_data.stack_size or 1000)), tiers)
+	return power
 end
 
 function M.update_power_usage(unit_data, count)
+	local job, archive = unit_data.archive_job, unit_data.archive
+	if job and job.reopen and job.reopen.rollback then job = nil end
+	local tiers = unit_data.active_qualities or 0
+	if job and job.quality and job.operation == "pack" then
+		count = count - job.amount
+		if unit_data.multi.stock[job.quality] == job.amount then tiers = tiers - 1 end
+	end
 	local stacks = ceil(count / (unit_data.stack_size or 1000))
-	if unit_data.power ~= nil and unit_data.power_stacks == stacks then return end
+	-- Older saves have a total but no cached breakdown. Reprice on the first visit.
+	if unit_data.power ~= nil and unit_data.power_stacks == stacks and unit_data.power_tiers == tiers
+		and (not unit_data.multi or unit_data.power_surcharge ~= nil) then return end
 	local powersource = unit_data.powersource
 	if not (powersource and powersource.valid) then return end
-	local job, archive = unit_data.archive_job, unit_data.archive
-	local power_usage
-	if job and job.operation == "pack" then
+	local power_usage, surcharge
+	if unit_data.multi then
+		local cold = archive and archive.reference or 0
+		if job and job.operation == "unpack" then cold = math.max(0, cold - job.reference) end
+		if job and job.operation == "pack" and count == 0 then
+			power_usage, surcharge = 0, 0
+		else
+			power_usage, surcharge = power_for_stacks(unit_data, stacks, tiers)
+		end
+		power_usage = power_usage + cold * 0.1
+	elseif job and job.operation == "pack" then
 		-- Only the frozen active party moves to the work interface.
 		power_usage = archive and archive.reference * 0.1 or 0
 	else
 		power_usage = power_for_stacks(unit_data, stacks)
 		if archive and not job then power_usage = power_usage + archive.reference * 0.1 end
 	end
-	unit_data.power_stacks = stacks
+	unit_data.power_stacks, unit_data.power_tiers, unit_data.power_surcharge = stacks, tiers, surcharge
 	if power_usage == unit_data.power then return end
 	powersource.power_usage = power_usage
 	-- The dedicated work interface pays for packaging. Do not carry the old
@@ -638,7 +736,9 @@ end
 function M.restore_packed(kind, unit, tags)
 	if not tags then return end
 	if type(tags.name) ~= "string" or tags.name == "" then
-		if tags.count ~= nil then M.retain_stock(unit.entity, tags, "packed balance without a material") end
+		if tags.count ~= nil or tags.pds_quality_stock ~= nil then
+			M.retain_stock(unit.entity, tags, "packed balance without a material")
+		end
 		return
 	end
 	kind.restore_from_tags(unit, tags)

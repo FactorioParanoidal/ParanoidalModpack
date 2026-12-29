@@ -154,7 +154,9 @@ function M.ensure(kind, unit, number, migrating)
 	end
 	if kind.inventory_id and not (unit.inventory and unit.inventory.valid) then
 		unit.inventory = entity.get_inventory(kind.inventory_id)
-		if not unit.inventory and not unit.archive_job then return false end
+		-- A detached chest can still be waiting for its slots when another
+		-- configuration change renames its lock. Do not skip that epoch.
+		if not unit.inventory and not unit.archive_job and not (migrating and unit.buffer_repair) then return false end
 	end
 	local power, wire = unit.powersource, unit.combinator
 	if power and power.valid and wire and wire.valid then return true end

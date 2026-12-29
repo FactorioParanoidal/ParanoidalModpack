@@ -1,5 +1,5 @@
 -- Shared anatomy only: no storage operations or game-time observations.
-local M = {revision=5, width=384, action_height=40, action_gap=8}
+local M = {revision=6, width=384, action_height=40, action_gap=8}
 M.action_width = (M.width-M.action_gap)/2
 local L = "pds-interface."
 
